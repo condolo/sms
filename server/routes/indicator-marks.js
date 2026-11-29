@@ -61,7 +61,7 @@ const { planGate }       = require('../middleware/plan');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, E, fail }     = require('../utils/response');
 const { canWriteSubject, unassignedPairs, isManagement } = require('../utils/subject-scope');
-const { isElective, isInCurriculum, electiveMarkProblem, pairsNotInCurriculum, canTeachElective } = require('../utils/elective-scope');
+const { classSubjectRow, isElective, isInCurriculum, electiveMarkProblem, pairsNotInCurriculum, canTeachElective } = require('../utils/elective-scope');
 const { isYearArchived } = require('../utils/archival');
 const ScopeEngine         = require('../utils/scopeEngine');
 const { includeUnstamped } = require('../utils/unstamped-records');
@@ -373,27 +373,36 @@ async function _hasFullExamRights(req) {
 async function _indicatorManageDenial(req, classId, subjectId) {
   // Curriculum and the management/full-rights check are independent. Run
   // them together instead of paying two serial DB/cache round trips.
-  const [inCurriculum, fullRights] = await Promise.all([
-    isInCurriculum(req, classId, subjectId),
+  const [curriculumRow, fullRights] = await Promise.all([
+    classSubjectRow(req, classId, subjectId),
     isManagement(req) ? true : _hasFullExamRights(req),
   ]);
-  if (!inCurriculum) {
+  if (!curriculumRow) {
     return 'This subject is not part of this class\'s curriculum - add it in Curriculum first.';
   }
   if (fullRights) return null;
   const { schoolId, userId } = req.jwtUser;
   // teacherIdForms performs user + teacher lookups. A request may pass this
   // gate more than once (read, then a write); resolve the forms once.
-  if (!req._indicatorTeacherIdForms) {
-    req._indicatorTeacherIdForms = teacherIdForms(userId, schoolId);
+  let doc;
+  try {
+    if (!req._indicatorTeacherIdForms) {
+      req._indicatorTeacherIdForms = teacherIdForms(userId, schoolId);
+    }
+    const teacherIds = await req._indicatorTeacherIdForms;
+    doc = await tenantModel('teaching_assignments', tenantContext(req))
+      .findOne({ schoolId, teacherId: { $in: teacherIds }, classId, subjectId }).select('id').lean();
+  } catch (err) {
+    // Fail closed with a useful 403 instead of a generic 500. An assignment
+    // lookup failure must never be interpreted as permission to read/write.
+    console.error('[indicator-marks] assignment verification failed:', err.message);
+    return 'Unable to verify your subject assignment. Please try again.';
   }
-  const teacherIds = await req._indicatorTeacherIdForms;
-  const doc = await tenantModel('teaching_assignments', tenantContext(req))
-    .findOne({ schoolId, teacherId: { $in: teacherIds }, classId, subjectId }).select('id').lean();
   if (doc) return null;
-  // isElective reuses the class_subjects row cached by isInCurriculum above,
-  // so this denial message costs no second curriculum query.
-  return (await isElective(req, classId, subjectId))
+  // Use the already-cached curriculum row directly. Calling isElective()
+  // here repeated the lookup on the live path and made the denial branch
+  // needlessly fragile; the row already carries isCompulsoryForClass.
+  return curriculumRow.isCompulsoryForClass === false
     ? 'You are not assigned to teach this elective in this class.'
     : 'You are not assigned to teach this subject in this class.';
 }
