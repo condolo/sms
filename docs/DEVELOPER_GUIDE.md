@@ -7902,6 +7902,16 @@ A class that resolves to an `rc_templates` doc (`resolveRcTemplate`: explicit `c
 
 Not changed: existing numeric marks in template classes are kept (one school had 20 from before its template covered those subjects); imports (`import-export.js`) are not guarded. Tests: `server/__tests__/routes/assessment-kg-class-refuses-scores.test.js`.
 
+### Attendance register: unmarked means not recorded (v5.292.0, 2026-11-27)
+
+`client/src/pages/attendance/registerSave.js` → `buildRegisterSave({ merged, edits, registerFiled })` decides what one Save sends. It returns `{ mode, records }`, where mode is one of:
+- `'nothing'`: nobody is marked.
+- `'file'`: the first save of the day, sending every marked student.
+- `'add'`: the register is filed and only students with no saved record were marked, so only those are sent. No `amend` is needed, because `POST /attendance/bulk`'s once-a-day check looks only at the submitted students.
+- `'amend'`: a saved student changed. Every marked student is sent with `amend: true` after the confirmation.
+
+A student with no status is never sent. Before this, the page sent `edits[id] ?? r.status ?? 'absent'`, which filed skipped students as absent and triggered guardian absence alerts (`_notifyAbsences`) and the absentee-officer alert. The server is unchanged: its Zod schema already requires an explicit status. `server/__tests__/client/register-save.test.js` loads the real client file through `vm`, because the client has no test runner.
+
 ### Marks must belong to a student of the class (v5.291.0, 2026-11-26)
 
 `server/utils/mark-students.js` → `studentClassProblems(ctx, schoolId, [{studentId, classId}])` returns `[{studentId, classId, problem: 'not_found' | 'other_class'}]`. A student is looked up by `id` or legacy `_id`, in this school only. Accepted when `student.classId` matches the mark's class by either the class's `id` or `_id`; otherwise when `student_class_history` or existing `assessment_marks` have that student in that class (any of its id forms). Status is deliberately not checked (corrections for withdrawn students).

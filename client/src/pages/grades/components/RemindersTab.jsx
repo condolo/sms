@@ -7,7 +7,7 @@ import { AnimatePresence } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, Loader2, Send, Calendar } from 'lucide-react';
 import { assessment as api } from '@/api/client.js';
 import { Skeleton, Toast, TypePill } from './GradesPrimitives.jsx';
-import Pagination from '@/components/ui/Pagination.jsx';
+import { Pagination } from '@/components/ui/Pagination.jsx';
 
 const PAGE_SIZE = 20;
 

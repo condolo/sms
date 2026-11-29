@@ -6,6 +6,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.292.0] - 2026-11-27 - fix(attendance): an unmarked student is left unrecorded, never saved as absent
+
+Reported by a school: students the teacher did not mark were recorded as absent.
+
+### Fixed
+- **Saving a register sent every unmarked student as Absent.** The register page filled a missing status with `'absent'`. The student was filed absent, their parents got an absence alert, and the absentee officer was alerted, though nobody had marked them. Unmarked students are now not sent at all and stay "not recorded". Marking is still not compulsory, so a past day can be filled in for the rest of the class while leaving out a pupil who joined later.
+- **Adding a student to a register already saved today no longer needs an amendment.** If the only change is marking students who have no record yet, Save sends just those students. Nothing already filed changes, so the "amend register" confirmation is not shown. Changing a student who is already saved still goes through it, as before.
+- Saving with nobody marked says "Mark at least one student before saving." The Unmarked tile says "Not recorded on save", and the save message says how many students were left unrecorded.
+
+No server or data change. Records already saved as absent are not changed: the database cannot tell which of them came from a skipped student.
+
+### Build fix
+- **The web app failed to build since 978ce15, so nothing after 04:57 UTC on 2026-11-27 reached the live site.** `RemindersTab.jsx` used a default import for `Pagination`, which has only a named export. It now uses `import { Pagination } from …`, like the other pages. CI runs the server tests only, so it did not catch this.
+
+Files: new `client/src/pages/attendance/registerSave.js` (`buildRegisterSave`); `AttendancePage.jsx`; `grades/components/RemindersTab.jsx`; test `server/__tests__/client/register-save.test.js`.
+
+---
+
 ## [v5.291.0] - 2026-11-26 - fix(marks): a mark must belong to a student of that class
 
 Found while testing v5.290.0: the server saved a mark for a student id that doesn't exist.

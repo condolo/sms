@@ -341,6 +341,8 @@ Admins, deputies and heads of department: **Lessons → Overview**.
 4. Mark each student: **Present**, **Absent**, **Late**, or **Excused**.
 5. Click **Save Register**.
 
+> **Unmarked students (v5.292.0):** you don't have to mark everyone. A student you leave unmarked is **not recorded** for that day: they are not counted absent, and their parents get no absence alert. To fill them in later, open the same date, mark them and click **Save Register**. If you only add students who had no record, no amendment is needed. Changing a student who is already saved still asks you to confirm the amendment.
+
 ### Bulk Actions
 - **Mark All Present**: one click to mark the whole class.
 - **Copy Previous**: pre-fills today's register from yesterday's.

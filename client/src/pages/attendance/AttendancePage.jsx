@@ -19,6 +19,7 @@ import SchoolReportPanel from './components/SchoolReportPanel.jsx';
 import AbsenteesPanel from './components/AbsenteesPanel.jsx';
 import ConflictsPanel from './components/ConflictsPanel.jsx';
 import AttendanceSettingsPanel from './components/AttendanceSettingsPanel.jsx';
+import { buildRegisterSave } from './registerSave.js';
 
 /* ── Status config ───────────────────────────────────────────── */
 const STATUSES = [
@@ -314,16 +315,14 @@ export default function AttendancePage() {
      read and guardians have already been alerted about, so they are never
      silent: the Save button asks first and only then sends `amend`. */
   const registerFiled = !electiveSubjectId && rows.length > 0;
+  const savePlan = buildRegisterSave({ merged, edits, registerFiled });
 
   const { mutate: save, isPending: saving } = useMutation({
     mutationFn: (vars = {}) => {
-      const records = merged.map(r => ({
-        studentId: r.studentId,
-        classId,
-        date,
-        status: edits[r.studentId] ?? r.status ?? 'absent',
-      }));
-      const amend = registerFiled && vars.amend === true;
+      // Unmarked students are not sent (v5.292.0) — they stay "not
+      // recorded" instead of being filed as absent. See registerSave.js.
+      const records = savePlan.records.map(r => ({ ...r, classId, date }));
+      const amend = savePlan.mode === 'amend' && vars.amend === true;
       return attendanceApi.bulkMark({
         classId,
         ...(electiveSubjectId ? { subjectId: electiveSubjectId } : (effectiveStreamId ? { streamId: effectiveStreamId } : {})),
@@ -336,7 +335,14 @@ export default function AttendancePage() {
       setEdits({});
       setAmendPrompt(false);
       qc.invalidateQueries({ queryKey: ['attendance'] });
-      showToast('success', registerFiled ? 'Register amended.' : 'Attendance register saved successfully.');
+      const n = savePlan.records.length;
+      const unmarkedNote = counts.unmarked > 0 && savePlan.mode !== 'amend'
+        ? ` ${counts.unmarked} unmarked student${counts.unmarked === 1 ? ' was' : 's were'} left unrecorded.`
+        : '';
+      showToast('success',
+        savePlan.mode === 'amend' ? 'Register amended.'
+        : savePlan.mode === 'add'  ? `Added ${n} student${n === 1 ? '' : 's'} to the register.${unmarkedNote}`
+        : `Attendance register saved.${unmarkedNote}`);
     },
     onError: err => {
       setAmendPrompt(false);
@@ -346,7 +352,8 @@ export default function AttendancePage() {
 
   /* Save for a day that is already filed goes through the confirmation. */
   function requestSave() {
-    if (registerFiled) { setAmendPrompt(true); return; }
+    if (savePlan.mode === 'nothing') { showToast('error', 'Mark at least one student before saving.'); return; }
+    if (savePlan.mode === 'amend') { setAmendPrompt(true); return; }
     save();
   }
 
@@ -649,6 +656,7 @@ export default function AttendancePage() {
             <div className="bg-white rounded-xl border border-slate-200 px-4 py-3">
               <p className="text-xs font-medium text-slate-500">Unmarked</p>
               <p className={`text-xl font-bold mt-0.5 ${counts.unmarked > 0 ? 'text-amber-600' : 'text-slate-900'}`}>{counts.unmarked}</p>
+              {counts.unmarked > 0 && <p className="text-[10px] text-slate-400 mt-0.5">Not recorded on save</p>}
             </div>
           </div>
         )}

@@ -354,6 +354,10 @@ const SECTIONS = [
         a: 'Go to Attendance → select the date and class (and stream, if the class has more than one — see below) → mark each student as Present, Absent, Late, or Excused → click Save. Each class or stream has one register per date. Saving again for the same date updates that register; it never creates a second one.',
       },
       {
+        q: 'What happens to a student I leave unmarked?',
+        a: "Nothing is recorded for them that day. They are not counted absent, and their parents get no absence alert. Marking is not compulsory, so you can save a register while leaving out a student who joined later. To add them afterwards, open the same date, mark them and save. Adding students who had no record does not need an amendment; changing a student who is already saved asks you to confirm.",
+      },
+      {
         q: 'My class has multiple streams (e.g. Year 3A and 3B) — why do I have to pick one before I can mark attendance?',
         a: 'Each stream runs its own timetable — often a different time and sometimes a different room — so it needs its own register, not one list merging every stream together. The stream picker only appears when a class genuinely has more than one stream; a class with just one (or none) works exactly as before, no extra step. If you teach today\'s scheduled period for that class/stream, a small chip near the top of the page shows the matching subject and period from your timetable — purely a confirmation that you\'re marking the right register, it never blocks you from taking attendance outside that exact period.',
       },
