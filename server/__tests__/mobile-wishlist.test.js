@@ -13,7 +13,10 @@ const mockWishlist = {
   countDocuments: mockCountDocuments,
 };
 
-jest.mock('../utils/model', () => ({ _model: jest.fn(() => mockWishlist) }));
+jest.mock('../utils/tenant-model', () => ({
+  tenantModel: jest.fn(() => mockWishlist),
+  tenantContext: jest.fn(() => ({ schoolId: 'sch_demo' })),
+}));
 jest.mock('../utils/push', () => ({}));
 jest.mock('../middleware/auth', () => ({
   authMiddleware: (req, res, next) => {

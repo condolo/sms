@@ -16,7 +16,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { authMiddleware } = require('../middleware/auth');
 const { rbac } = require('../middleware/rbac');
-const { _model } = require('../utils/model');
+const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const push = require('../utils/push');
 
 const router = express.Router();
@@ -87,7 +87,7 @@ router.post('/wishlist', authMiddleware, async (req, res) => {
 
     const schoolId = req.jwtUser.schoolId;
     const now = new Date().toISOString();
-    const Wishlist = _model('mobile_app_wishlist');
+    const Wishlist = tenantModel('mobile_app_wishlist', tenantContext(req));
     const existing = await Wishlist.findOne({ schoolId, email }).lean();
 
     await Wishlist.updateOne(
@@ -130,7 +130,7 @@ router.get('/wishlist', authMiddleware, rbac('settings', 'read'), async (req, re
     const schoolId = req.jwtUser.schoolId;
     const parsedLimit = Number.parseInt(req.query.limit, 10);
     const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 50;
-    const Wishlist = _model('mobile_app_wishlist');
+    const Wishlist = tenantModel('mobile_app_wishlist', tenantContext(req));
     const [items, total] = await Promise.all([
       Wishlist.find({ schoolId }).sort({ createdAt: -1 }).limit(limit).lean(),
       Wishlist.countDocuments({ schoolId }),
