@@ -2995,6 +2995,29 @@ async function renderBranding() {
     </div>
 
     <div class="pa-panel">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <h3 style="margin:0;font-size:15px;font-weight:600;color:#111827">Firebase credentials</h3>
+        <span id="ps-firebase-status" aria-live="polite" style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:#f3f4f6;color:#6b7280">Loading…</span>
+      </div>
+      <p style="font-size:12px;color:#6b7280;line-height:1.6;margin:0 0 16px">
+        Paste a Firebase Admin SDK service-account JSON key. It is encrypted before storage in MongoDB and is never returned to the browser.
+      </p>
+      <div id="ps-firebase-project" style="display:none;align-items:center;gap:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;border-radius:8px;padding:10px 12px;font-size:12px;margin-bottom:16px"></div>
+      <label class="pa-label" for="ps-firebase-json">Service-account JSON</label>
+      <textarea id="ps-firebase-json" rows="7" spellcheck="false" autocomplete="off"
+        placeholder='{"type":"service_account","project_id":"msingi-app",...}'
+        style="width:100%;resize:vertical;border:1px solid #d1d5db;border-radius:8px;padding:12px;font-size:12px;font-family:monospace;line-height:1.5;background:#f9fafb;color:#111827"></textarea>
+      <div style="display:flex;gap:10px;margin-top:12px">
+        <button id="ps-firebase-save" class="pa-btn primary" type="button" onclick="saveFirebaseCredentials()" disabled>
+          <i class="fas fa-lock"></i> Save encrypted key
+        </button>
+        <button id="ps-firebase-clear" class="pa-btn danger" type="button" onclick="clearFirebaseCredentials()" style="display:none">
+          <i class="fas fa-trash"></i> Clear
+        </button>
+      </div>
+    </div>
+
+    <div class="pa-panel">
       <h3 style="margin-bottom:6px">Social Media Links</h3>
       <p style="font-size:12px;color:#9ca3af;margin:0 0 20px">Full URLs (e.g. https://twitter.com/msingi). Leave blank to hide the icon.</p>
       <div style="display:grid;gap:14px">
@@ -3038,6 +3061,12 @@ async function renderBranding() {
     }
   });
 
+  const firebaseJson = document.getElementById('ps-firebase-json');
+  const firebaseSave = document.getElementById('ps-firebase-save');
+  firebaseJson.addEventListener('input', () => {
+    firebaseSave.disabled = !firebaseJson.value.trim();
+  });
+
   // Load current settings
   try {
     const res = await fetch('/api/platform/settings');
@@ -3057,8 +3086,72 @@ async function renderBranding() {
     document.getElementById('ps-facebook').value  = sl.facebook  || '';
     document.getElementById('ps-instagram').value = sl.instagram || '';
     document.getElementById('ps-youtube').value   = sl.youtube   || '';
+    _renderFirebaseState(s);
   } catch(e) {
     console.warn('Could not load platform settings:', e.message);
+  }
+}
+
+function _renderFirebaseState(settings) {
+  const configured = Boolean(settings?.firebaseConfigured);
+  const status = document.getElementById('ps-firebase-status');
+  const project = document.getElementById('ps-firebase-project');
+  const clear = document.getElementById('ps-firebase-clear');
+  const json = document.getElementById('ps-firebase-json');
+  const save = document.getElementById('ps-firebase-save');
+
+  status.textContent = configured ? 'Configured' : 'Not configured';
+  status.style.background = configured ? '#dcfce7' : '#f3f4f6';
+  status.style.color = configured ? '#166534' : '#6b7280';
+  project.style.display = configured ? 'flex' : 'none';
+  project.textContent = configured ? `Active project: ${settings.firebaseProjectId || 'unknown'}` : '';
+  clear.style.display = configured ? 'inline-flex' : 'none';
+  save.disabled = !json.value.trim();
+}
+
+async function saveFirebaseCredentials() {
+  const jsonEl = document.getElementById('ps-firebase-json');
+  const saveEl = document.getElementById('ps-firebase-save');
+  const json = jsonEl.value.trim();
+  if (!json) return;
+
+  saveEl.disabled = true;
+  saveEl.textContent = 'Saving…';
+  try {
+    const result = await api('PUT', '/settings', { firebaseServiceAccountJson: json });
+    jsonEl.value = '';
+    _renderFirebaseState({
+      firebaseConfigured: result.firebaseConfigured,
+      firebaseProjectId: result.settings?.firebaseProjectId,
+    });
+    toast('Firebase credentials saved securely. Google sign-in and push are ready.', 'success');
+  } catch (e) {
+    toast(e.message || 'Could not save Firebase credentials.', 'error');
+  } finally {
+    saveEl.innerHTML = '<i class="fas fa-lock"></i> Save encrypted key';
+    saveEl.disabled = !jsonEl.value.trim();
+  }
+}
+
+async function clearFirebaseCredentials() {
+  if (!window.confirm('Remove the stored Firebase service-account key? Google sign-in and push will stop working.')) return;
+
+  const clearEl = document.getElementById('ps-firebase-clear');
+  clearEl.disabled = true;
+  clearEl.textContent = 'Clearing…';
+  try {
+    const result = await api('PUT', '/settings', { firebaseServiceAccountJson: '' });
+    document.getElementById('ps-firebase-json').value = '';
+    _renderFirebaseState({
+      firebaseConfigured: result.firebaseConfigured,
+      firebaseProjectId: result.settings?.firebaseProjectId,
+    });
+    toast('Stored Firebase credentials cleared.', 'success');
+  } catch (e) {
+    toast(e.message || 'Could not clear Firebase credentials.', 'error');
+  } finally {
+    clearEl.innerHTML = '<i class="fas fa-trash"></i> Clear';
+    clearEl.disabled = false;
   }
 }
 
