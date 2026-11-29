@@ -369,22 +369,29 @@ function isClassInScope(req, module, classId, streamId) {
 async function resolveHomeroomStreamIds(req) {
   const { userId, schoolId, email } = req.jwtUser ?? {};
   if (!userId || !schoolId) return [];
-  // Wrapped in try/catch, not a `.catch()` on the call — resolveTeacher
-  // (or anything it calls) throwing synchronously would otherwise escape
-  // uncaught and 500 the whole request. A homeroom-scope lookup failing
-  // must degrade to "no homeroom access", never take down the caller's
-  // actual attendance request.
-  try {
-    const teacher = await resolveTeacher(userId, email, schoolId);
-    if (!teacher) return [];
-    const rows = await tenantModel('streams', { schoolId })
-      .find({ schoolId, $or: [{ formTeacherId: teacher.id }, { assistantFormTeacherId: teacher.id }] })
-      .select('id').lean();
-    return rows.map(r => r.id);
-  } catch (err) {
-    console.error('[scopeEngine] resolveHomeroomStreamIds failed (non-fatal):', err.message);
-    return [];
-  }
+  // Request-local single-flight. Attendance scope and the class roster both
+  // need this value in the same request; resolving it twice repeats the
+  // teacher + streams reads for no benefit.
+  if (req._homeroomStreamIdsPromise) return req._homeroomStreamIdsPromise;
+  req._homeroomStreamIdsPromise = (async () => {
+    // Wrapped in try/catch, not a `.catch()` on the call — resolveTeacher
+    // (or anything it calls) throwing synchronously would otherwise escape
+    // uncaught and 500 the whole request. A homeroom-scope lookup failing
+    // must degrade to "no homeroom access", never take down the caller's
+    // actual attendance request.
+    try {
+      const teacher = await resolveTeacher(userId, email, schoolId);
+      if (!teacher) return [];
+      const rows = await tenantModel('streams', { schoolId })
+        .find({ schoolId, $or: [{ formTeacherId: teacher.id }, { assistantFormTeacherId: teacher.id }] })
+        .select('id').lean();
+      return rows.map(r => r.id);
+    } catch (err) {
+      console.error('[scopeEngine] resolveHomeroomStreamIds failed (non-fatal):', err.message);
+      return [];
+    }
+  })();
+  return req._homeroomStreamIdsPromise;
 }
 
 /**
@@ -477,6 +484,14 @@ async function resolveClassPickerScope(req) {
  * @returns {Promise<null|{classIds:string[], subjectIds:string[], streamIds:string[]}>}
  *   null = unrestricted (floor role)
  */
+async function _assignedFor(req) {
+  const { userId, schoolId } = req.jwtUser ?? {};
+  if (!req._scopeAssignedPromise) {
+    req._scopeAssignedPromise = _loadAssigned(userId, schoolId);
+  }
+  return req._scopeAssignedPromise;
+}
+
 const ATTENDANCE_FLOOR_ROLES = new Set(['admin', 'superadmin', 'principal', 'deputy_principal', 'deputy']);
 
 async function resolveAttendanceScope(req) {
@@ -506,7 +521,7 @@ async function resolveAttendanceScope(req) {
   // as assigned-level, so this is accurate, not a workaround.
   if (!userId || !schoolId) return { level: 'assigned', classIds: [], subjectIds: [], streamIds: [] };
 
-  const assigned = await _loadAssigned(userId, schoolId);
+  const assigned = await _assignedFor(req);
   const homeroomStreamIds = await resolveHomeroomStreamIds(req);
   return {
     level:      'assigned',
@@ -555,7 +570,7 @@ async function resolveLessonsScope(req) {
   if (LESSONS_FLOOR_ROLES.has(effectiveRole)) return null;
   if (!userId || !schoolId) return { level: 'assigned', classIds: [], subjectIds: [], streamIds: [] };
 
-  const assigned = await _loadAssigned(userId, schoolId);
+  const assigned = await _assignedFor(req);
   return { level: 'assigned', classIds: assigned.classIds, subjectIds: assigned.subjectIds, streamIds: assigned.streamIds };
 }
 
@@ -612,7 +627,7 @@ async function resolveAssessmentScope(req) {
 
   // Teaching assignments only. A form tutor's homeroom stream is not marks authority
   // (see resolveHomeroomStreamIds); their class remark is governed by comment-scope.js.
-  const assigned = await _loadAssigned(userId, schoolId);
+  const assigned = await _assignedFor(req);
   return {
     level:      'assigned',
     classIds:   assigned.classIds,

@@ -143,9 +143,11 @@ async function _loadUserPerms(schoolId, userId) {
   }
   const doc = await _model('role_permissions').findOne({ schoolId, userId }).lean();
   const perms = doc ? doc.permissions || {} : null;
-  if (perms !== null) {
-    _cache.set(cacheKey, { perms, expiresAt: Date.now() + CACHE_TTL_MS });
-  }
+  // Negative-cache "no personal override" too. This is the common case for
+  // most users; without it every RBAC/scope check pays a role_permissions
+  // read on every request. invalidatePermCache() clears user entries along
+  // with role entries after any permissions change.
+  _cache.set(cacheKey, { perms, expiresAt: Date.now() + CACHE_TTL_MS });
   return perms;
 }
 
