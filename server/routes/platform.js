@@ -44,6 +44,8 @@ const {
 } = require('../services/platformOperators');
 const { SYSTEM_ROLES } = require('../utils/role-validation');
 const referralService = require('../services/referralService');
+const { encrypt } = require('../utils/platformSecrets');
+const { resetFirebaseAdmin } = require('../utils/firebase');
 
 const router = express.Router();
 
@@ -64,6 +66,8 @@ router.get('/settings', async (req, res) => {
       contactEmail:   settings.contactEmail   || 'support@msingi.io',
       contactPhone:   settings.contactPhone   || '+254 769 024 153',
       socialLinks:    settings.socialLinks    || {},
+      firebaseConfigured: Boolean(settings.firebaseServiceAccountEnc),
+      firebaseProjectId: settings.firebaseProjectId || null,
       updatedAt:      settings.updatedAt      || null,
     });
   } catch (err) {
@@ -2987,6 +2991,7 @@ router.put('/settings', async (req, res) => {
       platformName, tagline, logoUrl, faviconUrl, primaryColor,
       contactEmail, contactPhone,
       socialLinks,  // { twitter, linkedin, facebook, instagram, youtube, whatsapp }
+      firebaseServiceAccountJson,
     } = req.body;
 
     const Settings = _model('platform_settings');
@@ -3010,14 +3015,51 @@ router.put('/settings', async (req, res) => {
       };
     }
 
+    let firebaseChanged = false;
+    if (firebaseServiceAccountJson !== undefined) {
+      firebaseChanged = true;
+      const raw = String(firebaseServiceAccountJson || '').trim();
+      if (!raw) {
+        update.firebaseServiceAccountEnc = null;
+        update.firebaseProjectId = null;
+        update.firebaseClientEmail = null;
+        update.firebaseConfiguredAt = null;
+      } else {
+        if (raw.length > 65536) {
+          return res.status(400).json({ error: 'Firebase service-account JSON is too large.' });
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          return res.status(400).json({ error: 'Firebase service-account JSON is invalid.' });
+        }
+        if (parsed.type !== 'service_account' || !parsed.project_id || !parsed.client_email || !parsed.private_key) {
+          return res.status(400).json({ error: 'Firebase JSON must be a complete service-account key.' });
+        }
+        update.firebaseServiceAccountEnc = encrypt(JSON.stringify(parsed));
+        update.firebaseProjectId = String(parsed.project_id);
+        update.firebaseClientEmail = String(parsed.client_email);
+        update.firebaseConfiguredAt = new Date().toISOString();
+      }
+    }
+
     const doc = await Settings.findOneAndUpdate(
       { id: 'global' },
       { $set: { id: 'global', ...update } },
       { upsert: true, new: true }
     ).lean();
 
+    if (firebaseChanged) await resetFirebaseAdmin();
+
     console.log('[PLATFORM] Settings updated');
-    res.json({ success: true, settings: doc });
+    const safeSettings = { ...doc };
+    delete safeSettings.firebaseServiceAccountEnc;
+    res.json({
+      success: true,
+      settings: safeSettings,
+      firebaseConfigured: Boolean(doc?.firebaseServiceAccountEnc),
+    });
   } catch (err) {
     console.error('[platform/settings PUT]', err);
     res.status(500).json({ error: err.message });

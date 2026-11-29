@@ -19,6 +19,7 @@ import {
   Eye, ArrowRight,
 } from 'lucide-react';
 import useAuthStore from '@/store/auth.js';
+import PlatformFirebaseSettings from '@/components/PlatformFirebaseSettings.jsx';
 import { _get } from '@/api/client.js';
 import PlatformAnalytics from './PlatformAnalytics.jsx';
 
@@ -254,6 +255,7 @@ export default function PlatformConsole() {
       <div className="max-w-5xl mx-auto px-6 py-6 space-y-5">
 
         <PlatformAnalytics />
+        <PlatformFirebaseSettings />
 
         {/* Loading */}
         {isLoading && (

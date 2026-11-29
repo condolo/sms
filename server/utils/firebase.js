@@ -1,61 +1,76 @@
 /* ============================================================
    Firebase Admin — one initialisation for the whole server.
 
-   Two features hang off the same service account, which is why this lives
-   in its own module rather than inside either caller:
+   Two features hang off the same service account:
      - the mobile app's Google sign-in  (auth.js: verifyIdToken)
      - push notifications               (utils/push.js: messaging)
 
-   It is deliberately LAZY and NULLABLE: nothing here may stop the server
-   from booting, and a deployment that has not set up Firebase yet must get
-   a clear "not configured" answer rather than a crash or a hung request.
-   Callers check isFirebaseConfigured() and answer 503 — which is exactly
-   what the app shows on the Google button until Phase 0b's project exists.
-
    Credentials, in order of preference:
-     FIREBASE_SERVICE_ACCOUNT        — the service-account JSON, as a string
-     FIREBASE_SERVICE_ACCOUNT_BASE64 — the same JSON, base64 (for env vars
-                                       that dislike newlines/quotes)
-     GOOGLE_APPLICATION_CREDENTIALS  — a file path (ADC, firebase-admin default)
+     1. FIREBASE_SERVICE_ACCOUNT / FIREBASE_SERVICE_ACCOUNT_BASE64
+     2. platform_settings.firebaseServiceAccountEnc (Platform Console)
+     3. GOOGLE_APPLICATION_CREDENTIALS (ADC)
+
+   The database value is encrypted with platformSecrets.js. It is never
+   returned by the public Platform Settings API.
    ============================================================ */
 'use strict';
 
+const { _model } = require('./model');
+const { decrypt } = require('./platformSecrets');
+
 let _app = null;
 let _tried = false;
+
+function _parseCredential(raw, source) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed.private_key) parsed.private_key = String(parsed.private_key).replace(/\\n/g, '\n');
+    if (parsed.type !== 'service_account' || !parsed.project_id || !parsed.client_email || !parsed.private_key) {
+      throw new Error('missing service-account fields');
+    }
+    return parsed;
+  } catch (err) {
+    console.error(`[firebase] ${source} is not a valid service-account JSON —`, err.message);
+    return null;
+  }
+}
 
 function _credentialFromEnv() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64
     ? Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64, 'base64').toString('utf8')
     : process.env.FIREBASE_SERVICE_ACCOUNT;
+  return _parseCredential(raw, 'FIREBASE_SERVICE_ACCOUNT');
+}
 
-  if (!raw) return null; // fall through to ADC if a credentials path is set
-
+async function _credentialFromDb() {
   try {
-    const parsed = JSON.parse(raw);
-    // .env files escape newlines inside the private key as literal "\n"
-    if (parsed.private_key) parsed.private_key = String(parsed.private_key).replace(/\\n/g, '\n');
-    return parsed;
+    const Settings = _model('platform_settings');
+    const doc = await Settings.findOne({ id: 'global' }).select('firebaseServiceAccountEnc').lean();
+    if (!doc?.firebaseServiceAccountEnc) return null;
+    return _parseCredential(decrypt(doc.firebaseServiceAccountEnc), 'platform_settings.firebaseServiceAccountEnc');
   } catch (err) {
-    console.error('[firebase] FIREBASE_SERVICE_ACCOUNT is not valid JSON —', err.message);
+    console.error('[firebase] could not read the Platform Settings credential —', err.message);
     return null;
   }
 }
 
-/** True when a service account is configured — never creates the app. */
-function isFirebaseConfigured() {
-  return Boolean(_credentialFromEnv() || process.env.GOOGLE_APPLICATION_CREDENTIALS);
+/** True when a service account is configured. Never creates the app. */
+async function isFirebaseConfigured() {
+  if (_credentialFromEnv() || process.env.GOOGLE_APPLICATION_CREDENTIALS) return true;
+  return Boolean(await _credentialFromDb());
 }
 
 /**
  * The lazily-initialised admin app, or null when Firebase is not configured.
- * Never throws: a misconfiguration is a logged warning and a null.
+ * Never throws: a misconfiguration is logged and returns null.
  */
-function getFirebaseAdmin() {
+async function getFirebaseAdmin() {
   if (_app) return _app;
-  if (_tried) return null;   // one attempt per process — no retry storms
+  if (_tried) return null;
   _tried = true;
 
-  const credential = _credentialFromEnv();
+  const credential = _credentialFromEnv() || await _credentialFromDb();
   if (!credential && !process.env.GOOGLE_APPLICATION_CREDENTIALS) return null;
 
   let admin;
@@ -78,9 +93,22 @@ function getFirebaseAdmin() {
   }
 }
 
+/** Call after Platform Settings changes so the next request uses the new key. */
+async function resetFirebaseAdmin() {
+  _tried = false;
+  if (!_app) return;
+  try {
+    const admin = require('firebase-admin');
+    await admin.deleteApp(_app);
+  } catch {
+    // The old app may already be gone; clearing the local reference is enough.
+  }
+  _app = null;
+}
+
 /** Verify a Firebase ID token from the app. Throws when unconfigured or invalid. */
 async function verifyIdToken(idToken) {
-  const admin = getFirebaseAdmin();
+  const admin = await getFirebaseAdmin();
   if (!admin) {
     const err = new Error('Google sign-in is not configured on this server.');
     err.code = 'GOOGLE_NOT_CONFIGURED';
@@ -90,4 +118,4 @@ async function verifyIdToken(idToken) {
   return getAuth(admin).verifyIdToken(idToken);
 }
 
-module.exports = { getFirebaseAdmin, isFirebaseConfigured, verifyIdToken };
+module.exports = { getFirebaseAdmin, isFirebaseConfigured, resetFirebaseAdmin, verifyIdToken };
