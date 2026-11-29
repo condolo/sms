@@ -21,7 +21,7 @@ const { tenantModel, tenantContext } = require('./tenant-model');
 const { isManagement } = require('./subject-scope');
 
 /** True when this subject is an elective for this class. */
-async function _classSubjectRow(req, classId, subjectId) {
+async function classSubjectRow(req, classId, subjectId) {
   const key = `${classId}::${subjectId}`;
   if (!req._classSubjectRows) req._classSubjectRows = new Map();
   if (!req._classSubjectRows.has(key)) {
@@ -33,7 +33,7 @@ async function _classSubjectRow(req, classId, subjectId) {
 }
 
 async function isElective(req, classId, subjectId) {
-  const row = await _classSubjectRow(req, classId, subjectId);
+  const row = await classSubjectRow(req, classId, subjectId);
   return !!row && row.isCompulsoryForClass === false;
 }
 
@@ -57,7 +57,7 @@ async function isElective(req, classId, subjectId) {
  * compulsory or elective, doesn't matter which. False means the class's
  * curriculum never added this subject at all. */
 async function isInCurriculum(req, classId, subjectId) {
-  return !!(await _classSubjectRow(req, classId, subjectId));
+  return !!(await classSubjectRow(req, classId, subjectId));
 }
 
 /** Same check for a batch of distinct {classId, subjectId} pairs in one
@@ -122,4 +122,4 @@ async function electiveMarkProblem(req, marks) {
   return null;
 }
 
-module.exports = { isElective, isInCurriculum, pairsNotInCurriculum, enrolledStudentIds, canTeachElective, electiveMarkProblem };
+module.exports = { classSubjectRow, isElective, isInCurriculum, pairsNotInCurriculum, enrolledStudentIds, canTeachElective, electiveMarkProblem };
