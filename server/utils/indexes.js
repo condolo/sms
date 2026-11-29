@@ -231,6 +231,17 @@ const INDEXES = [
     ],
   },
 
+  /* ── class_subjects ─────────────────────────────────────────
+     Curriculum/elective checks and roster scoping all look up one
+     class+subject pair. Previously relied on a schoolId-only index. */
+  {
+    col: 'class_subjects',
+    indexes: [
+      { key: { schoolId: 1, classId: 1, subjectId: 1 }, name: 'class_subjects_lookup' },
+      { key: { id: 1 },                                name: 'class_subjects_id', unique: true, sparse: true },
+    ],
+  },
+
   /* ── users ──────────────────────────────────────────────────
      CRITICAL: login path queries by schoolId + email on every login.
      Also: id lookup used by JWT verification path.
@@ -1015,6 +1026,8 @@ const INDEXES = [
     col: 'indicator_definitions',
     indexes: [
       { key: { schoolId: 1, classId: 1, subjectId: 1, termNumber: 1 }, name: 'indef_class_sub_term' },
+      // Markbook list: same key plus cycle/year, returned in display order.
+      { key: { schoolId: 1, classId: 1, subjectId: 1, termNumber: 1, cycle: 1, academicYearId: 1, order: 1, createdAt: 1 }, name: 'indef_markbook_list' },
       { key: { id: 1 },                                                 name: 'indef_id', unique: true, sparse: true },
     ],
   },

@@ -1,0 +1,260 @@
+{
+  "label": "indicator-scope-local",
+  "capturedAt": "2026-11-29T18:42:07.977Z",
+  "environment": {
+    "node": "v22.22.2",
+    "platform": "win32",
+    "arch": "x64",
+    "baseUrl": "http://127.0.0.1:3005"
+  },
+  "config": {
+    "concurrency": 10,
+    "durationSec": 12,
+    "warmup": 2,
+    "rounds": 1,
+    "rotateIp": true,
+    "freshDb": true,
+    "timeoutMs": 30000
+  },
+  "discovered": {
+    "classId": "cls_demo_f1a",
+    "studentId": "std_demo_1",
+    "logoSeeded": false
+  },
+  "routes": [
+    {
+      "name": "auth-me",
+      "method": "GET",
+      "path": "/api/auth/me",
+      "requests": 3560,
+      "concurrency": 10,
+      "durationSec": 12,
+      "warmup": 2,
+      "statusCounts": {
+        "200": 3560
+      },
+      "okPct": 100,
+      "avgResponseBytes": 1445,
+      "throughputRps": 296.7,
+      "latencyMs": {
+        "min": 7.9,
+        "p50": 22.8,
+        "p90": 30.6,
+        "p95": 35.6,
+        "p99": 74.5,
+        "max": 579.2,
+        "mean": 25.9
+      },
+      "topErrorCodes": [],
+      "topErrorMessages": []
+    },
+    {
+      "name": "login-credentials",
+      "method": "POST",
+      "path": "/api/auth/login-credentials",
+      "requests": 320,
+      "concurrency": 10,
+      "durationSec": 12,
+      "warmup": 2,
+      "statusCounts": {
+        "200": 320
+      },
+      "okPct": 100,
+      "avgResponseBytes": 2545,
+      "throughputRps": 26.7,
+      "latencyMs": {
+        "min": 101.6,
+        "p50": 227.6,
+        "p90": 323,
+        "p95": 369.4,
+        "p99": 1590.2,
+        "max": 1635.6,
+        "mean": 254.6
+      },
+      "topErrorCodes": [],
+      "topErrorMessages": []
+    },
+    {
+      "name": "student-dashboard",
+      "method": "GET",
+      "path": "/api/student-portal/dashboard",
+      "requests": 686,
+      "concurrency": 10,
+      "durationSec": 12,
+      "warmup": 2,
+      "statusCounts": {
+        "200": 686
+      },
+      "okPct": 100,
+      "avgResponseBytes": 3907,
+      "throughputRps": 57.2,
+      "latencyMs": {
+        "min": 85.8,
+        "p50": 141.3,
+        "p90": 233.1,
+        "p95": 243.5,
+        "p99": 278,
+        "max": 395.7,
+        "mean": 159.3
+      },
+      "topErrorCodes": [],
+      "topErrorMessages": []
+    },
+    {
+      "name": "assessment-reminders",
+      "method": "GET",
+      "path": "/api/assessment/reminders",
+      "requests": 2020,
+      "concurrency": 10,
+      "durationSec": 12,
+      "warmup": 2,
+      "statusCounts": {
+        "200": 2020
+      },
+      "okPct": 100,
+      "avgResponseBytes": 26,
+      "throughputRps": 168.3,
+      "latencyMs": {
+        "min": 30.3,
+        "p50": 42.6,
+        "p90": 81.3,
+        "p95": 93.2,
+        "p99": 138.3,
+        "max": 459.8,
+        "mean": 53.6
+      },
+      "topErrorCodes": [],
+      "topErrorMessages": []
+    },
+    {
+      "name": "indicator-definitions",
+      "method": "GET",
+      "path": "/api/indicator-marks/definitions?classId=cls_demo_f1a&subjectId=subj_demo_math&termNumber=1",
+      "requests": 2470,
+      "concurrency": 10,
+      "durationSec": 12,
+      "warmup": 2,
+      "statusCounts": {
+        "200": 2470
+      },
+      "okPct": 100,
+      "avgResponseBytes": 26,
+      "throughputRps": 205.8,
+      "latencyMs": {
+        "min": 29.3,
+        "p50": 37.7,
+        "p90": 75.5,
+        "p95": 83.4,
+        "p99": 105.4,
+        "max": 148.9,
+        "mean": 45.1
+      },
+      "topErrorCodes": [],
+      "topErrorMessages": []
+    },
+    {
+      "name": "class-students",
+      "method": "GET",
+      "path": "/api/classes/cls_demo_f1a/students",
+      "requests": 3360,
+      "concurrency": 10,
+      "durationSec": 12,
+      "warmup": 2,
+      "statusCounts": {
+        "200": 3360
+      },
+      "okPct": 100,
+      "avgResponseBytes": 1906,
+      "throughputRps": 280,
+      "latencyMs": {
+        "min": 18.7,
+        "p50": 28.6,
+        "p90": 39.3,
+        "p95": 43.7,
+        "p99": 53.3,
+        "max": 212.6,
+        "mean": 30.4
+      },
+      "topErrorCodes": [],
+      "topErrorMessages": []
+    },
+    {
+      "name": "class-rosters-batch",
+      "method": "POST",
+      "path": "/api/classes/rosters/batch",
+      "requests": 3520,
+      "concurrency": 10,
+      "durationSec": 12,
+      "warmup": 2,
+      "statusCounts": {
+        "200": 3520
+      },
+      "okPct": 100,
+      "avgResponseBytes": 1959,
+      "throughputRps": 293.3,
+      "latencyMs": {
+        "min": 19.3,
+        "p50": 29.3,
+        "p90": 36.4,
+        "p95": 40.2,
+        "p99": 48,
+        "max": 73.7,
+        "mean": 30.2
+      },
+      "topErrorCodes": [],
+      "topErrorMessages": []
+    },
+    {
+      "name": "parent-report",
+      "method": "GET",
+      "path": "/api/parent-portal/report/std_demo_1",
+      "requests": 5070,
+      "concurrency": 10,
+      "durationSec": 12,
+      "warmup": 2,
+      "statusCounts": {
+        "200": 5070
+      },
+      "okPct": 100,
+      "avgResponseBytes": 289,
+      "throughputRps": 422.5,
+      "latencyMs": {
+        "min": 14.2,
+        "p50": 19.7,
+        "p90": 23.5,
+        "p95": 25.1,
+        "p99": 29.2,
+        "max": 40.9,
+        "mean": 20.1
+      },
+      "topErrorCodes": [],
+      "topErrorMessages": []
+    },
+    {
+      "name": "school-asset",
+      "method": "GET",
+      "path": "/api/public/school-asset/logo?slug=sch_demo",
+      "requests": 3760,
+      "concurrency": 10,
+      "durationSec": 12,
+      "warmup": 2,
+      "statusCounts": {
+        "200": 3760
+      },
+      "okPct": 100,
+      "avgResponseBytes": 750000,
+      "throughputRps": 313.3,
+      "latencyMs": {
+        "min": 2.5,
+        "p50": 17.3,
+        "p90": 32.3,
+        "p95": 37.1,
+        "p99": 46.3,
+        "max": 96.2,
+        "mean": 18.5
+      },
+      "topErrorCodes": [],
+      "topErrorMessages": []
+    }
+  ]
+}

@@ -371,14 +371,28 @@ async function _hasFullExamRights(req) {
   return hasExplicitSubGrant(req, 'grades', 'enter_marks', 'delete');
 }
 async function _indicatorManageDenial(req, classId, subjectId) {
-  if (!(await isInCurriculum(req, classId, subjectId))) {
-    return 'This subject is not part of this class\'s curriculum — add it in Curriculum first.';
+  // Curriculum and the management/full-rights check are independent. Run
+  // them together instead of paying two serial DB/cache round trips.
+  const [inCurriculum, fullRights] = await Promise.all([
+    isInCurriculum(req, classId, subjectId),
+    isManagement(req) ? true : _hasFullExamRights(req),
+  ]);
+  if (!inCurriculum) {
+    return 'This subject is not part of this class\'s curriculum - add it in Curriculum first.';
   }
-  if (isManagement(req) || await _hasFullExamRights(req)) return null;
+  if (fullRights) return null;
   const { schoolId, userId } = req.jwtUser;
+  // teacherIdForms performs user + teacher lookups. A request may pass this
+  // gate more than once (read, then a write); resolve the forms once.
+  if (!req._indicatorTeacherIdForms) {
+    req._indicatorTeacherIdForms = teacherIdForms(userId, schoolId);
+  }
+  const teacherIds = await req._indicatorTeacherIdForms;
   const doc = await tenantModel('teaching_assignments', tenantContext(req))
-    .findOne({ schoolId, teacherId: { $in: await teacherIdForms(userId, schoolId) }, classId, subjectId }).select('id').lean();
+    .findOne({ schoolId, teacherId: { $in: teacherIds }, classId, subjectId }).select('id').lean();
   if (doc) return null;
+  // isElective reuses the class_subjects row cached by isInCurriculum above,
+  // so this denial message costs no second curriculum query.
   return (await isElective(req, classId, subjectId))
     ? 'You are not assigned to teach this elective in this class.'
     : 'You are not assigned to teach this subject in this class.';

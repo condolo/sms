@@ -21,10 +21,19 @@ const { tenantModel, tenantContext } = require('./tenant-model');
 const { isManagement } = require('./subject-scope');
 
 /** True when this subject is an elective for this class. */
+async function _classSubjectRow(req, classId, subjectId) {
+  const key = `${classId}::${subjectId}`;
+  if (!req._classSubjectRows) req._classSubjectRows = new Map();
+  if (!req._classSubjectRows.has(key)) {
+    req._classSubjectRows.set(key, tenantModel('class_subjects', tenantContext(req))
+      .findOne({ schoolId: req.jwtUser.schoolId, classId, subjectId })
+      .select('id isCompulsoryForClass').lean());
+  }
+  return req._classSubjectRows.get(key);
+}
+
 async function isElective(req, classId, subjectId) {
-  const { schoolId } = req.jwtUser;
-  const row = await tenantModel('class_subjects', tenantContext(req))
-    .findOne({ schoolId, classId, subjectId }).select('isCompulsoryForClass').lean();
+  const row = await _classSubjectRow(req, classId, subjectId);
   return !!row && row.isCompulsoryForClass === false;
 }
 
@@ -48,10 +57,7 @@ async function isElective(req, classId, subjectId) {
  * compulsory or elective, doesn't matter which. False means the class's
  * curriculum never added this subject at all. */
 async function isInCurriculum(req, classId, subjectId) {
-  const { schoolId } = req.jwtUser;
-  const row = await tenantModel('class_subjects', tenantContext(req))
-    .findOne({ schoolId, classId, subjectId }).select('id').lean();
-  return !!row;
+  return !!(await _classSubjectRow(req, classId, subjectId));
 }
 
 /** Same check for a batch of distinct {classId, subjectId} pairs in one

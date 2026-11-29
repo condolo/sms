@@ -147,7 +147,7 @@ async function login(identifier) {
   return token;
 }
 
-async function discoverIds(teacherToken) {
+async function discoverIds(teacherToken, parentToken) {
   await mongoose.connect(MONGO_URI, { dbName: DB_NAME, serverSelectionTimeoutMS: 10000 });
   const schema = new mongoose.Schema({}, { strict: false, versionKey: false });
   const Schools = mongoose.model('PerfSchools', schema, 'schools');
@@ -177,9 +177,18 @@ async function discoverIds(teacherToken) {
   const body = await res.json();
   const list = Array.isArray(body?.data) ? body.data : (body?.data?.items || []);
   const cls = list[0];
+  // The parent persona is linked to a specific child by the scenario seed;
+  // the first student in the collection is not necessarily that child.
+  const parentMe = await fetch(`${BASE_URL}/api/auth/me`, {
+    headers: { authorization: `Bearer ${parentToken}` },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  }).then(res => res.json()).catch(() => null);
+  const linkedStudentId = parentMe?.user?.studentIds?.[0]
+    || parentMe?.user?.guardianOf?.[0]
+    || null;
   return {
     classId: cls?.id || cls?._id?.toString() || null,
-    studentId: stu?.id || stu?._id?.toString() || null,
+    studentId: linkedStudentId || stu?.id || stu?._id?.toString() || null,
     logoSeeded: !school?.logoBase64,
   };
 }
@@ -388,7 +397,7 @@ async function main() {
       parent: await login('parent@demo.msingi.io'),
     };
 
-    const ids = await discoverIds(tokens.teacher);
+    const ids = await discoverIds(tokens.teacher, tokens.parent);
     if (!ids.classId || !ids.studentId) {
       throw new Error(`demo seed missing class/student (classId=${ids.classId}, studentId=${ids.studentId})`);
     }
@@ -398,6 +407,7 @@ async function main() {
       { name: 'login-credentials', method: 'POST', path: '/api/auth/login-credentials', body: { identifier: 'teacher@demo.msingi.io', password: DEMO_PASSWORD, platform: 'mobile' } },
       { name: 'student-dashboard', method: 'GET', path: '/api/student-portal/dashboard', token: tokens.student },
       { name: 'assessment-reminders', method: 'GET', path: '/api/assessment/reminders', token: tokens.teacher },
+      { name: 'indicator-definitions', method: 'GET', path: '/api/indicator-marks/definitions?classId=cls_demo_f1a&subjectId=subj_demo_math&termNumber=1', token: tokens.teacher },
       { name: 'class-students', method: 'GET', path: `/api/classes/${ids.classId}/students`, token: tokens.teacher },
       { name: 'class-rosters-batch', method: 'POST', path: '/api/classes/rosters/batch', body: { classIds: [ids.classId], status: 'active' }, token: tokens.teacher },
       { name: 'parent-report', method: 'GET', path: `/api/parent-portal/report/${ids.studentId}`, token: tokens.parent },
