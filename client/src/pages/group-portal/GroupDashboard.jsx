@@ -11,6 +11,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Users, Wallet, GraduationCap, ShieldAlert, Building2 } from 'lucide-react';
 import useAuthStore from '@/store/auth.js';
+import MobileAppWishlistPromo from '@/components/MobileAppWishlistPromo.jsx';
 
 const API_BASE = import.meta.env.VITE_API_BASE || '';
 async function _fetch(path) {
@@ -108,6 +109,8 @@ export default function GroupDashboard() {
       </header>
 
       <main className="max-w-6xl mx-auto px-6 py-8">
+        <MobileAppWishlistPromo />
+
         {loading && (
           <div className="text-center text-gray-400 py-20">Loading group analytics…</div>
         )}

@@ -90,7 +90,7 @@ async function sendToTokens({ tokens, title, body, data }) {
   const list = [...new Set((tokens ?? []).filter(Boolean))];
   if (!list.length) return { sent: 0, failed: 0, invalidTokens: [], skipped: 'no_devices' };
 
-  const admin = getFirebaseAdmin();
+  const admin = await getFirebaseAdmin();
   if (!admin) return { sent: 0, failed: 0, invalidTokens: [], skipped: 'not_configured' };
 
   // FCM data values must be strings.

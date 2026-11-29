@@ -272,6 +272,11 @@ export const publicApi = {
     .then((res) => (res && res.data !== undefined ? res.data : res)),
 };
 
+export const platformSettings = {
+  get: () => _get('/platform/settings'),
+  update: (data) => _put('/platform/settings', data),
+};
+
 export const auth = {
   login:           (credentials)  => _post('/auth/login', credentials),
   verifyOtp:       (data, opts)   => _post('/auth/verify-otp', data, opts),
@@ -1459,6 +1464,11 @@ export const supportApi = {
   get:    (id)       => _get(`/support/tickets/${id}`),
   create: (data)     => _post('/support/tickets', data),
   reply:  (id, body) => _post(`/support/tickets/${id}/messages`, { body }),
+};
+
+export const mobileApp = {
+  joinWishlist: (data) => _post('/mobile/wishlist', data),
+  listWishlist: (params) => _get('/mobile/wishlist', params),
 };
 
 /* Student Council — grievances/suggestions, the council queue, and

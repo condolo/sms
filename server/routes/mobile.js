@@ -12,8 +12,11 @@
    ============================================================ */
 'use strict';
 
+const crypto = require('crypto');
 const express = require('express');
 const { authMiddleware } = require('../middleware/auth');
+const { rbac } = require('../middleware/rbac');
+const { _model } = require('../utils/model');
 const push = require('../utils/push');
 
 const router = express.Router();
@@ -68,6 +71,77 @@ router.delete('/devices/:token', authMiddleware, async (req, res) => {
   } catch (err) {
     console.error('[mobile DELETE /devices]', err);
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not remove this device.' } });
+  }
+});
+
+/* ── POST /api/mobile/wishlist ────────────────────────────────── */
+router.post('/wishlist', authMiddleware, async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_EMAIL', message: 'Enter a valid Google email address.' },
+      });
+    }
+
+    const schoolId = req.jwtUser.schoolId;
+    const now = new Date().toISOString();
+    const Wishlist = _model('mobile_app_wishlist');
+    const existing = await Wishlist.findOne({ schoolId, email }).lean();
+
+    await Wishlist.updateOne(
+      { schoolId, email },
+      {
+        $setOnInsert: {
+          id: `mobile_wish_${crypto.randomUUID()}`,
+          schoolId,
+          email,
+          createdAt: now,
+        },
+        $set: {
+          status: 'waiting',
+          source: 'web_dashboard',
+          requestedByUserId: req.jwtUser.userId,
+          requestedByEmail: String(req.jwtUser.email || '').toLowerCase() || null,
+          lastRequestedAt: now,
+          updatedAt: now,
+        },
+      },
+      { upsert: true },
+    );
+
+    return res.json({
+      success: true,
+      data: { email, status: 'waiting', duplicate: Boolean(existing) },
+    });
+  } catch (err) {
+    console.error('[mobile POST /wishlist]', err);
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Could not join the Android wishlist.' },
+    });
+  }
+});
+
+/* ── GET /api/mobile/wishlist ─────────────────────────────────── */
+router.get('/wishlist', authMiddleware, rbac('settings', 'read'), async (req, res) => {
+  try {
+    const schoolId = req.jwtUser.schoolId;
+    const parsedLimit = Number.parseInt(req.query.limit, 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 50;
+    const Wishlist = _model('mobile_app_wishlist');
+    const [items, total] = await Promise.all([
+      Wishlist.find({ schoolId }).sort({ createdAt: -1 }).limit(limit).lean(),
+      Wishlist.countDocuments({ schoolId }),
+    ]);
+    return res.json({ success: true, data: { items, total } });
+  } catch (err) {
+    console.error('[mobile GET /wishlist]', err);
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Could not load the Android wishlist.' },
+    });
   }
 });
 

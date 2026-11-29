@@ -19,6 +19,7 @@ import {
   KeyRound, Eye, EyeOff, Loader2, Send,
 } from 'lucide-react';
 import NotificationBell from '@/components/layout/NotificationBell.jsx';
+import MobileAppWishlistPromo from '@/components/MobileAppWishlistPromo.jsx';
 import FloatingHelp from '@/components/help/FloatingHelp.jsx';
 import TransportRideCard from '@/components/transport/TransportRideCard.jsx';
 import OversightNotice from '@/pages/messages/components/OversightNotice.jsx';
@@ -996,6 +997,8 @@ export default function StudentDashboard() {
           ref={mainRef}
           className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-4"
         >
+
+          <MobileAppWishlistPromo />
 
           {/* ── Stat cards ─────────────────────────────────────── */}
           <div id="section-dashboard" className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">

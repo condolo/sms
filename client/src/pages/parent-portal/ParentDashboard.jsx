@@ -40,6 +40,7 @@ import {
   Menu, X, TrendingUp, LifeBuoy, KeyRound, Eye, EyeOff, Loader2, Heart, User,
 } from 'lucide-react';
 import NotificationBell from '@/components/layout/NotificationBell.jsx';
+import MobileAppWishlistPromo from '@/components/MobileAppWishlistPromo.jsx';
 import FloatingHelp from '@/components/help/FloatingHelp.jsx';
 import MessagesPanel from './components/MessagesPanel.jsx';
 import OversightNotice from '@/pages/messages/components/OversightNotice.jsx';
@@ -2149,6 +2150,8 @@ export default function ParentDashboard() {
 
         {/* Scrollable content */}
         <main id="parent-main-content" ref={mainRef} className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-4" onClick={() => childMenuOpen && setChildMenuOpen(false)}>
+
+          <MobileAppWishlistPromo />
 
           {/* Page title (not shown for Overview — its own greeting bar already orients) */}
           {activePage !== 'overview' && (

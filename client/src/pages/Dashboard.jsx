@@ -39,6 +39,7 @@ import {
 } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import { KpiCard }  from '@/components/ui/KpiCard.jsx';
+import MobileAppWishlistPromo from '@/components/MobileAppWishlistPromo.jsx';
 import DateRangeFilter, { computeDateRange, DEFAULT_RANGE, RANGE_PRESETS } from '@/components/ui/DateRangeFilter.jsx';
 import { useSchoolTheme, withOpacity } from '@/hooks/useSchoolTheme.js';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
@@ -401,6 +402,8 @@ export default function Dashboard() {
       </div>
 
       <div id="dashboard-content" className="max-w-screen-2xl mx-auto px-6 py-6 space-y-6">
+
+        <MobileAppWishlistPromo />
 
         {isTeacher ? (
           <TeacherView data={teacherPortalData?.data ?? null} loading={teacherLoading} primary={primary} />
