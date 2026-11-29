@@ -1,0 +1,189 @@
+{
+  "label": "live-after",
+  "capturedAt": "2026-11-29T18:19:27.683Z",
+  "baseUrl": "https://msingi.io",
+  "config": {
+    "requests": 10,
+    "loginRequests": 5,
+    "concurrency": 2,
+    "warmup": 1
+  },
+  "health": {
+    "status": "ok",
+    "version": "4.28.0",
+    "commit": "76b0d8b9d3b247b8ab87fed888953be7e63c2fec",
+    "deployedAt": null,
+    "node": "v26.13.1",
+    "uptimeSec": 14288,
+    "timestamp": "2026-11-29T18:18:04.961Z",
+    "db": "connected"
+  },
+  "discovered": {
+    "classId": "cls_demo_f1a",
+    "studentId": "std_demo_1"
+  },
+  "routes": [
+    {
+      "name": "health",
+      "method": "GET",
+      "path": "/api/health",
+      "requests": 10,
+      "statusCounts": {
+        "200": 10
+      },
+      "okPct": 100,
+      "avgBytes": 196,
+      "latencyMs": {
+        "min": 262.7,
+        "p50": 386.8,
+        "p95": 959.3,
+        "max": 959.3,
+        "mean": 466.1
+      }
+    },
+    {
+      "name": "auth-me",
+      "method": "GET",
+      "path": "/api/auth/me",
+      "requests": 10,
+      "statusCounts": {
+        "200": 10
+      },
+      "okPct": 100,
+      "avgBytes": 191783,
+      "latencyMs": {
+        "min": 1052.6,
+        "p50": 1439,
+        "p95": 2124,
+        "max": 2124,
+        "mean": 1557
+      }
+    },
+    {
+      "name": "login-credentials",
+      "method": "POST",
+      "path": "/api/auth/login-credentials",
+      "requests": 5,
+      "statusCounts": {
+        "200": 5
+      },
+      "okPct": 100,
+      "avgBytes": 8411,
+      "latencyMs": {
+        "min": 2238.6,
+        "p50": 2302.9,
+        "p95": 2520.5,
+        "max": 2520.5,
+        "mean": 2362.8
+      }
+    },
+    {
+      "name": "student-dashboard",
+      "method": "GET",
+      "path": "/api/student-portal/dashboard",
+      "requests": 10,
+      "statusCounts": {
+        "200": 10
+      },
+      "okPct": 100,
+      "avgBytes": 3793,
+      "latencyMs": {
+        "min": 2670.8,
+        "p50": 2759,
+        "p95": 2881.8,
+        "max": 2881.8,
+        "mean": 2758.9
+      }
+    },
+    {
+      "name": "assessment-reminders",
+      "method": "GET",
+      "path": "/api/assessment/reminders",
+      "requests": 10,
+      "statusCounts": {
+        "200": 10
+      },
+      "okPct": 100,
+      "avgBytes": 8705,
+      "latencyMs": {
+        "min": 1767.9,
+        "p50": 1816.5,
+        "p95": 1899,
+        "max": 1899,
+        "mean": 1834.1
+      }
+    },
+    {
+      "name": "class-students",
+      "method": "GET",
+      "path": "/api/classes/cls_demo_f1a/students",
+      "requests": 10,
+      "statusCounts": {
+        "200": 10
+      },
+      "okPct": 100,
+      "avgBytes": 6337,
+      "latencyMs": {
+        "min": 1003.5,
+        "p50": 1036.3,
+        "p95": 1268,
+        "max": 1268,
+        "mean": 1085.6
+      }
+    },
+    {
+      "name": "parent-report",
+      "method": "GET",
+      "path": "/api/parent-portal/report/std_demo_1",
+      "requests": 10,
+      "statusCounts": {
+        "200": 10
+      },
+      "okPct": 100,
+      "avgBytes": 3470,
+      "latencyMs": {
+        "min": 986.1,
+        "p50": 1000.7,
+        "p95": 1063,
+        "max": 1063,
+        "mean": 1008.6
+      }
+    },
+    {
+      "name": "school-asset",
+      "method": "GET",
+      "path": "/api/public/school-asset/logo?slug=sch_demo",
+      "requests": 10,
+      "statusCounts": {
+        "200": 10
+      },
+      "okPct": 100,
+      "avgBytes": 21585,
+      "latencyMs": {
+        "min": 293.4,
+        "p50": 312.2,
+        "p95": 767.7,
+        "max": 767.7,
+        "mean": 442.1
+      }
+    },
+    {
+      "name": "class-rosters-batch",
+      "method": "POST",
+      "path": "/api/classes/rosters/batch",
+      "requests": 10,
+      "statusCounts": {
+        "200": 10
+      },
+      "okPct": 100,
+      "avgBytes": 6390,
+      "latencyMs": {
+        "min": 984.3,
+        "p50": 999.7,
+        "p95": 3074.5,
+        "max": 3074.5,
+        "mean": 1219.9
+      }
+    }
+  ]
+}
