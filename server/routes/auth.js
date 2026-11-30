@@ -1537,10 +1537,11 @@ router.post('/mobile/otp/verify', mobileAuthLimiter, async (req, res) => {
 });
 
 /* POST /api/auth/mobile/google — Firebase ID token → session (app only) */
-router.post('/mobile/google', mobileAuthLimiter, tenantMiddleware, async (req, res) => {
+router.post('/mobile/google', mobileAuthLimiter, async (req, res) => {
   try {
     const idToken = String(req.body?.idToken || '');
     const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.slice(0, 64) : null;
+    const requestedSchoolSlug = String(req.body?.schoolSlug || req.headers['x-school-slug'] || '').trim();
     if (!idToken) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'idToken required' } });
     }
@@ -1550,8 +1551,6 @@ router.post('/mobile/google', mobileAuthLimiter, tenantMiddleware, async (req, r
       decoded = await verifyFirebaseIdToken(idToken);
     } catch (err) {
       if (err?.code === 'GOOGLE_NOT_CONFIGURED') {
-        // Honest 503 — the app keeps its Google button disabled on this code
-        // rather than pretending the tap did something.
         return res.status(503).json({ success: false, error: { code: 'GOOGLE_NOT_CONFIGURED', message: 'Google sign-in is not available yet.' } });
       }
       return res.status(401).json({ success: false, error: { code: 'GOOGLE_TOKEN_INVALID', message: 'Google sign-in could not be verified. Try again.' } });
@@ -1562,31 +1561,99 @@ router.post('/mobile/google', mobileAuthLimiter, tenantMiddleware, async (req, r
       return res.status(403).json({ success: false, error: { code: 'GOOGLE_EMAIL_UNVERIFIED', message: 'That Google account has no verified email address.' } });
     }
 
-    const user = await tenantModel('users', { schoolId: req.school.id }).findOne({ email: email_, schoolId: req.school.id }).lean();
+    /* Google is a school-less first factor, just like the password door. The
+       verified email is the only lookup key; the reviewed pre-auth service
+       performs the one bounded cross-tenant read. A school slug remains
+       optional for older clients, but new app builds never need to ask. */
+    let candidates = await findAccountsByEmail(email_, 'schoolId');
+    let requestedSchool = null;
+    if (requestedSchoolSlug) {
+      requestedSchool = await _findSchool({ slug: requestedSchoolSlug });
+      if (!requestedSchool) {
+        return res.status(404).json({ success: false, error: { code: 'SCHOOL_NOT_FOUND', message: 'School not found.' } });
+      }
+      candidates = candidates.filter(candidate => candidate.schoolId === requestedSchool.id);
+    }
 
-    // Decided in PLAN.md §3: refuse, don't provision. The app turns this code
-    // into "ask the office" — kinder than creating an account the school never
-    // agreed to, and there is no activation surface in the app until Phase 5.
-    if (!user || !user.isActive) {
-      AuditService.log({ action: 'auth.mobile.google_not_enrolled', actor: { userId: 'public', role: 'public', email: email_ }, schoolId: req.school.id, req, details: { googleUid: decoded.uid } });
+    if (!candidates.length) {
+      AuditService.log({ action: 'auth.mobile.google_not_enrolled', actor: { userId: 'public', role: 'public', email: email_ }, schoolId: requestedSchool?.id ?? null, req, details: { googleUid: decoded.uid } });
       return res.status(403).json({ success: false, error: { code: 'NOT_ENROLLED', message: 'This email isn’t on the school’s records yet. Ask the office to add you, then try again.' } });
     }
 
-    // Record the provider link for the audit trail, never clobbering an
-    // existing mapping (one person can legitimately hold two Google accounts).
-    if (!user.googleId && decoded.uid) {
-      await tenantModel('users', { schoolId: req.school.id })
-        .updateOne({ _id: user._id }, { $set: { googleId: decoded.uid, authProvider: user.authProvider || 'google' } })
-        .catch(() => {});
+    const resolved = await Promise.all(candidates.map(async candidate => {
+      const school = await _findSchool({ id: candidate.schoolId });
+      if (!school?.isActive || demo.isExpired(school)) return null;
+      const user = await tenantModel('users', { schoolId: candidate.schoolId })
+        .findOne({ _id: candidate._id })
+        .lean();
+      if (!user?.isActive) return null;
+
+      // Record the provider link for the audit trail, never clobbering an
+      // existing mapping (one person can legitimately hold two Google accounts).
+      if (!user.googleId && decoded.uid) {
+        await tenantModel('users', { schoolId: candidate.schoolId })
+          .updateOne({ _id: user._id }, { $set: { googleId: decoded.uid, authProvider: user.authProvider || 'google' } })
+          .catch(() => {});
+      }
+      return { school, user };
+    }));
+    const accounts = resolved.filter(Boolean);
+
+    if (!accounts.length) {
+      AuditService.log({ action: 'auth.mobile.google_not_enrolled', actor: { userId: 'public', role: 'public', email: email_ }, schoolId: requestedSchool?.id ?? null, req, details: { googleUid: decoded.uid } });
+      return res.status(403).json({ success: false, error: { code: 'NOT_ENROLLED', message: 'This email isn’t on the school’s records yet. Ask the office to add you, then try again.' } });
     }
 
+    if (accounts.length === 1) {
+      const { school, user } = accounts[0];
+      req.school = school;
+      if (await _stepUpIfRequired(req, res, user)) {
+        AuditService.log({ action: 'auth.mobile.google.step_up_required', actor: { userId: user.id, role: user.primaryRole || user.role, email: email_ }, schoolId: school.id, req });
+        return;
+      }
+      const session = await _issueMobileSession(req, user, school, { deviceId, action: 'auth.mobile.google' });
+      return res.json({ success: true, data: session });
+    }
+
+    /* One Google account, several schools: issue every eligible session and
+       return the extras exactly like the mobile password door. Privileged
+       roles still require their inbox step-up, so those schools are skipped
+       rather than silently bypassing MFA. */
+    const signedIn = [];
+    const stepUpAccounts = [];
+    for (const { school, user } of accounts) {
+      req.school = school;
+      const role = user.primaryRole || user.role;
+      const isDemoSchool = !!school.isDemo || school.slug === 'demo';
+      if (!isDemoSchool && MFA_ROLES.has(role) && user.mfaEnabled !== false) {
+        stepUpAccounts.push({ school, user });
+        continue;
+      }
+      const session = await _issueMobileSession(req, user, school, { deviceId, action: 'auth.mobile.google' });
+      signedIn.push({ session, lastLogin: user.lastLogin || '' });
+    }
+
+    if (signedIn.length) {
+      signedIn.sort((a, b) => String(b.lastLogin).localeCompare(String(a.lastLogin)));
+      const [primary, ...others] = signedIn;
+      return res.json({
+        success: true,
+        data: { ...primary.session, linkedSchools: others.map(o => o.session) },
+      });
+    }
+
+    // Every matching school needs a second factor. Start with the most recent
+    // account and use the canonical step-up response; the app routes the user
+    // to the school website to finish, without a school picker.
+    stepUpAccounts.sort((a, b) => String(b.user.lastLogin || '').localeCompare(String(a.user.lastLogin || '')));
+    const { school, user } = stepUpAccounts[0];
+    req.school = school;
     if (await _stepUpIfRequired(req, res, user)) {
-      AuditService.log({ action: 'auth.mobile.google.step_up_required', actor: { userId: user.id, role: user.primaryRole || user.role, email: email_ }, schoolId: req.school.id, req });
+      AuditService.log({ action: 'auth.mobile.google.step_up_required', actor: { userId: user.id, role: user.primaryRole || user.role, email: email_ }, schoolId: school.id, req });
       return;
     }
 
-    const session = await _issueMobileSession(req, user, req.school, { deviceId, action: 'auth.mobile.google' });
-    return res.json({ success: true, data: session });
+    return res.status(403).json({ success: false, error: { code: 'MFA_REQUIRED', message: 'This account needs one more security check.' } });
   } catch (err) {
     console.error('[auth/mobile/google]', err);
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'We could not sign you in with Google.' } });
