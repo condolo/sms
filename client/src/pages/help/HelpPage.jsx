@@ -204,6 +204,10 @@ const SECTIONS = [
     title: 'Students',
     articles: [
       {
+        q: "I corrected a parent's email on a student. What happens to the old parent's login?",
+        a: "If the old address belongs to the parent of other children at the school, or the new address already has a parent login, the old parent is treated as a different person: they can no longer see this student in the parent portal, and the student is linked to the new address's login if there is one. If the old address is on no other child's record, it is treated as the same parent changing address: their login moves to the new email and both addresses get a notice. A message after saving says which happened. Clearing a parent email also removes that parent's access to this student.",
+      },
+      {
         q: "Where can I see which class a student was in during past years?",
         a: "Open the student's profile → Grades → Class history. It lists the class and stream for each academic year. Msingi records it when students are promoted at the end of a year, and when past results are imported.",
       },

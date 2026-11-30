@@ -97,4 +97,92 @@ async function linkExistingGuardians(schoolId, ctx, student) {
   return linked;
 }
 
-module.exports = { linkExistingGuardians };
+/* ── A guardian email on a student changed (v5.294.0, 2026-11-30) ─────────
+   Reported 2026-11-30 (Trinitas): a father saw another family's child's
+   report. His account had been linked to that child by "activate all
+   portals" while the child's record wrongly carried his email. When the
+   school corrected the record, PUT /students/:id assumed the SAME person
+   had changed address and tried to move his login to the new email; the
+   new address already had an account, so the move was skipped and nothing
+   else happened — he kept the other family's child. Had the new address
+   been free, his whole account (his own children included) would have been
+   handed to the other family.
+
+   The system cannot tell "same parent, new address" from "wrong parent
+   corrected", so this picks the privacy-safe reading:
+     - 'move'   only when the old email is on NONE of the account's other
+                children's records (and the new email has no account):
+                the same person changed address, as v5.236's fix intended.
+     - 'unlink' otherwise — the old email still belongs to the parent of
+                other children (a correction), the new email already has
+                its own account, or the email was cleared. This child is
+                removed from the old account; the caller then links it to
+                the new email's account through linkExistingGuardians.
+     - 'none'   no old account is linked by that email, or the old email is
+                still on another guardian slot of this same student.
+   Worst case of a wrong guess is a parent temporarily losing a child they
+   should see (fixable), never seeing a child they shouldn't. When a later
+   'move' happens, children whose records list the new email are relinked
+   (see relinkByEmail), which restores a multi-child family edited one
+   child at a time. */
+const GUARDIAN_EMAIL_FIELDS = ['parentEmail', 'motherEmail', 'fatherEmail'];
+const _norm = e => String(e || '').toLowerCase().trim();
+const _escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const _emailOnRecordFilter = email => ({
+  $or: GUARDIAN_EMAIL_FIELDS.map(f => ({ [f]: { $regex: `^\\s*${_escape(email)}\\s*$`, $options: 'i' } })),
+});
+
+async function resolveGuardianEmailChange(schoolId, ctx, { studentId, oldEmail, newEmail, studentAfter }) {
+  const oldE = _norm(oldEmail);
+  const newE = _norm(newEmail);
+  if (!studentId || !oldE || oldE === newE) return { action: 'none' };
+
+  const Users = tenantModel('users', ctx);
+  const account = await Users.findOne({
+    schoolId, role: 'parent', email: oldE, $or: [{ studentIds: studentId }, { guardianOf: studentId }],
+  }).select('_id id name studentIds guardianOf').lean();
+  if (!account) return { action: 'none' };
+
+  // Same person still named in another slot of this student (e.g. mother and
+  // father slots shared one email and only one was changed).
+  if (GUARDIAN_EMAIL_FIELDS.some(f => _norm(studentAfter?.[f]) === oldE)) return { action: 'none', account };
+
+  const otherIds = [...new Set([...(account.studentIds || []), ...(account.guardianOf || [])])].filter(id => id !== studentId);
+  const stillGuardianElsewhere = otherIds.length > 0 && !!(await tenantModel('students', ctx).exists({
+    schoolId, id: { $in: otherIds }, ..._emailOnRecordFilter(oldE),
+  }));
+
+  if (newE && !stillGuardianElsewhere) {
+    const taken = await Users.findOne({ schoolId, email: newE, _id: { $ne: account._id } }).select('_id').lean();
+    if (!taken) return { action: 'move', account };
+  }
+
+  await Users.updateOne(
+    { _id: account._id, schoolId },
+    { $pull: { studentIds: studentId, guardianOf: studentId }, $set: { updatedAt: new Date().toISOString() } },
+  );
+  const reason = stillGuardianElsewhere ? 'old_email_is_parent_of_other_children'
+    : newE ? 'new_email_has_its_own_account'
+    : 'email_removed';
+  return { action: 'unlink', account, reason };
+}
+
+/* After a login moved to `email`, link every current child whose record
+   lists that email — restores siblings unlinked while the family's records
+   were being updated one child at a time. */
+async function relinkByEmail(schoolId, ctx, accountId, email) {
+  const e = _norm(email);
+  if (!e || !accountId) return [];
+  const kids = await tenantModel('students', ctx).find({
+    schoolId, status: { $nin: ['withdrawn', 'graduated', 'transferred'] }, ..._emailOnRecordFilter(e),
+  }).select('id').lean();
+  const ids = kids.map(k => k.id ?? String(k._id)).filter(Boolean);
+  if (!ids.length) return [];
+  await tenantModel('users', ctx).updateOne(
+    { id: accountId, schoolId, role: 'parent' },
+    { $addToSet: { studentIds: { $each: ids }, guardianOf: { $each: ids } }, $set: { updatedAt: new Date().toISOString() } },
+  );
+  return ids;
+}
+
+module.exports = { linkExistingGuardians, resolveGuardianEmailChange, relinkByEmail, GUARDIAN_EMAIL_FIELDS };

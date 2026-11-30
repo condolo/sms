@@ -7902,6 +7902,19 @@ A class that resolves to an `rc_templates` doc (`resolveRcTemplate`: explicit `c
 
 Not changed: existing numeric marks in template classes are kept (one school had 20 from before its template covered those subjects); imports (`import-export.js`) are not guarded. Tests: `server/__tests__/routes/assessment-kg-class-refuses-scores.test.js`.
 
+### Guardian email corrections unlink the old parent (v5.294.0, 2026-11-30)
+
+A parent account sees the children in `users.studentIds ∪ guardianOf`, copied into the JWT at sign-in (sessions last at most 8 hours). Links are added by "Activate all portals" (grouped by the email on each student's `parentEmail`/`motherEmail`/`fatherEmail` at that moment), by `linkExistingGuardians` at enrolment, and by single activation. Until v5.294.0 nothing removed one.
+
+`PUT /students/:id` now calls `resolveGuardianEmailChange(schoolId, ctx, { studentId, oldEmail, newEmail, studentAfter })` for each changed guardian email:
+- `'none'`: no parent account is linked to this child by the old email, or the old email is still in another slot of this child.
+- `'move'`: the old email is on none of the account's other children's records and the new email has no account. The route moves the login (v5.277.0 behaviour, notices to both addresses), then `relinkByEmail` adds every child listing the new email.
+- `'unlink'`: anything else. The helper `$pull`s the child from that account's `studentIds` and `guardianOf`; the route logs `parent.student_unlinked`.
+
+After the loop, any changed or added guardian email runs `linkExistingGuardians(doc)`. Emails are compared lower-cased and trimmed; student records are matched case-insensitively. Every write is scoped by `schoolId`.
+
+To find accounts linked to a child whose record does not list their email (left over from before this fix), join `users` (role parent) to `students` on `studentIds` and compare `users.email` with the three guardian email fields.
+
 ### "Forgot password" email: the export that was missing (v5.293.2, 2026-11-30)
 
 `POST /auth/forgot-password` (school pages and the group portal) saves a one-hour ticket on the user (`pwdTicketHash`, `pwdTicketPurpose: 'reset'`, `pwdTicketExpiresAt`), emails the link with `email.sendPasswordReset` through the school's own SMTP (platform SMTP only as fallback), then writes `auth.forgot_password_requested` to `audit_logs`. The reply is always the same generic message, success or not.

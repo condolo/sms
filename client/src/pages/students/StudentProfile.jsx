@@ -211,6 +211,8 @@ export default function StudentProfile() {
       // say so, and say when it could not (address already in use).
       for (const s of (res?.data ?? res)?.guardianAccountSync ?? []) {
         if (s.status === 'updated') toast.success(`Parent login and notifications now use ${s.to}.`);
+        // v5.294.0: a corrected email unlinks the old parent's account from this student.
+        else if (s.status === 'unlinked') toast.success(s.reason);
         else toast.error(s.reason);
       }
     },

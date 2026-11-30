@@ -6,6 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.294.0] - 2026-11-30 - fix(students): correcting a parent email now unlinks the wrong parent
+
+Reported 2026-11-30 (Trinitas): a father saw another family's child's report. His parent account was linked to that child by "Activate all portals" (2026-10-19), most likely while the child's record carried his email by mistake. The school later corrected the record, but nothing ever removes a child from a parent account, so he kept seeing the child. (The live link was removed by hand the same day with the school's approval.)
+
+### Fixed
+- **`PUT /students/:id` assumed every guardian-email change was the same person changing address.** Since v5.277.0 it moved the old parent's *login* to the new email. When the new email already had an account the move was skipped and the old parent stayed linked — the reported leak. When the new email had no account, the old parent's whole account (their own children included) would have been moved to the other family's address.
+- New `resolveGuardianEmailChange` (`server/utils/guardian-linking.js`) picks the privacy-safe reading:
+  - **move the login** only when the old email is on none of that account's other children's records and the new email has no account (same parent, new address — v5.277.0 kept for this case);
+  - otherwise **unlink this child** from the old account: the old email still belongs to the parent of other children, the new email already has an account, or the email was cleared. Logged as `parent.student_unlinked` and reported back as `guardianAccountSync[].status: 'unlinked'`.
+  - Then `linkExistingGuardians` links the child to the new email's parent account, if exactly one exists.
+  - After a move, `relinkByEmail` links every child whose record lists the new email, so a family edited one child at a time ends with one account holding all its children.
+- Student Profile shows the "unlinked" message as a confirmation, not an error.
+
+A wrong guess can now only make a parent temporarily lose a child they should see, never see one they shouldn't.
+
+### Tests
+- New `server/__tests__/routes/students-guardian-unlink-real-mongo.test.js`: the real route on an in-memory MongoDB — the reported case, correction to a parent with no account, same parent changing address, a family edited one child at a time, clearing an email, one email in two slots, other school untouched. 5 of 7 fail on the old code.
+- `students-guardian-email-sync.test.js`: "new address already used by another account" now expects `unlinked` instead of `skipped`.
+
+---
+
 ## [v5.293.2] - 2026-11-30 - fix(auth): "Forgot password" never sent the reset email
 
 Reported 2026-11-30: parents and a principal at the TIS schools asked for a reset link, saw "If that address is on this school's records, a reset link is on its way", and nothing arrived.

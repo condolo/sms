@@ -22,6 +22,7 @@ const { mergeStudentData } = require('../utils/student-merge');
 const { ok, created, fail, paginate, parsePagination, E, strParam } = require('../utils/response');
 const { applyOptimisticLock } = require('../utils/optimistic-lock');
 const AuditService            = require('../services/audit');
+const { linkExistingGuardians, resolveGuardianEmailChange, relinkByEmail } = require('../utils/guardian-linking');
 const { canMedical, studentFor } = require('../utils/medical-access');
 const { forbiddenForSelfServiceRole } = require('../utils/self-service-scope');
 const { provisionIdentityForUser } = require('../utils/provision-identities');
@@ -1153,24 +1154,43 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
     // back as guardianAccountSync) if another account already uses the new
     // address, rather than merging two people's accounts. Runs before the
     // name sync below, which looks the account up by the new email.
+    //
+    // v5.294.0 (2026-11-30): that "same person" assumption is now only made
+    // when it is safe — see resolveGuardianEmailChange in
+    // utils/guardian-linking.js. When the old email still belongs to the
+    // parent of other children, the new email already has its own account,
+    // or the email was cleared, this child is UNLINKED from the old account
+    // (a correction to a different person) instead of being left on it.
     const guardianAccountSync = [];
+    let guardianEmailChanged = false;
     for (const { emailField } of guardianSlots) {
       if (data[emailField] === undefined) continue;
       const oldEmail = (existing[emailField] || '').toLowerCase().trim();
       const newEmail = (doc[emailField] || '').toLowerCase().trim();
-      if (!oldEmail || !newEmail || oldEmail === newEmail) continue;
+      if (!oldEmail || oldEmail === newEmail) continue;
+      guardianEmailChanged = true;
       try {
         const Users = tenantModel('users', tenantContext(req));
-        const account = await Users.findOne(
-          { schoolId, role: 'parent', email: oldEmail, $or: [{ guardianOf: studentDocId }, { studentIds: studentDocId }] }
-        ).select('_id id name').lean();
-        if (!account) continue;
-        const taken = await Users.findOne({ schoolId, email: newEmail, _id: { $ne: account._id } }).select('_id').lean();
-        if (taken) {
-          guardianAccountSync.push({ field: emailField, status: 'skipped', reason: `Another account in this school already uses ${newEmail}, so the parent's login still uses ${oldEmail}. Update it from Settings → Users.` });
+        const change = await resolveGuardianEmailChange(schoolId, tenantContext(req), {
+          studentId: studentDocId, oldEmail, newEmail, studentAfter: doc,
+        });
+        const account = change.account;
+        if (change.action === 'none') continue;
+        if (change.action === 'unlink') {
+          guardianAccountSync.push({
+            field: emailField, status: 'unlinked', from: oldEmail, to: newEmail || null,
+            reason: `${account.name || oldEmail} (${oldEmail}) can no longer see this student in the parent portal.`,
+          });
+          AuditService.log({
+            action: 'parent.student_unlinked', actor: req.jwtUser, schoolId,
+            target: { type: 'user', id: account.id ?? String(account._id), label: account.name },
+            details: { studentId: studentDocId, field: emailField, from: oldEmail, to: newEmail || null, reason: change.reason }, req,
+          });
           continue;
         }
+        // 'move': the same parent changed address.
         await Users.updateOne({ _id: account._id }, { $set: { email: newEmail, updatedAt: new Date().toISOString() } });
+        try { await relinkByEmail(schoolId, tenantContext(req), account.id ?? String(account._id), newEmail); } catch (_) { /* best-effort */ }
         guardianAccountSync.push({ field: emailField, status: 'updated', from: oldEmail, to: newEmail });
         AuditService.log({
           action: 'parent.login_email_changed', actor: req.jwtUser, schoolId,
@@ -1191,6 +1211,18 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
       } catch (e) {
         guardianAccountSync.push({ field: emailField, status: 'skipped', reason: 'The parent login could not be updated. Update it from Settings → Users.' });
       }
+    }
+
+    // A changed or newly added guardian email that already has a parent
+    // account: link this child to it (v5.294.0). Without this, an unlinked
+    // child (above) would have no guardian account until someone re-ran
+    // "activate portals". linkExistingGuardians only links an email that
+    // matches exactly one parent account.
+    const addedGuardianEmail = guardianSlots.some(({ emailField }) =>
+      data[emailField] !== undefined && !existing[emailField] && doc[emailField]);
+    if (guardianEmailChanged || addedGuardianEmail) {
+      try { await linkExistingGuardians(schoolId, tenantContext(req), doc); }
+      catch (e) { console.error('[students PUT/:id] guardian relink failed:', e.message); }
     }
 
     for (const { nameField, emailField } of guardianSlots) {

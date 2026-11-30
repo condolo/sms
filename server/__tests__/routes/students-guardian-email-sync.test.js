@@ -54,7 +54,14 @@ jest.mock('../../utils/tenant-model', () => ({
     if (name === 'students') return { findOne: () => mockChain(mockStudent) };
     if (name === 'users') return {
       findOne: (f) => mockChain(mockUsers.find(u => mockMatches(u, f)) || null),
-      updateOne: async (f, upd) => { const u = mockUsers.find(x => mockMatches(x, f)); if (u) Object.assign(u, upd.$set); return { matchedCount: u ? 1 : 0 }; },
+      updateOne: async (f, upd) => {
+        const u = mockUsers.find(x => mockMatches(x, f));
+        if (u) {
+          Object.assign(u, upd.$set);
+          for (const [k, v] of Object.entries(upd.$pull || {})) u[k] = (u[k] || []).filter(x => x !== v);
+        }
+        return { matchedCount: u ? 1 : 0 };
+      },
     };
     return { findOne: () => mockChain(null), find: () => mockChain([]) };
   },
@@ -89,12 +96,17 @@ test("another student's parent account is never touched", async () => {
   expect(mockUsers[1].email).toBe('old@mail.test');
 });
 
-test('new address already used by another account: nothing moves, and the response says why', async () => {
+// v5.294.0: the new address having its own account means the old parent is
+// not the same person (a correction, as in the 2026-11-30 Trinitas leak), so
+// this child is unlinked from the old account instead of being left on it.
+test('new address already used by another account: login is not moved, and this child is unlinked from the old account', async () => {
   mockUsers.push({ _id: 'u3', id: 'u3', schoolId: 'sch', role: 'teacher', email: 'new@mail.test' });
   const res = await supertest(app()).put('/api/students/stu_1').send({ fatherEmail: 'new@mail.test', _v: 1 });
   expect(res.status).toBe(200);
   expect(mockUsers[0].email).toBe('old@mail.test');
-  expect(res.body.data.guardianAccountSync[0]).toMatchObject({ field: 'fatherEmail', status: 'skipped' });
+  expect(res.body.data.guardianAccountSync[0]).toMatchObject({ field: 'fatherEmail', status: 'unlinked', from: 'old@mail.test', to: 'new@mail.test' });
+  expect(mockUsers[0].studentIds).toEqual([]);
+  expect(mockUsers[1].studentIds).toEqual(['stu_other']); // another family's account untouched
   expect(emailUtil.sendLoginEmailChanged).not.toHaveBeenCalled();
 });
 
