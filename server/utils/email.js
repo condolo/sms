@@ -560,6 +560,37 @@ async function sendAdminNewSchoolAlert({ schoolName, slug, adminName, adminEmail
   return _send(PLATFORM_EMAIL, `[Msingi] New School Registration — ${schoolName}`, html);
 }
 
+/* Server-error alert to the platform team. Sent through the platform
+   transporter; the caller has already deduplicated/rate-limited it. */
+async function sendServerErrorAlert({
+  to, method, route, status, source, message, occurrences,
+  correlationId, schoolId, userId, role, ip, userAgent, commit, occurredAt, stack,
+}) {
+  const row = (label, value) => value
+    ? `<p><strong>${_escapeHtml(label)}:</strong> <code>${_escapeHtml(value)}</code></p>`
+    : '';
+  const html = await _wrap(`
+    <h2>?? ${_escapeHtml(status)} Internal Server Error</h2>
+    <p><strong>${_escapeHtml(method)} ${_escapeHtml(route)}</strong></p>
+    <div class="info">
+      ${row('Message', message)}
+      ${row('Source', source)}
+      ${row('Occurrences', occurrences > 1 ? String(occurrences) : null)}
+      ${row('Correlation ID', correlationId)}
+      ${row('School ID', schoolId)}
+      ${row('User ID', userId)}
+      ${row('Role', role)}
+      ${row('IP', ip)}
+      ${row('Commit', commit)}
+      ${row('Occurred', occurredAt)}
+      ${row('User agent', userAgent)}
+    </div>
+    ${stack ? `<p><strong>Stack</strong></p><pre style="white-space:pre-wrap;font-size:12px;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto">${_escapeHtml(stack)}</pre>` : ''}
+    <p style="font-size:13px;color:#6b7280">Automated alert from Msingi. The same error is suppressed for 10 minutes.</p>
+  `);
+  return _send(to, `[Msingi] ${status} ${method} ${String(route).slice(0, 120)}`, html);
+}
+
 /* Build a school's dedicated subdomain login URL from its slug.
    APP_URL might be "https://school-management-ecosystem.onrender.com" or
    "https://msingi.io" — extract the base host and prepend the slug.
@@ -1762,6 +1793,7 @@ async function sendReferralPayoutRejected({ name, email: toEmail, amount, curren
 }
 
 module.exports = {
+  sendServerErrorAlert,
   sendLoginEmailChanged,
   invalidateSmtpCache,
   invalidateLogoCache,

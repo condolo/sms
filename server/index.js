@@ -23,6 +23,7 @@ const { correlationIdMiddleware } = require('./utils/correlation-id');
 const { seedDemo }            = require('./scripts/seed-demo');
 const { closePool, warmPool }  = require('./services/passwordHash');
 const buildInfo                = require('./utils/build-info');
+const errorAlerts              = require('./utils/error-alerts');
 
 /* ── Monitoring: initialise BEFORE anything else ──────────────
    Registers uncaughtException + unhandledRejection handlers.
@@ -168,6 +169,12 @@ app.use(require('cookie-parser')());
    and any route that passes user input into MongoDB filters.   */
 const mongoSanitize = require('express-mongo-sanitize');
 app.use(mongoSanitize());
+
+/* ── 5xx email alerts ────────────────────────────────────────
+   Captures every response with status >= 500 and emails the active
+   platform operators. Deduplicated and capped inside the service so
+   an outage cannot become an email storm. Never blocks the response. */
+app.use(errorAlerts.middleware());
 
 /* ── Monitoring: request context (Sentry, if active) ───────── */
 app.use(monitoring.requestHandler());
@@ -658,6 +665,10 @@ app.use((err, req, res, next) => {
     userId:   req.jwtUser?.userId,
     schoolId: req.jwtUser?.schoolId,
   });
+  // Alert exactly once: the finish-listener middleware would otherwise send
+  // a second, generic alert for this same response.
+  res.locals.errorAlerted = true;
+  errorAlerts.notify(req, { status: 500, error: err, source: 'unhandled' }).catch(() => {});
   res.status(500).json({ error: 'Internal server error' });
 });
 
