@@ -37,6 +37,12 @@ const mockSchool = {
 
 jest.mock('../../middleware/tenant', () => ({
   tenantMiddleware: (req, _res, next) => { req.school = mockSchool; next(); },
+  _findSchool: jest.fn(async ({ id, slug } = {}) =>
+    [mockSchool, ...mockExtraSchools].find(school =>
+      (id && school.id === id) || (slug && school.slug === slug)
+    ) || null
+  ),
+  _rejectExpiredDemo: jest.fn((_res) => false),
   _mapSchoolDoc: jest.fn(),
   CURRENCY_SYMBOLS: {},
 }));
@@ -63,7 +69,16 @@ jest.mock('../../services/securityService', () => ({
 jest.mock('../../services/audit', () => ({ log: jest.fn().mockResolvedValue(undefined) }));
 
 let mockUserDoc = null;
+let mockExtraUsers = [];
+let mockExtraSchools = [];
 let mockChallenge = null;
+
+jest.mock('../../services/preauth-account-lookup', () => ({
+  findAccountsByEmail: jest.fn(),
+  findLoginCandidates: jest.fn(),
+}));
+
+const preauth = require('../../services/preauth-account-lookup');
 
 jest.mock('../../services/otpChallengeService', () => ({
   LOGIN_OTP_TTL_MS: 10 * 60 * 1000,
@@ -133,18 +148,29 @@ function mockSelectable(result) {
 }
 
 const mockUsersUpdateOne = jest.fn((filter, update) => {
-  mockApplyUpdate(mockUserDoc, update);
-  return Promise.resolve({ modifiedCount: 1 });
+  const target = [mockUserDoc, ...mockExtraUsers].filter(Boolean).find(doc =>
+    (!filter?._id || String(doc._id) === String(filter._id))
+    && (!filter?.id || doc.id === filter.id)
+    && (!filter?.schoolId || doc.schoolId === filter.schoolId)
+  );
+  mockApplyUpdate(target, update);
+  return Promise.resolve({ modifiedCount: target ? 1 : 0 });
 });
 
 jest.mock('../../utils/model', () => ({
   _model: jest.fn((collection) => {
     if (collection === 'users') {
       return {
-        findOne: jest.fn((filter, projection) => {
-          if (projection) return { lean: () => Promise.resolve(mockUserDoc ? { ...mockUserDoc } : null) };
-          const result = mockAsDoc(mockUserDoc);
-          return Object.assign(Promise.resolve(result), { lean: () => Promise.resolve(mockUserDoc ? { ...mockUserDoc } : null) });
+        findOne: jest.fn((filter = {}, projection) => {
+          const match = [mockUserDoc, ...mockExtraUsers].filter(Boolean).find(doc =>
+            (!filter._id || String(doc._id) === String(filter._id))
+            && (!filter.id || doc.id === filter.id)
+            && (!filter.schoolId || doc.schoolId === filter.schoolId)
+            && (!filter.email || doc.email?.toLowerCase() === filter.email.toLowerCase())
+          ) || null;
+          if (projection) return { lean: () => Promise.resolve(match ? { ...match } : null) };
+          const result = mockAsDoc(match);
+          return Object.assign(Promise.resolve(result), { lean: () => Promise.resolve(match ? { ...match } : null) });
         }),
         updateOne: mockUsersUpdateOne,
         findOneAndUpdate: (filter, update) => {
@@ -228,7 +254,15 @@ function makeUser(overrides = {}) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockUserDoc = makeUser();
+  mockExtraUsers = [];
+  mockExtraSchools = [];
   mockChallenge = null;
+  preauth.findAccountsByEmail.mockReset();
+  preauth.findAccountsByEmail.mockImplementation(async email =>
+    [mockUserDoc, ...mockExtraUsers].filter(Boolean).filter(doc =>
+      doc.email?.toLowerCase() === String(email).toLowerCase()
+    )
+  );
   firebase.verifyIdToken.mockReset();
 });
 
@@ -458,7 +492,7 @@ describe('POST /api/auth/mobile/google', () => {
     );
   });
 
-  test('a known, verified user gets a session and the provider link is recorded', async () => {
+  test('a known, verified user gets a session without choosing a school', async () => {
     firebase.verifyIdToken.mockResolvedValue({ uid: 'g_42', email: 'KAMAU@example.com', email_verified: true });
     mockUserDoc = makeUser({ googleId: undefined });
 
@@ -466,8 +500,28 @@ describe('POST /api/auth/mobile/google', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.token).toBeTruthy();
+    expect(res.body.data.school.id).toBe(mockSchool.id);
     expect(res.headers['set-cookie']).toBeUndefined();
     expect(mockUserDoc.googleId).toBe('g_42');
+  });
+
+  test('one Google account at several schools returns linked sessions, not a picker', async () => {
+    firebase.verifyIdToken.mockResolvedValue({ uid: 'g_42', email: 'kamau@example.com', email_verified: true });
+    mockExtraSchools = [{ ...mockSchool, id: 'sch_other', slug: 'other', name: 'Other School' }];
+    mockExtraUsers = [makeUser({
+      _id: '507f1f77bcf86cd799439012',
+      id: 'usr_parent_002',
+      schoolId: 'sch_other',
+      lastLogin: '2026-11-30T08:00:00.000Z',
+    })];
+
+    const res = await supertest(buildApp()).post('/api/auth/mobile/google').send({ idToken: 'token' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.school.id).toBe('sch_other');
+    expect(res.body.data.linkedSchools).toHaveLength(1);
+    expect(res.body.data.linkedSchools[0].school.id).toBe(mockSchool.id);
+    expect(res.body.error).toBeUndefined();
   });
 });
 
