@@ -488,6 +488,18 @@ const INDEXES = [
     ],
   },
 
+  /* ── platform_incidents ─────────────────────────────────────
+     One row per 5xx fingerprint. The unique index is what prevents two
+     Render instances from opening/sending two incidents for one error. */
+  {
+    col: 'platform_incidents',
+    indexes: [
+      { key: { fingerprint: 1 },            name: 'incident_fingerprint', unique: true },
+      { key: { status: 1, lastSeenAt: 1 },  name: 'incident_open_recent' },
+      { key: { lastSeenAt: -1 },            name: 'incident_recent' },
+    ],
+  },
+
   {
     col: 'messages',
     indexes: [

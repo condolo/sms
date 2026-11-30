@@ -863,6 +863,7 @@ async function start() {
   // Spawn password workers before the first login so the opening request does
   // not pay worker startup cost. The pool stays bounded by AUTH_HASH_POOL_SIZE.
   warmPool();
+  errorAlerts.startSweeper();
 
   server = app.listen(PORT, () => {
     console.log(`\n🎓 Msingi API running on port ${PORT}`);

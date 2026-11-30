@@ -43,6 +43,7 @@ const EXCLUDED = Object.freeze({
   system_announcements: 'platform notices', release_certificates: 'platform', organizations: 'platform', demo_requests: 'sales',
   referral_partners: 'referrals', referral_conversions: 'referrals', referral_payout_requests: 'referrals',
   platform_error_samples: 'telemetry', platform_health_samples: 'telemetry', platform_school_day: 'telemetry', platform_school_hour: 'telemetry',
+  platform_incidents: 'server error incidents',
   platform_traffic_day: 'telemetry', platform_traffic_hour: 'telemetry', platform_traffic_min: 'telemetry', platform_user_days: 'telemetry',
 });
 
