@@ -6,6 +6,47 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.293.2] - 2026-11-30 - fix(auth): "Forgot password" never sent the reset email
+
+Reported 2026-11-30: parents and a principal at the TIS schools asked for a reset link, saw "If that address is on this school's records, a reset link is on its way", and nothing arrived.
+
+### Fixed
+- **`sendPasswordReset` was never exported from `server/utils/email.js`.** It has existed since "Forgot password" was added (c7a38b8, 2026-10-29), but it was missing from `module.exports`. `POST /auth/forgot-password` saved the one-hour reset ticket, then `email.sendPasswordReset(...)` threw "is not a function". The route's catch-all answered with the same generic success message (by design, so the page never reveals which emails exist), so neither the user nor the school saw an error. No reset email has been sent since 2026-10-29, on school pages or the group portal, and the `auth.forgot_password_requested` audit entry (written after the send) was never stored. Reproduced on a local API: the log showed the TypeError; after the fix the email is attempted and the audit entry is written.
+- Admin-side resets (Users → reset password) use a different path and were not affected.
+
+Anyone who asked since 2026-10-29 must ask again; their old links were never delivered and have expired.
+
+### Added
+- `server/__tests__/email-exports-called.test.js`: loads the real `utils/email.js` and fails if any `email.sendX(…)` call or destructured import in server code has no matching export. Route tests mock the email module, so they could not catch this; the new test fails on the old code naming `sendPasswordReset (routes/auth.js:1862)`.
+
+---
+
+## [v5.293.1] - 2026-11-30 - test: guards so a cached query cannot break the markbook again
+
+Follow-up to v5.293.0. Route tests use stand-in queries that can be awaited many times, so a cache holding a real Mongoose Query (which runs once) passed every test and failed live.
+
+### Added
+- `server/__tests__/no-query-in-memo.test.js`: scans all server code and fails CI if a cache stores a bare query (no `await`, `.exec()`, `Promise.resolve` or async wrapper). A sweep of the current code found no other case; the scan does catch the 2026-11-29 code.
+- `server/__tests__/utils/elective-scope-real-mongo.test.js`: runs the shared curriculum checks on a real in-memory MongoDB in the orders the routes use. It fails on the 2026-11-29 code with the live error and passes now.
+
+No app code change. `fake-tenant-db.js` and the other test stand-ins are unchanged.
+
+---
+
+## [v5.293.0] - 2026-11-30 - fix(markbook): "Internal server error" for teachers in the Indicator markbook and on mark save
+
+Reported by a school on 2026-11-30, during end-of-term marking: every KG teacher got "Internal server error" in the Indicator markbook (Exams → KG class → subject). It worked on Thursday.
+
+### Fixed
+- **A curriculum check made twice in one request crashed it.** c729023 (live 2026-11-29 evening) started caching the class's curriculum row per request in `classSubjectRow` (`server/utils/elective-scope.js`). It cached the Mongoose Query object, not its result. A Query can run only once: the second check in the same request (`isInCurriculum` then `isElective`, or the indicator gate run twice) threw "Query was already executed", which became a 500. The cache now holds a Promise (`Promise.resolve(query)`), so the query runs once and every later check shares its result.
+- The same pair of checks runs when a teacher saves an ordinary mark (`POST /assessment/marks`: `isInCurriculum` then `isElective`), so that path was exposed too.
+
+The other elective-scope tests use a fake whose `lean()` returns a plain Promise, which can be awaited any number of times, so they passed. New test `server/__tests__/utils/elective-scope-query-once.test.js` uses a run-once fake like Mongoose; it fails on the old code with "Query was already executed". Checked against real Mongoose 8.23.1 too.
+
+No data change.
+
+---
+
 ## [v5.292.0] - 2026-11-27 - fix(attendance): an unmarked student is left unrecorded, never saved as absent
 
 Reported by a school: students the teacher did not mark were recorded as absent.

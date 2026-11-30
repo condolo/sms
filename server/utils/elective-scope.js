@@ -20,14 +20,21 @@
 const { tenantModel, tenantContext } = require('./tenant-model');
 const { isManagement } = require('./subject-scope');
 
-/** True when this subject is an elective for this class. */
+/** This class's curriculum row for this subject (or null), read once per request.
+
+    v5.293.0 (2026-11-30): the memo must hold a PROMISE, never the Mongoose
+    Query. `.lean()` returns a Query; awaiting the same Query a second time
+    throws "Query was already executed", so the second curriculum check in one
+    request (indicator gate, then isElective; or isInCurriculum then isElective
+    in marks entry) returned a 500 to every teacher. Promise.resolve() runs the
+    query exactly once and the memo shares its result. */
 async function classSubjectRow(req, classId, subjectId) {
   const key = `${classId}::${subjectId}`;
   if (!req._classSubjectRows) req._classSubjectRows = new Map();
   if (!req._classSubjectRows.has(key)) {
-    req._classSubjectRows.set(key, tenantModel('class_subjects', tenantContext(req))
+    req._classSubjectRows.set(key, Promise.resolve(tenantModel('class_subjects', tenantContext(req))
       .findOne({ schoolId: req.jwtUser.schoolId, classId, subjectId })
-      .select('id isCompulsoryForClass').lean());
+      .select('id isCompulsoryForClass').lean()));
   }
   return req._classSubjectRows.get(key);
 }

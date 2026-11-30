@@ -1793,6 +1793,7 @@ module.exports = {
   sendWelcomeCredentials,
   sendPasswordExpirySoon,
   sendPasswordChanged,
+  sendPasswordReset, // v5.293.2: was defined but never exported, so "Forgot password" crashed before sending (since c7a38b8, 2026-10-29)
   sendRoleChanged,
   sendImpersonationNotice,
   sendSystemUpdateNotice,
