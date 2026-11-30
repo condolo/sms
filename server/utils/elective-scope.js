@@ -25,9 +25,13 @@ async function classSubjectRow(req, classId, subjectId) {
   const key = `${classId}::${subjectId}`;
   if (!req._classSubjectRows) req._classSubjectRows = new Map();
   if (!req._classSubjectRows.has(key)) {
+    // Cache a real Promise, NOT the Mongoose Query. A Query is single-use:
+    // validating a POST calls isInCurriculum() and then _indicatorManageDenial(),
+    // and marks/bulk calls isElective() twice for the same pair. Awaiting the
+    // cached Query a second time throws "Query was already executed" -> 500.
     req._classSubjectRows.set(key, tenantModel('class_subjects', tenantContext(req))
       .findOne({ schoolId: req.jwtUser.schoolId, classId, subjectId })
-      .select('id isCompulsoryForClass').lean());
+      .select('id isCompulsoryForClass').lean().then(doc => doc));
   }
   return req._classSubjectRows.get(key);
 }

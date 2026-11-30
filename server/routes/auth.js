@@ -1539,6 +1539,11 @@ router.post('/mobile/otp/verify', mobileAuthLimiter, async (req, res) => {
 /* POST /api/auth/mobile/google — Firebase ID token → session (app only) */
 router.post('/mobile/google', mobileAuthLimiter, tenantMiddleware, async (req, res) => {
   try {
+    // tenantMiddleware normally answers 400 before this handler, but never
+    // let a missing tenant become a generic 500 on the Google path.
+    if (!req.school?.id) {
+      return res.status(400).json({ success: false, error: { code: 'SCHOOL_REQUIRED', message: 'School context is required.' } });
+    }
     const idToken = String(req.body?.idToken || '');
     const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.slice(0, 64) : null;
     if (!idToken) {

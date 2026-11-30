@@ -15,7 +15,7 @@ let mockDb = {};
 jest.mock('../../utils/tenant-model', () => ({
   tenantModel: (col) => {
     const rows = () => mockDb[col] || [];
-    const chain = (result) => ({ select: () => chain(result), lean: () => Promise.resolve(result) });
+    const chain = (result) => ({ select: () => chain(result), lean: () => Promise.resolve(result), exec: () => Promise.resolve(result) });
     const matchFn = (f) => (d) => Object.entries(f || {}).every(([k, v]) => {
       if (v && typeof v === 'object' && '$in' in v) return v.$in.includes(d[k]);
       return d[k] === v;
@@ -57,6 +57,11 @@ describe('isElective', () => {
   });
   test('a compulsory subject is not an elective', async () => {
     expect(await isElective(req(), 'c9', 'maths')).toBe(false);
+  });
+  test('the same request can check the same pair repeatedly (cached promise, not a single-use Query)', async () => {
+    const request = req();
+    expect(await isElective(request, 'c9', 'french')).toBe(true);
+    expect(await isElective(request, 'c9', 'french')).toBe(true);
   });
 });
 
