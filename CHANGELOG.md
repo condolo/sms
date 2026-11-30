@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.293.0] - 2026-11-30 - fix(markbook): "Internal server error" for teachers in the Indicator markbook and on mark save
+
+Reported by a school on 2026-11-30, during end-of-term marking: every KG teacher got "Internal server error" in the Indicator markbook (Exams → KG class → subject). It worked on Thursday.
+
+### Fixed
+- **A curriculum check made twice in one request crashed it.** c729023 (live 2026-11-29 evening) started caching the class's curriculum row per request in `classSubjectRow` (`server/utils/elective-scope.js`). It cached the Mongoose Query object, not its result. A Query can run only once: the second check in the same request (`isInCurriculum` then `isElective`, or the indicator gate run twice) threw "Query was already executed", which became a 500. The cache now holds a Promise (`Promise.resolve(query)`), so the query runs once and every later check shares its result.
+- The same pair of checks runs when a teacher saves an ordinary mark (`POST /assessment/marks`: `isInCurriculum` then `isElective`), so that path was exposed too.
+
+The other elective-scope tests use a fake whose `lean()` returns a plain Promise, which can be awaited any number of times, so they passed. New test `server/__tests__/utils/elective-scope-query-once.test.js` uses a run-once fake like Mongoose; it fails on the old code with "Query was already executed". Checked against real Mongoose 8.23.1 too.
+
+No data change.
+
+---
+
 ## [v5.292.0] - 2026-11-27 - fix(attendance): an unmarked student is left unrecorded, never saved as absent
 
 Reported by a school: students the teacher did not mark were recorded as absent.

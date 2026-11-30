@@ -7902,6 +7902,12 @@ A class that resolves to an `rc_templates` doc (`resolveRcTemplate`: explicit `c
 
 Not changed: existing numeric marks in template classes are kept (one school had 20 from before its template covered those subjects); imports (`import-export.js`) are not guarded. Tests: `server/__tests__/routes/assessment-kg-class-refuses-scores.test.js`.
 
+### Per-request query caches must hold Promises, not Mongoose Queries (v5.293.0, 2026-11-30)
+
+`classSubjectRow(req, classId, subjectId)` in `server/utils/elective-scope.js` caches the class's curriculum row on `req._classSubjectRows` so `isInCurriculum`, `isElective` and the indicator gate read it once per request. It must store `Promise.resolve(query)`. A Mongoose Query (what `.find()/.findOne()…lean()` returns) runs once only: awaiting it a second time throws `Query was already executed`. Storing the Query made the second curriculum check in a request return 500 (Indicator markbook, and mark save in `assessment.js`).
+
+Rule for any `req._…` memo: store the result of an async function or of `Promise.resolve(query)` / `query.exec()`, never the bare Query. Test fakes whose `lean()` returns a plain Promise cannot catch this; `elective-scope-query-once.test.js` shows a run-once fake.
+
 ### Attendance register: unmarked means not recorded (v5.292.0, 2026-11-27)
 
 `client/src/pages/attendance/registerSave.js` → `buildRegisterSave({ merged, edits, registerFiled })` decides what one Save sends. It returns `{ mode, records }`, where mode is one of:
