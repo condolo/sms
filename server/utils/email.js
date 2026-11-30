@@ -563,19 +563,31 @@ async function sendAdminNewSchoolAlert({ schoolName, slug, adminName, adminEmail
 /* Server-error alert to the platform team. Sent through the platform
    transporter; the caller has already deduplicated/rate-limited it. */
 async function sendServerErrorAlert({
-  to, method, route, status, source, message, occurrences,
-  correlationId, schoolId, userId, role, ip, userAgent, commit, occurredAt, stack,
+  kind = 'first', to, method, route, status, message, count,
+  firstSeenAt, lastSeenAt, correlationId, schoolId, userId, role, ip,
+  userAgent, commit, occurredAt, stack,
 }) {
   const row = (label, value) => value
     ? `<p><strong>${_escapeHtml(label)}:</strong> <code>${_escapeHtml(value)}</code></p>`
     : '';
+  const heading = kind === 'resolved'
+    ? `Resolved: ${_escapeHtml(status)} ${_escapeHtml(method)} ${_escapeHtml(route)}`
+    : kind === 'digest'
+      ? `Still failing: ${_escapeHtml(status)} ${_escapeHtml(method)} ${_escapeHtml(route)}`
+      : `${_escapeHtml(status)} Internal Server Error: ${_escapeHtml(method)} ${_escapeHtml(route)}`;
+  const summary = kind === 'resolved'
+    ? `No occurrences for 30 minutes. Total occurrences: <strong>${_escapeHtml(count)}</strong>.`
+    : kind === 'digest'
+      ? `This incident is still open. Occurrences so far: <strong>${_escapeHtml(count)}</strong>.`
+      : `A new server error was recorded. Occurrences so far: <strong>${_escapeHtml(count)}</strong>.`;
   const html = await _wrap(`
-    <h2>?? ${_escapeHtml(status)} Internal Server Error</h2>
-    <p><strong>${_escapeHtml(method)} ${_escapeHtml(route)}</strong></p>
+    <h2>${heading}</h2>
+    <p>${summary}</p>
     <div class="info">
       ${row('Message', message)}
-      ${row('Source', source)}
-      ${row('Occurrences', occurrences > 1 ? String(occurrences) : null)}
+      ${row('Count', count)}
+      ${row('First seen', firstSeenAt)}
+      ${row('Last seen', lastSeenAt)}
       ${row('Correlation ID', correlationId)}
       ${row('School ID', schoolId)}
       ${row('User ID', userId)}
@@ -586,9 +598,10 @@ async function sendServerErrorAlert({
       ${row('User agent', userAgent)}
     </div>
     ${stack ? `<p><strong>Stack</strong></p><pre style="white-space:pre-wrap;font-size:12px;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto">${_escapeHtml(stack)}</pre>` : ''}
-    <p style="font-size:13px;color:#6b7280">Automated alert from Msingi. The same error is suppressed for 10 minutes.</p>
+    <p style="font-size:13px;color:#6b7280">Automated incident alert from Msingi. Repeats update this incident and are digested every 15 minutes.</p>
   `);
-  return _send(to, `[Msingi] ${status} ${method} ${String(route).slice(0, 120)}`, html);
+  const prefix = kind === 'resolved' ? '[Msingi] Resolved' : `[Msingi] ${status}`;
+  return _send(to, `${prefix} ${method} ${String(route).slice(0, 120)}`, html);
 }
 
 /* Build a school's dedicated subdomain login URL from its slug.
