@@ -49,13 +49,14 @@ function _normalizePath(req) {
 }
 
 function _messageOf(body, error) {
-  return String(
-    error?.message
-    || body?.error?.message
-    || body?.error
+  const errObj = body?.error;
+  const candidate = error?.message
+    || errObj?.message
+    || errObj?.code
+    || (typeof errObj === 'string' ? errObj : null)
     || body?.message
-    || 'Internal server error'
-  ).slice(0, 500);
+    || 'Internal server error';
+  return String(candidate).slice(0, 500);
 }
 
 function _validEmail(value) {
@@ -79,9 +80,25 @@ async function recipients() {
     return emails;
   } catch (err) {
     console.error('[error-alerts] recipient lookup failed:', err.message);
-    _recipientsCache = { emails: [], expiresAt: Date.now() + RECIPIENT_TTL_MS };
-    return [];
+    // A database outage is exactly when alerts matter most. Fall back to
+    // explicitly configured platform addresses instead of staying silent.
+    const fallback = [
+      process.env.PLATFORM_ERROR_ALERT_FALLBACK_EMAILS,
+      process.env.PLATFORM_EMAIL,
+      process.env.SUPPORT_EMAIL,
+      process.env.SMTP_USER,
+    ].flatMap(value => String(value || '').split(','))
+      .map(_validEmail)
+      .filter(Boolean);
+    _recipientsCache = { emails: [...new Set(fallback)], expiresAt: Date.now() + RECIPIENT_TTL_MS };
+    return _recipientsCache.emails;
   }
+}
+
+function _releaseSlot(fingerprint, now) {
+  const index = _sentAt.indexOf(now);
+  if (index >= 0) _sentAt.splice(index, 1);
+  if (_seen.get(fingerprint)?.last === now) _seen.delete(fingerprint);
 }
 
 /**
@@ -117,7 +134,10 @@ async function notify(req, { status = 500, error = null, body = null, source = '
   _sentAt.push(now);
 
   const to = await recipients();
-  if (!to.length) return false;
+  if (!to.length) {
+    _releaseSlot(fingerprint, now);
+    return false;
+  }
 
   const payload = {
     to: to.join(', '),
@@ -140,10 +160,16 @@ async function notify(req, { status = 500, error = null, body = null, source = '
 
   try {
     const sent = await email.sendServerErrorAlert(payload);
-    if (!sent) console.warn('[error-alerts] alert email was not delivered');
+    if (!sent) {
+      console.warn('[error-alerts] alert email was not delivered');
+      // A failed delivery must not suppress the next occurrence for 10
+      // minutes or consume the hourly cap.
+      _releaseSlot(fingerprint, now);
+    }
     return sent;
   } catch (err) {
     console.error('[error-alerts] send failed:', err.message);
+    _releaseSlot(fingerprint, now);
     return false;
   }
 }

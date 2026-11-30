@@ -81,6 +81,33 @@ describe('5xx email alerts', () => {
     expect(mockSend.mock.calls[0][0].message).toBe('manual failure');
   });
 
+  test('no recipients does not consume the dedupe slot', async () => {
+    process.env.PLATFORM_ERROR_ALERT_FALLBACK_EMAILS = '';
+    process.env.PLATFORM_EMAIL = '';
+    process.env.SUPPORT_EMAIL = '';
+    process.env.SMTP_USER = '';
+    mockLean.mockResolvedValueOnce([]);
+    await expect(alerts.notify(req(), { status: 500, body: { error: { message: 'no-recipients' } } })).resolves.toBe(false);
+    expect(mockSend).not.toHaveBeenCalled();
+
+    alerts._resetForTests();
+    mockLean.mockResolvedValueOnce([{ email: 'owner@example.test' }]);
+    await expect(alerts.notify(req(), { status: 500, body: { error: { message: 'no-recipients' } } })).resolves.toBe(true);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  test('a failed email does not suppress the next occurrence', async () => {
+    mockSend.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await expect(alerts.notify(req(), { status: 500, body: { error: { message: 'retry-me' } } })).resolves.toBe(false);
+    await expect(alerts.notify(req(), { status: 500, body: { error: { message: 'retry-me' } } })).resolves.toBe(true);
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
+  test('object-shaped error bodies never render as [object Object]', () => {
+    expect(alerts._messageOf({ error: { code: 'SERVER_ERROR' } }, null)).toBe('SERVER_ERROR');
+    expect(alerts._messageOf({ error: { message: 'real message' } }, null)).toBe('real message');
+  });
+
   test('uses PLATFORM_ERROR_ALERT_EMAILS override when configured', async () => {
     process.env.PLATFORM_ERROR_ALERT_EMAILS = 'oncall@example.test, bad-address';
     await expect(alerts.recipients()).resolves.toEqual(['oncall@example.test']);
