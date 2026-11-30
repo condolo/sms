@@ -7902,6 +7902,14 @@ A class that resolves to an `rc_templates` doc (`resolveRcTemplate`: explicit `c
 
 Not changed: existing numeric marks in template classes are kept (one school had 20 from before its template covered those subjects); imports (`import-export.js`) are not guarded. Tests: `server/__tests__/routes/assessment-kg-class-refuses-scores.test.js`.
 
+### "Forgot password" email: the export that was missing (v5.293.2, 2026-11-30)
+
+`POST /auth/forgot-password` (school pages and the group portal) saves a one-hour ticket on the user (`pwdTicketHash`, `pwdTicketPurpose: 'reset'`, `pwdTicketExpiresAt`), emails the link with `email.sendPasswordReset` through the school's own SMTP (platform SMTP only as fallback), then writes `auth.forgot_password_requested` to `audit_logs`. The reply is always the same generic message, success or not.
+
+From 2026-10-29 to v5.293.2, `sendPasswordReset` was not in `utils/email.js`'s `module.exports`, so the call threw after the ticket was saved and no email or audit entry followed. A user with a `pwdTicketPurpose: 'reset'` but no matching audit entry in that window is one of those failed requests.
+
+Because route tests mock `utils/email`, any new email function must be exported; `email-exports-called.test.js` enforces this by checking every `email.sendX(` call site against the real module.
+
 ### Per-request query caches must hold Promises, not Mongoose Queries (v5.293.0, 2026-11-30)
 
 `classSubjectRow(req, classId, subjectId)` in `server/utils/elective-scope.js` caches the class's curriculum row on `req._classSubjectRows` so `isInCurriculum`, `isElective` and the indicator gate read it once per request. It must store `Promise.resolve(query)`. A Mongoose Query (what `.find()/.findOne()…lean()` returns) runs once only: awaiting it a second time throws `Query was already executed`. Storing the Query made the second curriculum check in a request return 500 (Indicator markbook, and mark save in `assessment.js`).

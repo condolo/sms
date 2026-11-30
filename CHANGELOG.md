@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.293.2] - 2026-11-30 - fix(auth): "Forgot password" never sent the reset email
+
+Reported 2026-11-30: parents and a principal at the TIS schools asked for a reset link, saw "If that address is on this school's records, a reset link is on its way", and nothing arrived.
+
+### Fixed
+- **`sendPasswordReset` was never exported from `server/utils/email.js`.** It has existed since "Forgot password" was added (c7a38b8, 2026-10-29), but it was missing from `module.exports`. `POST /auth/forgot-password` saved the one-hour reset ticket, then `email.sendPasswordReset(...)` threw "is not a function". The route's catch-all answered with the same generic success message (by design, so the page never reveals which emails exist), so neither the user nor the school saw an error. No reset email has been sent since 2026-10-29, on school pages or the group portal, and the `auth.forgot_password_requested` audit entry (written after the send) was never stored. Reproduced on a local API: the log showed the TypeError; after the fix the email is attempted and the audit entry is written.
+- Admin-side resets (Users → reset password) use a different path and were not affected.
+
+Anyone who asked since 2026-10-29 must ask again; their old links were never delivered and have expired.
+
+### Added
+- `server/__tests__/email-exports-called.test.js`: loads the real `utils/email.js` and fails if any `email.sendX(…)` call or destructured import in server code has no matching export. Route tests mock the email module, so they could not catch this; the new test fails on the old code naming `sendPasswordReset (routes/auth.js:1862)`.
+
+---
+
 ## [v5.293.1] - 2026-11-30 - test: guards so a cached query cannot break the markbook again
 
 Follow-up to v5.293.0. Route tests use stand-in queries that can be awaited many times, so a cache holding a real Mongoose Query (which runs once) passed every test and failed live.
