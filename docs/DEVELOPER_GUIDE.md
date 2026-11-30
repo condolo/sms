@@ -7908,6 +7908,10 @@ Not changed: existing numeric marks in template classes are kept (one school had
 
 Rule for any `req._…` memo: store the result of an async function or of `Promise.resolve(query)` / `query.exec()`, never the bare Query. Test fakes whose `lean()` returns a plain Promise cannot catch this; `elective-scope-query-once.test.js` shows a run-once fake.
 
+Two guards (v5.293.1) stop it coming back:
+- `server/__tests__/no-query-in-memo.test.js` scans every server file and fails CI when a cache write (`req._x = …`, `map.set(k, …)`, `obj[k] = …`) holds a query chain with no `await`, `.exec()`, `Promise.resolve(…)` or async wrapper. If it flags code that really is safe, add `// query-memo-ok` and the reason on that statement's first line.
+- `server/__tests__/utils/elective-scope-real-mongo.test.js` runs `isInCurriculum`, `isElective` and `classSubjectRow` in the orders the routes chain them, through the real `tenantModel`, on an in-memory MongoDB (`mongodb-memory-server`). On the 2026-11-29 code it fails with the same "Query was already executed" error seen live. Use this pattern for any new per-request cache.
+
 ### Attendance register: unmarked means not recorded (v5.292.0, 2026-11-27)
 
 `client/src/pages/attendance/registerSave.js` → `buildRegisterSave({ merged, edits, registerFiled })` decides what one Save sends. It returns `{ mode, records }`, where mode is one of:

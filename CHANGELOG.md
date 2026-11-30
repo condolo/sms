@@ -6,6 +6,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.293.1] - 2026-11-30 - test: guards so a cached query cannot break the markbook again
+
+Follow-up to v5.293.0. Route tests use stand-in queries that can be awaited many times, so a cache holding a real Mongoose Query (which runs once) passed every test and failed live.
+
+### Added
+- `server/__tests__/no-query-in-memo.test.js`: scans all server code and fails CI if a cache stores a bare query (no `await`, `.exec()`, `Promise.resolve` or async wrapper). A sweep of the current code found no other case; the scan does catch the 2026-11-29 code.
+- `server/__tests__/utils/elective-scope-real-mongo.test.js`: runs the shared curriculum checks on a real in-memory MongoDB in the orders the routes use. It fails on the 2026-11-29 code with the live error and passes now.
+
+No app code change. `fake-tenant-db.js` and the other test stand-ins are unchanged.
+
+---
+
 ## [v5.293.0] - 2026-11-30 - fix(markbook): "Internal server error" for teachers in the Indicator markbook and on mark save
 
 Reported by a school on 2026-11-30, during end-of-term marking: every KG teacher got "Internal server error" in the Indicator markbook (Exams → KG class → subject). It worked on Thursday.
