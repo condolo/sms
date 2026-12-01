@@ -23,6 +23,7 @@ import {
 import useAuthStore from '@/store/auth.js';
 import { useSections } from '@/hooks/useSections.js';
 import NeedsStreamNotice from '@/components/NeedsStreamNotice.jsx';
+import { refreshCurriculumViews } from './refreshCurriculumViews.js';
 
 /* ── helpers ─────────────────────────────────────────────── */
 function sectionCompatible(subject, sectionKey) {
@@ -168,7 +169,7 @@ export default function CurriculumTab({ flash }) {
       // override it, so a subject marked compulsory in the Catalog was
       // always added to a class as not compulsory.
       await csApi.assign({ classId, subjectId });
-      qc.invalidateQueries({ queryKey: ['subjects-with-curriculum', classId] });
+      refreshCurriculumViews(qc);
       flash('Subject added to curriculum');
     } catch (err) {
       flash(err.message || 'Failed to add subject', 'error');
@@ -179,7 +180,7 @@ export default function CurriculumTab({ flash }) {
     setRemoving(classSubjectId);
     try {
       await csApi.remove(classSubjectId);
-      qc.invalidateQueries({ queryKey: ['subjects-with-curriculum', classId] });
+      refreshCurriculumViews(qc);
       flash('Subject removed from curriculum');
     } catch (err) {
       flash(err.message || 'Cannot remove — students may still be enrolled', 'error');
@@ -191,8 +192,7 @@ export default function CurriculumTab({ flash }) {
     try {
       const r = await csApi.update(classSubjectId, { isCompulsoryForClass: newValue });
       setNeedsStream(r?.data?.needsStream ?? []);
-      qc.invalidateQueries({ queryKey: ['timetable'] });
-      qc.invalidateQueries({ queryKey: ['subjects-with-curriculum', classId] });
+      refreshCurriculumViews(qc);
     } catch (err) {
       flash(err.message || 'Update failed', 'error');
     } finally { setToggling(null); }
@@ -216,9 +216,7 @@ export default function CurriculumTab({ flash }) {
       if (!window.confirm(`Make ${selectedClass?.name ?? 'this class'} match the Catalog?\n\n${lines}${enrolNote}${streamNote}`)) return;
       await csApi.applyCatalog({ classId });
       setNeedsStream(p.needsStream ?? []);
-      qc.invalidateQueries({ queryKey: ['timetable'] });
-      qc.invalidateQueries({ queryKey: ['subjects-with-curriculum', classId] });
-      qc.invalidateQueries({ queryKey: ['student-subjects-counts'] });
+      refreshCurriculumViews(qc);
       flash(`Updated ${p.changes.length} subject${p.changes.length !== 1 ? 's' : ''} to match the Catalog`);
     } catch (err) {
       flash(err.message || 'Could not match the Catalog', 'error');
@@ -229,7 +227,7 @@ export default function CurriculumTab({ flash }) {
     if (available.length === 0) return;
     try {
       await csApi.bulk({ classId, subjects: available.map(s => ({ subjectId: s.id })) });   // Catalog setting, as above
-      qc.invalidateQueries({ queryKey: ['subjects-with-curriculum', classId] });
+      refreshCurriculumViews(qc);
       flash(`Added ${available.length} subject${available.length !== 1 ? 's' : ''} to curriculum`);
     } catch (err) {
       flash(err.message || 'Bulk add failed', 'error');

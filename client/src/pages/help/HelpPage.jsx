@@ -154,6 +154,10 @@ const SECTIONS = [
         a: 'Go to Subjects → Curriculum. Pick the class. The left panel lists the subjects available for that class\'s section. Click a subject to add it to the class\'s curriculum. Use the compulsory switch on a subject to mark it compulsory for that class. You can also bulk-assign subjects.',
       },
       {
+        q: 'I changed a class\'s curriculum. Where does it show?',
+        a: 'Straight away in Timetable → Subject allocation (an added subject gets a row needing a teacher) and in the admin markbook\'s subject list. Teachers see a subject in their markbook once they are assigned it in Subject allocation. For Kindergarten classes, the markbook also lists only the subjects in the class\'s Kindergarten report template.',
+      },
+      {
         q: 'What is a compulsory subject?',
         a: 'A subject marked compulsory for a class. In a class that has streams, a compulsory subject must be assigned to each stream separately, so each stream has its own teacher for it. Electives can be assigned at class level.',
       },

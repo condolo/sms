@@ -306,6 +306,12 @@ Navigate to **Subjects**. Each subject has:
 
 Admins can **edit** or **delete** subjects directly from the catalogue. A subject cannot be deleted while it appears in the timetable, is assigned to a class, or has grade records.
 
+**Where a class's curriculum shows** (Subjects → Curriculum). Adding, removing or changing a subject updates straight away (*v5.297.0*):
+- **Timetable → Subject allocation**: a subject added to a class gets a row needing a teacher; a removed subject's existing assignments are marked "not in this class's curriculum".
+- **Markbook (admins)**: the class's subject list is its curriculum.
+- **Markbook (teachers)**: a teacher sees the subjects they are assigned in Subject allocation, so a new subject appears for them once they are assigned it.
+- **Kindergarten classes**: the markbook also lists only subjects in the class's Kindergarten report template.
+
 ### Timetable
 Navigate to **Timetable** to build the weekly schedule.
 - Select a class to view or edit its timetable.

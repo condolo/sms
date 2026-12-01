@@ -23,6 +23,7 @@ import {
 } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import { useSections } from '@/hooks/useSections.js';
+import { refreshCurriculumViews } from './refreshCurriculumViews.js';
 
 /* ── helpers ─────────────────────────────────────────────── */
 const SECTION_COLORS = {
@@ -687,8 +688,7 @@ export default function CatalogTab({ flash }) {
         : '';
       if (!window.confirm(`${name || 'This subject'} is set differently in ${p.changes.length} class${p.changes.length !== 1 ? 'es' : ''}: ${list}.\n\nMake it ${target} in ${p.changes.length !== 1 ? 'all of them' : 'that class'} too?${enrolNote}${streamNote}\n\nCancel keeps each class as it is (you can still change it in Classes → Curriculum).`)) return;
       await csApi.applyCatalog({ subjectId });
-      qc.invalidateQueries({ queryKey: ['student-subjects-counts'] });
-      qc.invalidateQueries({ queryKey: ['subjects-with-curriculum'] });
+      refreshCurriculumViews(qc);
       flash(`${name || 'Subject'} updated in ${p.changes.length} class${p.changes.length !== 1 ? 'es' : ''}`);
     } catch (e) { flash(e.message ?? 'Could not update the classes', 'error'); }
   }
@@ -722,12 +722,12 @@ export default function CatalogTab({ flash }) {
   });
   const deleteSub = useMutation({
     mutationFn: id => subsApi.remove(id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['subjects'] }); setDelTarget(null); flash('Subject deactivated'); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['subjects'] }); refreshCurriculumViews(qc); setDelTarget(null); flash('Subject deactivated'); },
     onError: err => flash(err.message ?? 'Delete failed', 'error'),
   });
   const reactivateSub = useMutation({
     mutationFn: id => subsApi.reactivate(id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['subjects'] }); flash('Subject reactivated'); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['subjects'] }); refreshCurriculumViews(qc); flash('Subject reactivated'); },
     onError: err => flash(err.message ?? 'Reactivate failed', 'error'),
   });
 

@@ -7902,6 +7902,21 @@ A class that resolves to an `rc_templates` doc (`resolveRcTemplate`: explicit `c
 
 Not changed: existing numeric marks in template classes are kept (one school had 20 from before its template covered those subjects); imports (`import-export.js`) are not guarded. Tests: `server/__tests__/routes/assessment-kg-class-refuses-scores.test.js`.
 
+### Curriculum writes refresh every curriculum view (v5.297.0, 2026-12-01)
+
+A class curriculum is `class_subjects` (`routes/class-subjects.js`). Client screens that read it, and their query keys:
+
+| Screen | Query key | staleTime |
+|---|---|---|
+| Markbook subject list, admins (`ExamsPage.jsx` `_baseSubjects`) | `['class-subjects', classId]` | 5 min |
+| Attendance, add-lesson form, assignment editor | `['class-subjects', classId]` | varies |
+| Assessment analytics | `['class-subjects', 'enrollment-analytics', …]` | varies |
+| Timetable → Subject allocation (`GET /timetable/allocation`, reads `class_subjects` fresh) | `['timetable', 'allocation']` | 15 s |
+
+Every write in `CurriculumTab.jsx` and `CatalogTab.jsx` (assign, remove, update, bulk, applyCatalog without `dryRun`, subject deactivate/reactivate) must call `refreshCurriculumViews(qc)` from `pages/subjects/refreshCurriculumViews.js`, which invalidates those families by prefix. `server/__tests__/curriculum-refresh-guard.test.js` enforces it by reading the source. A new screen that reads the curriculum should key its query under `['class-subjects', …]` so it is covered.
+
+The teacher markbook does not read the curriculum: it lists `teaching_assignments` for the class (by design — a teacher marks what they teach). Kindergarten classes are further limited to their rc_template's subjects.
+
 ### Bell schedule break flag is editable, and mismatches are warned (v5.296.0, 2026-12-01)
 
 A period row is `{ p, start, end, label, isBreak }`. `isBreak` decides everything downstream: break rows get no timetable slot, `resyncSlotTimes` flags lessons in a period the schedule no longer treats as a lesson (`scheduleStale`), and the grid draws break rows differently. The label is display text only.

@@ -6,6 +6,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.0] - 2026-12-01 - fix(subjects): curriculum changes show at once in the markbook and Subject allocation
+
+Asked to confirm that a change in Subjects → Curriculum reaches the markbook and Timetable → Subject allocation. Both read the class curriculum (`class_subjects`), but the Curriculum and Catalog tabs refreshed only their own list. The markbook keeps a class's curriculum for 5 minutes (`['class-subjects', classId]`), so an admin who changed a class's subjects and went back to the markbook in the same session saw the old list until then; Subject allocation (15 s) was refreshed only on the compulsory switch and "match the Catalog", not on add or remove.
+
+- **New** `client/src/pages/subjects/refreshCurriculumViews.js`: one call refreshes `['class-subjects']`, `['subjects-with-curriculum']`, `['student-subjects-counts']` and `['timetable']`.
+- **Curriculum tab**: add, remove, compulsory switch, match the Catalog and bulk add all call it.
+- **Catalog tab**: applying a subject's setting to its classes, deactivating and reactivating a subject call it.
+- Not changed, by design: a teacher's markbook lists the subjects in their teaching assignments, not the curriculum; Kindergarten classes list only their report template's subjects.
+- Tests: `server/__tests__/curriculum-refresh-guard.test.js` reads both tabs and fails if a curriculum write is not followed by the refresh.
+
+---
+
 ## [v5.296.0] - 2026-12-01 - fix(timetable): bell schedule rows can be switched between lesson and break
 
 Reported 2026-12-01 (a kindergarten): three class bell schedules, edited from the default template, had "Short Break" and "Lunch" saved as lessons and "Period 4" and "Period 6" saved as breaks. The template's break flag sits on its 4th and 7th rows, and the editor had no way to change it, so typing new names and times over the rows kept the old flag. Lessons could be placed in break and lunch, Periods 4 and 6 could take none, and existing Period 4 lessons were flagged for review with stale times. (The three live schedules were corrected by hand the same day with the school's approval.)
