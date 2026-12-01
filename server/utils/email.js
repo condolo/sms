@@ -560,6 +560,50 @@ async function sendAdminNewSchoolAlert({ schoolName, slug, adminName, adminEmail
   return _send(PLATFORM_EMAIL, `[Msingi] New School Registration — ${schoolName}`, html);
 }
 
+/* Server-error alert to the platform team. Sent through the platform
+   transporter; the caller has already deduplicated/rate-limited it. */
+async function sendServerErrorAlert({
+  kind = 'first', to, method, route, status, message, count,
+  firstSeenAt, lastSeenAt, correlationId, schoolId, userId, role, ip,
+  userAgent, commit, occurredAt, stack,
+}) {
+  const row = (label, value) => value
+    ? `<p><strong>${_escapeHtml(label)}:</strong> <code>${_escapeHtml(value)}</code></p>`
+    : '';
+  const heading = kind === 'resolved'
+    ? `Resolved: ${_escapeHtml(status)} ${_escapeHtml(method)} ${_escapeHtml(route)}`
+    : kind === 'digest'
+      ? `Still failing: ${_escapeHtml(status)} ${_escapeHtml(method)} ${_escapeHtml(route)}`
+      : `${_escapeHtml(status)} Internal Server Error: ${_escapeHtml(method)} ${_escapeHtml(route)}`;
+  const summary = kind === 'resolved'
+    ? `No occurrences for 30 minutes. Total occurrences: <strong>${_escapeHtml(count)}</strong>.`
+    : kind === 'digest'
+      ? `This incident is still open. Occurrences so far: <strong>${_escapeHtml(count)}</strong>.`
+      : `A new server error was recorded. Occurrences so far: <strong>${_escapeHtml(count)}</strong>.`;
+  const html = await _wrap(`
+    <h2>${heading}</h2>
+    <p>${summary}</p>
+    <div class="info">
+      ${row('Message', message)}
+      ${row('Count', count)}
+      ${row('First seen', firstSeenAt)}
+      ${row('Last seen', lastSeenAt)}
+      ${row('Correlation ID', correlationId)}
+      ${row('School ID', schoolId)}
+      ${row('User ID', userId)}
+      ${row('Role', role)}
+      ${row('IP', ip)}
+      ${row('Commit', commit)}
+      ${row('Occurred', occurredAt)}
+      ${row('User agent', userAgent)}
+    </div>
+    ${stack ? `<p><strong>Stack</strong></p><pre style="white-space:pre-wrap;font-size:12px;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto">${_escapeHtml(stack)}</pre>` : ''}
+    <p style="font-size:13px;color:#6b7280">Automated incident alert from Msingi. Repeats update this incident and are digested every 15 minutes.</p>
+  `);
+  const prefix = kind === 'resolved' ? '[Msingi] Resolved' : `[Msingi] ${status}`;
+  return _send(to, `${prefix} ${method} ${String(route).slice(0, 120)}`, html);
+}
+
 /* Build a school's dedicated subdomain login URL from its slug.
    APP_URL might be "https://school-management-ecosystem.onrender.com" or
    "https://msingi.io" — extract the base host and prepend the slug.
@@ -1762,6 +1806,7 @@ async function sendReferralPayoutRejected({ name, email: toEmail, amount, curren
 }
 
 module.exports = {
+  sendServerErrorAlert,
   sendLoginEmailChanged,
   invalidateSmtpCache,
   invalidateLogoCache,

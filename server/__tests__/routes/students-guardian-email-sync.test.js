@@ -96,7 +96,7 @@ test("another student's parent account is never touched", async () => {
   expect(mockUsers[1].email).toBe('old@mail.test');
 });
 
-// v5.294.0: the new address having its own account means the old parent is
+// v5.295.0: the new address having its own account means the old parent is
 // not the same person (a correction, as in the 2026-11-30 Trinitas leak), so
 // this child is unlinked from the old account instead of being left on it.
 test('new address already used by another account: login is not moved, and this child is unlinked from the old account', async () => {

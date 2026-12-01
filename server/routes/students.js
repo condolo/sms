@@ -1155,7 +1155,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
     // address, rather than merging two people's accounts. Runs before the
     // name sync below, which looks the account up by the new email.
     //
-    // v5.294.0 (2026-11-30): that "same person" assumption is now only made
+    // v5.295.0 (2026-11-30): that "same person" assumption is now only made
     // when it is safe — see resolveGuardianEmailChange in
     // utils/guardian-linking.js. When the old email still belongs to the
     // parent of other children, the new email already has its own account,
@@ -1214,7 +1214,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
     }
 
     // A changed or newly added guardian email that already has a parent
-    // account: link this child to it (v5.294.0). Without this, an unlinked
+    // account: link this child to it (v5.295.0). Without this, an unlinked
     // child (above) would have no guardian account until someone re-ran
     // "activate portals". linkExistingGuardians only links an email that
     // matches exactly one parent account.

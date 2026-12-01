@@ -97,7 +97,7 @@ async function linkExistingGuardians(schoolId, ctx, student) {
   return linked;
 }
 
-/* ── A guardian email on a student changed (v5.294.0, 2026-11-30) ─────────
+/* ── A guardian email on a student changed (v5.295.0, 2026-11-30) ─────────
    Reported 2026-11-30 (Trinitas): a father saw another family's child's
    report. His account had been linked to that child by "activate all
    portals" while the child's record wrongly carried his email. When the

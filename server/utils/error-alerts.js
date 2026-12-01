@@ -1,0 +1,414 @@
+/* ============================================================
+   Server-error incidents and platform alerts.
+
+   Every HTTP 5xx response is folded into one incident per
+   method+route+message fingerprint:
+
+     - first occurrence       -> one immediate email
+     - repeats                -> counted, no email
+     - digest every 15 min    -> one update email with the new count
+     - quiet for 30 min       -> one resolved email
+     - recurrence after that  -> the incident reopens and alerts again
+     - hard cap               -> at most 20 emails/hour per process
+
+   Incidents live in MongoDB (platform_incidents), so multiple Render
+   instances converge on ONE incident and only the instance that claims
+   it sends the first email. Digest/resolve claims are atomic too.
+
+   Privacy: route, ids, role, message and stack only. Request bodies are
+   never stored, and email addresses / bearer tokens found inside an
+   error message are redacted.
+   ============================================================ */
+'use strict';
+
+const crypto = require('crypto');
+const { _model } = require('./model');
+const email = require('./email');
+const buildInfo = require('./build-info');
+
+const ENABLED = process.env.ERROR_ALERTS_ENABLED !== '0';
+const DIGEST_MS = Number(process.env.ERROR_ALERT_DIGEST_MS || 15 * 60 * 1000);
+const RESOLVE_MS = Number(process.env.ERROR_ALERT_RESOLVE_MS || 30 * 60 * 1000);
+const MAX_PER_HOUR = Number(process.env.ERROR_ALERT_MAX_PER_HOUR || 20);
+const RECIPIENT_TTL_MS = 5 * 60 * 1000;
+const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
+const _sentAt = [];
+let _recipientsCache = null;
+let _sweepTimer = null;
+
+function _normalizePath(req) {
+  const raw = String(req.originalUrl || req.url || req.path || '')
+    .split('?')[0]
+    .replace(/\/[0-9a-f]{24}(?=\/|$)/gi, '/:id')
+    .replace(/\/[0-9a-f]{8}-[0-9a-f-]{27,}(?=\/|$)/gi, '/:id');
+  return raw.slice(0, 180) || '/';
+}
+
+function _redact(value) {
+  return String(value ?? '')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[jwt]');
+}
+
+function _messageOf(body, error) {
+  const errObj = body?.error;
+  const candidate = error?.message
+    || errObj?.message
+    || errObj?.code
+    || (typeof errObj === 'string' ? errObj : null)
+    || body?.message
+    || 'Internal server error';
+  return _redact(candidate).slice(0, 500);
+}
+
+function _validEmail(value) {
+  const addr = String(value || '').trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr) ? addr : null;
+}
+
+function _fingerprint(req, status, message) {
+  const raw = String(req.method || 'GET') + ' ' + _normalizePath(req) + ' ' + status + ' ' + message;
+  return crypto.createHash('sha1').update(raw).digest('hex');
+}
+
+function _incidents() {
+  return _model('platform_incidents');
+}
+
+async function recipients() {
+  const override = process.env.PLATFORM_ERROR_ALERT_EMAILS;
+  if (override) {
+    return [...new Set(String(override).split(',').map(_validEmail).filter(Boolean))];
+  }
+  if (_recipientsCache && Date.now() < _recipientsCache.expiresAt) return _recipientsCache.emails;
+  try {
+    const rows = await _model('platform_operators')
+      .find({ isActive: true, status: { $ne: 'suspended' }, email: { $exists: true, $ne: null } })
+      .select('email')
+      .lean();
+    const emails = [...new Set((rows || []).map(row => _validEmail(row.email)).filter(Boolean))];
+    _recipientsCache = { emails, expiresAt: Date.now() + RECIPIENT_TTL_MS };
+    return emails;
+  } catch (err) {
+    console.error('[error-alerts] recipient lookup failed:', err.message);
+    // A database outage is exactly when alerts matter most. Fall back to
+    // explicitly configured platform addresses instead of staying silent.
+    const fallback = [
+      process.env.PLATFORM_ERROR_ALERT_FALLBACK_EMAILS,
+      process.env.PLATFORM_EMAIL,
+      process.env.SUPPORT_EMAIL,
+      process.env.SMTP_USER,
+    ].flatMap(value => String(value || '').split(','))
+      .map(_validEmail)
+      .filter(Boolean);
+    _recipientsCache = { emails: [...new Set(fallback)], expiresAt: Date.now() + RECIPIENT_TTL_MS };
+    return _recipientsCache.emails;
+  }
+}
+
+function _capExceeded(now) {
+  while (_sentAt.length && now - _sentAt[0] > 60 * 60 * 1000) _sentAt.shift();
+  return _sentAt.length >= MAX_PER_HOUR;
+}
+
+function _releaseSendSlot(now) {
+  const index = _sentAt.indexOf(now);
+  if (index >= 0) _sentAt.splice(index, 1);
+}
+
+function _sampleOf(req, status, message, error) {
+  return {
+    method: String(req.method || 'GET'),
+    route: _normalizePath(req),
+    statusCode: status,
+    message,
+    correlationId: req.correlationId || null,
+    schoolId: req.jwtUser?.schoolId || req.school?.id || null,
+    userId: req.jwtUser?.userId || null,
+    role: req.jwtUser?.role || null,
+    ip: req.headers?.['cf-connecting-ip'] || req.ip || null,
+    userAgent: String(req.headers?.['user-agent'] || '').slice(0, 180),
+    stack: error?.stack ? String(error.stack).slice(0, 2000) : null,
+  };
+}
+
+/** A resolved incident that fails again starts a fresh alert cycle. */
+async function _reopen(req, fingerprint, status, message, error) {
+  const nowIso = new Date().toISOString();
+  const sample = _sampleOf(req, status, message, error);
+  await _incidents().updateOne({ fingerprint }, {
+    $set: {
+      ...sample,
+      fingerprint,
+      firstSeenAt: nowIso,
+      lastSeenAt: nowIso,
+      status: 'open',
+      resolvedAt: null,
+      notifiedCount: 0,
+      lastEmailAt: null,
+      lastDigestAt: null,
+      count: 1,
+    },
+  });
+}
+
+async function _send(kind, incident) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const payload = {
+    kind,
+    to: to.join(', '),
+    method: incident.method,
+    route: incident.route,
+    status: incident.statusCode || 500,
+    message: incident.message,
+    count: incident.count,
+    firstSeenAt: incident.firstSeenAt,
+    lastSeenAt: incident.lastSeenAt,
+    correlationId: incident.correlationId,
+    schoolId: incident.schoolId,
+    userId: incident.userId,
+    role: incident.role,
+    ip: incident.ip,
+    userAgent: incident.userAgent,
+    commit: buildInfo.commit,
+    occurredAt: incident.lastSeenAt || new Date().toISOString(),
+    stack: incident.stack || null,
+  };
+  try {
+    return await email.sendServerErrorAlert(payload);
+  } catch (err) {
+    console.error('[error-alerts] send failed:', err.message);
+    return false;
+  }
+}
+
+async function _firstAlert(incident) {
+  const now = Date.now();
+  if (_capExceeded(now)) return false;
+  const nowIso = new Date(now).toISOString();
+  const claimed = await _incidents().findOneAndUpdate(
+    { fingerprint: incident.fingerprint, lastEmailAt: null },
+    { $set: { lastEmailAt: nowIso, lastDigestAt: nowIso, notifiedCount: incident.count } },
+    { new: true },
+  ).lean();
+  if (!claimed) return false;
+  _sentAt.push(now);
+  const sent = await _send('first', claimed);
+  if (!sent) {
+    _releaseSendSlot(now);
+    // Delivery failed: release the claim so the next occurrence retries.
+    await _incidents().updateOne(
+      { fingerprint: incident.fingerprint, lastEmailAt: nowIso },
+      { $set: { lastEmailAt: null, lastDigestAt: null } },
+    ).catch(() => {});
+  }
+  return sent;
+}
+
+async function _digest(incident) {
+  const now = Date.now();
+  if (_capExceeded(now)) return false;
+  const nowIso = new Date(now).toISOString();
+  const cutoff = new Date(now - DIGEST_MS).toISOString();
+  const claimed = await _incidents().findOneAndUpdate(
+    {
+      fingerprint: incident.fingerprint,
+      status: 'open',
+      count: { $gt: incident.notifiedCount || 0 },
+      $or: [{ lastDigestAt: null }, { lastDigestAt: { $lt: cutoff } }],
+    },
+    { $set: { lastDigestAt: nowIso, lastEmailAt: nowIso, notifiedCount: incident.count } },
+    { new: true },
+  ).lean();
+  if (!claimed) return false;
+  _sentAt.push(now);
+  const sent = await _send('digest', claimed);
+  if (!sent) {
+    _releaseSendSlot(now);
+    await _incidents().updateOne(
+      { fingerprint: incident.fingerprint, lastDigestAt: nowIso },
+      { $set: { lastDigestAt: null } },
+    ).catch(() => {});
+  }
+  return sent;
+}
+
+/**
+ * Fold one 5xx response into its incident and send the appropriate email.
+ * Fire-and-forget: never await on the request path.
+ */
+async function notify(req, { status = 500, error = null, body = null } = {}) {
+  if (!ENABLED || status < 500 || !req) return false;
+  if (String(req.method || 'GET') === 'OPTIONS') return false;
+
+  const message = _messageOf(body, error);
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const fingerprint = _fingerprint(req, status, message);
+  const sample = _sampleOf(req, status, message, error);
+  const { stack, ...sampleFields } = sample;
+
+  // One atomic write per occurrence. On insert, Mongo stores the first
+  // sample (including the stack) and opens the incident; on repeat it bumps
+  // the counter. The returned pre-image tells us whether this incident was
+  // already resolved and whether its first email went out.
+  const increment = {
+    $setOnInsert: {
+      fingerprint,
+      firstSeenAt: nowIso,
+      status: 'open',
+      notifiedCount: 0,
+      lastEmailAt: null,
+      lastDigestAt: null,
+      stack,
+    },
+    $set: { ...sampleFields, lastSeenAt: nowIso },
+    $inc: { count: 1 },
+  };
+
+  try {
+    let previous = null;
+    try {
+      const result = await _incidents().findOneAndUpdate({ fingerprint }, increment, {
+        upsert: true,
+        new: false,
+        includeResultMetadata: true,
+      });
+      previous = result?.value || null;
+    } catch (err) {
+      if (err?.code !== 11000) throw err;
+      // Concurrent first occurrence: the other instance won the insert.
+      const retry = await _incidents().findOneAndUpdate({ fingerprint }, increment, {
+        new: false,
+        includeResultMetadata: true,
+      });
+      previous = retry?.value || null;
+    }
+
+    if (!previous) {
+      return _firstAlert({
+        ...sample, fingerprint, count: 1, firstSeenAt: nowIso,
+        lastEmailAt: null, lastDigestAt: null, notifiedCount: 0,
+      });
+    }
+
+    if (previous.status === 'resolved') {
+      await _reopen(req, fingerprint, status, message, error);
+      return _firstAlert({
+        ...sample, fingerprint, count: 1, firstSeenAt: nowIso,
+        lastEmailAt: null, lastDigestAt: null, notifiedCount: 0,
+      });
+    }
+
+    const current = {
+      ...previous,
+      ...sample,
+      count: (previous.count || 0) + 1,
+      firstSeenAt: previous.firstSeenAt,
+      lastEmailAt: previous.lastEmailAt,
+      lastDigestAt: previous.lastDigestAt,
+      notifiedCount: previous.notifiedCount,
+    };
+    if (!current.lastEmailAt) return _firstAlert(current);
+    // Cheap local skip: the digest cannot be due inside the window. The
+    // atomic claim in _digest still protects concurrent instances.
+    if (current.lastDigestAt && now - Date.parse(current.lastDigestAt) < DIGEST_MS) return false;
+    return _digest(current);
+  } catch (err) {
+    console.error('[error-alerts] incident handling failed:', err.message);
+    return false;
+  }
+}
+
+/** Resolve incidents quiet for RESOLVE_MS and email one closure notice. */
+async function sweepResolved() {
+  if (!ENABLED) return 0;
+  const cutoff = new Date(Date.now() - RESOLVE_MS).toISOString();
+  let resolved = 0;
+  try {
+    const docs = await _incidents()
+      .find({ status: 'open', lastSeenAt: { $lt: cutoff } })
+      .limit(50)
+      .lean();
+    for (const doc of docs) {
+      const now = Date.now();
+      if (_capExceeded(now)) break;
+      const nowIso = new Date(now).toISOString();
+      const claimed = await _incidents().findOneAndUpdate(
+        { fingerprint: doc.fingerprint, status: 'open', lastSeenAt: { $lt: cutoff } },
+        { $set: { status: 'resolved', resolvedAt: nowIso } },
+        { new: true },
+      ).lean();
+      if (!claimed) continue;
+      resolved += 1;
+      // Only close the loop for incidents the team was actually told about;
+      // an incident created while alerts were unavailable closes silently.
+      if (!claimed.lastEmailAt) continue;
+      _sentAt.push(now);
+      const sent = await _send('resolved', claimed);
+      if (!sent) {
+        _releaseSendSlot(now);
+        // Status already changed; reopen so the next sweep can retry the notice.
+        await _incidents().updateOne(
+          { fingerprint: doc.fingerprint, status: 'resolved', resolvedAt: nowIso },
+          { $set: { status: 'open', resolvedAt: null } },
+        ).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.error('[error-alerts] resolve sweep failed:', err.message);
+  }
+  return resolved;
+}
+
+/** Start the periodic quiet-period resolver. Unref'd for tests/CLI. */
+function startSweeper() {
+  if (!ENABLED || _sweepTimer) return _sweepTimer;
+  _sweepTimer = setInterval(() => { sweepResolved().catch(() => {}); }, SWEEP_INTERVAL_MS);
+  if (typeof _sweepTimer.unref === 'function') _sweepTimer.unref();
+  return _sweepTimer;
+}
+
+function stopSweeper() {
+  if (_sweepTimer) clearInterval(_sweepTimer);
+  _sweepTimer = null;
+}
+
+/** Express middleware: captures every response with status >= 500. */
+function middleware() {
+  return (req, res, next) => {
+    const originalJson = res.json.bind(res);
+    res.json = (payload) => {
+      if (res.statusCode >= 500) res.locals.serverErrorPayload = payload;
+      return originalJson(payload);
+    };
+    res.on('finish', () => {
+      if (res.statusCode < 500 || res.locals.errorAlerted) return;
+      res.locals.errorAlerted = true;
+      notify(req, { status: res.statusCode, body: res.locals.serverErrorPayload }).catch(() => {});
+    });
+    next();
+  };
+}
+
+function _resetForTests() {
+  _sentAt.length = 0;
+  _recipientsCache = null;
+  stopSweeper();
+}
+
+module.exports = {
+  middleware,
+  notify,
+  recipients,
+  sweepResolved,
+  startSweeper,
+  stopSweeper,
+  _resetForTests,
+  _messageOf,
+  _normalizePath,
+  _fingerprint,
+};

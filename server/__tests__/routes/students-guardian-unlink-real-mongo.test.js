@@ -1,6 +1,6 @@
 /* ============================================================
    PUT /api/students/:id — correcting a guardian email unlinks the wrong
-   parent (v5.294.0). Real route, real tenantModel, real in-memory MongoDB.
+   parent (v5.295.0). Real route, real tenantModel, real in-memory MongoDB.
 
    Reported 2026-11-30 (Trinitas): Gerald saw Wayne's report. Gerald's
    account had been linked to Wayne while Wayne's record wrongly carried

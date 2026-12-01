@@ -233,7 +233,7 @@ Click any student row to open their full profile:
 - **Medical tab**: emergency contact, doctor/clinic details, medical notes. The full profile needs **Medical Centre → Student Medical Profile** (*2026-11*); other staff see the emergency contact, and the condition flags if they have Medical Alerts
 - **Portal tab** (admin/principal/deputy only): create or reset the student's own login and, if a parent email is on file, the parent's login; deactivate or reactivate the student. See `SCHOOL_ADMIN_GUIDE.md` §7 for the full workflow, including bulk activation for many students at once.
 
-> **Correcting a parent email (v5.294.0):** if you change or clear a parent email on a student, the old parent's login is checked. If that address still belongs to the parent of other children, or the new address already has a login, the old parent can no longer see this student, and the student is linked to the new address's login if one exists. If the old address is on no other child's record, it is the same parent changing address, so their login moves to the new email. The message after saving says which happened.
+> **Correcting a parent email (v5.295.0):** if you change or clear a parent email on a student, the old parent's login is checked. If that address still belongs to the parent of other children, or the new address already has a login, the old parent can no longer see this student, and the student is linked to the new address's login if one exists. If the old address is on no other child's record, it is the same parent changing address, so their login moves to the new email. The message after saving says which happened.
 
 ### Adding a Student
 Click **+ Add Student** (admin/superadmin only). Fill in:

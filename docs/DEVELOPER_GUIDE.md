@@ -7902,9 +7902,9 @@ A class that resolves to an `rc_templates` doc (`resolveRcTemplate`: explicit `c
 
 Not changed: existing numeric marks in template classes are kept (one school had 20 from before its template covered those subjects); imports (`import-export.js`) are not guarded. Tests: `server/__tests__/routes/assessment-kg-class-refuses-scores.test.js`.
 
-### Guardian email corrections unlink the old parent (v5.294.0, 2026-11-30)
+### Guardian email corrections unlink the old parent (v5.295.0, 2026-11-30)
 
-A parent account sees the children in `users.studentIds ∪ guardianOf`, copied into the JWT at sign-in (sessions last at most 8 hours). Links are added by "Activate all portals" (grouped by the email on each student's `parentEmail`/`motherEmail`/`fatherEmail` at that moment), by `linkExistingGuardians` at enrolment, and by single activation. Until v5.294.0 nothing removed one.
+A parent account sees the children in `users.studentIds ∪ guardianOf`, copied into the JWT at sign-in (sessions last at most 8 hours). Links are added by "Activate all portals" (grouped by the email on each student's `parentEmail`/`motherEmail`/`fatherEmail` at that moment), by `linkExistingGuardians` at enrolment, and by single activation. Until v5.295.0 nothing removed one.
 
 `PUT /students/:id` now calls `resolveGuardianEmailChange(schoolId, ctx, { studentId, oldEmail, newEmail, studentAfter })` for each changed guardian email:
 - `'none'`: no parent account is linked to this child by the old email, or the old email is still in another slot of this child.

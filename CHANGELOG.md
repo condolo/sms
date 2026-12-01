@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [v5.294.0] - 2026-11-30 - fix(students): correcting a parent email now unlinks the wrong parent
+## [v5.295.0] - 2026-11-30 - fix(students): correcting a parent email now unlinks the wrong parent
 
 Reported 2026-11-30 (Trinitas): a father saw another family's child's report. His parent account was linked to that child by "Activate all portals" (2026-10-19), most likely while the child's record carried his email by mistake. The school later corrected the record, but nothing ever removes a child from a parent account, so he kept seeing the child. (The live link was removed by hand the same day with the school's approval.)
 
@@ -24,6 +24,33 @@ A wrong guess can now only make a parent temporarily lose a child they should se
 ### Tests
 - New `server/__tests__/routes/students-guardian-unlink-real-mongo.test.js`: the real route on an in-memory MongoDB — the reported case, correction to a parent with no account, same parent changing address, a family edited one child at a time, clearing an email, one email in two slots, other school untouched. 5 of 7 fail on the old code.
 - `students-guardian-email-sync.test.js`: "new address already used by another account" now expects `unlinked` instead of `skipped`.
+
+---
+
+## [v5.294.0] - 2026-11-30 - feat(ops): 5xx alerts are now incidents, not one email per error
+
+Every HTTP 5xx response now updates a MongoDB incident instead of sending its own email. The first alert still arrives immediately; repeats are counted and digested, and the team is told when the error stops.
+
+### Behaviour
+- **One incident per fingerprint** - method + normalized route (ids become `:id`) + status + message. A repeat increments that row; it does not send another email.
+- **First occurrence** emails active, non-suspended platform operators immediately.
+- **Digest**: while an incident is open, at most one update email every 15 minutes, with the running count ("still failing", 137 occurrences).
+- **Resolution**: 30 quiet minutes sends one "Resolved" email. If the same error returns later, the incident reopens and alerts again.
+- **Storm cap**: at most 20 alert emails per hour per process. Over the cap, alerts are suppressed, not queued.
+- **Multi-instance safety**: `platform_incidents.fingerprint` is unique; an atomic `findOneAndUpdate` upsert decides which Render instance owns the first email, and digest/resolve claims are conditional updates too.
+- **Recipients**: active, non-suspended `platform_operators`, cached 5 minutes. `PLATFORM_ERROR_ALERT_EMAILS` overrides. If the operator lookup itself fails, `PLATFORM_ERROR_ALERT_FALLBACK_EMAILS`, `PLATFORM_EMAIL`, `SUPPORT_EMAIL` and `SMTP_USER` are used.
+- **No response delay**: sending is fire-and-forget; a failing request never waits for SMTP.
+- **Privacy**: method, route, status, count, first/last seen, correlation ID, school/user IDs, role, IP, commit, message and stack. Never bodies, names, recipient addresses or tokens; email addresses, bearer tokens and JWTs inside an error message are redacted.
+
+### Files
+- `server/utils/error-alerts.js` - incident service, middleware and quiet-period sweeper.
+- `server/utils/email.js` - `sendServerErrorAlert` now renders first/digest/resolved emails.
+- `server/index.js` - mounts the middleware, reports unhandled errors once, starts the sweeper.
+- `server/utils/indexes.js` - unique fingerprint plus open/recent indexes.
+- `server/utils/tenant-model.js`, `server/utils/school-backup.js` - classify the platform collection.
+
+### Tests
+- `server/__tests__/error-alerts.test.js` (14): first alert, repeat counting, digest, 4xx ignored, path normalization, manual 500s, failed-send retry, quiet resolution, silent close, reopen, redaction, stack capture, recipient override.
 
 ---
 
