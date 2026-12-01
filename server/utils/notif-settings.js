@@ -228,6 +228,16 @@ const EVENT_REGISTRY = {
     implemented: true,
   },
 
+  /* ── Smart alerts (threshold-driven) ───────────────────── */
+  attendance_risk: {
+    label:       'Attendance Below 80%',
+    desc:        'Daily check: a child whose attendance falls below 80% for the period',
+    group:       'attendance',
+    audience:    ['parents'],
+    channels:    { email: false, inApp: true, push: true },
+    implemented: true,
+  },
+
   /* ── Behaviour ───────────────────────────────────────────── */
   behaviour_incident: {
     label:       'Student Wellbeing & Behaviour Record',

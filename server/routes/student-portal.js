@@ -21,6 +21,7 @@ const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { sortReportsByPeriod } = require('../utils/report-order');
 const { coverageStreamOr } = require('../utils/topic-coverage');
 const { studentStreamOr, filterElectivesForStudent } = require('../utils/lesson-audience');
+const { attendanceRate } = require('../services/student-insights');
 const { getPublishState, isTimetablePublished, publishedReader } = require('../utils/timetable-publish');
 const { resolveCurrentPeriod } = require('./academic-config');
 const { audienceClause }        = require('../utils/announcement-audience');
@@ -165,15 +166,23 @@ router.get('/dashboard', authMiddleware, PLAN, async (req, res) => {
       schoolId, studentId, ...attDateFilter,
     }).select('status').lean();
 
-    const attSummary = { present: 0, absent: 0, late: 0, total: attRecords.length };
+    /* Same counting rule as the parent portal and the alert engine: holiday,
+       excluded and partial are recorded but not counted. */
+    const attSummary = { present: 0, absent: 0, late: 0, authorisedAbsence: 0, total: 0 };
     attRecords.forEach(r => {
       if (r.status === 'present') attSummary.present++;
       else if (r.status === 'absent') attSummary.absent++;
       else if (r.status === 'late') attSummary.late++;
+      else if (r.status === 'authorised_absence') attSummary.authorisedAbsence++;
     });
-    attSummary.percentage = attSummary.total
-      ? Math.round((attSummary.present / attSummary.total) * 100)
-      : 0;
+    const attRate = attendanceRate({
+      present: attSummary.present,
+      late: attSummary.late,
+      absent: attSummary.absent,
+      authorisedAbsence: attSummary.authorisedAbsence,
+    });
+    attSummary.total = attRate.denominator;
+    attSummary.percentage = attRate.rate === null ? 0 : Math.round(attRate.rate);
 
     // ── Fee balance & clearance ──────────────────────────────
     const feeBalance   = invoices.reduce((acc, inv) => acc + (inv.balance || 0), 0);
