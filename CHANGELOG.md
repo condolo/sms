@@ -6,6 +6,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.296.0] - 2026-12-01 - fix(timetable): bell schedule rows can be switched between lesson and break
+
+Reported 2026-12-01 (a kindergarten): three class bell schedules, edited from the default template, had "Short Break" and "Lunch" saved as lessons and "Period 4" and "Period 6" saved as breaks. The template's break flag sits on its 4th and 7th rows, and the editor had no way to change it, so typing new names and times over the rows kept the old flag. Lessons could be placed in break and lunch, Periods 4 and 6 could take none, and existing Period 4 lessons were flagged for review with stale times. (The three live schedules were corrected by hand the same day with the school's approval.)
+
+- **Editor** (`BellScheduleSlideOver.jsx`): each row has a **Break** tick. A row whose name and tick disagree ("Short Break" not ticked, "Period 4" ticked) is outlined in amber with a note.
+- **Server** (`bell-schedule.js` `PUT /`): the response carries `warnings` naming each such row (`_breakFlagWarnings`). The save still goes through: a lesson may be called "Lunch Club". The editor shows the first warning after saving.
+- Tests: `bell-schedule-per-class.test.js` ("a row whose name and break setting disagree").
+
+---
+
 ## [v5.295.0] - 2026-11-30 - fix(students): correcting a parent email now unlinks the wrong parent
 
 Reported 2026-11-30 (Trinitas): a father saw another family's child's report. His parent account was linked to that child by "Activate all portals" (2026-10-19), most likely while the child's record carried his email by mistake. The school later corrected the record, but nothing ever removes a child from a parent account, so he kept seeing the child. (The live link was removed by hand the same day with the school's approval.)

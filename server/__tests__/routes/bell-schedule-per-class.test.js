@@ -333,3 +333,48 @@ describe('listing and removing schedules', () => {
     expect(r.source).toBe('built-in');
   });
 });
+
+/* v5.296.0 (2026-12-01): a kindergarten edited the default template in place.
+   The template's break flag stayed on rows 4 and 7, so "Period 4" and
+   "Period 6" were saved as breaks and "Short Break"/"Lunch" as lessons.
+   The save now says so. It still saves: a lesson may be called "Lunch Club". */
+describe('a row whose name and break setting disagree', () => {
+  const send = (periods) => supertest(buildApp()).put('/api/bell-schedule').send({ section: 'primary', name: 'KG', classIds: ['c_y3'], periods });
+
+  test('the template-edit mix-up is saved but warned about, once per row', async () => {
+    const res = await send([
+      { p: '3', start: '09:00', end: '09:40', label: 'Period 3',    isBreak: false },
+      { p: '4', start: '09:40', end: '10:10', label: 'Period 4',    isBreak: true  },
+      { p: 'B', start: '10:10', end: '10:35', label: 'Short Break', isBreak: false },
+      { p: '6', start: '11:10', end: '11:40', label: 'Period 6',    isBreak: true  },
+      { p: 'L', start: '12:35', end: '13:00', label: 'Lunch',       isBreak: false },
+    ]);
+    expect(res.status).toBe(200);
+    expect(res.body.warnings).toHaveLength(4);
+    expect(res.body.warnings.join(' ')).toMatch(/"Short Break" \(10:10–10:35\) is named like a break but is saved as a lesson/);
+    expect(res.body.warnings.join(' ')).toMatch(/"Period 4" \(09:40–10:10\) is saved as a break/);
+    expect(mockBells.find(b => b.name === 'KG')).toBeTruthy();
+  });
+
+  test('a correctly flagged schedule gets no warnings', async () => {
+    const res = await send([
+      { p: '4', start: '09:40', end: '10:10', label: 'Period 4',    isBreak: false },
+      { p: 'B', start: '10:10', end: '10:35', label: 'Short Break', isBreak: true  },
+      { p: 'L', start: '12:35', end: '13:00', label: 'Lunch',       isBreak: true  },
+      { p: '5', start: '13:00', end: '13:30', label: 'Snack Time',  isBreak: false },
+    ]);
+    expect(res.status).toBe(200);
+    expect(res.body.warnings).toEqual([]);
+  });
+
+  test('"Lunch Club" as a lesson is still saved, with a warning rather than a refusal', async () => {
+    const res = await send([{ p: '7', start: '12:30', end: '13:00', label: 'Lunch Club', isBreak: false }]);
+    expect(res.status).toBe(200);
+    expect(res.body.warnings).toHaveLength(1);
+  });
+
+  test('the helper ignores names that only contain the word inside another word', () => {
+    const { _breakFlagWarnings } = require('../../routes/bell-schedule');
+    expect(_breakFlagWarnings([{ p: '1', start: '08:00', end: '09:00', label: 'Breakfast reading', isBreak: false }])).toEqual([]);
+  });
+});

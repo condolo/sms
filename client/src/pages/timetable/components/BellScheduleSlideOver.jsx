@@ -17,6 +17,17 @@ import { useSections } from '@/hooks/useSections.js';
 
 const NEW = '__new';
 
+/* A row's name and its Break tick disagree. Same rule as the server's _breakFlagWarnings
+   (bell-schedule.js). Before v5.296.0 a row's break setting could not be changed here,
+   so retyping the template's "Short Break" row as "Period 4" kept it a break. */
+const BREAK_NAME  = /\b(break|lunch|recess)\b/i;
+const LESSON_NAME = /^\s*(period|lesson)\s*\d+\s*$/i;
+function rowHint(row) {
+  if (!row.isBreak && BREAK_NAME.test(row.label ?? '')) return 'Named like a break but counted as a lesson. Tick Break if no lessons happen then.';
+  if (row.isBreak && LESSON_NAME.test(row.label ?? '')) return 'Counted as a break, so no lessons can go here. Untick Break if it is a lesson.';
+  return null;
+}
+
 /* Order in the picker: School Default, then section defaults, then named schedules. */
 function rank(s) {
   if (s.section === 'all' && s.classIds.length === 0) return 0;
@@ -131,7 +142,7 @@ export default function BellScheduleSlideOver({ onClose }) {
     setDirty(true);
   }
 
-  const showT = (msg, type = 'success') => { setToast({ msg, type }); setTimeout(() => setToast(null), 3500); };
+  const showT = (msg, type = 'success') => { setToast({ msg, type }); setTimeout(() => setToast(null), type === 'warning' ? 8000 : 3500); };
 
   const { mutate: save, isPending: saving } = useMutation({
     mutationFn: () => bellApi.update({
@@ -147,7 +158,9 @@ export default function BellScheduleSlideOver({ onClose }) {
       qc.invalidateQueries({ queryKey: ['timetable'] });
       setDirty(false);
       setSelectedId(res?.data?.id ?? null);
-      showT(`${name.trim() || (classIds.length ? 'Schedule' : 'School Default')} saved. Timetable times updated.`);
+      const saved = `${name.trim() || (classIds.length ? 'Schedule' : 'School Default')} saved. Timetable times updated.`;
+      if (res?.warnings?.length) showT(`${saved} Please check: ${res.warnings[0]}`, 'warning');
+      else showT(saved);
     },
     onError: err => showT(err?.message ?? 'Failed to save.', 'error'),
   });
@@ -236,9 +249,11 @@ export default function BellScheduleSlideOver({ onClose }) {
         {/* Toast */}
         {toast && (
           <div className={`mx-4 mt-3 flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border ${
-            toast.type === 'error' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            toast.type === 'error' ? 'bg-red-50 text-red-700 border-red-200'
+              : toast.type === 'warning' ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
           }`}>
-            {toast.type === 'error' ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}
+            {toast.type === 'success' ? <CheckCircle2 size={12} className="shrink-0" /> : <AlertTriangle size={12} className="shrink-0" />}
             {toast.msg}
           </div>
         )}
@@ -312,29 +327,44 @@ export default function BellScheduleSlideOver({ onClose }) {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-[40px_80px_80px_1fr_28px] gap-2 pb-1 border-b border-slate-100">
+              <div className="grid grid-cols-[40px_80px_80px_1fr_44px_28px] gap-2 pb-1 border-b border-slate-100">
                 <span className="text-[10px] font-semibold text-slate-400 uppercase">Key</span>
                 <span className="text-[10px] font-semibold text-slate-400 uppercase">Start</span>
                 <span className="text-[10px] font-semibold text-slate-400 uppercase">End</span>
                 <span className="text-[10px] font-semibold text-slate-400 uppercase">Label</span>
+                <span className="text-[10px] font-semibold text-slate-400 uppercase text-center" title="No lessons are placed in a break">Break</span>
                 <span />
               </div>
-              {rows.map((row, idx) => (
-                <div
-                  key={idx}
-                  className={`grid grid-cols-[40px_80px_80px_1fr_28px] gap-2 items-center rounded-lg px-2 py-1.5 ${
-                    row.isBreak ? 'bg-slate-50 border border-dashed border-slate-200' : 'bg-white border border-slate-200'
-                  }`}
-                >
-                  <input value={row.p} onChange={e => setRow(idx, 'p', e.target.value)} className={iCls2 + ' font-mono'} maxLength={6} />
-                  <input type="time" value={row.start} onChange={e => setRow(idx, 'start', e.target.value)} className={iCls2} />
-                  <input type="time" value={row.end} onChange={e => setRow(idx, 'end', e.target.value)} className={iCls2} />
-                  <input value={row.label} onChange={e => setRow(idx, 'label', e.target.value)} className={iCls2} maxLength={40} />
-                  <button onClick={() => removeRow(idx)} className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded transition">
-                    <X size={12} />
-                  </button>
-                </div>
-              ))}
+              {rows.map((row, idx) => {
+                const hint = rowHint(row);
+                return (
+                  <div key={idx}>
+                    <div
+                      className={`grid grid-cols-[40px_80px_80px_1fr_44px_28px] gap-2 items-center rounded-lg px-2 py-1.5 ${
+                        row.isBreak ? 'bg-slate-50 border border-dashed border-slate-200' : 'bg-white border border-slate-200'
+                      } ${hint ? 'ring-1 ring-amber-300' : ''}`}
+                    >
+                      <input value={row.p} onChange={e => setRow(idx, 'p', e.target.value)} className={iCls2 + ' font-mono'} maxLength={6} />
+                      <input type="time" value={row.start} onChange={e => setRow(idx, 'start', e.target.value)} className={iCls2} />
+                      <input type="time" value={row.end} onChange={e => setRow(idx, 'end', e.target.value)} className={iCls2} />
+                      <input value={row.label} onChange={e => setRow(idx, 'label', e.target.value)} className={iCls2} maxLength={40} />
+                      <label className="flex justify-center cursor-pointer" title={row.isBreak ? 'A break: no lessons here' : 'A lesson period'}>
+                        <input
+                          type="checkbox"
+                          checked={!!row.isBreak}
+                          onChange={e => setRow(idx, 'isBreak', e.target.checked)}
+                          aria-label={`${row.label || `Row ${idx + 1}`} is a break`}
+                          className="h-3.5 w-3.5 accent-slate-900"
+                        />
+                      </label>
+                      <button onClick={() => removeRow(idx)} className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded transition">
+                        <X size={12} />
+                      </button>
+                    </div>
+                    {hint && <p className="text-[10px] text-amber-700 px-2 pt-0.5">{hint}</p>}
+                  </div>
+                );
+              })}
               <div className="flex gap-2 pt-2">
                 <button onClick={addPeriod} className="flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition">
                   <Plus size={12} /> Add Period

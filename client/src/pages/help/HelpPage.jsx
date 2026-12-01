@@ -408,6 +408,10 @@ const SECTIONS = [
         a: 'Go to Timetable → select a class. If that class has streams, select a stream too — each stream runs its own timetable, so you build one stream at a time (a whole-class entry like Assembly can still be added by leaving the stream as "Whole class"). Click any empty cell in the grid → choose subject, teacher, and room → Save. Repeat for each period across the week.',
       },
       {
+        q: 'In Bell Schedules, how do I mark a row as a break or lunch?',
+        a: 'Tick the Break box on that row. A ticked row is a break: no lessons can be placed in it. Leave it unticked for lesson periods. Renaming a row does not change this, so after editing names or times, check the Break ticks. A row named like a break but not ticked (or "Period 4" ticked as a break) is outlined in amber, and saving tells you which rows to check.',
+      },
+      {
         q: "Why do I have to pick a stream before I see the timetable?",
         a: 'Because two streams of the same class can have different lessons at the same time — e.g. 4A doing Maths while 4B does English, same period. Picking a stream shows exactly that stream\'s lessons, plus any lesson entered for the whole class.',
       },

@@ -321,6 +321,7 @@ Navigate to **Timetable** to build the weekly schedule.
 - **Teaching together** (*2026-11*): two teachers can share the same lessons (co-teaching), and two streams can have a lesson together (e.g. 7i + 7ii PE). Link their assignments in Timetable → Subject allocation (**Together**), or use **Also teaching** / **Taught together with** when adding a lesson. Co-taught lessons appear on every teacher's timetable as "Teacher A & Teacher B"; combined lessons appear on each stream's timetable.
 - **Subject time rules** in Days & rules say when a subject must not be taught (e.g. no PE in lesson 1).
 - **Generate** builds a timetable automatically from the assignments and rules.
+- **Bell Schedules**: each row has a **Break** tick. Tick it for breaks and lunch, so no lessons are placed there; leave it unticked for lesson periods. A row named like a break but not ticked (or "Period 4" ticked as a break) is outlined in amber with a note, and saving tells you which rows to check (*v5.296.0*).
 - Print or export the timetable from the action bar.
 - Full details: [Timetabler Guide](TIMETABLER_GUIDE.md).
 

@@ -7902,6 +7902,17 @@ A class that resolves to an `rc_templates` doc (`resolveRcTemplate`: explicit `c
 
 Not changed: existing numeric marks in template classes are kept (one school had 20 from before its template covered those subjects); imports (`import-export.js`) are not guarded. Tests: `server/__tests__/routes/assessment-kg-class-refuses-scores.test.js`.
 
+### Bell schedule break flag is editable, and mismatches are warned (v5.296.0, 2026-12-01)
+
+A period row is `{ p, start, end, label, isBreak }`. `isBreak` decides everything downstream: break rows get no timetable slot, `resyncSlotTimes` flags lessons in a period the schedule no longer treats as a lesson (`scheduleStale`), and the grid draws break rows differently. The label is display text only.
+
+Until v5.296.0 `BellScheduleSlideOver.jsx` could only set `isBreak` when a row was added (Add Period / Add Break). Editing the default template's rows in place kept the template's flags on rows 4 and 7 (`B`, `L`), so a school that retyped them as "Period 4"/"Period 6" and relabelled other rows "Short Break"/"Lunch" saved the flags the wrong way round. Now:
+
+- each row has a Break checkbox bound to `isBreak`, and `rowHint` outlines a row whose label and flag disagree;
+- `PUT /api/bell-schedule` returns `warnings` from `_breakFlagWarnings(periods)` (exported on the router for tests): `/\b(break|lunch|recess)\b/i` with `isBreak: false`, or `/^\s*(period|lesson)\s*\d+\s*$/i` with `isBreak: true`. Warnings never block the save. The client copies the same two regexes; keep them in step.
+
+Tests: `server/__tests__/routes/bell-schedule-per-class.test.js`.
+
 ### Guardian email corrections unlink the old parent (v5.295.0, 2026-11-30)
 
 A parent account sees the children in `users.studentIds ∪ guardianOf`, copied into the JWT at sign-in (sessions last at most 8 hours). Links are added by "Activate all portals" (grouped by the email on each student's `parentEmail`/`motherEmail`/`fatherEmail` at that moment), by `linkExistingGuardians` at enrolment, and by single activation. Until v5.295.0 nothing removed one.

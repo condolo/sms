@@ -105,6 +105,27 @@ function _periodProblem(periods) {
   return null;
 }
 
+/* A row's name and its break setting disagree (v5.296.0, 2026-12-01). Reported at a
+   kindergarten: three schedules edited from the default template kept the template's
+   break flag on rows 4 and 7, so "Period 4" and "Period 6" were saved as breaks while
+   "Short Break" and "Lunch" were saved as lessons. The editor had no way to change the
+   flag. These are warnings, not refusals: a school may genuinely name a lesson
+   "Lunch Club", and its save must still go through. */
+const BREAK_NAME  = /\b(break|lunch|recess)\b/i;
+const LESSON_NAME = /^\s*(period|lesson)\s*\d+\s*$/i;
+function _breakFlagWarnings(periods) {
+  const warnings = [];
+  for (const p of periods) {
+    const when = `${p.start}–${p.end}`;
+    if (!p.isBreak && BREAK_NAME.test(p.label)) {
+      warnings.push(`"${p.label}" (${when}) is named like a break but is saved as a lesson, so lessons can be placed in it. Tick Break if no lessons happen then.`);
+    } else if (p.isBreak && LESSON_NAME.test(p.label)) {
+      warnings.push(`"${p.label}" (${when}) is saved as a break, so no lessons can be placed in it. Untick Break if it is a lesson.`);
+    }
+  }
+  return warnings;
+}
+
 /* ── Shared lookup used by timetable route too ───────────────── */
 /* A schedule with no classIds is a section default. Documents saved before classIds existed have none, so both count. */
 const SECTION_DEFAULT = { $or: [{ classIds: { $exists: false } }, { classIds: { $size: 0 } }] };
@@ -364,14 +385,15 @@ router.put('/', authMiddleware, planGate('bell_schedule'), rbac('timetable', 'up
     }
 
     const label = name ?? (classIds.length === 0 ? 'Section default' : 'Custom schedule');
+    const warnings = _breakFlagWarnings(periods);
     if (existing) {
       await Bs.updateOne({ id: existing.id }, { $set: { section: storedSection, name: label, classIds, periods, isDefault: classIds.length === 0, updatedAt: now } });
       await _resyncSafely(schoolId, ctx);
-      return res.json({ success: true, data: { id: existing.id, section: storedSection, name: label, classIds, periods } });
+      return res.json({ success: true, data: { id: existing.id, section: storedSection, name: label, classIds, periods }, warnings });
     }
     const doc = await Bs.create({ id: _uid(), schoolId, section: storedSection, name: label, classIds, periods, isDefault: classIds.length === 0, createdAt: now, updatedAt: now });
     await _resyncSafely(schoolId, ctx);
-    res.json({ success: true, data: { id: doc.id, section: storedSection, name: label, classIds, periods } });
+    res.json({ success: true, data: { id: doc.id, section: storedSection, name: label, classIds, periods }, warnings });
   } catch (err) {
     console.error('[bell-schedule] PUT error:', err);
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to save bell schedule' } });
@@ -431,5 +453,6 @@ router.delete('/', authMiddleware, planGate('bell_schedule'), rbac('timetable', 
 
 router.resolveBellSchedule = resolveBellSchedule;
 router.DEFAULT_BELL        = DEFAULT_BELL;
+router._breakFlagWarnings  = _breakFlagWarnings;
 
 module.exports = router;
