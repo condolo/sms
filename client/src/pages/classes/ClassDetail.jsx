@@ -191,8 +191,8 @@ export default function ClassDetail() {
                 <div className="text-[11px] text-slate-500 mt-0.5">Students</div>
               </div>
               <div className="bg-slate-50 rounded-lg p-3 text-center">
-                <div className={"text-2xl font-bold " + (overview.attendancePct >= 90 ? "text-emerald-600" : overview.attendancePct >= 75 ? "text-amber-600" : "text-red-600")}>
-                  {overview.attendancePct ?? "—"}%
+                <div className={"text-2xl font-bold " + (overview.attendancePct == null ? "text-slate-400" : overview.attendancePct >= 90 ? "text-emerald-600" : overview.attendancePct >= 75 ? "text-amber-600" : "text-red-600")}>
+                  {overview.attendancePct == null ? "—" : `${overview.attendancePct}%`}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">Attendance</div>
               </div>
@@ -216,14 +216,14 @@ export default function ClassDetail() {
                 <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Attendance trend (monthly)</h3>
                 <div className="flex items-end gap-2 h-20">
                   {overview.attendanceTrend.map((t) => {
-                    const pct = t.pct ?? 0;
-                    const barH = Math.max(4, Math.round((pct / 100) * 64));
-                    const barColor = pct >= 90 ? 'bg-emerald-500' : pct >= 75 ? 'bg-amber-500' : 'bg-red-500';
+                    const pct = typeof t.pct === 'number' && Number.isFinite(t.pct) ? t.pct : null;
+                    const barH = pct == null ? 4 : Math.max(4, Math.round((pct / 100) * 64));
+                    const barColor = pct == null ? 'bg-slate-200' : pct >= 90 ? 'bg-emerald-500' : pct >= 75 ? 'bg-amber-500' : 'bg-red-500';
                     return (
                       <div key={t.month} className="flex-1 flex flex-col items-center gap-1">
                         <div className={barColor + ' w-full rounded-t'} style={{ height: barH + 'px' }} />
                         <span className="text-[9px] text-slate-400">{t.month.slice(5)}</span>
-                        <span className="text-[9px] font-bold text-slate-600">{pct}%</span>
+                        <span className="text-[9px] font-bold text-slate-400">{pct == null ? '—' : `${pct}%`}</span>
                       </div>
                     );
                   })}

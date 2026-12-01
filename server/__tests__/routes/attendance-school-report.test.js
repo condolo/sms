@@ -146,6 +146,46 @@ describe('GET /api/attendance/school-report — aggregation', () => {
     expect(stream.unmarked).toBe(2);
   });
 
+  test('unmarked students are never counted as absent in the rate', async () => {
+    // 3 of 5 marked present; the other 2 have no record at all.
+    mockStudentsRoster = [{ _id: { classId: 'cls_1', streamId: 'str_1' }, roster: 5 }];
+    mockAttendanceDay = [{ _id: { classId: 'cls_1', streamId: 'str_1', status: 'present' }, count: 3 }];
+
+    const res = await supertest(buildApp({ userId: 'u_admin', schoolId: SCHOOL_A, role: 'admin', roles: ['admin'] }))
+      .get('/api/attendance/school-report');
+
+    const cls = res.body.data.classes[0];
+    expect(cls.rate).toBe(100); // 3/3 marked, not 3/5 roster
+    expect(cls.marked).toBe(3);
+    expect(cls.streams[0]).toMatchObject({ unmarked: 2, marked: 3, rate: 100 });
+  });
+
+  test('holiday and excluded records are recorded but not attendance', async () => {
+    mockStudentsRoster = [{ _id: { classId: 'cls_1', streamId: 'str_1' }, roster: 5 }];
+    mockAttendanceDay = [
+      { _id: { classId: 'cls_1', streamId: 'str_1', status: 'present' }, count: 3 },
+      { _id: { classId: 'cls_1', streamId: 'str_1', status: 'holiday' }, count: 2 },
+    ];
+
+    const res = await supertest(buildApp({ userId: 'u_admin', schoolId: SCHOOL_A, role: 'admin', roles: ['admin'] }))
+      .get('/api/attendance/school-report');
+
+    const cls = res.body.data.classes[0];
+    expect(cls.rate).toBe(100); // 3/3 marked
+    expect(cls.streams[0]).toMatchObject({ unmarked: 0, marked: 3, rate: 100 });
+  });
+
+  test('a class with no marked attendance reports null, not 0%', async () => {
+    mockStudentsRoster = [{ _id: { classId: 'cls_1', streamId: 'str_1' }, roster: 4 }];
+    mockAttendanceDay = [{ _id: { classId: 'cls_1', streamId: 'str_1', status: 'holiday' }, count: 4 }];
+
+    const res = await supertest(buildApp({ userId: 'u_admin', schoolId: SCHOOL_A, role: 'admin', roles: ['admin'] }))
+      .get('/api/attendance/school-report');
+
+    expect(res.body.data.classes[0].rate).toBeNull();
+    expect(res.body.data.schoolWide.rate).toBeNull();
+  });
+
   test('rejects a malformed date', async () => {
     const res = await supertest(buildApp({ userId: 'u_admin', schoolId: SCHOOL_A, role: 'admin', roles: ['admin'] }))
       .get('/api/attendance/school-report?date=not-a-date');

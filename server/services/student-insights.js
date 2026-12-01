@@ -10,7 +10,10 @@
 'use strict';
 
 const ATTENDANCE_AT_RISK = 80;
-const COUNTING = new Set(['present', 'late', 'absent', 'authorised_absence']);
+// Exported for Mongo pipelines too — frozen so no caller can mutate the
+// shared rule after the Set below has been built from it.
+const COUNTING_STATUSES = Object.freeze(['present', 'late', 'absent', 'authorised_absence']);
+const COUNTING = new Set(COUNTING_STATUSES);
 const NON_COUNTING = new Set(['holiday', 'excluded', 'partial']);
 const FIELD_TO_STATUS = {
   present: 'present', late: 'late', absent: 'absent',
@@ -137,4 +140,5 @@ function buildInsightLines(input = {}) {
   return lines;
 }
 
-module.exports = { ATTENDANCE_AT_RISK, attendanceRate, alertDedupeKey, buildInsightLines };
+module.exports = {
+  COUNTING_STATUSES, ATTENDANCE_AT_RISK, attendanceRate, alertDedupeKey, buildInsightLines };

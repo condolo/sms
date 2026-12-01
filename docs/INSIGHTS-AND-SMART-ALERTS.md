@@ -11,11 +11,18 @@ leadership analytics aggregations and the notification dispatch/push stack.
   current term's date range; the alert uses a rolling 30-day window. Missing
   term data is reported as unknown/null, never silently mapped to the current
   term.
-- **Attendance denominator:** canonical `present / all recorded statuses`,
-  matching attendance.js, growth-profile.js and report cards. Late stays in
-  the denominator; authorised_absence, excluded and holiday are recorded
-  statuses too. The threshold is evaluated on the unrounded ratio so 79.95%
-  is flagged even though the card displays 80.0%.
+- **Attendance denominator:** `present / (present + late + absent +
+  authorised_absence)`. `holiday`, `excluded` and `partial` are recorded but
+  are not attendance, so they never enter the denominator. **Unmarked means no
+  record at all** — it never enters the denominator either, and is reported
+  separately as a count. No marked records → `null` ("not recorded"), never
+  0%. The threshold is evaluated on the unrounded ratio so 79.95% is flagged
+  even though the card displays 80.0%.
+- **Known exceptions (not part of this change):** analytics series, growth
+  profile, report cards, student digest and the bulk `total` field still count
+  every recorded status (including the partial status written by the e-learning
+  webhook). They are item 5 of the review; this change aligns only the cards,
+  alerts, school report, attendance summary and teacher-portal rates.
 - **Alert thresholds:** attendance rate < 80% over a rolling 30 days. Overdue
   fees stay with the existing `invoice-overdue-cron`. `missing_marks` is
   deferred (see CYCLE-4-HUMAN-REVIEW.md): the schedule has no class/subject
@@ -113,3 +120,26 @@ Full record: `docs/CYCLE-4-HUMAN-REVIEW.md`.
 
 GATE STATUS: CLEARED for the attendance slice, scoped to the files above.
 `missing_marks` is not part of that commit.
+
+## Unmarked is not absent — surface alignment (2026-12-01)
+
+The portal cards and the alert already used `attendanceRate()`. These
+surfaces still divided by raw record counts or by the roster and were moved
+onto the same rule:
+
+- `GET /api/attendance/school-report` — was `present / roster` (so an
+  unfiled register read as a low rate). Now `present / marked`; each row and
+  the school-wide rollup also return `marked`, and `rate` is `null` when
+  nothing is marked. `roster`, `present` and `unmarked` stay as counts.
+- `GET /api/attendance/summary` — `attendanceRate`, `avgRate`,
+  `byClass` and `chronicAbsent` now divide by marked statuses. Classes with
+  no marked attendance are omitted from `byClass` rather than plotted as 0%.
+- Teacher portal `myClasses[].attendancePct` and the class-detail rate — now
+  divide by marked statuses and return `null` (not `0`) when no register
+  exists.
+- Mobile teacher cards — `attendancePct` is `number | null` end to end;
+  `null` renders as `—` with a neutral tone, and the "Below 80%" warning
+  only fires on a real number.
+
+Analytics series, growth profile and report-card percentages still divide by
+all recorded statuses (item 5 of the review) and are a separate change.
