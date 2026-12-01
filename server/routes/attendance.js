@@ -23,6 +23,7 @@ const email = require('../utils/email');
 const { resolvePrimaryContact } = require('../utils/guardian-contact');
 const { getWorkflowConfig, saveWorkflowConfig, resolveStep } = require('../utils/workflow-config');
 const { dispatchNotification } = require('../utils/notify-dispatch');
+const { attendanceRate, COUNTING_STATUSES } = require('../services/student-insights');
 
 const CONFLICT_OFFICER_WORKFLOW_KEY  = 'attendance_conflict_officer';
 const ABSENTEE_OFFICER_WORKFLOW_KEY  = 'attendance_absentee_officer';
@@ -271,6 +272,7 @@ router.get('/summary', authMiddleware, PLAN, MODGATE, rbac('attendance', 'read')
                     absent:     { $sum: { $cond: [{ $eq: ['$status', 'absent'] }, 1, 0] } },
                     late:       { $sum: { $cond: [{ $eq: ['$status', 'late'] }, 1, 0] } },
                     authorised: { $sum: { $cond: [{ $eq: ['$status', 'authorised_absence'] }, 1, 0] } },
+                    marked:     { $sum: { $cond: [{ $in: ['$status', COUNTING_STATUSES] }, 1, 0] } },
                   }
                 },
               ],
@@ -280,6 +282,7 @@ router.get('/summary', authMiddleware, PLAN, MODGATE, rbac('attendance', 'read')
                     _id:     '$classId',
                     total:   { $sum: 1 },
                     present: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } },
+                    marked:  { $sum: { $cond: [{ $in: ['$status', COUNTING_STATUSES] }, 1, 0] } },
                   }
                 },
               ],
@@ -289,6 +292,7 @@ router.get('/summary', authMiddleware, PLAN, MODGATE, rbac('attendance', 'read')
                     _id:     '$studentId',
                     total:   { $sum: 1 },
                     present: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } },
+                    marked:  { $sum: { $cond: [{ $in: ['$status', COUNTING_STATUSES] }, 1, 0] } },
                   }
                 },
               ],
@@ -302,24 +306,31 @@ router.get('/summary', authMiddleware, PLAN, MODGATE, rbac('attendance', 'read')
 
       const classNameById = _classNameMap(classDocs);
       const facet   = facetResult[0] ?? { overall: [], byClass: [], byStudent: [], days: [] };
-      const overall = facet.overall[0] ?? { total: 0, present: 0, absent: 0, late: 0, authorised: 0 };
-      const attendanceRate = Math.round((overall.present / Math.max(overall.total, 1)) * 1000) / 10;
+      const overall = facet.overall[0] ?? { total: 0, marked: 0, present: 0, absent: 0, late: 0, authorised: 0 };
+      /* Rates divide by MARKED statuses (present/late/absent/authorised_absence),
+         never by the raw record count: a holiday is not an absence, and a school
+         with no register taken has no attendance to report — null, not 0%.
+         `total` stays the raw record count for Dashboard.jsx. */
+      const marked = Number(overall.marked) || 0;
+      // Local name differs from the imported helper on purpose: sharing a
+      // name in one module is a footgun waiting for a scope change.
+      const ratePct = marked > 0 ? Math.round((overall.present / marked) * 1000) / 10 : null;
 
       const byClass = Object.fromEntries(
         facet.byClass
-          .filter(c => c._id) // a record with no classId (shouldn't happen, but never crash the report over it)
-          .map(c => [classNameById[c._id] ?? 'Unknown class', c.total > 0 ? c.present / c.total : 0])
+          .filter(c => c._id && (Number(c.marked) || 0) > 0) // a record with no classId, or no marked attendance, has no rate to plot
+          .map(c => [classNameById[c._id] ?? 'Unknown class', c.present / c.marked])
       );
 
       // Chronic absence is a per-STUDENT rate over the window, not a
       // per-record count — a student attending 3 days out of 4 (75%) is
       // chronically absent even if the school overall is at 95%.
-      const chronicAbsent = facet.byStudent.filter(s => s.total > 0 && (s.present / s.total) < 0.8).length;
+      const chronicAbsent = facet.byStudent.filter(s => (Number(s.marked) || 0) > 0 && (s.present / s.marked) < 0.8).length;
 
       return ok(res, {
         ...overall,
-        attendanceRate,
-        avgRate:      overall.total > 0 ? overall.present / overall.total : null,
+        attendanceRate: ratePct,
+        avgRate:      marked > 0 ? overall.present / marked : null,
         daysRecorded: facet.days.length,
         chronicAbsent,
         byClass,
@@ -336,12 +347,18 @@ router.get('/summary', authMiddleware, PLAN, MODGATE, rbac('attendance', 'read')
           absent:     { $sum: { $cond: [{ $eq: ['$status', 'absent'] }, 1, 0] } },
           late:       { $sum: { $cond: [{ $eq: ['$status', 'late'] }, 1, 0] } },
           authorised: { $sum: { $cond: [{ $eq: ['$status', 'authorised_absence'] }, 1, 0] } },
+          marked:     { $sum: { $cond: [{ $in: ['$status', COUNTING_STATUSES] }, 1, 0] } },
         }
       },
       {
         $addFields: {
+          // No marked attendance (e.g. only holidays) => null, never 0%.
           attendanceRate: {
-            $round: [{ $multiply: [{ $divide: ['$present', { $max: ['$total', 1] }] }, 100] }, 1]
+            $cond: [
+              { $gt: ['$marked', 0] },
+              { $round: [{ $multiply: [{ $divide: ['$present', '$marked'] }, 100] }, 1] },
+              null,
+            ]
           }
         }
       },
@@ -427,13 +444,27 @@ router.get('/school-report', authMiddleware, PLAN, MODGATE, rbac('attendance', '
     const streamNameById = Object.fromEntries(streamDocs.map(s => [s.id, s.name]));
 
     function finalizeRow(b, streamName) {
-      const marked  = b.present + b.absent + b.late + b.authorised_absence + b.excluded + b.holiday;
-      const unmarked = Math.max(b.roster - marked, 0);
-      const rate = b.roster > 0 ? Math.round((b.present / b.roster) * 100) : null;
+      /* Two different populations, deliberately:
+         - filed  = every student with ANY status (so "unmarked" means "no
+                    record at all", not "holiday" or "excluded")
+         - marked = the statuses attendance is actually measured on
+         The rate divides by marked, never by the roster: a register that
+         hasn't been taken is "not recorded", not "everyone absent". */
+      const filed   = b.present + b.absent + b.late + b.authorised_absence + b.excluded + b.holiday;
+      const unmarked = Math.max(b.roster - filed, 0);
+      const value = attendanceRate({
+        present: b.present, late: b.late, absent: b.absent,
+        authorisedAbsence: b.authorised_absence,
+      });
       return {
         streamId: b.streamId, streamName: streamName ?? null,
         roster: b.roster, present: b.present, absent: b.absent, late: b.late,
-        authorisedAbsence: b.authorised_absence, unmarked, rate,
+        authorisedAbsence: b.authorised_absence,
+        marked: value.denominator, filed, unmarked,
+        // Round the ratio once, from the counts — never the helper's
+        // already-rounded 1-dp rate (on the 0-100 scale), which would round
+        // twice (82.45 -> 82.5 -> 83 instead of 82).
+        rate: value.denominator > 0 ? Math.round((value.present / value.denominator) * 100) : null,
       };
     }
 
@@ -447,20 +478,25 @@ router.get('/school-report', authMiddleware, PLAN, MODGATE, rbac('attendance', '
     const classes = [...byClass.entries()].map(([classId, streams]) => {
       const roster  = streams.reduce((s, r) => s + r.roster, 0);
       const present = streams.reduce((s, r) => s + r.present, 0);
-      const rate    = roster > 0 ? Math.round((present / roster) * 100) : null;
+      const marked  = streams.reduce((s, r) => s + r.marked, 0);
+      const rate    = marked > 0 ? Math.round((present / marked) * 100) : null;
       return {
         classId, className: classNameById[classId] ?? 'Unknown class',
-        roster, present, rate,
+        roster, present, marked,
+        filed: streams.reduce((s, r) => s + r.filed, 0), rate,
         streams: streams.sort((a, b) => (a.streamName ?? '').localeCompare(b.streamName ?? '')),
       };
     }).sort((a, b) => a.className.localeCompare(b.className));
 
     const schoolRoster  = classes.reduce((s, c) => s + c.roster, 0);
     const schoolPresent = classes.reduce((s, c) => s + c.present, 0);
+    const schoolMarked  = classes.reduce((s, c) => s + c.marked, 0);
     const schoolWide = {
       roster: schoolRoster,
       present: schoolPresent,
-      rate: schoolRoster > 0 ? Math.round((schoolPresent / schoolRoster) * 100) : null,
+      marked: schoolMarked,
+      filed: classes.reduce((s, c) => s + c.filed, 0),
+      rate: schoolMarked > 0 ? Math.round((schoolPresent / schoolMarked) * 100) : null,
     };
 
     return ok(res, { date, schoolWide, classes });

@@ -195,6 +195,24 @@ describe('GET /dashboard/:childId — attendance', () => {
     expect(att.percentage).toBe(100);
   });
 
+  test('holiday, excluded and partial are recorded but not counted; authorised absence is', async () => {
+    mockAttendanceDocs = [
+      { schoolId: SCHOOL_A, studentId: CHILD_ID, date: '2026-10-01', status: 'present' },
+      { schoolId: SCHOOL_A, studentId: CHILD_ID, date: '2026-10-02', status: 'absent' },
+      { schoolId: SCHOOL_A, studentId: CHILD_ID, date: '2026-10-03', status: 'authorised_absence' },
+      { schoolId: SCHOOL_A, studentId: CHILD_ID, date: '2026-10-04', status: 'holiday' },
+      { schoolId: SCHOOL_A, studentId: CHILD_ID, date: '2026-10-05', status: 'excluded' },
+      { schoolId: SCHOOL_A, studentId: CHILD_ID, date: '2026-10-06', status: 'partial' },
+    ];
+    const res = await supertest(buildApp()).get(`/api/parent-portal/dashboard/${CHILD_ID}`);
+    const att = res.body.data.attendance;
+    expect(att.present).toBe(1);
+    expect(att.absent).toBe(1);
+    expect(att.authorisedAbsence).toBe(1);
+    expect(att.total).toBe(3);
+    expect(att.percentage).toBe(33); // 1/3, rounded
+  });
+
   test('no attendance records at all gives 0%, not a crash', async () => {
     mockAttendanceDocs = [];
     const res = await supertest(buildApp()).get(`/api/parent-portal/dashboard/${CHILD_ID}`);

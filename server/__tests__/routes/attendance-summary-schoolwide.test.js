@@ -27,7 +27,7 @@ jest.mock('../../middleware/scopeMiddleware', () => ({
   scopeMiddleware: (req, _res, next) => { req.scope = null; next(); },
 }));
 
-let mockFacetResult, mockClasses;
+let mockFacetResult, mockClasses, mockAggregatePipeline;
 jest.mock('../../utils/tenant-model', () => ({
   tenantContext: (req) => ({ schoolId: req.jwtUser.schoolId }),
   tenantModel: (collection) => {
@@ -36,7 +36,10 @@ jest.mock('../../utils/tenant-model', () => ({
       return { find: () => c };
     }
     if (collection === 'attendance') {
-      return { aggregate: () => Promise.resolve(mockFacetResult) };
+      return { aggregate: (pipeline) => {
+        mockAggregatePipeline = pipeline;
+        return Promise.resolve(mockFacetResult);
+      } };
     }
     return { find: () => ({ select: () => ({ lean: () => Promise.resolve([]) }) }) };
   },
@@ -57,15 +60,15 @@ function buildApp() {
 beforeEach(() => {
   mockClasses = [{ id: 'cls_1', name: 'Year 7' }, { id: 'cls_2', name: 'Year 8' }];
   mockFacetResult = [{
-    overall: [{ total: 100, present: 90, absent: 8, late: 2, authorised: 0 }],
+    overall: [{ total: 100, marked: 100, present: 90, absent: 8, late: 2, authorised: 0 }],
     byClass: [
-      { _id: 'cls_1', total: 60, present: 57 }, // 95%
-      { _id: 'cls_2', total: 40, present: 33 }, // 82.5%
+      { _id: 'cls_1', total: 60, marked: 60, present: 57 }, // 95%
+      { _id: 'cls_2', total: 40, marked: 40, present: 33 }, // 82.5%
     ],
     byStudent: [
-      { _id: 'stu_1', total: 10, present: 10 }, // 100% — fine
-      { _id: 'stu_2', total: 10, present: 7 },  // 70% — chronic
-      { _id: 'stu_3', total: 10, present: 9 },  // 90% — fine
+      { _id: 'stu_1', total: 10, marked: 10, present: 10 }, // 100% — fine
+      { _id: 'stu_2', total: 10, marked: 10, present: 7 },  // 70% — chronic
+      { _id: 'stu_3', total: 10, marked: 10, present: 9 },  // 90% — fine
     ],
     days: [{ _id: '2026-09-01' }, { _id: '2026-09-02' }, { _id: '2026-09-03' }],
   }];
@@ -114,13 +117,87 @@ describe('GET /api/attendance/summary — school-wide, no classId/studentId', ()
   test('a class document with no `id` field (only Mongo _id) still resolves by name, not "Unknown class"', async () => {
     mockClasses = [{ _id: '6a32d92e4551eb4cbd47d1f7', name: 'Year 11' }]; // no `id` at all
     mockFacetResult = [{
-      overall: [{ total: 10, present: 9, absent: 1, late: 0, authorised: 0 }],
-      byClass: [{ _id: '6a32d92e4551eb4cbd47d1f7', total: 10, present: 9 }],
+      overall: [{ total: 10, marked: 10, present: 9, absent: 1, late: 0, authorised: 0 }],
+      byClass: [{ _id: '6a32d92e4551eb4cbd47d1f7', total: 10, marked: 10, present: 9 }],
       byStudent: [],
       days: [{ _id: '2026-10-26' }],
     }];
     const res = await supertest(buildApp()).get('/api/attendance/summary');
     expect(res.body.data.byClass).not.toHaveProperty('Unknown class');
     expect(res.body.data.byClass['Year 11']).toBeCloseTo(0.9);
+  });
+
+  test('the aggregation pipeline itself counts marked statuses (the JS mapping cannot pass this alone)', async () => {
+    const { COUNTING_STATUSES } = require('../../services/student-insights');
+    await supertest(buildApp()).get('/api/attendance/summary');
+
+    // The groups live INSIDE the $facet stage, not at the pipeline top level.
+    const groups = (mockAggregatePipeline || []).flatMap(s => {
+      if (s.$group) return [s];
+      if (s.$facet) return Object.values(s.$facet).flat().filter(x => x?.$group?.total);
+      return [];
+    }).filter(s => s.$group?.total);
+    expect(groups).toHaveLength(3); // overall, byClass, byStudent
+    for (const stage of groups) {
+      expect(stage.$group.marked).toEqual({
+        $sum: { $cond: [{ $in: ['$status', COUNTING_STATUSES] }, 1, 0] },
+      });
+    }
+    // A caller must not be able to mutate the shared vocabulary.
+    expect(Object.isFrozen(COUNTING_STATUSES)).toBe(true);
+  });
+
+  test('the per-student pipeline returns null when nobody has a marked status', async () => {
+    mockFacetResult = [{ _id: 'stu_1', total: 2, present: 0, marked: 0 }];
+    await supertest(buildApp()).get('/api/attendance/summary?classId=cls_1');
+    const addFields = (mockAggregatePipeline || []).find(s => s.$addFields?.attendanceRate);
+    expect(addFields.$addFields.attendanceRate).toBeTruthy();
+    // [condition, true branch, false branch] — false branch is literal null.
+    expect(addFields.$addFields.attendanceRate.$cond[2]).toBeNull();
+  });
+
+  test('holiday/excluded records are recorded but never in the attendance rate', async () => {
+    // 9 present + 1 absent = 10 marked; 2 holidays are extra records.
+    mockFacetResult = [{
+      overall: [{ total: 12, marked: 10, present: 9, absent: 1, late: 0, authorised: 0 }],
+      byClass: [{ _id: 'cls_1', total: 12, marked: 10, present: 9 }],
+      byStudent: [{ _id: 'stu_1', total: 12, marked: 10, present: 9 }],
+      days: [{ _id: '2026-09-01' }, { _id: '2026-09-02' }],
+    }];
+    const res = await supertest(buildApp()).get('/api/attendance/summary');
+    // 9/10, not 9/12.
+    expect(res.body.data.attendanceRate).toBe(90);
+    expect(res.body.data.avgRate).toBeCloseTo(0.9);
+    expect(res.body.data.byClass['Year 7']).toBeCloseTo(0.9);
+    expect(res.body.data.total).toBe(12); // raw count still exposed
+  });
+
+  test('a class with only holiday/excluded records is not plotted as 0%', async () => {
+    mockFacetResult = [{
+      overall: [{ total: 3, marked: 0, present: 0, absent: 0, late: 0, authorised: 0 }],
+      byClass: [
+        { _id: 'cls_1', total: 3, marked: 0, present: 0 }, // holidays only
+        { _id: 'cls_2', total: 4, marked: 4, present: 3 },
+      ],
+      byStudent: [{ _id: 'stu_1', total: 3, marked: 0, present: 0 }],
+      days: [{ _id: '2026-09-01' }],
+    }];
+    const res = await supertest(buildApp()).get('/api/attendance/summary');
+    expect(res.body.data.byClass).not.toHaveProperty('Year 7');
+    expect(res.body.data.byClass['Year 8']).toBeCloseTo(0.75);
+    expect(res.body.data.chronicAbsent).toBe(0); // nothing marked for stu_1
+  });
+
+  test('nothing marked at all reports null, never 0%', async () => {
+    mockFacetResult = [{
+      overall: [{ total: 5, marked: 0, present: 0, absent: 0, late: 0, authorised: 0 }],
+      byClass: [{ _id: 'cls_1', total: 5, marked: 0, present: 0 }],
+      byStudent: [{ _id: 'stu_1', total: 5, marked: 0, present: 0 }],
+      days: [{ _id: '2026-09-01' }],
+    }];
+    const res = await supertest(buildApp()).get('/api/attendance/summary');
+    expect(res.body.data.attendanceRate).toBeNull();
+    expect(res.body.data.avgRate).toBeNull();
+    expect(res.body.data.byClass).toEqual({});
   });
 });

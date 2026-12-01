@@ -113,14 +113,17 @@ function mockCollection(seed = []) {
   return {
     find:           jest.fn((filter) => mockChain(filter ? seed.filter(d => mockMatchesFilter(d, filter)) : seed)),
     findOne:        jest.fn((filter) => mockChain(filter ? (seed.find(d => mockMatchesFilter(d, filter)) ?? null) : (seed[0] ?? null))),
-    countDocuments: jest.fn((filter) => Promise.resolve(seed.filter(d => mockMatchesFilter(d, filter)).length)),
+    countDocuments: jest.fn((filter) => {
+      mockCountFilters.push(filter);
+      return Promise.resolve(seed.filter(d => mockMatchesFilter(d, filter)).length);
+    }),
     distinct:       jest.fn((field, filter) => Promise.resolve([...new Set(seed.filter(d => mockMatchesFilter(d, filter)).map(d => d[field]))])),
     aggregate:      jest.fn((pipeline) => Promise.resolve(mockAggregate(seed, pipeline))),
   };
 }
 
 let mockSchoolDoc, mockAssignments, mockTimetableDocs, mockAttendanceDocs, mockClassDocs,
-    mockStreamDocs, mockAcademicYearDocs, mockStudentDocs, mockBehaviourDocs;
+    mockStreamDocs, mockAcademicYearDocs, mockStudentDocs, mockBehaviourDocs, mockCountFilters;
 
 jest.mock('../../utils/model', () => ({
   _model: jest.fn((c) => {
@@ -187,6 +190,7 @@ function buildApp() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCountFilters = [];
   mockSchoolDoc = { name: 'Test School', academicYear: '2026', timetableStatus: { published: true } };
   mockClassDocs = [{ id: CLASS_ID, schoolId: SCHOOL_A, name: 'Standard 4A', formTeacherId: null, studentCount: 0 }];
   mockStreamDocs = [];
@@ -219,11 +223,42 @@ describe('GET /dashboard — myClasses[].attendancePct', () => {
     expect(cls.attendancePct).toBe(50); // 1 present / 2 in-term records
   });
 
-  test('zero in-term attendance records gives 0%, not a crash', async () => {
+  test('no in-term register reports null (not recorded), never 0%', async () => {
     mockAttendanceDocs = [];
     const res = await supertest(buildApp()).get('/api/teacher-portal/dashboard');
     const cls = res.body.data.myClasses.find(c => c.id === CLASS_ID);
-    expect(cls.attendancePct).toBe(0);
+    expect(cls.attendancePct).toBeNull();
+  });
+
+  test('the denominator query counts only marked statuses from the shared rule', async () => {
+    const { COUNTING_STATUSES } = require('../../services/student-insights');
+    await supertest(buildApp()).get('/api/teacher-portal/dashboard');
+    const markedFilters = mockCountFilters.filter(f => f?.status?.$in);
+    expect(markedFilters.length).toBeGreaterThan(0);
+    for (const filter of markedFilters) {
+      expect(filter.status.$in).toEqual(COUNTING_STATUSES);
+    }
+  });
+
+  test('holiday and excluded records are recorded but never lower the rate', async () => {
+    mockAttendanceDocs = [
+      { schoolId: SCHOOL_A, classId: CLASS_ID, date: '2026-10-20', status: 'present' },
+      { schoolId: SCHOOL_A, classId: CLASS_ID, date: '2026-10-21', status: 'holiday' },
+      { schoolId: SCHOOL_A, classId: CLASS_ID, date: '2026-10-22', status: 'excluded' },
+    ];
+    const res = await supertest(buildApp()).get('/api/teacher-portal/dashboard');
+    const cls = res.body.data.myClasses.find(c => c.id === CLASS_ID);
+    // 1 of 1 marked statuses present, not 1 of 3 records.
+    expect(cls.attendancePct).toBe(100);
+  });
+
+  test('a class with only holidays reports null, not 0%', async () => {
+    mockAttendanceDocs = [
+      { schoolId: SCHOOL_A, classId: CLASS_ID, date: '2026-10-20', status: 'holiday' },
+    ];
+    const res = await supertest(buildApp()).get('/api/teacher-portal/dashboard');
+    const cls = res.body.data.myClasses.find(c => c.id === CLASS_ID);
+    expect(cls.attendancePct).toBeNull();
   });
 });
 
@@ -243,7 +278,7 @@ describe('GET /dashboard — myClasses comes from every way a school assigns a c
       id: CLASS_ID,
       name: 'Standard 4A',
       studentCount: 0,
-      attendancePct: 0,
+      attendancePct: null,
     });
   });
 

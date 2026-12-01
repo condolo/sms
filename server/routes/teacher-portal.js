@@ -21,6 +21,7 @@ const { _inboxQuery, createDirectMessage } = require('./messages');
 const { recipientSummary } = require('../utils/message-audience');
 const { readExtras, messageExtras } = require('../utils/message-extras');
 const { resolveCurrentPeriod } = require('./academic-config');
+const { COUNTING_STATUSES } = require('../services/student-insights');
 
 const router    = express.Router();
 // Lowercase — matches how timetable.js's own SlotSchema actually stores
@@ -704,23 +705,32 @@ router.get('/classes/:classId/overview', authMiddleware, async (req, res) => {
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
     const attFilter = { schoolId, classId: req.params.classId, date: { $gte: thirtyDaysAgo.toISOString().slice(0, 10) } };
-    const [attTotal, attPresent] = await Promise.all([
-      Attendance.countDocuments(attFilter).catch(() => 0),
+    const [attMarked, attPresent] = await Promise.all([
+      // Holidays/excluded are recorded but are not attendance: never the denominator.
+      Attendance.countDocuments({ ...attFilter, status: { $in: COUNTING_STATUSES } }).catch(() => 0),
       Attendance.countDocuments({ ...attFilter, status: 'present' }).catch(() => 0),
     ]);
-    const attendancePct = attTotal > 0 ? Math.round((attPresent / attTotal) * 100) : null;
+    const attendancePct = attMarked > 0 ? Math.round((attPresent / attMarked) * 100) : null;
 
     // Attendance trend — monthly aggregation over all available history.
     const attTrendRaw = await Attendance.aggregate([
       { $match: { schoolId, classId: req.params.classId } },
-      { $group: { _id: { $substr: ['$date', 0, 7] }, total: { $sum: 1 }, present: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } } } },
+      {
+        $group: {
+          _id:     { $substr: ['$date', 0, 7] },
+          total:   { $sum: 1 },
+          present: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } },
+          marked:  { $sum: { $cond: [{ $in: ['$status', COUNTING_STATUSES] }, 1, 0] } },
+        }
+      },
       { $sort: { _id: 1 } },
     ]).catch(() => []);
     const attendanceTrend = attTrendRaw.map(r => ({
       month: r._id,
       total: r.total,
       present: r.present,
-      pct: r.total > 0 ? Math.round((r.present / r.total) * 100) : null,
+      marked: r.marked,
+      pct: r.marked > 0 ? Math.round((r.present / r.marked) * 100) : null,
     }));
 
     // Behaviour summary for this class.
@@ -978,9 +988,9 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
         : {};
 
       const myClasses = await Promise.all(classDocs.map(async (cls) => {
-        const [studentCount, attTotal, attPresent] = await Promise.all([
+        const [studentCount, attMarked, attPresent] = await Promise.all([
           Students.countDocuments({ schoolId, classId: cls.id, status: 'active' }).catch(() => 0),
-          Attendance.countDocuments({ schoolId, classId: cls.id, ...attDateFilter }).catch(() => 0),
+          Attendance.countDocuments({ schoolId, classId: cls.id, ...attDateFilter, status: { $in: COUNTING_STATUSES } }).catch(() => 0),
           Attendance.countDocuments({ schoolId, classId: cls.id, ...attDateFilter, status: 'present' }).catch(() => 0),
         ]);
         const subjects = [...new Set([
@@ -991,7 +1001,9 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
           id: cls.id,
           name: classNameById[cls.id] ?? cls.name,
           studentCount,
-          attendancePct: attTotal > 0 ? Math.round((attPresent / attTotal) * 100) : 0,
+          // null = no register filed yet. Rendering that as 0% reads as
+          // "everyone absent" and fires the mobile "below 80%" warning.
+          attendancePct: attMarked > 0 ? Math.round((attPresent / attMarked) * 100) : null,
           subjects,
           classTeacher: null,
           isClassTeacher: false,
@@ -1242,13 +1254,14 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
       const cls = classMap[classId];
       if (!cls) return null;
 
-      const [studentCount, attTotal, attPresent] = await Promise.all([
+      const [studentCount, attMarked, attPresent] = await Promise.all([
         Students.countDocuments({ schoolId, classId, status: 'active' }).catch(() => 0),
-        Attendance.countDocuments({ schoolId, classId, ...attDateFilter }).catch(() => 0),
+        Attendance.countDocuments({ schoolId, classId, ...attDateFilter, status: { $in: COUNTING_STATUSES } }).catch(() => 0),
         Attendance.countDocuments({ schoolId, classId, ...attDateFilter, status: 'present' }).catch(() => 0),
       ]);
 
-      const attPct = attTotal > 0 ? Math.round((attPresent / attTotal) * 100) : 0;
+      // null = no register filed yet, not "0% attendance".
+      const attPct = attMarked > 0 ? Math.round((attPresent / attMarked) * 100) : null;
 
       // Subject(s) this teacher teaches in this class — from the assignment
       // record where there is one, otherwise from the timetable slot's own

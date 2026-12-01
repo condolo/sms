@@ -1004,6 +1004,17 @@ async function start() {
       console.error('[notification-digest-cron] Failed to start:', err.message);
     }
 
+    // Smart-alert cron — daily attendance threshold checks (<80%), routed
+    // through the existing notification dispatch. Overdue fees stay with the
+    // invoice-overdue cron below; missing marks is deferred until it can be
+    // scoped to a class/subject.
+    try {
+      const { startSmartAlertCron } = require('./utils/smart-alert-cron');
+      startSmartAlertCron();
+    } catch (err) {
+      console.error('[smart-alert-cron] Failed to start:', err.message);
+    }
+
     // Invoice overdue reminder cron — daily sweep across all schools for
     // unpaid invoices past their due date (notif-settings.js's invoice_overdue).
     try {

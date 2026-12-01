@@ -1790,11 +1790,17 @@ function TCard({ title, icon: Icon, iconColor='text-teal-600', children, badge, 
   );
 }
 
-function TAttRing({ pct=0, size=40, stroke=4 }) {
-  const r=Math.max((size-stroke)/2,1), circ=2*Math.PI*r, off=circ-(pct/100)*circ;
-  const c = pct>=80?'#10b981':pct>=60?'#f59e0b':'#ef4444';
+const knownPct = (p) => typeof p === 'number' && Number.isFinite(p);
+
+function TAttRing({ pct=null, size=40, stroke=4 }) {
+  // null = no register filed yet: draw an empty neutral ring, not a full red
+  // one. The default is also null so an omitted prop cannot look like 0%.
+  const known = knownPct(pct);
+  const r=Math.max((size-stroke)/2,1), circ=2*Math.PI*r, off=known?circ-(pct/100)*circ:circ;
+  const c = !known?'#cbd5e1':pct>=80?'#10b981':pct>=60?'#f59e0b':'#ef4444';
   return (
-    <svg width={size} height={size} className="rotate-[-90deg] shrink-0">
+    <svg width={size} height={size} className="rotate-[-90deg] shrink-0"
+      role="img" aria-label={known ? `Attendance ${pct}%` : 'Attendance not recorded'}>
       <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="#e2e8f0" strokeWidth={stroke}/>
       <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={c} strokeWidth={stroke}
         strokeDasharray={circ} strokeDashoffset={off} strokeLinecap="round"/>
@@ -2095,7 +2101,7 @@ function TeacherView({ data, loading, primary }) {
                     <div className="relative w-10 h-10">
                       <TAttRing pct={cls.attendancePct} size={40} stroke={4}/>
                       <div className="absolute inset-0 flex items-center justify-center">
-                        <p className={`text-[9px] font-bold ${cls.attendancePct>=80?'text-emerald-600':cls.attendancePct>=60?'text-amber-600':'text-red-500'}`}>{cls.attendancePct}%</p>
+                        <p className={`text-[9px] font-bold ${!knownPct(cls.attendancePct)?'text-slate-400':cls.attendancePct>=80?'text-emerald-600':cls.attendancePct>=60?'text-amber-600':'text-red-500'}`}>{knownPct(cls.attendancePct)?`${cls.attendancePct}%`:'—'}</p>
                       </div>
                     </div>
                     <Link to={`/classes/${cls.id}`} className="shrink-0 text-teal-600 hover:text-teal-800"><ChevronRight size={14}/></Link>
