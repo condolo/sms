@@ -23,8 +23,10 @@ export default function ResetPassword() {
   const ticket = params.get('ticket') || '';
   const school = params.get('school') || '';
 
-  // The API client sends X-School-Slug from storage/subdomain; the link may
-  // land on the bare host, so pin the slug the link carried.
+  // The API client sends X-School-Slug from storage/subdomain. That is not
+  // enough here: on a group portal the subdomain is the ORGANISATION's slug,
+  // which the server cannot resolve as a school. Send the slug the link
+  // carried in the request body so the server can pin the actual school.
   if (school) storeSchoolSlug(school);
 
   const [password, setPassword] = useState('');
@@ -40,7 +42,7 @@ export default function ResetPassword() {
 
     setLoading(true); setError('');
     try {
-      await authApi.resetPassword({ ticket, newPassword: password });
+      await authApi.resetPassword({ ticket, newPassword: password, school: school || undefined });
       setDone(true);
     } catch (err) {
       setError(err instanceof APIError ? err.message : 'Could not reset your password. Please try again.');

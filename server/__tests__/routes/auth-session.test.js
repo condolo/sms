@@ -488,6 +488,9 @@ describe('POST /api/auth/login — error paths', () => {
     expect(res.status).toBe(200);
     expect(res.body.passwordExpired).toBe(true);
     expect(res.body.reason).toBe('first_login');
+    // The school slug travels with the ticket: /force-change is tenant-gated,
+    // and on a group portal detectSchool() resolves the ORGANISATION slug.
+    expect(res.body.schoolSlug).toBe('demo');
     // No token should be issued — user must change password first
     expect(res.body.token).toBeUndefined();
   });

@@ -6,6 +6,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.1] - 2026-12-02 - fix(auth): reset links from a group portal could not find the school
+
+Reported 2026-12-02: a reset link sent from a group portal (for example TIS Group of Schools at `tis.msingi.io`) opened the "Choose a new password" page, but submitting it answered **"School 'tis' not found"**.
+
+### Fixed
+- **The reset link names the school, but the request did not.** `_sendResetLink` builds the link on the school's sign-in host and appends `&school=<school-slug>`. For a school in an organisation that host is the **organisation** portal, so the browser sends `X-School-Slug: tis` — the organisation's slug. `tenantMiddleware` only resolves schools and refused the request before the ticket was read.
+- `POST /auth/reset-password` now runs `_pinResetSchool` before `tenantMiddleware`. It reads the `school` slug the link carried (request body, then query), resolves that school, and pins it as the tenant. The ticket remains the only authorization.
+- A link that names a school which does not exist or is inactive — or a malformed `school` value, including `null` — now answers the same `401 RESET_LINK_INVALID` as a bad ticket. Falling through produced the organisation-slug 404 the fix exists to remove, and made 404/403-vs-401 a school-slug oracle.
+- `ResetPassword.jsx` sends the link's `school` slug in the request body.
+- **`/auth/force-change` had the same tenant bug.** A school-in-organisation user whose password expired received a force-change ticket from `/auth/login`, but the browser sent the organisation's subdomain as `X-School-Slug` and `/force-change` 404'd. The login `passwordExpired` response now includes `schoolSlug`, and `Login.jsx` passes it to `forceChange` as the same explicit override `verifyOtp` uses.
+- **Fail-closed tickets (security).** `passwordTicket.ticketFilter` returns `null` for a missing or non-string ticket. Both `/auth/reset-password` and `/auth/force-change` spread that result into the user query, so a number/object ticket became `{ schoolId }` and selected the school's first user — an unauthenticated password reset. Both routes now reject a ticket that yields no filter.
+
+### Tests
+- New `server/__tests__/routes/auth-reset-password-portal.test.js`: group-portal subdomain plus the link's school slug resets the right account; the organisation slug alone is still 404; unknown, inactive, malformed and `null` link slugs answer the generic 401 without a write; a ticket minted for one school cannot be spent at another; the slug may arrive in the query string and is normalised first; a non-string or expired ticket is 401 with no write.
+- `auth-force-change-ticket.test.js`: a non-string ticket is rejected instead of matching the first user.
+- `auth-session.test.js`: the `passwordExpired` login response carries the school slug for `/force-change`.
+
+---
+
 ## [v5.297.0] - 2026-12-01 - fix(subjects): curriculum changes show at once in the markbook and Subject allocation
 
 Asked to confirm that a change in Subjects → Curriculum reaches the markbook and Timetable → Subject allocation. Both read the class curriculum (`class_subjects`), but the Curriculum and Catalog tabs refreshed only their own list. The markbook keeps a class's curriculum for 5 minutes (`['class-subjects', classId]`), so an admin who changed a class's subjects and went back to the markbook in the same session saw the old list until then; Subject allocation (15 s) was refreshed only on the compulsory switch and "match the Catalog", not on add or remove.

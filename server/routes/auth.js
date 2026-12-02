@@ -533,9 +533,12 @@ async function _handleLogin(req, res, { preverifiedUser = null, identity = null,
         reason: 'first_login',
         // A one-shot ticket, NOT the userId: the password was just proved, so
         // this caller may set a new one once. Nothing else may.
-        ticket:   await _mintForceChangeTicket(user, req.school.id),
-        schoolId: req.school.id,
-        hint:     'Your administrator has set a temporary password. Please choose your own password to continue.'
+        ticket:     await _mintForceChangeTicket(user, req.school.id),
+        schoolId:   req.school.id,
+        // Beats detectSchool() on an org portal, where the subdomain is the
+        // ORGANISATION slug and /force-change would 404 resolving it.
+        schoolSlug: req.school.slug,
+        hint:       'Your administrator has set a temporary password. Please choose your own password to continue.'
       });
     }
 
@@ -560,9 +563,10 @@ async function _handleLogin(req, res, { preverifiedUser = null, identity = null,
         passwordExpired: true,
         reason: 'expired',
         // Same one-shot ticket as the first_login branch above.
-        ticket:   await _mintForceChangeTicket(user, req.school.id),
-        schoolId: req.school.id,
-        hint:     `Your password is ${ageDays} days old. For your security, please set a new password to continue.`
+        ticket:     await _mintForceChangeTicket(user, req.school.id),
+        schoolId:   req.school.id,
+        schoolSlug: req.school.slug,
+        hint:       `Your password is ${ageDays} days old. For your security, please set a new password to continue.`
       });
     }
 
@@ -1791,9 +1795,15 @@ router.post('/force-change', forceChangeLimiter, tenantMiddleware, async (req, r
        This replaced a lookup on a client-supplied `userId`, which authorized
        nothing whatsoever: an anonymous POST with a guessed id set that
        account's password and returned a session for it. */
+    const ticketFilter = passwordTicket.ticketFilter(ticket, 'forceChange');
+    if (!ticketFilter) {
+      return res.status(401).json({ error: 'This password change is no longer valid. Please sign in again.' });
+    }
+    // schoolId last: tenant scoping must win even if a filter ever grows a
+    // schoolId of its own.
     const user = await User.findOne({
+      ...ticketFilter,
       schoolId: sid,
-      ...passwordTicket.ticketFilter(ticket, 'forceChange'),
     }).lean();
     if (!user) {
       return res.status(401).json({ error: 'This password change is no longer valid. Please sign in again.' });
@@ -2015,7 +2025,51 @@ router.post('/forgot-password', forgotPasswordLimiter, _forgotPasswordGroupPorta
   }
 });
 
-router.post('/reset-password', forgotPasswordLimiter, tenantMiddleware, async (req, res) => {
+/* The reset link carries the school's slug (&school=), because it is built
+   from the school's sign-in host. For a school in an organisation that host
+   is the ORGANISATION portal: on tis.msingi.io the browser sends
+   X-School-Slug: tis, which tenantMiddleware cannot resolve as a school, so
+   the request died with "School 'tis' not found" before the ticket was read.
+   Pin the school the link names before tenant resolution; the ticket remains
+   the only thing that authorises the reset. */
+async function _pinResetSchool(req, res, next) {
+  let slug;
+  let school = null;
+  try {
+    /* Presence is checked with hasOwnProperty, not ??: a body of
+       { school: null } is a malformed link, not an absent one, and must not
+       fall through to the organisation slug in the header. */
+    const raw = Object.prototype.hasOwnProperty.call(req.body || {}, 'school')
+      ? req.body.school
+      : req.query?.school;
+    if (raw === undefined) {
+      slug = undefined;   // no link slug: resolve from the host, as before
+    } else {
+      slug = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+      /* A link that names a school must name a live one. Falling through
+         would hand the request back to tenantMiddleware, which answers with
+         the ORGANISATION slug from the header ("School 'tis' not found") - the
+         exact error this route exists to fix - and unknown, inactive and
+         malformed slugs must all answer alike, or 404/403-vs-401 becomes a
+         school-slug oracle on a public endpoint. 40 is the sanitiser's cap. */
+      school = slug && slug.length <= 40
+        ? await _model('schools').findOne({ slug, isActive: true }).select('slug').lean()
+        : null;
+    }
+  } catch (err) {
+    return next(err);
+  }
+  // Dispatch outside the try: a synchronous throw from downstream must not
+  // be re-caught and re-dispatched as this middleware's error.
+  if (slug === undefined) return next();
+  if (!school) {
+    return res.status(401).json({ success: false, error: { code: 'RESET_LINK_INVALID', message: 'This reset link is invalid or has expired. Please request a new one.' } });
+  }
+  req.headers['x-school-slug'] = school.slug;
+  return next();
+}
+
+router.post('/reset-password', forgotPasswordLimiter, _pinResetSchool, tenantMiddleware, async (req, res) => {
   try {
     const { ticket, newPassword } = req.body;
     const sid = req.school?.id;
@@ -2031,7 +2085,15 @@ router.post('/reset-password', forgotPasswordLimiter, tenantMiddleware, async (r
 
     const User = tenantModel('users', { schoolId: sid });
     // The ticket's hash, purpose and expiry are matched by the database.
-    const user = await User.findOne({ schoolId: sid, ...passwordTicket.ticketFilter(ticket, 'reset') }).lean();
+    // A missing or mistyped ticket yields no filter; spreading that would
+    // query by schoolId alone and select an arbitrary user. Fail closed.
+    const ticketFilter = passwordTicket.ticketFilter(ticket, 'reset');
+    if (!ticketFilter) {
+      return res.status(401).json({ success: false, error: { code: 'RESET_LINK_INVALID', message: 'This reset link is invalid or has expired. Please request a new one.' } });
+    }
+    // schoolId last: tenant scoping must win even if a filter ever grows a
+    // schoolId of its own.
+    const user = await User.findOne({ ...ticketFilter, schoolId: sid }).lean();
     if (!user) {
       return res.status(401).json({ success: false, error: { code: 'RESET_LINK_INVALID', message: 'This reset link is invalid or has expired. Please request a new one.' } });
     }

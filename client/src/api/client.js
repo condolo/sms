@@ -280,7 +280,7 @@ export const platformSettings = {
 export const auth = {
   login:           (credentials)  => _post('/auth/login', credentials),
   verifyOtp:       (data, opts)   => _post('/auth/verify-otp', data, opts),
-  forceChange:     (data)         => _post('/auth/force-change', data),
+  forceChange:     (data, opts)   => _post('/auth/force-change', data, opts),
   // Reset by link. forgotPassword always answers the same way (it must not
   // reveal whether an address is enrolled), so the UI cannot tell "sent" from
   // "no such user" — and should not try.

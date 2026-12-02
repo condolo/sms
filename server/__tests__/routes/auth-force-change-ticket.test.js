@@ -139,6 +139,15 @@ describe('POST /auth/force-change — refuses anything but a live ticket', () =>
     expect(res.status).toBe(401);
   });
 
+  test('a non-string ticket is rejected, never matching the first user', async () => {
+    mockUserDoc = userWithTicket().doc;
+    const res = await forceChange({ ticket: 123, newPassword: 'BrandNewPass1!' });
+    expect(res.status).toBe(401);
+
+    const users = require('../../utils/tenant-model').tenantModel('users', { schoolId: 'sch_1' });
+    expect(users.updateOne.mock.calls.some(([, u]) => u.password)).toBe(false);
+  });
+
   test('an EXPIRED ticket is rejected', async () => {
     mockUserDoc = userWithTicket('forceChange', -1_000).doc;   // already past
     const res = await forceChange({ ticket: 'b'.repeat(64), newPassword: 'BrandNewPass1!' });
