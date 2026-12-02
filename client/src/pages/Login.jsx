@@ -609,7 +609,7 @@ export default function Login() {
     try {
       const res = await authApi.login({ email: demoEmail.toLowerCase(), password: demoPassword });
       if (res?.mfaRequired) { setPendingMfa({ userId: res.userId, schoolId: res.schoolId }); setMode(MODES.OTP); setLoading(false); return; }
-      if (res?.passwordExpired) { setPendingPw({ ticket: res.ticket, schoolId: res.schoolId, reason: res.reason }); setMode(MODES.CHANGE_PASSWORD); setLoading(false); return; }
+      if (res?.passwordExpired) { setPendingPw({ ticket: res.ticket, schoolId: res.schoolId, schoolSlug: res.schoolSlug, reason: res.reason }); setMode(MODES.CHANGE_PASSWORD); setLoading(false); return; }
       setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, moduleRegistry: res.moduleRegistry });
       _goAfterLogin(res.user?.role);
     } catch (err) {
@@ -655,7 +655,7 @@ export default function Login() {
         // The server hands back a one-shot TICKET, not the userId — the
         // userId was never proof of anything, which is what made
         // /force-change an open reset.
-        setPendingPw({ ticket: res.ticket, schoolId: res.schoolId, reason: res.reason });
+        setPendingPw({ ticket: res.ticket, schoolId: res.schoolId, schoolSlug: res.schoolSlug, reason: res.reason });
         setMode(MODES.CHANGE_PASSWORD);
         setLoading(false);
         return;
@@ -759,10 +759,13 @@ export default function Login() {
     if (newPassword !== confirmPassword) { setError('Passwords do not match.'); return; }
     setLoading(true); setError('');
     try {
+      // /force-change is gated by tenantMiddleware too. On a group portal
+      // detectSchool() resolves the ORGANISATION slug, so send the school
+      // slug the login response carried - same override verifyOtp uses.
       const res = await authApi.forceChange({
         ticket:      pendingPw.ticket,
         newPassword,
-      });
+      }, pendingPw.schoolSlug ? { schoolSlug: pendingPw.schoolSlug } : undefined);
       setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, moduleRegistry: res.moduleRegistry });
       _goAfterLogin(res.user?.role);
     } catch (err) {
