@@ -450,7 +450,10 @@ const INDEXES = [
     indexes: [
       { key: { token: 1 },              name: 'mobiledev_token', unique: true, sparse: true },
       { key: { id: 1 },                 name: 'mobiledev_id', unique: true, sparse: true },
-      { key: { schoolId: 1, userId: 1 }, name: 'mobiledev_school_user' },
+      /* v5.282.0: renamed from mobiledev_school_user after a unique
+         variant of that name could 500 a user's second device. Same key,
+         now guaranteed non-unique under a fresh name. */
+      { key: { schoolId: 1, userId: 1 }, name: 'mobiledev_school_user_v2' },
       { key: { schoolId: 1, lastSeenAt: -1 }, name: 'mobiledev_school_seen' },
     ],
   },
@@ -1466,10 +1469,10 @@ const DROP_INDEXES = [
   // messages_recipients_date; dropping it removes a write-amplification tax
   // on every message insert for an index nothing can use.
   { col: 'messages', name: 'messages_inbox' },
-  // mobile_devices: older schemas may have left a UNIQUE index on
-  // {schoolId, userId}, which would 500 on a second device for the same
-  // user. The declared index is non-unique (one row per token); drop any
-  // stale copy so re-registration cannot collide.
+  // mobile_devices: an older unique variant of {schoolId,userId} would
+  // 500 a user's second device. Drop the old name; the non-unique
+  // replacement is mobiledev_school_user_v2 (same key, new name) so
+  // createIndex() cannot silently no-op against the old definition.
   { col: 'mobile_devices', name: 'mobiledev_school_user' },
   // The first auth-hot-path index was sparse but not unique. Concurrent first
   // failures could still insert duplicate rows, so replace it after dedupe.
