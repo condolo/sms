@@ -17,7 +17,11 @@ export default function MobileAppTestPromo() {
     setDismissed(true);
     // Return focus to the page rather than leaving it on document.body.
     const main = document.querySelector('main');
-    if (main) { main.setAttribute('tabindex', '-1'); main.focus({ preventScroll: true }); }
+    if (main) {
+      main.setAttribute('tabindex', '-1');
+      main.focus({ preventScroll: true });
+      setTimeout(() => main.removeAttribute('tabindex'), 0);
+    }
     try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch { /* session-only hint */ }
   }
 
@@ -31,14 +35,14 @@ export default function MobileAppTestPromo() {
           href={TEST_LINK}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex min-w-0 flex-1 touch-manipulation items-center gap-3 rounded-xl text-left focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2"
+          className="flex min-w-0 flex-1 touch-manipulation items-center gap-3 rounded-xl text-left focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
             <Smartphone size={20} aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-slate-800">Try the Msingi beta on Android</span>
-            <span className="block text-xs text-slate-600">Join the closed beta on Google Play</span>
+            <span className="block text-sm font-semibold text-slate-800">Try Msingi on Android</span>
+            <span className="block text-xs text-slate-600">Join the Android beta</span>
           </span>
           <ArrowRight size={16} className="shrink-0 text-slate-500" aria-hidden="true" />
         </a>
