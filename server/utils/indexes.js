@@ -1466,6 +1466,11 @@ const DROP_INDEXES = [
   // messages_recipients_date; dropping it removes a write-amplification tax
   // on every message insert for an index nothing can use.
   { col: 'messages', name: 'messages_inbox' },
+  // mobile_devices: older schemas may have left a UNIQUE index on
+  // {schoolId, userId}, which would 500 on a second device for the same
+  // user. The declared index is non-unique (one row per token); drop any
+  // stale copy so re-registration cannot collide.
+  { col: 'mobile_devices', name: 'mobiledev_school_user' },
   // The first auth-hot-path index was sparse but not unique. Concurrent first
   // failures could still insert duplicate rows, so replace it after dedupe.
   { col: 'login_failures', name: 'loginfail_key' },

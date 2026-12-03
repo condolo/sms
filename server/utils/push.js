@@ -47,8 +47,10 @@ async function registerDevice({ userId, schoolId, token, platform = 'android', a
   if (!userId || !schoolId || !token) return null;
   const Devices = _model(COLLECTION);
   const now = new Date().toISOString();
-  const existing = await Devices.findOne({ token }).lean();
 
+  // A token belongs to a device, not an account: the same phone signing in as
+  // a different user must MOVE ownership, never end up notified for both.
+  const existing = await Devices.findOne({ token }).lean();
   if (existing) {
     await Devices.updateOne({ id: existing.id }, { $set: {
       userId, schoolId, platform, appVersion: appVersion || existing.appVersion || null,
@@ -59,10 +61,29 @@ async function registerDevice({ userId, schoolId, token, platform = 'android', a
   }
 
   const id = `dev_${crypto.randomUUID()}`;
-  await Devices.create({
-    id, userId, schoolId, token, platform, appVersion, deviceName,
-    lastSeenAt: now, createdAt: now, updatedAt: now,
-  });
+  try {
+    await Devices.create({
+      id, userId, schoolId, token, platform, appVersion, deviceName,
+      lastSeenAt: now, createdAt: now, updatedAt: now,
+    });
+  } catch (err) {
+    // A stale unique index on token (from an older schema) can race between
+    // the findOne above and the insert. Recover the row it points at instead
+    // of surfacing a 500; do not touch any other row for this user, so a
+    // second device is never silently deregistered.
+    if (err && err.code === 11000) {
+      const retry = await Devices.findOne({ token }).lean();
+      if (retry) {
+        await Devices.updateOne({ id: retry.id }, { $set: {
+          userId, schoolId, platform, appVersion: appVersion || retry.appVersion || null,
+          deviceName: deviceName || retry.deviceName || null,
+          lastSeenAt: now, updatedAt: now,
+        } });
+        return retry.id;
+      }
+    }
+    throw err;
+  }
   return id;
 }
 
