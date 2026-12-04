@@ -22,6 +22,22 @@ const { _model } = require('./model');
      channels   — which channels have defaults
      alwaysOn   — if true: cannot be disabled (security/critical)
      implemented — if false: shown as "Coming soon" in UI
+
+   Every event declares email and inApp as booleans, and a `push`
+   key is present ONLY on events that actually have a push delivery
+   path. `push` was previously omitted from all but one entry, which
+   made it read as "not configured" while isEnabled() failed it open,
+   so push silently fired everywhere and no school could turn it off.
+   Declaring it explicitly lets the Settings UI and the save endpoint
+   treat push as a settable channel for the events that really use it,
+   with no hidden fallback and no change to the effective default.
+
+   The five events WITHOUT a push key — assessment_reminder,
+   exam_results, welcome_user, role_changed and password_expiry —
+   deliver email/in-app only (no push sender, or the event is
+   disabled). Their absence of the key is deliberate: the Settings UI
+   renders the dimmed placeholder for them and no push is promised.
+   (Roster enforced by server/__tests__/notif-settings-push.test.js.)
 ─────────────────────────────────────────────────────────────── */
 const EVENT_REGISTRY = {
   /* ── Communication ──────────────────────────────────────── */
@@ -30,7 +46,7 @@ const EVENT_REGISTRY = {
     desc:        'When a user receives a direct message',
     group:       'communication',
     audience:    ['staff', 'parents'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   announcement: {
@@ -38,7 +54,7 @@ const EVENT_REGISTRY = {
     desc:        'When a school-wide announcement is posted',
     group:       'communication',
     audience:    ['staff', 'parents', 'students'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   /* Sent by utils/smart-reminders.js, weekly, to whoever still has not opened
@@ -50,7 +66,7 @@ const EVENT_REGISTRY = {
     desc:        'Weekly nudge to anyone who has not opened an announcement posted in the last week',
     group:       'communication',
     audience:    ['staff', 'parents', 'students'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   /* Sent by utils/change-alerts.js when a route\'s departure, arrival or stops move. */
@@ -59,7 +75,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to the guardians of students on a bus route when its times or stops change',
     group:       'communication',
     audience:    ['parents'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
 
@@ -77,7 +93,7 @@ const EVENT_REGISTRY = {
     desc:        'When report cards are released for a term',
     group:       'academic',
     audience:    ['parents', 'students'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   weekly_snapshot_ready: {
@@ -85,7 +101,7 @@ const EVENT_REGISTRY = {
     desc:        "When a student's weekly digest (topics, assignments, attendance, behaviour, and more) is generated",
     group:       'academic',
     audience:    ['parents', 'students'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   exam_results: {
@@ -108,7 +124,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to students and guardians a week before a scheduled exam, and again the day before',
     group:       'academic',
     audience:    ['parents', 'students'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   /* Sent by utils/change-alerts.js the moment a slot is edited. */
@@ -117,7 +133,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to a class\'s guardians — and the incoming teacher — when a lesson\'s day, period, time, room or teacher changes',
     group:       'academic',
     audience:    ['parents', 'students', 'staff'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   report_comment_step: {
@@ -125,7 +141,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to the next approver in a school\'s report-level remark chain (RC8) once the previous step writes their remark',
     group:       'academic',
     audience:    ['staff'],
-    channels:    { email: false, inApp: true },
+    channels:    { email: false, inApp: true, push: true },
     implemented: true,
   },
 
@@ -135,7 +151,7 @@ const EVENT_REGISTRY = {
     desc:        'When a new fee invoice is created for a student',
     group:       'finance',
     audience:    ['parents'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   payment_received: {
@@ -143,7 +159,7 @@ const EVENT_REGISTRY = {
     desc:        'Payment receipt sent after a fee payment is recorded',
     group:       'finance',
     audience:    ['parents'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   invoice_due_soon: {
@@ -151,7 +167,7 @@ const EVENT_REGISTRY = {
     desc:        'Reminder sent before a fee invoice\'s due date (schedule set in Finance → Fee Settings)',
     group:       'finance',
     audience:    ['parents'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   /* Staff-facing counterpart to invoice_due_soon (utils/smart-reminders.js):
@@ -161,7 +177,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to finance, admin and principal staff two days before invoices fall due, with the amount still owing',
     group:       'finance',
     audience:    ['staff'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   invoice_overdue: {
@@ -169,7 +185,7 @@ const EVENT_REGISTRY = {
     desc:        'Reminder for unpaid invoices due today or past due (schedule set in Finance → Fee Settings)',
     group:       'finance',
     audience:    ['parents'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
 
@@ -179,7 +195,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to parents when a student is marked absent',
     group:       'attendance',
     audience:    ['parents'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   attendance_summary: {
@@ -187,7 +203,7 @@ const EVENT_REGISTRY = {
     desc:        'End-of-day attendance summary report for administrators',
     group:       'attendance',
     audience:    ['staff'],
-    channels:    { email: false, inApp: true },
+    channels:    { email: false, inApp: true, push: true },
     implemented: true,
   },
   attendance_absentee_alert: {
@@ -195,7 +211,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to the assigned Absentee Alert Recipient (see Attendance → Settings) whenever a student is marked absent — real-time, per absence, not the end-of-day summary above',
     group:       'attendance',
     audience:    ['staff'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   attendance_conflict: {
@@ -203,7 +219,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to the assigned Attendance Conflict Resolver when a student is marked both present and absent on the same day',
     group:       'attendance',
     audience:    ['staff'],
-    channels:    { email: false, inApp: true },
+    channels:    { email: false, inApp: true, push: true },
     implemented: true,
   },
   /* Sent by utils/smart-reminders.js at 15:00 school time, and as an office
@@ -214,7 +230,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to a teacher when today\'s classes still have no register, then to the office after 16:00',
     group:       'attendance',
     audience:    ['staff'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   /* Weekly, from utils/smart-reminders.js: the form teacher hears about the
@@ -224,7 +240,7 @@ const EVENT_REGISTRY = {
     desc:        'Weekly note to a form teacher about students with repeated absences or incidents in the last seven days',
     group:       'attendance',
     audience:    ['staff'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
 
@@ -244,7 +260,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to parents/guardians when a behaviour incident is recorded for their child',
     group:       'behaviour',
     audience:    ['parents'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
 
@@ -256,7 +272,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to a student when their council case is replied to or its status changes',
     group:       'council',
     audience:    ['students'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
   /* A safeguarding disclosure. Always on �� a school cannot silence the one
@@ -266,7 +282,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to school leaders when a safety-related council case is filed or escalated',
     group:       'council',
     audience:    ['staff'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
     alwaysOn:    true,
   },
@@ -277,7 +293,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to parents/guardians when their child visits the school clinic',
     group:       'medical',
     audience:    ['parents'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
 
@@ -287,7 +303,7 @@ const EVENT_REGISTRY = {
     desc:        'Sent to a staff member when their payroll record for a period is confirmed or marked as paid',
     group:       'hr',
     audience:    ['staff'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
 
@@ -324,7 +340,7 @@ const EVENT_REGISTRY = {
     desc:        'Notifies your school\'s administrator when a Msingi platform operator signs in as their account for support',
     group:       'account',
     audience:    ['staff'],
-    channels:    { email: true, inApp: true },
+    channels:    { email: true, inApp: true, push: true },
     // PLAT-01 remediation — a school must never be able to silence this.
     // Same reasoning as role_changed/password_expiry above, for the same
     // "you should always know this happened to your own account" class of
@@ -367,6 +383,22 @@ const DEFAULT_FREQUENCY = 'immediate';
 
    Fails open: unknown events, DB errors → return true so no
    notifications are silently swallowed.
+
+   The `!== false` check IS that fail-open, and it applies to a channel
+   the school has SAVED: only an explicit false disables, so a corrupt
+   null / 'false' / 0 keeps sending (exactly what the GET normalisation
+   shows the UI). A channel the school has NOT saved falls back to the
+   REGISTRY DEFAULT for that channel, per channel and not per event.
+   That distinction matters because a school usually saves one channel
+   at a time: after `{ attendance_risk: { push: false } }` the stored
+   object has no `email` key, and reading the whole event as one blob
+   left that key `undefined` → treated as enabled — email firing for an
+   event whose registry default is email:false, while Settings showed
+   it off. Per-channel fallback keeps GET and dispatch agreeing on a
+   partial save. `push` is declared only on the events that have a
+   delivery path; for the five that do not, nothing ever asks
+   isEnabled(..., 'push'), so the fail-open never gets a chance to
+   promise a push.
 ─────────────────────────────────────────────────────────────── */
 async function isEnabled(schoolId, eventKey, channel = 'email') {
   // Always-on events cannot be suppressed
@@ -376,11 +408,16 @@ async function isEnabled(schoolId, eventKey, channel = 'email') {
   if (!EVENT_REGISTRY[eventKey]) return true;
 
   try {
-    const School   = _model('schools');
-    const school   = await School.findOne({ id: schoolId }, { notificationSettings: 1 }).lean();
-    const saved    = school?.notificationSettings ?? {};
-    const evtCfg   = saved[eventKey] ?? DEFAULTS[eventKey];
-    return evtCfg?.[channel] !== false;
+    const School    = _model('schools');
+    const school    = await School.findOne({ id: schoolId }, { notificationSettings: 1 }).lean();
+    const saved     = school?.notificationSettings ?? {};
+    const defaults  = DEFAULTS[eventKey] ?? {};
+    const savedCfg  = saved[eventKey] ?? {};
+
+    // Present in the saved object → the fail-open rule. Absent from it
+    // → the registry default for THIS channel, not the whole event.
+    const value = savedCfg[channel] !== undefined ? savedCfg[channel] : defaults[channel];
+    return value !== false;
   } catch {
     // Fail open — never suppress a notification due to a DB error
     return true;

@@ -6,6 +6,32 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased] - feat(notifications): push is now an explicit, per-event, school-configurable channel
+
+Push notifications used to fire for **every** dispatched event and no school could turn one off. Two separate omissions caused it: `EVENT_REGISTRY` declared `push` on only one of its events, and `isEnabled()`'s deliberate fail-open (`evtCfg?.[channel] !== false`) reads a *missing* key exactly the same way it reads `true` — so an undeclared channel looked enabled; on top of that the save endpoint and the Settings UI only ever handled `email` and `inApp`, so a push choice could not be persisted even if it were shown.
+
+### Changed
+- **Push is now declared explicitly, per event, in `server/utils/notif-settings.js`.** `channels.push` is a boolean on every event that actually has a push delivery path. **No default changed**: with no saved school settings, push still fires for every event it fired for before — the change only makes what was already true *editable*.
+- **Settings → Notifications renders a Push toggle** alongside Email and In-App (`CHANNEL_META`, `channel render list`), and `PUT /api/settings/notifications` persists it. A school can now switch a phone notification off per event.
+- **The save path refuses what it cannot honour.** Event keys are matched with `hasOwnProperty` (so `constructor`, `toString` and `__proto__` are not stored), and a channel value is only accepted when that event *declares* the channel — a `push` value posted for an event with no push channel is dropped, so it can never resurface as a phantom setting or a dead toggle.
+- **GET normalises each declared channel to a boolean** using the same `!== false` rule `isEnabled()` applies. Previously a saved `null`, `'false'` or `0` showed the toggle as **off** while dispatch still sent the notification. The toggle and the dispatcher now agree.
+
+### Not changed, deliberately
+- **`isEnabled()`'s fail-open is untouched.** Unknown events and DB errors still return `true` so no notification is silently swallowed. The registry invariant is enforced by tests instead of by tightening that check.
+- **Five events have no push channel at all** and therefore no toggle (they show the dimmed placeholder instead): `assessment_reminder` (sends email directly from `routes/assessment.js`), `exam_results` (`implemented: false`, no sender since the Exams → Results retirement), and the account events `welcome_user`, `role_changed` and `password_expiry` (email/in-app only, all `alwaysOn`). No push delivery paths were wired in this change — adding one is a separate piece of work.
+
+### Fixed
+- **Settings → Notifications was unusable on a 390px phone.** The channel legend overflowed its card (`scrollWidth 516` vs `clientWidth 390`) and forced horizontal scrolling, and each event row squeezed the event label to zero width while clipping the Frequency select. The legend now wraps and drops its repeated per-channel sentence; below 640px each row stacks — label and description on one line, the three channel toggles and Frequency select on the next, wrapping rather than overflowing. `overflow-hidden` was removed from the group card, which was clipping the Frequency select's focus ring.
+- **Accessibility.** Every notification switch now carries an `aria-label` (`"<event> — <channel>"`); previously all 81 switches had an empty accessible name. The always-on indicator is no longer presented as a switch — it is labelled as "always on — cannot be disabled". The focus ring moved from `emerald-500` (2.54:1) to `emerald-700` (≥3:1 against the white card). The off state's 10px label rose from `slate-400` to `slate-600` and its icon from `slate-300` to `slate-500`, and gained a non-colour cue (a Minus glyph inside the knob) so on/off is distinguishable beyond knob position. Disabled "Coming soon" toggles moved from `opacity-40` to `opacity-60`.
+
+### Tests
+- New `server/__tests__/notif-settings-push.test.js` pins the roster: the 27 events that deliver push each carry a boolean `push: true`, and the 5 events that do not carry no `push` key at all — so a future event cannot silently re-open the hole, and no toggle is ever promised for a dead option.
+- New `server/__tests__/notify-dispatch-push.test.js` proves, against the **real** registry, that push fires with no saved settings (no silent default change) and that `push.sendToUsers` is not called for an event the school disabled — while its in-app message and email still go out.
+- New `server/__tests__/routes/settings-notifications.test.js` covers save + read: `push: false` round-trips, a `push` value for a non-push event is dropped, prototype keys are refused, and a saved `null`/`'false'`/`0` reads back as the boolean dispatch will actually use.
+- `notif-settings.test.js`: the two `toEqual` channel snapshots updated for the new explicit `push`, plus added coverage that the five email-only events carry no push key.
+
+---
+
 ## [v5.297.2] - 2026-12-04 - fix(ops): a bad JSON body was reported as a 500 — and 5xx alerts never reached a monitored inbox
 
 Reported 2026-12-04: the platform Error Log showed 500s on `POST /api/auth/login`, `/reset-password`, `/forgot-password` and `/force-change`, while no 5xx alert email arrived even though the Diagnostics test email succeeded. The four auth routes were one defect: `express.json()` rejects a malformed body with a `SyntaxError` that already carries `status: 400` (`type: 'entity.parse.failed'`), but the global handler hard-coded 500, so a bad client request manufactured a server incident. The missing emails were a separate defect in recipient resolution.

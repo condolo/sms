@@ -33,7 +33,7 @@ describe('report_comment_step event registration (RC8)', () => {
     expect(EVENT_REGISTRY.report_comment_step).toBeDefined();
     expect(EVENT_REGISTRY.report_comment_step.implemented).toBe(true);
     expect(EVENT_REGISTRY.report_comment_step.group).toBe('academic');
-    expect(EVENT_REGISTRY.report_comment_step.channels).toEqual({ email: false, inApp: true });
+    expect(EVENT_REGISTRY.report_comment_step.channels).toEqual({ email: false, inApp: true, push: true });
   });
 
   test('a school with no saved settings gets the default (in-app enabled)', async () => {
@@ -80,7 +80,7 @@ describe('platform_impersonation event registration (PLAT-01)', () => {
     expect(EVENT_REGISTRY.platform_impersonation.implemented).toBe(true);
     expect(EVENT_REGISTRY.platform_impersonation.alwaysOn).toBe(true);
     expect(EVENT_REGISTRY.platform_impersonation.group).toBe('account');
-    expect(EVENT_REGISTRY.platform_impersonation.channels).toEqual({ email: true, inApp: true });
+    expect(EVENT_REGISTRY.platform_impersonation.channels).toEqual({ email: true, inApp: true, push: true });
   });
 
   test('THE CRITICAL PROPERTY: a school cannot silence it — isEnabled ignores an explicit saved {email:false, inApp:false}', async () => {
@@ -92,5 +92,30 @@ describe('platform_impersonation event registration (PLAT-01)', () => {
   test('stays enabled with no saved settings at all', async () => {
     mockSchoolDoc = null;
     expect(await isEnabled(SCHOOL, 'platform_impersonation', 'email')).toBe(true);
+  });
+});
+
+/* Push became an explicit per-event channel (feat branch
+   fix/push-channel-controls). It is declared ONLY where a delivery
+   path exists; the five email/in-app-only events must not offer a
+   toggle. The full roster pin lives in notif-settings-push.test.js —
+   this asserts the part that touches the existing assertions above. */
+describe('push channel scope', () => {
+  test('the three alwaysOn account events carry no push key', () => {
+    // welcome_user and password_expiry are email-only; role_changed has no
+    // push sender. An alwaysOn event ignores saved settings anyway, so a
+    // push key here would be a dead promise in the UI.
+    expect(EVENT_REGISTRY.welcome_user.channels.push).toBeUndefined();
+    expect(EVENT_REGISTRY.role_changed.channels.push).toBeUndefined();
+    expect(EVENT_REGISTRY.password_expiry.channels.push).toBeUndefined();
+  });
+
+  test('the two academic email/in-app-only events carry no push key', () => {
+    expect(EVENT_REGISTRY.assessment_reminder.channels.push).toBeUndefined();
+    expect(EVENT_REGISTRY.exam_results.channels.push).toBeUndefined();
+  });
+
+  test('council_safety_alert keeps its push key (it is dispatched)', () => {
+    expect(EVENT_REGISTRY.council_safety_alert.channels.push).toBe(true);
   });
 });

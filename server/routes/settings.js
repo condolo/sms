@@ -1706,7 +1706,19 @@ router.get('/notifications', authMiddleware, rbac('settings', 'read', 'notificat
     const saved   = school?.notificationSettings ?? {};
     const merged  = {};
     for (const [key, def] of Object.entries(NOTIF_DEFAULTS)) {
-      merged[key] = { frequency: 'immediate', ...def, ...(saved[key] ?? {}) };
+      const mergedEvt = { frequency: 'immediate', ...def, ...(saved[key] ?? {}) };
+      // Normalise every DECLARED channel to a boolean. The Settings
+      // toggle reads `evCfg[ch] ?? false`, so a saved null / '' / 0 /
+      // 'false' (only false-of-false is meaningful to isEnabled) would
+      // show as OFF in the UI while dispatch still fires it. Using
+      // `!== false` — the same rule isEnabled() applies — makes the
+      // toggle and the dispatcher agree, and keeps a legacy corrupt
+      // value from silently promising the school it disabled a channel.
+      const registryEntry = EVENT_REGISTRY[key];
+      for (const ch of Object.keys(registryEntry?.channels ?? {})) {
+        mergedEvt[ch] = mergedEvt[ch] !== false;
+      }
+      merged[key] = mergedEvt;
     }
 
     // registry/groups travel with every response so the client renders the
@@ -1729,15 +1741,27 @@ router.put('/notifications', authMiddleware, rbac('settings', 'update', 'notific
       return res.status(400).json({ error: 'Invalid notification settings payload' });
     }
 
-    // Validate: only known event keys, only boolean channel values
-    // Always-on events are never stored (always true at runtime)
+    // Validate: only known event keys, only boolean channel values.
+    // Two guards that look alike but are not:
+    //   • `key in EVENT_REGISTRY` would be true for 'constructor',
+    //     'toString' and '__proto__' — those are Object.prototype
+    //     members, not events. hasOwnProperty.call keeps a POSTed
+    //     prototype key out of the school's saved document.
+    //   • a channel must be one the event actually DECLARES. push is
+    //     a first-class settable channel, but only for events with a
+    //     real delivery path; a push value posted for an event that
+    //     has no push key is dropped, so it can never resurface in
+    //     the UI or in isEnabled()'s lookups as a phantom setting.
+    // Always-on events are never stored (always true at runtime).
     const sanitised = {};
     for (const [key, channels] of Object.entries(updates)) {
-      if (!EVENT_REGISTRY[key]) continue;          // unknown event → skip
+      if (!Object.prototype.hasOwnProperty.call(EVENT_REGISTRY, key)) continue;  // unknown/proto → skip
+      const registryChannels = EVENT_REGISTRY[key].channels ?? {};
       if (EVENT_REGISTRY[key].alwaysOn) continue;  // always-on → not stored
       if (typeof channels !== 'object' || channels === null) continue;
       const cleanChannels = {};
-      for (const ch of ['email', 'inApp']) {
+      for (const ch of ['email', 'inApp', 'push']) {
+        if (!Object.prototype.hasOwnProperty.call(registryChannels, ch)) continue;  // undeclared → skip
         if (typeof channels[ch] === 'boolean') {
           cleanChannels[ch] = channels[ch];
         }
