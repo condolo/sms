@@ -27,10 +27,19 @@ const email = require('./email');
 const buildInfo = require('./build-info');
 
 const ENABLED = process.env.ERROR_ALERTS_ENABLED !== '0';
+/* Make an env flag that silently disables every 5xx alert visible at boot
+   rather than being discovered by the absence of emails weeks later. */
+if (!ENABLED) {
+  console.warn('[error-alerts] ERROR_ALERTS_ENABLED=0 — NO 5xx alert emails will be sent by this process.');
+}
 const DIGEST_MS = Number(process.env.ERROR_ALERT_DIGEST_MS || 15 * 60 * 1000);
 const RESOLVE_MS = Number(process.env.ERROR_ALERT_RESOLVE_MS || 30 * 60 * 1000);
 const MAX_PER_HOUR = Number(process.env.ERROR_ALERT_MAX_PER_HOUR || 20);
 const RECIPIENT_TTL_MS = 5 * 60 * 1000;
+/* A resolved-but-empty recipient list is only cached briefly: a 5-minute
+   negative cache meant an operator activating their invite still got no
+   alert for the rest of the window. */
+const NEGATIVE_RECIPIENT_TTL_MS = 30 * 1000;
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
 const _sentAt = [];
@@ -68,6 +77,32 @@ function _validEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr) ? addr : null;
 }
 
+/* Logs name recipients without printing full operator addresses: the first
+   two characters are enough to tell two similarly-named inboxes apart, and
+   the domain still shows WHICH account was resolved. */
+function _maskEmail(email) {
+  const addr = _validEmail(email) || String(email || '');
+  const at = addr.lastIndexOf('@');
+  if (at <= 0) return '***';
+  const local  = addr.slice(0, at);
+  const domain = addr.slice(at);
+  return `${local.slice(0, 2)}***${domain}`;
+}
+
+/* Why the recipient list came back empty, in the operator's own vocabulary:
+   the override, when one is set, is the only explanation; otherwise the
+   placement address or the operator invite. */
+function _recipientHint() {
+  if (process.env.PLATFORM_ERROR_ALERT_EMAILS) {
+    return 'PLATFORM_ERROR_ALERT_EMAILS contains no valid address';
+  }
+  return 'set PLATFORM_EMAIL or activate a platform operator';
+}
+
+function _maskList(list) {
+  return (list || []).map(_maskEmail).join(', ');
+}
+
 function _fingerprint(req, status, message) {
   const raw = String(req.method || 'GET') + ' ' + _normalizePath(req) + ' ' + status + ' ' + message;
   return crypto.createHash('sha1').update(raw).digest('hex');
@@ -75,6 +110,21 @@ function _fingerprint(req, status, message) {
 
 function _incidents() {
   return _model('platform_incidents');
+}
+
+/** Explicitly configured alert addresses — the same chain the operator lookup
+ *  used to fall back to ONLY when it threw. Now also used when it succeeds but
+ *  returns ZERO rows, because an empty operator table (nobody ever activated an
+ *  invite) used to leave `_send` with an empty recipient list and no log line. */
+function _fallbackRecipients() {
+  return [
+    process.env.PLATFORM_ERROR_ALERT_FALLBACK_EMAILS,
+    process.env.PLATFORM_EMAIL,
+    process.env.SUPPORT_EMAIL,
+    process.env.SMTP_USER,
+  ].flatMap(value => String(value || '').split(','))
+    .map(_validEmail)
+    .filter(Boolean);
 }
 
 async function recipients() {
@@ -88,22 +138,30 @@ async function recipients() {
       .find({ isActive: true, status: { $ne: 'suspended' }, email: { $exists: true, $ne: null } })
       .select('email')
       .lean();
-    const emails = [...new Set((rows || []).map(row => _validEmail(row.email)).filter(Boolean))];
-    _recipientsCache = { emails, expiresAt: Date.now() + RECIPIENT_TTL_MS };
+    const operators = [...new Set((rows || []).map(row => _validEmail(row.email)).filter(Boolean))];
+    const fallback = [...new Set(_fallbackRecipients())];
+    // PLATFORM_EMAIL is documented (Diagnostics) as "email to receive admin
+    // alerts", and it is the one address the test-email probe proves is
+    // deliverable. It is a GUARANTEED recipient alongside the named operators,
+    // not a failure-only fallback: an unmonitored or spam-filtered operator
+    // inbox must not be able to swallow an incident on its own. Deduped, so a
+    // shared alias that happens to be one of the operators is never mailed twice.
+    const emails = [...new Set([...operators, ...fallback])];
+    // Never cache a resolved-but-empty list for the full TTL: an operator
+    // activating their invite minutes later would otherwise still get nothing.
+    const ttl = emails.length ? RECIPIENT_TTL_MS : NEGATIVE_RECIPIENT_TTL_MS;
+    _recipientsCache = { emails, expiresAt: Date.now() + ttl };
     return emails;
   } catch (err) {
     console.error('[error-alerts] recipient lookup failed:', err.message);
     // A database outage is exactly when alerts matter most. Fall back to
     // explicitly configured platform addresses instead of staying silent.
-    const fallback = [
-      process.env.PLATFORM_ERROR_ALERT_FALLBACK_EMAILS,
-      process.env.PLATFORM_EMAIL,
-      process.env.SUPPORT_EMAIL,
-      process.env.SMTP_USER,
-    ].flatMap(value => String(value || '').split(','))
-      .map(_validEmail)
-      .filter(Boolean);
-    _recipientsCache = { emails: [...new Set(fallback)], expiresAt: Date.now() + RECIPIENT_TTL_MS };
+    // Same TTL rule as the success branch: an empty fallback list is cached
+    // only briefly, so an operator activating their invite is not left
+    // without alerts for a full window while the DB is unavailable.
+    const fallback = [...new Set(_fallbackRecipients())];
+    const ttl = fallback.length ? RECIPIENT_TTL_MS : NEGATIVE_RECIPIENT_TTL_MS;
+    _recipientsCache = { emails: fallback, expiresAt: Date.now() + ttl };
     return _recipientsCache.emails;
   }
 }
@@ -111,6 +169,15 @@ async function recipients() {
 function _capExceeded(now) {
   while (_sentAt.length && now - _sentAt[0] > 60 * 60 * 1000) _sentAt.shift();
   return _sentAt.length >= MAX_PER_HOUR;
+}
+
+/** How much of the hourly send budget is left, after pruning the same window
+ *  _capExceeded does. Reported by the canary so the Diagnostics panel can say
+ *  "the hourly alert budget would now be exhausted" instead of leaving the
+ *  operator to infer it. */
+function _capRemaining(now) {
+  while (_sentAt.length && now - _sentAt[0] > 60 * 60 * 1000) _sentAt.shift();
+  return Math.max(0, MAX_PER_HOUR - _sentAt.length);
 }
 
 function _releaseSendSlot(now) {
@@ -154,9 +221,20 @@ async function _reopen(req, fingerprint, status, message, error) {
   });
 }
 
-async function _send(kind, incident) {
-  const to = await recipients();
-  if (!to.length) return false;
+/** `toOverride` lets a caller send to a list it has already resolved and
+ *  reported (the canary), so the email goes to exactly the addresses the
+ *  response names. Every existing caller omits it and resolves internally. */
+async function _send(kind, incident, toOverride = null) {
+  const to = toOverride && toOverride.length ? toOverride : await recipients();
+  if (!to.length) {
+    // This used to be a silent `return false`: no email, no log line. Name the
+    // missing configuration so a silent alert gap is diagnosable from logs.
+    console.error(
+      `[error-alerts] no recipients resolved for a "${kind}" alert on ${incident.method} ${incident.route} `
+      + `(count=${incident.count}, fingerprint=${incident.fingerprint}) — ${_recipientHint()}.`
+    );
+    return false;
+  }
   const payload = {
     kind,
     to: to.join(', '),
@@ -178,9 +256,18 @@ async function _send(kind, incident) {
     stack: incident.stack || null,
   };
   try {
-    return await email.sendServerErrorAlert(payload);
+    const sent = await email.sendServerErrorAlert(payload);
+    if (!sent) {
+      // sendServerErrorAlert returns false (rather than throwing) when the mail
+      // transport is unconfigured or the SMTP send itself failed — log it here
+      // too, with the incident it was for, instead of leaving the only trace in
+      // utils/email.js's generic line. Recipients are masked: an undelivered
+      // alert is a delivery problem, not a reason to publish the operator list.
+      console.error(`[error-alerts] "${kind}" alert to ${_maskList(to)} was NOT delivered for ${incident.method} ${incident.route} (count=${incident.count}).`);
+    }
+    return sent;
   } catch (err) {
-    console.error('[error-alerts] send failed:', err.message);
+    console.error(`[error-alerts] "${kind}" alert threw for ${incident.method} ${incident.route}: ${err.message}`);
     return false;
   }
 }
@@ -323,6 +410,77 @@ async function notify(req, { status = 500, error = null, body = null } = {}) {
   }
 }
 
+/** Production canary: send one alert-format email through the REAL recipient
+ *  resolution and the REAL template/SMTP path, and report the recipients used.
+ *  Deliberately writes nothing to `platform_incidents` — a canary must never
+ *  create a fake incident that would suppress a genuine first alert, nor one
+ *  the resolver would later email about. Also outside the storm cap, so a
+ *  probe is never refused because real errors already used the hourly budget.
+ *  What it proves is therefore DELIVERY only: recipient resolution plus the
+ *  template and SMTP path. It says nothing about incident accounting or the
+ *  hourly cap — both are untested by design, and the caller's message must say
+ *  so rather than letting a green probe read as "5xx alerting works".
+ *
+ *  A short cooldown keeps the endpoint from being used as an email relay:
+ *  one probe per TEST_ALERT_COOLDOWN_MS. The timestamp is claimed BEFORE the
+ *  send, so a failed delivery still has to wait out the cooldown instead of
+ *  enabling a tight retry loop.
+ *
+ *  `enabled` reports whether the ALERT PATH itself is switched on
+ *  (ERROR_ALERTS_ENABLED), which is independent of whether this canary can
+ *  still send: a deployment with alerts disabled would still deliver this
+ *  probe while every real 5xx stayed silent. */
+const TEST_ALERT_COOLDOWN_MS = Number(process.env.ERROR_ALERT_TEST_COOLDOWN_MS || 60_000);
+let _lastTestAlertAt = 0;
+
+async function sendTestAlert() {
+  const now = Date.now();
+  if (now - _lastTestAlertAt < TEST_ALERT_COOLDOWN_MS) {
+    return {
+      sent: false,
+      recipients: [],
+      enabled: ENABLED,
+      throttled: true,
+      retryAfterMs: TEST_ALERT_COOLDOWN_MS - (now - _lastTestAlertAt),
+      capRemaining: _capRemaining(now),
+    };
+  }
+
+  let to = [];
+  try {
+    to = await recipients();
+    if (!to.length) {
+      console.error(`[error-alerts] sendTestAlert: no recipients resolved — ${_recipientHint()}.`);
+      return { sent: false, recipients: [], enabled: ENABLED, capRemaining: _capRemaining(now) };
+    }
+    // Claimed before the send: a failed probe must not be retryable at once.
+    _lastTestAlertAt = now;
+    const nowIso = new Date(now).toISOString();
+    const incident = {
+      fingerprint: 'synthetic-alert-test',
+      method: 'GET',
+      route: '/api/platform/test-email',
+      statusCode: 500,
+      message: 'Synthetic alert delivery test',
+      count: 1,
+      firstSeenAt: nowIso,
+      lastSeenAt: nowIso,
+      correlationId: null,
+      schoolId: null,
+      userId: null,
+      role: null,
+      ip: null,
+      userAgent: null,
+      stack: null,
+    };
+    const sent = await _send('test', incident, to);
+    return { sent: !!sent, recipients: to, enabled: ENABLED, capRemaining: _capRemaining(Date.now()) };
+  } catch (err) {
+    console.error(`[error-alerts] sendTestAlert failed: ${err.message}`);
+    return { sent: false, recipients: to || [], enabled: ENABLED, capRemaining: _capRemaining(Date.now()) };
+  }
+}
+
 /** Resolve incidents quiet for RESOLVE_MS and email one closure notice. */
 async function sweepResolved() {
   if (!ENABLED) return 0;
@@ -397,6 +555,7 @@ function middleware() {
 function _resetForTests() {
   _sentAt.length = 0;
   _recipientsCache = null;
+  _lastTestAlertAt = 0;
   stopSweeper();
 }
 
@@ -404,6 +563,7 @@ module.exports = {
   middleware,
   notify,
   recipients,
+  sendTestAlert,
   sweepResolved,
   startSweeper,
   stopSweeper,

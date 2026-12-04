@@ -176,6 +176,23 @@ async function _recordSmtpOutcome(schoolId, { ok, error } = {}) {  if (!schoolId
    a broken log must never break a send. */
 const EMAIL_FAILURE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
+/* Recipient addresses are PII, and an undelivered alert is exactly when they
+   would otherwise be printed in full to Render logs and persisted. Log and
+   store only a masked form: `owner@example.test` -> `ow***@example.test`,
+   keeping the domain so an operator can still tell which mailbox was used. */
+function _maskRecipients(to) {
+  return String(to || '').split(',').map(part => {
+    const addr = part.trim();
+    const at = addr.lastIndexOf('@');
+    if (at <= 0) return '***';
+    const local = addr.slice(0, at);
+    // Keep two characters of a normal local part; a one-character mailbox
+    // would otherwise render as `a@***@domain` and leak the separator twice.
+    const shown = local.length > 2 ? local.slice(0, 2) : '';
+    return `${shown}***${addr.slice(at)}`;
+  }).join(', ');
+}
+
 async function _logEmailFailure({ schoolId, subject, to, via, error } = {}) {
   try {
     const Log = _model('email_failures');
@@ -196,7 +213,7 @@ async function _logEmailFailure({ schoolId, subject, to, via, error } = {}) {
         $setOnInsert: {
           id:      require('crypto').randomUUID(),
           firstAt: now.toISOString(),
-          to:      String(to || '').slice(0, 200),
+          to:      _maskRecipients(to).slice(0, 200),
         },
         $inc: { count: 1 },
       },
@@ -326,7 +343,7 @@ async function _send(to, subject, html, opts = {}) {
 
   /* Platform SMTP path: skip entirely if not configured */
   if (!opts.transporter && !SMTP_READY) {
-    console.warn(`[EMAIL] SKIPPED (no platform SMTP): "${subject}" → ${to}`);
+    console.warn(`[EMAIL] SKIPPED (no platform SMTP): "${subject}" → ${_maskRecipients(to)}`);
     _logEmailFailure({ schoolId: opts.schoolId, subject, to, via: 'platform-unconfigured', error: new Error('Platform SMTP (SMTP_USER/SMTP_PASS) is not configured') }).catch(() => {});
     return false;
   }
@@ -338,10 +355,10 @@ async function _send(to, subject, html, opts = {}) {
     if (opts.headers && typeof opts.headers === 'object') mailOpts.headers = opts.headers;
     const info = await t.sendMail(mailOpts);
     if (opts.onSuccess) opts.onSuccess({ messageId: info?.messageId || null });
-    console.log(`[EMAIL] ✅ Sent "${subject}" → ${to}${opts.isCustom ? ' [custom SMTP]' : ''}`);
+    console.log(`[EMAIL] ✅ Sent "${subject}" → ${_maskRecipients(to)}${opts.isCustom ? ' [custom SMTP]' : ''}`);
     return true;
   } catch (err) {
-    console.error(`[EMAIL] ❌ Failed "${subject}" → ${to}: ${err.message}`);
+    console.error(`[EMAIL] ❌ Failed "${subject}" → ${_maskRecipients(to)}: ${err.message}`);
     _logEmailFailure({ schoolId: opts.schoolId, subject, to, via: opts.isCustom ? 'custom' : 'platform', error: err }).catch(() => {});
     if (opts.onFailure) opts.onFailure(err);
     return false;
@@ -561,7 +578,12 @@ async function sendAdminNewSchoolAlert({ schoolName, slug, adminName, adminEmail
 }
 
 /* Server-error alert to the platform team. Sent through the platform
-   transporter; the caller has already deduplicated/rate-limited it. */
+   transporter; the caller has already deduplicated/rate-limited it.
+   kind:'test' is the Diagnostics canary (error-alerts.sendTestAlert): the
+   same rows and footer, but a heading, summary and [Msingi] TEST subject
+   that make it unmistakable in an inbox — a probe that read like a real
+   500 is a probe that gets treated as one. Every other kind renders
+   byte-identical to before. */
 async function sendServerErrorAlert({
   kind = 'first', to, method, route, status, message, count,
   firstSeenAt, lastSeenAt, correlationId, schoolId, userId, role, ip,
@@ -570,19 +592,35 @@ async function sendServerErrorAlert({
   const row = (label, value) => value
     ? `<p><strong>${_escapeHtml(label)}:</strong> <code>${_escapeHtml(value)}</code></p>`
     : '';
-  const heading = kind === 'resolved'
-    ? `Resolved: ${_escapeHtml(status)} ${_escapeHtml(method)} ${_escapeHtml(route)}`
-    : kind === 'digest'
-      ? `Still failing: ${_escapeHtml(status)} ${_escapeHtml(method)} ${_escapeHtml(route)}`
-      : `${_escapeHtml(status)} Internal Server Error: ${_escapeHtml(method)} ${_escapeHtml(route)}`;
-  const summary = kind === 'resolved'
-    ? `No occurrences for 30 minutes. Total occurrences: <strong>${_escapeHtml(count)}</strong>.`
-    : kind === 'digest'
-      ? `This incident is still open. Occurrences so far: <strong>${_escapeHtml(count)}</strong>.`
-      : `A new server error was recorded. Occurrences so far: <strong>${_escapeHtml(count)}</strong>.`;
+  const heading = kind === 'test'
+    ? `TEST ALERT: alert delivery is working — ${_escapeHtml(method)} ${_escapeHtml(route)}`
+    : kind === 'resolved'
+      ? `Resolved: ${_escapeHtml(status)} ${_escapeHtml(method)} ${_escapeHtml(route)}`
+      : kind === 'digest'
+        ? `Still failing: ${_escapeHtml(status)} ${_escapeHtml(method)} ${_escapeHtml(route)}`
+        : `${_escapeHtml(status)} Internal Server Error: ${_escapeHtml(method)} ${_escapeHtml(route)}`;
+  const summary = kind === 'test'
+    ? 'This is a synthetic delivery test, not a real server error. Recipient resolution and SMTP are working.'
+    : kind === 'resolved'
+      ? `No occurrences for 30 minutes. Total occurrences: <strong>${_escapeHtml(count)}</strong>.`
+      : kind === 'digest'
+        ? `This incident is still open. Occurrences so far: <strong>${_escapeHtml(count)}</strong>.`
+        : `A new server error was recorded. Occurrences so far: <strong>${_escapeHtml(count)}</strong>.`;
+  /* Injected only for the canary, and concatenated rather than interpolated
+     on its own line, so a first/digest/resolved email renders byte-for-byte
+     what it rendered before this branch existed. */
+  const testNote = kind === 'test'
+    ? `\n    <p style="font-size:13px;color:#6b7280">No server error occurred and no incident was recorded — this email only proves that alert delivery works.</p>`
+    : '';
+  /* A canary must not end with a footer saying "Repeats update this incident":
+     that is the one sentence a reader would quote to conclude a real incident
+     exists. Every non-test kind keeps the original footer. */
+  const footer = kind === 'test'
+    ? 'Automated alert-delivery test from Msingi. This message was sent by the Diagnostics canary; no incident was recorded.'
+    : 'Automated incident alert from Msingi. Repeats update this incident and are digested every 15 minutes.';
   const html = await _wrap(`
     <h2>${heading}</h2>
-    <p>${summary}</p>
+    <p>${summary}</p>${testNote}
     <div class="info">
       ${row('Message', message)}
       ${row('Count', count)}
@@ -598,9 +636,11 @@ async function sendServerErrorAlert({
       ${row('User agent', userAgent)}
     </div>
     ${stack ? `<p><strong>Stack</strong></p><pre style="white-space:pre-wrap;font-size:12px;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto">${_escapeHtml(stack)}</pre>` : ''}
-    <p style="font-size:13px;color:#6b7280">Automated incident alert from Msingi. Repeats update this incident and are digested every 15 minutes.</p>
+    <p style="font-size:13px;color:#6b7280">${footer}</p>
   `);
-  const prefix = kind === 'resolved' ? '[Msingi] Resolved' : `[Msingi] ${status}`;
+  const prefix = kind === 'test'
+    ? '[Msingi] TEST'
+    : kind === 'resolved' ? '[Msingi] Resolved' : `[Msingi] ${status}`;
   return _send(to, `${prefix} ${method} ${String(route).slice(0, 120)}`, html);
 }
 

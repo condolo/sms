@@ -333,6 +333,11 @@ router.put('/', authMiddleware, async (req, res) => { // rbac: self-scoped to th
       if (!currentPassword) {
         return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Current password is required.' } });
       }
+      // typeof first: a non-string password reaches bcrypt.compare/hash,
+      // which rejects non-strings — a client-input 500, not a server fault.
+      if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Both passwords must be text.' } });
+      }
       if (newPassword.length < 8) {
         return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'New password must be at least 8 characters.' } });
       }
@@ -398,6 +403,11 @@ router.put('/', authMiddleware, async (req, res) => { // rbac: self-scoped to th
 
     /* ── Name update ── */
     if (name !== undefined) {
+      // typeof first: a non-string name has no .trim() and used to throw
+      // straight into the catch — a client-input 500 on this route.
+      if (typeof name !== 'string') {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Name must be text.' } });
+      }
       if (!name.trim()) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Name cannot be empty.' } });
       await Users.updateOne({ id: req.jwtUser.userId }, { $set: { name: name.trim(), updatedAt: new Date().toISOString() } });
       return res.json({ success: true, message: 'Name updated.' });

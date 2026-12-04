@@ -19,6 +19,7 @@ const SessionService    = require('../services/sessionService');
 const { sign } = require('../utils/jwt');
 const { issueCsrfCookie, clearCsrfCookie, PLATFORM_CSRF_COOKIE_NAME } = require('../utils/csrf');
 const email    = require('../utils/email');
+const errorAlerts = require('../utils/error-alerts');
 const { dispatchNotification } = require('../utils/notify-dispatch');
 const { tenantModel, platformModel } = require('../utils/tenant-model');
 const { appUrl, RAW_APP_URL, APP_URL } = require('../utils/app-url');
@@ -2938,6 +2939,16 @@ router.delete('/orphans', async (req, res) => {
 // Owner-tier despite being a GET — this sends a real email (a side effect,
 // not a read) and discloses partial SMTP credential configuration.
 router.get('/test-email', requireOwnerTier, async (req, res) => {
+  /* Express routes HEAD to the GET handler, and a HEAD would otherwise send a
+     real email with no way for the caller to see the result. Refuse anything
+     that is not GET before any side effect happens. */
+  if (req.method !== 'GET') {
+    return res.status(405).json({
+      success: false,
+      error: { code: 'METHOD_NOT_ALLOWED', message: 'Use GET.' },
+    });
+  }
+
   const smtpUser    = process.env.SMTP_USER;
   const smtpPass    = process.env.SMTP_PASS;
   const platformAddr = process.env.PLATFORM_EMAIL || smtpUser;
@@ -2950,6 +2961,9 @@ router.get('/test-email', requireOwnerTier, async (req, res) => {
   const config = {
     SMTP_USER:      smtpUser     ? `${smtpUser.slice(0, 4)}***` : '❌ NOT SET',
     SMTP_PASS:      smtpPass     ? '*** (set)'                   : '❌ NOT SET',
+    /* Owner-session only (requireOwnerTier above): PLATFORM_EMAIL and the
+       canary's recipient list are alert routing, so they are never reported
+       to a session that is not the owner. */
     PLATFORM_EMAIL: platformAddr ? platformAddr                   : '❌ NOT SET',
     APP_URL:        configuredAppUrl,
     smtpReady:      !!(smtpUser && smtpPass),
@@ -2960,6 +2974,81 @@ router.get('/test-email', requireOwnerTier, async (req, res) => {
       success: false,
       config,
       error: 'SMTP_USER and SMTP_PASS environment variables are not set. Add them in Render dashboard → Environment.',
+    });
+  }
+
+  /* Alert-path canary. The default probe only proves SMTP is configured and
+     that PLATFORM_EMAIL is reachable; it says nothing about whether the 5xx
+     alert pipeline itself can deliver (operator lookup, recipient set, the
+     alert template). `?alerts=1` runs the real `recipients()` + `_send()` path
+     and reports exactly who it would mail, so "no alert arrived" is a
+     verifiable claim rather than an assumption. Sends no incident to Mongo.
+     Flattened so `?alerts=1&alerts=0` still selects the canary: the intent is
+     present in the query string, and a repeated parameter must not be able to
+     silently fall through to the default school-email probe. */
+  const wantsAlertCanary = [].concat(req.query.alerts || []).includes('1');
+  if (wantsAlertCanary) {
+    let alert;
+    try {
+      alert = await errorAlerts.sendTestAlert();
+    } catch (err) {
+      console.error('[PLATFORM] Alert canary failed:', err);
+      return res.status(500).json({
+        success: false,
+        mode: 'alert',
+        error: 'Alert canary failed.',
+      });
+    }
+    /* Audit the probe itself: it sends real mail, so who ran it and what came
+       of it belong in the trail. Never allowed to fail the response — a
+       canary that cannot be audited is still a canary that ran. */
+    try {
+      AuditService.log({
+        action: 'platform.test_email.alert_canary',
+        actor: _platformActor(req),
+        schoolId: null,
+        target: { type: 'platform', id: null, label: 'alert-canary' },
+        details: {
+          sent: alert.sent,
+          recipients: Array.isArray(alert.recipients) ? alert.recipients.length : 0,
+          throttled: !!alert.throttled,
+        },
+        req,
+      });
+    } catch (auditErr) {
+      console.error('[PLATFORM] Alert canary audit failed:', auditErr);
+    }
+
+    /* The canary proves recipient resolution and SMTP delivery, and nothing
+       else — it never writes an incident and sits outside the hourly cap, so
+       a green probe must not be read as proof either of those works. */
+    const recipients = Array.isArray(alert.recipients) ? alert.recipients : [];
+    const list = recipients.join(', ') || '(none resolved)';
+    const alertEnabled = alert.enabled !== false;
+    let message;
+    if (alert.throttled) {
+      const seconds = Math.max(1, Math.ceil((alert.retryAfterMs || 0) / 1000));
+      message = `⏳ Canary already sent recently — wait ${seconds} second${seconds === 1 ? '' : 's'} before probing again.`;
+    } else if (alert.sent) {
+      message = alertEnabled
+        ? `✅ Synthetic TEST alert sent to ${list} — check those inboxes for "[Msingi] TEST GET /api/platform/test-email". This proves recipient resolution and SMTP delivery only; it does not test the incident store or the hourly alert cap.`
+        /* The canary can send even when alerts are off, so say so plainly:
+           otherwise a successful probe reads as "the alert path is fine". */
+        : `⚠️ Canary sent to ${list}, but ERROR_ALERTS_ENABLED=0 — real 5xx alerts are DISABLED in this environment and will never email.`;
+    } else {
+      message = `❌ Alert path produced no email — check Render logs for "[error-alerts]"`;
+    }
+
+    return res.json({
+      success: alert.sent,
+      mode: 'alert',
+      recipients,
+      alertEnabled,
+      capRemaining: alert.capRemaining,
+      throttled: !!alert.throttled,
+      ...(alert.throttled ? { retryAfterMs: alert.retryAfterMs } : {}),
+      config,
+      message,
     });
   }
 
