@@ -137,6 +137,16 @@ describe('5xx incident alerts', () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
+  test('a 400 sends nothing and writes no incident', async () => {
+    // 400 arrives here from the global error handler's clamp: a status
+    // below 500 must not open, bump or email an incident at all.
+    await expect(alerts.notify(req(), { status: 400, body: { error: { message: 'bad' } } })).resolves.toBe(false);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(mockIncidents.updateOne).not.toHaveBeenCalled();
+    expect(mockIncidents.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(store.size).toBe(0);
+  });
+
   test('normalizes ids in the fingerprint', () => {
     expect(alerts._normalizePath({ originalUrl: '/api/classes/6a3815ed6eb039df2bea8831/students' }))
       .toBe('/api/classes/:id/students');
@@ -227,5 +237,303 @@ describe('5xx incident alerts', () => {
   test('uses PLATFORM_ERROR_ALERT_EMAILS override when configured', async () => {
     process.env.PLATFORM_ERROR_ALERT_EMAILS = 'oncall@example.test, bad-address';
     await expect(alerts.recipients()).resolves.toEqual(['oncall@example.test']);
+  });
+});
+
+/* ── Recipient resolution — the W2 regression matrix ─────────────────
+   The production gap: `PLATFORM_EMAIL` was used ONLY when the operator
+   lookup THREW, so a successful-but-empty result (or unmonitored operator
+   inboxes) left the alert with no addressee and no log line. */
+describe('5xx alert recipient resolution', () => {
+  /* Fake timers so the negative-cache window is crossed deterministically by
+     advancing time rather than by faking Date.now under a real clock. Only
+     Date/time is faked — promises still settle normally. */
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+    store.clear();
+    mockSend.mockResolvedValue(true);
+    // Isolate the recipient env so the assertions describe the code, not the
+    // developer's shell. Every var that feed recipients() is cleared.
+    delete process.env.PLATFORM_ERROR_ALERT_EMAILS;
+    delete process.env.PLATFORM_ERROR_ALERT_FALLBACK_EMAILS;
+    delete process.env.PLATFORM_EMAIL;
+    delete process.env.SUPPORT_EMAIL;
+    delete process.env.SMTP_USER;
+    alerts._resetForTests();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test('zero active operators falls back to PLATFORM_EMAIL', async () => {
+    mockRecipientRows = [];
+    process.env.PLATFORM_EMAIL = 'alerts@example.test';
+    await expect(alerts.recipients()).resolves.toEqual(['alerts@example.test']);
+  });
+
+  test('active operators are used and PLATFORM_EMAIL/SUPPORT_EMAIL/SMTP_USER are appended, deduped', async () => {
+    mockRecipientRows = [{ email: 'operator1@example.test' }, { email: 'operator2@example.test' }];
+    process.env.PLATFORM_EMAIL   = 'support@msingi.io';
+    process.env.SUPPORT_EMAIL    = 'support@msingi.io';
+    process.env.SMTP_USER        = 'smtp@msingi.io';
+    const got = await alerts.recipients();
+    expect(got).toEqual([
+      'operator1@example.test',
+      'operator2@example.test',
+      'support@msingi.io',   // PLATFORM_EMAIL + SUPPORT_EMAIL deduped to one
+      'smtp@msingi.io',
+    ]);
+  });
+
+  test('a lookup failure keeps the documented fallback chain', async () => {
+    // Make the operator query throw by handing back a collection whose find
+    // chain rejects — the same shape `_model` returns.
+    jest.spyOn(require('../utils/model'), '_model').mockImplementationOnce(() => ({
+      find: () => { throw new Error('db down'); },
+    }));
+    process.env.PLATFORM_EMAIL = 'alerts@example.test';
+    await expect(alerts.recipients()).resolves.toEqual(['alerts@example.test']);
+  });
+
+  test('an empty recipient list is not cached for the full 5-minute TTL', async () => {
+    mockRecipientRows = [];
+    await expect(alerts.recipients()).resolves.toEqual([]);
+
+    // Within the short negative window the cache still holds — that is the
+    // protection against a DB query storm on every 5xx.
+    mockRecipientRows = [{ email: 'owner@example.test' }];
+    process.env.PLATFORM_EMAIL = 'alerts@example.test';
+    await expect(alerts.recipients()).resolves.toEqual([]);
+
+    // Past it, the next alert re-queries and finds the operator.
+    const realNow = Date.now;
+    jest.spyOn(Date, 'now').mockReturnValue(realNow() + 31 * 1000);
+    try {
+      const got = await alerts.recipients();
+      expect(got).toContain('owner@example.test');
+      expect(got).toContain('alerts@example.test');
+    } finally {
+      Date.now.mockRestore();
+    }
+  });
+
+  test('a failed lookup with no fallback address is not cached for the full TTL', async () => {
+    /* The catch branch used to cache its result for the full 5 minutes even
+       when the fallback chain resolved to nothing — the same negative-cache
+       trap as the success branch, hit exactly when the database is down and
+       an operator is most likely to be fixing their configuration. */
+    const throwModel = () => jest.spyOn(require('../utils/model'), '_model')
+      .mockImplementationOnce(() => ({ find: () => { throw new Error('db down'); } }));
+    mockRecipientRows = [];
+    throwModel();
+    await expect(alerts.recipients()).resolves.toEqual([]);
+
+    // Inside the short window the cache still holds — the query is not even
+    // re-run, so the leftover one-time failure stub stays unused here.
+    await expect(alerts.recipients()).resolves.toEqual([]);
+
+    // Past it, the next call re-queries — and the address configured in the
+    // meantime is used instead of the stale empty list.
+    mockRecipientRows = [{ email: 'owner@example.test' }];
+    process.env.PLATFORM_EMAIL = 'alerts@example.test';
+    jest.advanceTimersByTime(31 * 1000);
+    await expect(alerts.recipients()).resolves.toEqual(['owner@example.test', 'alerts@example.test']);
+  });
+
+  test('the first occurrence mails every resolved recipient, once', async () => {
+    mockRecipientRows = [{ email: 'operator1@example.test' }];
+    process.env.PLATFORM_EMAIL = 'support@msingi.io';
+    await alerts.notify(req(), { status: 500, body: { error: { message: 'boom' } } });
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend.mock.calls[0][0].to).toBe('operator1@example.test, support@msingi.io');
+  });
+
+  test('a send failure releases the claim so the next occurrence retries', async () => {
+    mockSend.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    mockRecipientRows = [{ email: 'owner@example.test' }];
+    await expect(alerts.notify(req(), { status: 500, body: { error: { message: 'retry' } } }))
+      .resolves.toBe(false);
+    await expect(alerts.notify(req(), { status: 500, body: { error: { message: 'retry' } } }))
+      .resolves.toBe(true);
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
+  test('4xx never sends, even with a full recipient list', async () => {
+    mockRecipientRows = [{ email: 'owner@example.test' }];
+    process.env.PLATFORM_EMAIL = 'alerts@example.test';
+    await expect(alerts.notify(req(), { status: 400, body: { error: { message: 'bad' } } }))
+      .resolves.toBe(false);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+});
+
+/* ── Production canary ───────────────────────────────────────────────
+   `sendTestAlert()` must exercise the real recipient + template + SMTP
+   path without writing a fake incident. It proves DELIVERY only — it
+   writes no incident and sits outside the hourly cap — and its email is
+   labelled as a test so a probe is never mistaken for a real 5xx. */
+describe('sendTestAlert canary', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    store.clear();
+    mockSend.mockResolvedValue(true);
+    delete process.env.PLATFORM_ERROR_ALERT_EMAILS;
+    delete process.env.PLATFORM_ERROR_ALERT_FALLBACK_EMAILS;
+    delete process.env.PLATFORM_EMAIL;
+    delete process.env.SUPPORT_EMAIL;
+    delete process.env.SMTP_USER;
+    alerts._resetForTests();
+  });
+
+  test('sends one real alert-format email and reports the recipients used', async () => {
+    mockRecipientRows = [{ email: 'operator1@example.test' }];
+    process.env.PLATFORM_EMAIL = 'support@msingi.io';
+    const result = await alerts.sendTestAlert();
+    expect(result).toEqual({
+      sent: true,
+      recipients: ['operator1@example.test', 'support@msingi.io'],
+      enabled: true,
+      capRemaining: 20,
+    });
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    // The template must CLAIM to be a test: kind:'test' is what renders the
+    // TEST ALERT heading and the [Msingi] TEST subject.
+    expect(mockSend.mock.calls[0][0]).toMatchObject({
+      kind: 'test',
+      to: 'operator1@example.test, support@msingi.io',
+      method: 'GET',
+      route: '/api/platform/test-email',
+      status: 500,
+      message: 'Synthetic alert delivery test',
+      count: 1,
+    });
+    expect(mockSend).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'test', route: '/api/platform/test-email' }),
+    );
+  });
+
+  test('is throttled on an immediate second call, with no second send', async () => {
+    jest.useFakeTimers();
+    try {
+      mockRecipientRows = [{ email: 'owner@example.test' }];
+      const first = await alerts.sendTestAlert();
+      expect(first.sent).toBe(true);
+
+      const second = await alerts.sendTestAlert();
+      expect(second.sent).toBe(false);
+      expect(second.throttled).toBe(true);
+      expect(second.recipients).toEqual([]);
+      expect(typeof second.retryAfterMs).toBe('number');
+      expect(second.retryAfterMs).toBeGreaterThan(0);
+      // Every exit reports the untouched hourly budget, so the endpoint's
+      // response shape does not depend on which branch answered.
+      expect(second.capRemaining).toBe(20);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('sends again once the cooldown has elapsed', async () => {
+    jest.useFakeTimers();
+    try {
+      mockRecipientRows = [{ email: 'owner@example.test' }];
+      await alerts.sendTestAlert();
+      jest.advanceTimersByTime(60_001);
+      const again = await alerts.sendTestAlert();
+      expect(again.sent).toBe(true);
+      expect(again.throttled).toBeUndefined();
+      expect(mockSend).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a failed send still holds the cooldown — no tight retry loop', async () => {
+    jest.useFakeTimers();
+    try {
+      mockRecipientRows = [{ email: 'owner@example.test' }];
+      mockSend.mockResolvedValueOnce(false);
+      const failed = await alerts.sendTestAlert();
+      expect(failed.sent).toBe(false);
+
+      // Even after the transport failed, an immediate retry is still refused.
+      const retried = await alerts.sendTestAlert();
+      expect(retried.throttled).toBe(true);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(60_001);
+      const later = await alerts.sendTestAlert();
+      expect(later.sent).toBe(true);
+      expect(mockSend).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('writes no incident to platform_incidents', async () => {
+    mockRecipientRows = [{ email: 'owner@example.test' }];
+    await alerts.sendTestAlert();
+    expect(mockIncidents.updateOne).not.toHaveBeenCalled();
+    expect(mockIncidents.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(store.size).toBe(0);
+  });
+
+  test('no recipients resolves cleanly to sent:false, never throws', async () => {
+    mockRecipientRows = [];
+    const result = await alerts.sendTestAlert();
+    expect(result).toEqual({ sent: false, recipients: [], enabled: true, capRemaining: 20 });
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  test('an all-invalid PLATFORM_ERROR_ALERT_EMAILS override names itself in the log', async () => {
+    // An override that resolves to nothing is the one case where the operator
+    // can be told EXACTLY what is wrong — name the variable, not the generic
+    // "set PLATFORM_EMAIL" advice, which would be wrong here.
+    mockRecipientRows = [{ email: 'owner@example.test' }];
+    process.env.PLATFORM_ERROR_ALERT_EMAILS = 'not-an-address';
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await alerts.sendTestAlert();
+      expect(result).toEqual({ sent: false, recipients: [], enabled: true, capRemaining: 20 });
+      expect(mockSend).not.toHaveBeenCalled();
+      const lines = logged.mock.calls.map(args => args.join(' ')).join('\n');
+      expect(lines).toContain('PLATFORM_ERROR_ALERT_EMAILS');
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test('a failed send logs masked recipients, never the full addresses', async () => {
+    mockRecipientRows = [{ email: 'owner@example.test' }];
+    mockSend.mockResolvedValue(false);
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await alerts.sendTestAlert();
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      const lines = logged.mock.calls.map(args => args.join(' ')).join('\n');
+      // Enough to tell which inbox failed, not enough to publish the list.
+      expect(lines).toContain('ow***@example.test');
+      expect(lines).not.toContain('owner@example.test');
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test('reports enabled:true so an env-disabled alert path is distinguishable from a broken one', async () => {
+    mockRecipientRows = [{ email: 'owner@example.test' }];
+    const result = await alerts.sendTestAlert();
+    expect(result.enabled).toBe(true);
+  });
+
+  test('a throwing transport is reported as sent:false, never throws', async () => {
+    mockRecipientRows = [{ email: 'owner@example.test' }];
+    mockSend.mockRejectedValueOnce(new Error('smtp down'));
+    const result = await alerts.sendTestAlert();
+    // The transport's own throw is contained inside _send(); the canary still
+    // reports the recipients it tried and the budget it left untouched.
+    expect(result).toEqual({ sent: false, recipients: ['owner@example.test'], enabled: true, capRemaining: 20 });
   });
 });

@@ -25,11 +25,23 @@ const { closePool, warmPool }  = require('./services/passwordHash');
 const buildInfo                = require('./utils/build-info');
 const errorAlerts              = require('./utils/error-alerts');
 
+/* Boot-only detection. Requiring this file (supertest, a route unit
+   test, a CLI script) builds the whole middleware stack but must NOT
+   bind a port, run start(), or install process-wide handlers: only
+   `node server/index.js`, `node server.js` and `npm start` do that.
+   Module-level requires still run — they wire the stack up — but
+   anything global happens below behind this flag. */
+const IS_MAIN = require.main === module
+  /* The root `server.js` is the documented compatibility entry point and
+     only requires this file. Treat it as a boot, not a module import, so
+     `node server.js` still starts the server instead of silently exiting. */
+  || (require.main && path.resolve(require.main.filename) === path.resolve(__dirname, '..', 'server.js'));
+
 /* ── Monitoring: initialise BEFORE anything else ──────────────
    Registers uncaughtException + unhandledRejection handlers.
    Optionally activates Sentry (if SENTRY_DSN env var is set
    and @sentry/node is installed).                              */
-monitoring.init();
+if (IS_MAIN) monitoring.init();
 
 /* Security Baseline Register, EXP-05 — the JWT_SECRET check itself now
    lives solely in ./utils/jwt (required above, at the top of this file's
@@ -148,15 +160,26 @@ app.use(cors({
     if (!origin) return cb(null, true);
     if (isAllowedOrigin(origin)) return cb(null, true);
     console.warn(`[CORS] Blocked origin: ${origin}`);
-    cb(new Error('Not allowed by CORS'));
+    /* A plain Error here landed in the global handler with no status, which
+       defaulted it to 500: a blocked Origin produced a server incident and
+       an operator alert out of a request that was correctly refused. Carry
+       the status and a stable code so the handler answers 403 CORS_BLOCKED
+       instead. `expose: true` because the message is already safe to return
+       (it names no internal detail). */
+    const err = new Error('Not allowed by CORS');
+    err.status = 403;
+    err.code = 'CORS_BLOCKED';
+    err.expose = true;
+    cb(err);
   },
   credentials: true
 }));
 
 /* ── Platform telemetry: finish-listener only, no I/O ────────
    Mounted before body parsing so malformed-JSON 400s and other
-   pre-route failures still reach the error log.                */
-telemetry.init(app);
+   pre-route failures still reach the error log. Boot-only: a
+   required module's stack must not start the telemetry timers. */
+if (IS_MAIN) telemetry.init(app);
 
 app.use(express.json({ limit: '10mb' }));   // 10MB for bulk sync payloads
 app.use(express.urlencoded({ extended: true }));
@@ -655,22 +678,84 @@ app.get('*', (req, res) => {
 /* ── Monitoring: Sentry error handler (must come before the final handler) */
 app.use(monitoring.errorHandler());
 
-/* ── Error handler ──────────────────────────────────────────── */
-app.use((err, req, res, next) => {
-  console.error('[SERVER ERROR]', err.stack);
+/* ── Error handler ────────────────────────────────────────────
+   A named function (rather than an inline arrow) so it can be exported and
+   mounted: the error tests drive this exact handler on a minimal app, and
+   the middleware stack in production is the same function. */
+function errorHandler(err, req, res, next) {
+  /* Headers already flushed (a handler wrote, then called next): Express's
+     default behaviour is to delegate to the final handler. Doing the same
+     here — and BEFORE telemetry/alerting — keeps a late error from being
+     recorded as a new incident on a response the client already has. */
+  if (res.headersSent) return next(err);
+
+  /* Any failure that reaches this handler is recorded in the platform Error
+     Log with its real status, so a 4xx still shows up as a 4xx sample rather
+     than vanishing. This is not literally every failure: a CORS refusal is
+     raised before the telemetry middleware, and telemetry's deliberate
+     `/api/ops` + `/api/health` skips are not sampled — both unchanged here. */
   telemetry.recordException(err, req);
-  monitoring.captureException(err, {
-    route:    req.path,
-    method:   req.method,
-    userId:   req.jwtUser?.userId,
-    schoolId: req.jwtUser?.schoolId,
-  });
-  // Alert exactly once: the finish-listener middleware would otherwise send
-  // a second, generic alert for this same response.
-  res.locals.errorAlerted = true;
-  errorAlerts.notify(req, { status: 500, error: err, source: 'unhandled' }).catch(() => {});
-  res.status(500).json({ error: 'Internal server error' });
-});
+
+  /* An error can already carry the status the caller deserves. The body
+     parsers throw a decorated SyntaxError with status 400 and type
+     'entity.parse.failed' for a malformed JSON body, and a 413 when the
+     payload exceeds the limit; a route may likewise pass its own 4xx up via
+     next(err). Those failures are the CLIENT's fault, and answering 500 for
+     them manufactured a 5xx incident (and an operator alert) out of a bad
+     request — production saw exactly that on POST /api/auth/login,
+     /api/auth/reset-password, /api/auth/forgot-password and
+     /api/auth/force-change, every one of them a malformed JSON body reported
+     as "Expected property name or '}' in JSON at position 1". An error with
+     no usable numeric status stays a genuine 500.
+
+     Deliberately NOT `instanceof http-errors`: the parser's error is a
+     decorated V8 SyntaxError, and any numeric 4xx it carries is honoured
+     here, not just the parse-failure type. The status is clamped to the
+     error range so a buggy `next({ status: 200 })` can never turn this
+     handler into a 2xx/3xx response. Only a whole integer is accepted —
+     `Number('400.7')` would otherwise pass the range check and reach
+     res.status() as a fractional status Express cannot send. A numeric
+     string such as `'400'` becomes the integer 400 and is honoured. */
+  const raw = Number(err && (err.status || err.statusCode));
+  const status = Number.isInteger(raw) && raw >= 400 && raw <= 599 ? raw : 500;
+
+  if (status >= 500) {
+    // Only a genuine server fault is logged as a server error and sent to
+    // Sentry: a body-parser 400 is the client's own failure, and crying wolf
+    // about it is what buried the real incidents.
+    console.error('[SERVER ERROR]', err.stack);
+    monitoring.captureException(err, {
+      route:    req.path,
+      method:   req.method,
+      userId:   req.jwtUser?.userId,
+      schoolId: req.jwtUser?.schoolId,
+    });
+    // Alert exactly once: the finish-listener middleware would otherwise send
+    // a second, generic alert for this same response. A 4xx never reaches
+    // this branch, so error-alerts (status < 500 gate) stays silent for it.
+    res.locals.errorAlerted = true;
+    errorAlerts.notify(req, { status, error: err, source: 'unhandled' }).catch(() => {});
+    return res.status(status).json({ error: 'Internal server error' });
+  }
+
+  // 4xx: the client's own request was refused. Answer with the app's standard
+  // { success, error: { code, message } } envelope — the same shape the
+  // rate-limit and API-404 responses already use. The parser's own message is
+  // never echoed: it quotes the offending body ("... in JSON at position N"),
+  // which is both noise and an information leak.
+  const clientError =
+    err.type === 'entity.parse.failed'
+      ? { success: false, error: { code: 'INVALID_JSON', message: 'Request body is not valid JSON.' } }
+      : err.code === 'CORS_BLOCKED'
+        ? { success: false, error: { code: 'CORS_BLOCKED', message: 'Origin is not allowed.' } }
+        : status === 413
+          ? { success: false, error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large.' } }
+          : status === 415
+            ? { success: false, error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: 'Request body uses an unsupported encoding.' } }
+            : { success: false, error: { code: 'BAD_REQUEST', message: 'Request could not be processed.' } };
+  res.status(status).json(clientError);
+}
+app.use(errorHandler);
 
 /* ── One-time migration: initialize passwordChangedAt ───────────
    Sets passwordChangedAt = now for every user who lacks the field.
@@ -1074,7 +1159,24 @@ async function shutdown(signal) {
   }
 }
 
-process.on('SIGTERM', () => { shutdown('SIGTERM').catch(() => process.exit(1)); });
-process.on('SIGINT', () => { shutdown('SIGINT').catch(() => process.exit(1)); });
+/* Signal handlers are boot-only: a test or CLI require of this module must
+   not install process-wide exit handlers. */
+if (IS_MAIN) {
+  process.on('SIGTERM', () => { shutdown('SIGTERM').catch(() => process.exit(1)); });
+  process.on('SIGINT', () => { shutdown('SIGINT').catch(() => process.exit(1)); });
+}
 
-start().catch(err => { console.error('Failed to start:', err); process.exit(1); });
+/* Exported so the middleware stack — including the global error handler's
+   client-status classification above — can be driven by supertest without
+   binding a port, calling start() or running the startup migrations.
+   Requiring this module still evaluates its module-level requires (the route
+   files and the services they wire into the stack), so their own setup runs
+   exactly as before; what stays tied to the real entry point (`node
+   server/index.js`, `npm start` — both run this file as main) is
+   monitoring.init, telemetry.init, the SIGTERM/SIGINT handlers, and the
+   listen, cron and migration work inside start() and its callbacks. */
+module.exports = { app, start, errorHandler };
+
+if (IS_MAIN) {
+  start().catch(err => { console.error('Failed to start:', err); process.exit(1); });
+}

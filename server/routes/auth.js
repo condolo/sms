@@ -431,8 +431,17 @@ async function _handleLogin(req, res, { preverifiedUser = null, identity = null,
     // NOTE: renamed to userEmail to avoid shadowing the module-level `email` import
     // 'identifier' supports admission-number login for students; falls back to 'email' for staff
     const { email: userEmail, password, identifier } = req.body;
-    const loginId = ((identifier || userEmail) || '').toLowerCase().trim();
-    if (!loginId || !password) return res.status(400).json({ error: 'Email or admission number and password required' });
+    // typeof first for the identifier too: a non-string identifier/email has no
+    // .toLowerCase(), so the very next line threw a TypeError the catch turned
+    // into a 500 — a client-input 500. Same 400 envelope as a missing one.
+    const rawLoginId = identifier || userEmail;
+    if (rawLoginId != null && typeof rawLoginId !== 'string') {
+      return res.status(400).json({ error: 'Email or admission number and password required' });
+    }
+    const loginId = (rawLoginId || '').toLowerCase().trim();
+    // typeof password first: a non-string password reaches comparePassword,
+    // where bcrypt rejects it; the worker path surfaces that as a 500.
+    if (!loginId || typeof password !== 'string' || !password) return res.status(400).json({ error: 'Email or admission number and password required' });
 
     // Layer 2: per-account lock (progressive: 5→1min, 10→15min, 20→1hr, 30→24hr)
     // The school-less credentials door already performed this exact lock
@@ -780,7 +789,9 @@ router.post('/login-credentials', loginIpLimiter, async (req, res) => {
   try {
     const { email: userEmail, password, identifier } = req.body || {};
     const loginId = String((identifier || userEmail) || '').toLowerCase().trim();
-    if (!loginId || !password) {
+    // typeof password first: a non-string password reaches comparePassword,
+    // where bcrypt rejects it; the worker path surfaces that as a 500.
+    if (!loginId || typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'Email or admission number and password required' });
     }
 
@@ -952,7 +963,12 @@ const otpLimiter = rateLimit({
 router.post('/verify-otp', otpLimiter, tenantMiddleware, async (req, res) => {
   try {
     const { userId, otp } = req.body;
-    if (!userId || !otp) return res.status(400).json({ error: 'userId and otp required' });
+    // typeof first for both: a non-string reaches .trim() below (otp) or the
+    // ObjectId / regex path (userId) and throws a TypeError the catch turns
+    // into a 500 — a client-input 500, not a server fault.
+    if (!userId || typeof userId !== 'string' || typeof otp !== 'string' || !otp) {
+      return res.status(400).json({ error: 'userId and otp required' });
+    }
 
     const User  = tenantModel('users', { schoolId: req.school.id });
     const isOid = /^[0-9a-f]{24}$/i.test(userId);
@@ -1780,7 +1796,11 @@ router.post('/force-change', forceChangeLimiter, tenantMiddleware, async (req, r
   try {
     const { ticket, newPassword } = req.body;
     if (!ticket || !newPassword) return res.status(400).json({ error: 'ticket and newPassword required' });
-    if (newPassword.length < 8)  return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    // typeof first: a non-string newPassword (number, object) has
+    // length === undefined, so `undefined < 8` is false and the old guard
+    // passed it to bcrypt.hash, which rejects non-strings ("Illegal
+    // arguments") — a client-input 500. Same 400 as a short string.
+    if (typeof newPassword !== 'string' || newPassword.length < 8)  return res.status(400).json({ error: 'Password must be at least 8 characters' });
 
     const sid = req.school?.id;
     if (!sid) return res.status(400).json({ error: 'Could not resolve school from request' });
@@ -2079,7 +2099,11 @@ router.post('/reset-password', forgotPasswordLimiter, _pinResetSchool, tenantMid
     if (!ticket || !newPassword) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'ticket and newPassword required' } });
     }
-    if (newPassword.length < 8) {
+    // typeof first: a non-string newPassword has length === undefined, so
+    // `undefined < 8` is false and the old guard passed it to bcrypt.hash,
+    // which rejects non-strings ("Illegal arguments") — a client-input 500.
+    // Same 400 (same envelope) as a short string.
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Password must be at least 8 characters' } });
     }
 
@@ -2560,8 +2584,13 @@ router.get('/me', authMiddleware, async (req, res) => {
 router.post('/change-password', authMiddleware, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
+    // typeof first: non-string values pass a falsy check and later reject
+    // inside comparePassword/bcrypt — a client-input 500.
     if (!currentPassword || !newPassword) return res.status(400).json({ error: 'Both passwords required' });
-    if (newPassword.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters' });
+    if (typeof currentPassword !== 'string') return res.status(400).json({ error: 'Both passwords required' });
+    // typeof first: a non-string newPassword would be waved through by
+    // `undefined < 8` and reject in bcrypt.hash — a client-input 500.
+    if (typeof newPassword !== 'string' || newPassword.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters' });
 
     const User = tenantModel('users', tenantContext(req));
     const user = await User.findOne({ id: req.jwtUser.userId, schoolId: req.jwtUser.schoolId }).lean();
@@ -2935,8 +2964,16 @@ function _issueOrgPickCode(entry) {
 router.post('/org-login', orgLoginLimiter, async (req, res) => {
   try {
     const { orgSlug, email: rawEmail, password } = req.body;
+    // typeof first for orgSlug/email: a non-string has no .toLowerCase(), so
+    // the normalisation below (or the org slug lookup) threw a TypeError the
+    // catch turned into a 500 — a client-input 500, not a server fault.
+    if (typeof orgSlug !== 'string' || typeof rawEmail !== 'string') {
+      return res.status(400).json({ error: 'orgSlug, email, and password are required' });
+    }
     const email = (rawEmail || '').toLowerCase().trim();
-    if (!orgSlug || !email || !password) {
+    // typeof password first: a non-string password reaches comparePassword,
+    // where bcrypt rejects it; the worker path surfaces that as a 500.
+    if (!orgSlug || !email || typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'orgSlug, email, and password are required' });
     }
 
