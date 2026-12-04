@@ -21,6 +21,7 @@ import {
   PlusCircle, ChevronRight, AlertCircle, Archive,
   MonitorPlay, WifiOff, ClipboardList,
   Megaphone, Copy, ExternalLink, GraduationCap, Search,
+  Minus,
 } from 'lucide-react';
 import { sections as sectionsApi, teachers as teachersApi } from '@/api/client.js';
 import { settings as settingsApi } from '@/api/client.js';
@@ -4760,7 +4761,10 @@ const GROUP_ICONS = {
 };
 
 /* registry: { [key]: {label,desc,group,audience,channels,alwaysOn,implemented} }
-   → [{ key, ...fields, channels: ['email','inApp'] }] */
+   → [{ key, ...fields, channels: ['email', ...declared] }]
+   `channels` here is the list of channels the event declares, which
+   for events with a push delivery path is ['email','inApp','push'].
+   A channel that is absent renders as a dimmed placeholder. */
 function _eventsFromRegistry(registry) {
   return Object.entries(registry || {}).map(([key, ev]) => ({
     key,
@@ -4778,26 +4782,85 @@ const AUDIENCE_PILL = {
 const CHANNEL_META = {
   email: { label: 'Email', Icon: Mail },
   inApp: { label: 'In-App', Icon: Bell },
+  push:  { label: 'Push',  Icon: Smartphone },
 };
 
 /* ── Toggle switch primitive ─────────────────────────────── */
-function Toggle({ checked, onChange, disabled = false }) {
+/* The switch is only ever named by its caller (aria-label), because
+   the icon+text next to it is a separate element screen readers
+   cannot unambiguously associate with the control. The label is
+   derived from "event label — channel label", which reads correctly
+   in a switch-list traversal. */
+function Toggle({ checked, onChange, disabled = false, label }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
+      title={label}
       disabled={disabled}
       onClick={() => !disabled && onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-emerald-500
-        ${disabled ? 'opacity-40 cursor-not-allowed' :  'cursor-pointer'}
-        ${checked ? 'bg-emerald-600' : 'bg-slate-300'}`}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-emerald-700
+        ${disabled
+          ? 'cursor-not-allowed bg-slate-200 ring-1 ring-slate-500'
+          : 'cursor-pointer ' + (checked ? 'bg-emerald-600' : 'bg-slate-300')}`}
     >
-      <span
-        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-200
-          ${checked ? 'translate-x-[18px]' : 'translate-x-0.5'}`}
-      />
+      {/* Off state carries a non-colour cue: a Minus glyph inside the
+          knob. Knob position alone is invisible to a screen reader and
+          unreliable to a low-vision user at 10px label sizes. */}
+      {checked
+        ? <span className={`inline-block h-3.5 w-3.5 translate-x-[18px] rounded-full shadow-sm transition-transform duration-200 ${disabled ? 'bg-slate-500' : 'bg-white'}`} />
+        : <span className="relative inline-flex h-3.5 w-3.5 translate-x-0.5 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-200">
+            <Minus className="text-slate-500" strokeWidth={3.5} size={10} />
+          </span>}
     </button>
+  );
+}
+
+/* ── Channel toggle column — icon + label + switch ─────── */
+/* Rendered by every event row so the three columns are pixel-identical
+   whether the channel is enabled, undeclared (dimmed placeholder) or
+   locked (alwaysOn). */
+function ChannelToggle({ ch, chLabel, ChIcon, hasChannel, isOn, alwaysOn, implemented, accessibleName, onToggle }) {
+  if (!hasChannel) {
+    return (
+      <div className="flex w-[58px] flex-col items-center gap-1 opacity-60 select-none sm:w-[64px]">
+        <ChIcon size={13} className="text-slate-500" />
+        <span className="text-[10px] font-medium text-slate-600">{chLabel}</span>
+        {/* Presentational stand-in for a control that does not exist:
+            not a button, and kept out of the a11y tree so it is not
+            announced as a switch. */}
+        <div className="flex h-5 w-9 items-center justify-center rounded-full bg-slate-200" aria-hidden="true" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex w-[58px] flex-col items-center gap-1 sm:w-[64px]">
+      <ChIcon size={13} className={isOn ? 'text-slate-600' : 'text-slate-500'} />
+      <span className={`text-[10px] font-medium ${isOn ? 'text-slate-700' : 'text-slate-600'}`}>
+        {chLabel}
+      </span>
+      {alwaysOn ? (
+        <span
+          className="flex h-5 items-center gap-1 text-slate-500"
+          aria-label={`${accessibleName}: always on — cannot be disabled`}
+          title={`${accessibleName}: always on — cannot be disabled`}
+          role="img"
+        >
+          <span className="inline-block h-3.5 w-3.5 rounded-full bg-slate-800" />
+          <Lock size={9} className="text-slate-500" />
+        </span>
+      ) : (
+        <Toggle
+          checked={isOn}
+          onChange={val => onToggle(ch, val)}
+          disabled={!implemented}
+          label={accessibleName}
+        />
+      )}
+    </div>
   );
 }
 
@@ -4899,19 +4962,20 @@ function NotificationsTab() {
         </button>
       </div>
 
-      {/* Channel legend */}
-      <div className="flex items-center gap-6 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200">
+      {/* Channel legend — wraps at narrow widths. The per-channel
+          explanation was removed (it repeated "sent directly to users"
+          three times and forced ~516px of legend into a 390px card). */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200">
         <p className="text-xs text-slate-500 font-medium">Channels:</p>
         {Object.entries(CHANNEL_META).map(([ch, { label, Icon }]) => (
           <div key={ch} className="flex items-center gap-1.5 text-xs text-slate-600">
             <Icon size={13} className="text-slate-400" />
             <span className="font-medium">{label}</span>
-            <span className="text-slate-400">— sent directly to users</span>
           </div>
         ))}
-        <div className="ml-auto flex items-center gap-1.5 text-xs text-slate-400">
-          <Lock size={11} />
-          Always on — security events
+        <div className="flex items-center gap-1.5 text-xs text-slate-500 sm:ml-auto">
+          <Lock size={11} className="text-slate-500" />
+          <span>Always on — cannot be disabled</span>
         </div>
       </div>
 
@@ -4928,7 +4992,10 @@ function NotificationsTab() {
           const { Icon: GIcon } = group;
 
           return (
-            <div key={group.key} className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            // No overflow-hidden on this card: it clipped the Frequency select's
+            // focus ring and its own shadow at narrow widths. The stack is laid
+            // out inside the row's padding instead.
+            <div key={group.key} className="bg-white rounded-xl border border-slate-200">
               {/* Group header */}
               <div className="flex items-center gap-2.5 px-5 py-3.5 bg-slate-50 border-b border-slate-200">
                 <GIcon size={14} className="text-slate-500" />
@@ -4941,13 +5008,20 @@ function NotificationsTab() {
                   const evCfg = activeCfg[ev.key] ?? {};
 
                   return (
+                    /* Stacked below 640px: the three channel toggles plus the
+                       Frequency select (~300px of controls) never fit inside a
+                       390px card beside the event label, so the label takes the
+                       full first line and the controls sit on their own wrapping
+                       line. This also stops the label being squeezed to zero
+                       and the Frequency select being clipped by the card's
+                       overflow-hidden. */
                     <div
                       key={ev.key}
-                      className={`flex items-center gap-4 px-5 py-4 transition-colors
+                      className={`flex flex-col gap-3 px-4 py-4 transition-colors sm:flex-row sm:items-center sm:gap-4 sm:px-5
                         ${ev.alwaysOn ? 'bg-slate-50/40' : 'hover:bg-slate-50/50'}`}
                     >
-                      {/* Left — event info */}
-                      <div className="flex-1 min-w-0">
+                      {/* Event info — full width on mobile */}
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-medium text-slate-800">{ev.label}</p>
                           {ev.alwaysOn && (
@@ -4963,7 +5037,7 @@ function NotificationsTab() {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-400 mt-0.5">{ev.desc}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">{ev.desc}</p>
                         <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                           {ev.audience.map(a => (
                             <span
@@ -4976,56 +5050,46 @@ function NotificationsTab() {
                         </div>
                       </div>
 
-                      {/* Right — channel toggles */}
-                      <div className="flex items-center gap-6 shrink-0">
-                        {(['email', 'inApp']).map(ch => {
+                      {/* Channel toggles — own line below 640px, wraps rather than
+                          overflow: 3 × 58px + Frequency 100px cannot fit 390px */}
+                      <div className="flex flex-wrap items-start gap-x-2 gap-y-3 sm:shrink-0 sm:flex-nowrap sm:items-center sm:gap-x-5">
+                        {(['email', 'inApp', 'push']).map(ch => {
                           const { label: chLabel, Icon: ChIcon } = CHANNEL_META[ch];
                           const hasChannel = ev.channels.includes(ch);
                           const isOn = ev.alwaysOn ? (ch === 'email') : (evCfg[ch] ?? false);
-
-                          if (!hasChannel) {
-                            return (
-                              <div key={ch} className="w-[72px] flex flex-col items-center gap-1 opacity-20 select-none">
-                                <ChIcon size={13} className="text-slate-400" />
-                                <span className="text-[10px] text-slate-400">{chLabel}</span>
-                                <div className="h-5 w-9 rounded-full bg-slate-100" />
-                              </div>
-                            );
-                          }
+                          const accessibleName = `${ev.label} — ${chLabel}`;
 
                           return (
-                            <div key={ch} className="w-[72px] flex flex-col items-center gap-1">
-                              <ChIcon size={13} className={isOn ? 'text-slate-600' : 'text-slate-300'} />
-                              <span className={`text-[10px] font-medium ${isOn ? 'text-slate-600' : 'text-slate-400'}`}>
-                                {chLabel}
-                              </span>
-                              {ev.alwaysOn ? (
-                                <div className="flex items-center gap-1">
-                                  <div className="h-5 w-9 rounded-full bg-slate-800 flex items-center justify-end pr-0.5">
-                                    <span className="inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm" />
-                                  </div>
-                                  <Lock size={9} className="text-slate-400" />
-                                </div>
-                              ) : (
-                                <Toggle
-                                  checked={isOn}
-                                  onChange={val => toggle(ev.key, ch, val)}
-                                  disabled={!ev.implemented}
-                                />
-                              )}
-                            </div>
+                            <ChannelToggle
+                              key={ch}
+                              ch={ch}
+                              chLabel={chLabel}
+                              ChIcon={ChIcon}
+                              hasChannel={hasChannel}
+                              isOn={isOn}
+                              alwaysOn={ev.alwaysOn}
+                              implemented={ev.implemented}
+                              accessibleName={accessibleName}
+                              onToggle={channel => toggle(ev.key, channel, !isOn)}
+                            />
                           );
                         })}
 
                         {/* Frequency — email channel only, and only once it's actually on */}
                         {ev.channels.includes('email') && !ev.alwaysOn && (evCfg.email ?? false) && (
-                          <div className="w-[104px] flex flex-col items-center gap-1">
-                            <span className="text-[10px] font-medium text-slate-500">Frequency</span>
+                          <div className="flex w-[100px] flex-col items-center gap-1">
+                            <label
+                              htmlFor={`freq-${ev.key}`}
+                              className="text-[10px] font-medium text-slate-600"
+                            >
+                              Frequency
+                            </label>
                             <select
+                              id={`freq-${ev.key}`}
                               value={evCfg.frequency ?? 'immediate'}
                               onChange={e => setFrequency(ev.key, e.target.value)}
                               disabled={!ev.implemented}
-                              className="text-[11px] rounded-md border border-slate-200 px-1.5 py-1 bg-white text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="w-full rounded-md border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
                             >
                               <option value="immediate">Immediate</option>
                               <option value="daily_digest">Daily digest</option>
