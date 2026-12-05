@@ -28,7 +28,12 @@ jest.mock('../../middleware/auth', () => ({
 jest.mock('../../middleware/plan', () => ({ invalidatePlanCache: jest.fn() }));
 jest.mock('../../middleware/rbac', () => ({ invalidatePermCache: jest.fn() }));
 jest.mock('../../utils/jwt', () => ({ sign: jest.fn(() => 'signed') }));
-jest.mock('../../utils/email', () => ({}));
+/* The delete routes invalidate the deleted school's cached SMTP
+   transporter and demo-state cache, so the mock carries those two
+   functions. An empty mock would make the route throw (and answer 500)
+   instead of deleting - which is how a stale cache kept a purged school
+   sending for up to an hour. */
+jest.mock('../../utils/email', () => ({ invalidateSmtpCache: jest.fn() }));
 jest.mock('../../utils/tenant-model', () => ({ tenantModel: jest.fn() }));
 jest.mock('../../utils/provision-organizations', () => ({ provisionOrganizationForSchool: jest.fn() }));
 jest.mock('../../utils/provision-memberships', () => ({ provisionMembershipForUser: jest.fn() }));
@@ -88,6 +93,11 @@ describe('DELETE /api/platform/schools/:id', () => {
     const res = await supertest(app()).delete('/api/platform/schools/mongo_id_1');
     expect(res.status).toBe(200);
     expect(mockAuditLog).toHaveBeenCalledTimes(1);
+    /* And the deleted school's cached SMTP transporter is invalidated. A
+       cache that outlived the school kept it sending through its orphaned
+       credentials for up to an hour (the cache TTL). */
+    const { invalidateSmtpCache } = require('../../utils/email');
+    expect(invalidateSmtpCache).toHaveBeenCalledWith('sch_trinitas');
     const call = mockAuditLog.mock.calls[0][0];
     expect(call.action).toBe('platform.school_deleted');
     expect(call.schoolId).toBe('sch_trinitas');

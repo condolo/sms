@@ -30,7 +30,12 @@ jest.mock('../../middleware/rbac', () => ({
   invalidatePermCache: jest.fn(),
 }));
 jest.mock('../../middleware/module-gate', () => ({ invalidateModuleConfigCache: jest.fn() }));
-jest.mock('../../utils/email', () => ({ sendWelcomeCredentials: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../../utils/email', () => ({
+  sendWelcomeCredentials: jest.fn().mockResolvedValue(undefined),
+  /* GET /api/settings/school enriches its payload with the school's
+     remaining platform-sender allowance (v5.297.3). */
+  platformQuotaState: jest.fn().mockResolvedValue({ day: '2026-12-04', limit: 8, used: 0, remaining: 8 }),
+}));
 jest.mock('../../utils/provision-identities', () => ({ provisionIdentityForUser: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../../utils/token-version', () => ({
   revokeUserTokens: jest.fn().mockResolvedValue(undefined),

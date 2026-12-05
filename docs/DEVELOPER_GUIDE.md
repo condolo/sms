@@ -2038,8 +2038,8 @@ sendRejectionEmail({ adminName, adminEmail, schoolName, reason })
 
 The platform operates a two-layer email architecture:
 
-1. **Platform SMTP** — `support@msingi.io` via Zoho Mail (migrated from `innolearnnetwork@gmail.com` in 2026-07). Used for all platform-level emails (registration, approvals, OTP) and as the fallback sender for any school that has not configured custom SMTP.
-2. **Per-school custom SMTP** — each school on the Standard plan or above can configure their own SMTP server (e.g. `noreply@greenwood.ke`). Credentials are encrypted at rest with AES-256-GCM and stored per school. Msingi automatically falls back to platform SMTP if the custom server is unreachable.
+1. **Platform SMTP** — `support@msingi.io` via Zoho Mail (migrated from `innolearnnetwork@gmail.com` in 2026-07). Used for all platform-level emails (registration, approvals, OTP) and for any school that has **not** configured custom SMTP — capped at `PLATFORM_SMTP_DAILY_LIMIT` (default **8**) emails per school per UTC day.
+2. **Per-school custom SMTP** — each school on the Standard plan or above can configure their own SMTP server (e.g. `noreply@greenwood.ke`). Credentials are encrypted at rest with AES-256-GCM and stored per school. **This is the school's only sender.** If the custom server is unreachable, misconfigured, or its password can no longer be decrypted, the message is **not** delivered — it is not silently retried through the platform account (v5.297.3).
 
 ### Environment Variables Required
 
@@ -2093,21 +2093,74 @@ On module load, `email.js` checks `SMTP_USER` and `SMTP_PASS`. If either is miss
 
 ```
 _sendAsSchool(to, subject, html, { schoolId })
+  ├─ Demo sandbox (schoolId present): allow / suppress / unknown — unknown REFUSES
   └─ _resolveTransporter(schoolId)
-       ├─ No schoolId OR SMTP_ENCRYPTION_KEY not set  → platform transporter
-       ├─ School has no smtpPassEnc field             → platform transporter
-       ├─ Cache hit (< 60 min TTL)                    → cached transporter
-       └─ Cache miss → decrypt smtpPassEnc → build nodemailer transporter → cache
-            └─ Custom send fails → retry with platform transporter (fallback)
+       ├─ No schoolId                                   → platform transporter
+       ├─ School settings could not be READ / not found → FAIL (not platform, NOT cached)
+       ├─ School has smtpEnabled falsy                  → platform transporter
+       │    └─ then: reserve 1 of the school's daily platform allowance
+       │         (8/day, durable counter in `email_quota`)
+       ├─ Cache hit (< 60 min TTL)                      → cached transporter
+       └─ Cache miss, smtpEnabled truthy                → build the school's own transporter
+            ├─ config incomplete / key missing / decrypt fails → FAIL (not platform)
+            └─ decrypt smtpPassEnc → build nodemailer transporter → cache
+                 └─ Custom send fails → FAIL (not platform)
 ```
+
+**Strict routing (v5.297.3).** `school.smtpEnabled` is the school's own declaration that it has an SMTP server. Once it is on, mail goes through that server **or nowhere**: an incomplete config, a missing or rotated `SMTP_ENCRYPTION_KEY`, an undecryptable password and a transport error all produce a failed send that is recorded, never a platform backstop. The platform sender is reserved for schools with `smtpEnabled` falsy, and only within their daily allowance.
+
+A school whose settings could **not be read** (a transient database error) is not a school without SMTP of its own — it is a school whose routing is unknown, so the send **fails visibly** and is **not cached**. The old behaviour routed it to the platform account and cached that decision for 60 minutes.
+
+**The demo sandbox fails closed.** `server/utils/demo.js` is the single canonical "is this a demo?" rule (the `isDemo` flag **or** the shared template's slug `demo`; deliberately **not** `id === DEMO_TEMPLATE_SCHOOL_ID`, which is an environment variable). It is a tri-state — `allow` / `suppress` / `unknown` — and a school whose record cannot be read is `unknown`, which **refuses** to send. The same tri-state guards email, push and `POST /school/smtp/test`.
 
 Cache is per-school with a 60-minute TTL. Call `invalidateSmtpCache(schoolId)` after saving or deleting SMTP config to force a fresh transporter on the next send.
 
 **Outcome tracking (v5.249.0).** The custom-SMTP → platform fallback above used to be completely silent — a school could have fully valid-looking config and still have every send quietly going out through the platform account on a bad credential or a `SMTP_ENCRYPTION_KEY` mismatch, with no record anywhere. `_sendAsSchool` now calls `_recordSmtpOutcome(schoolId, { ok, error })` on every attempted custom-SMTP send:
 - **Success** → `$set: { smtpLastSuccessAt }`, `$unset: { smtpLastError, smtpLastErrorAt }` on the `schools` doc.
-- **Failure** → `$set: { smtpLastError, smtpLastErrorAt }`, leaving the overall send to still complete via the platform-fallback retry.
+- **Failure** → `$set: { smtpLastError, smtpLastErrorAt }`. Since v5.297.3 the overall send **fails** — it is no longer completed by a platform-fallback retry.
 
-Writes are throttled per school via a module-level `_smtpOutcomeThrottle` map (`SMTP_OUTCOME_THROTTLE_MS = 5 * 60 * 1000`) — only rate-limiting, not a value cache — so a broken credential failing on every send in a bulk batch doesn't turn into a write storm. `POST /school/smtp` (save) and `DELETE /school/smtp` (remove) both clear `smtpLastError`/`smtpLastErrorAt` (and `smtpLastSuccessAt` on remove) so the Settings UI doesn't show a stale failure after a fresh save. The Settings → School Profile → Email/SMTP card reads these fields directly: `hasRecentFailure = hasSavedConfig && !!school.smtpLastError` swaps the green "Custom SMTP active" badge for a red "Falling back to platform" one with the actual error and timestamp. See `server/__tests__/email-smtp-outcome.test.js`.
+Writes are throttled per school via a module-level `_smtpOutcomeThrottle` map (`SMTP_OUTCOME_THROTTLE_MS = 5 * 60 * 1000`) — only rate-limiting, not a value cache — so a broken credential failing on every send in a bulk batch doesn't turn into a write storm. `POST /school/smtp` (save) and `DELETE /school/smtp` (remove) both clear `smtpLastError`/`smtpLastErrorAt` (and `smtpLastSuccessAt` on remove) so the Settings UI doesn't show a stale failure after a fresh save. The Settings → School Profile → Email/SMTP card reads these fields directly: `hasRecentFailure = !!school.smtpEnabled && !!school.smtpLastError` swaps the green "Custom SMTP active" badge for a red "Custom SMTP failed — sends blocked" one with the actual error and timestamp (v5.297.3 — there is no longer a platform fallback to announce). For a school on the platform sender, the same card shows the remaining daily allowance from `GET /api/settings/school` (`platformQuota`). See `server/__tests__/email-smtp-outcome.test.js` and `server/__tests__/email-platform-fallback.test.js`.
+
+**Platform sender daily cap (v5.297.3).** `_reservePlatformQuota(schoolId)` takes one slot from the school's allowance **before** the send, using a conditional atomic increment (`findOneAndUpdate({schoolId, day, count: {$lt: limit}}, {$inc: {count: 1}})`) on a durable row in the new `email_quota` collection (one row per school per UTC day, unique index on `(schoolId, day)`). The counter is durable rather than in-process so a deploy cannot hand a school a fresh allowance. When the allowance is exhausted the send is refused and recorded in `email_failures` with `via: 'platform-quota'`; if the counter itself cannot be read or written the send is also refused (`via: 'platform-quota-error'`) rather than becoming an unlimited bypass. `PLATFORM_SMTP_DAILY_LIMIT` overrides the default of 8 per deployment. Platform-level mail with no `schoolId` (5xx alerts, registration, outreach) is **not** subject to this cap.
+
+#### The `email_failures` reasons (v5.297.3)
+
+Every refused or failed send writes one row to the `email_failures` collection (fire-and-forget — the row can land a tick after the send returns). The `via` column says **which sender** and **why**, and it is part of the row's dedupe key, so one row's `via` can never flip between senders:
+
+| `via` | what it means | what the operator should do |
+|---|---|---|
+| `custom` | the school's own SMTP failed — **nothing was sent** | fix the host/port/credentials, or the missing/rotated `SMTP_ENCRYPTION_KEY` |
+| `custom-unresolved` | the school's record could not be READ (or does not exist) — routing is **unknown** | retry (a read failure) or correct the `schoolId` (a missing school). Not an SMTP problem |
+| `platform` | a platform-path delivery failure | read the error: a provider block, an auth failure, a rejection |
+| `platform-unconfigured` | the deployment has no `SMTP_USER`/`SMTP_PASS` — the platform sender is not configured | configure the platform SMTP, or let the school use its own |
+| `platform-quota` | the daily allowance is used up — the send was **refused** | give the school its own SMTP; the platform allowance is per school per UTC day |
+| `platform-quota-error` | the counter could not be read or written, or two counters exist for the same school-day | a data-integrity fault; the cap fails closed on purpose |
+| `sandbox-unknown` | the demo status could not be verified, so the send was refused | a transient read failure; the sandbox fails closed |
+
+The reason text says whether anything was delivered. The cap counts **attempts**, including ones the provider rejected — a failed send still consumed a slot, because releasing it would let a failing provider be retried without limit (which is what got the provider account blocked).
+
+#### `PLATFORM_SMTP_DAILY_LIMIT` — exact semantics
+
+This variable is the deployment's only kill switch for the platform sender, so its parsing is deliberately strict. It is **not** `parseInt`: `parseInt('0x10')` is 16, which would silently *double* the allowance.
+
+| value | effective allowance |
+|---|---|
+| unset | 8 (the default) |
+| `'0'` | 0 — the platform sender is **not** used for school email at all |
+| `'-1'` (any negative) | 0 — a negative value is a disable request, not a request for the default |
+| `'0x10'`, `'8.5'`, `'8abc'`, `''` | 8 — anything that is not a plain integer falls back to the default |
+
+Platform-level mail with no `schoolId` (5xx alerts, registration, prospect outreach) is **not** subject to the cap.
+
+#### Demo-expiry enforcement (v5.297.3)
+
+`middleware/auth.js` refuses a request whose demo state cannot be verified: it answers **503 `DEMO_STATE_UNAVAILABLE`** (retryable) rather than 403, because "your demo ended" would be a lie when the answer is "we could not tell". A genuinely expired demo is refused with 403 `DEMO_EXPIRED`.
+
+The gate only runs for a token that carries a demo claim, so every token-minting path must mint one. `_buildTokenPayload(user, schoolId, school)` takes the school document; when it cannot be resolved the payload carries `demoUnverified: true`, and the middleware treats `payload.demo || payload.demoUnverified` as requiring the state lookup. `middleware/tenant.js` uses `demo.isExpired(doc)`, which refuses the shared template.
+
+#### The Settings panel and the platform allowance
+
+`GET /api/settings/school` returns `platformQuota` (`day`, `limit`, `used`, `remaining`, and `inconsistent` when duplicate counters exist). When the counter cannot be read, `used` and `remaining` are `null` — the panel must say the allowance is **unknown** rather than inventing a number. `smtpEnabled` is the school's own declaration that it has an SMTP server; the platform sender is used only for schools whose `smtpEnabled` is falsy.
 
 ### Exported Functions (13 total)
 
@@ -7952,7 +8005,7 @@ To find accounts linked to a child whose record does not list their email (left 
 
 ### "Forgot password" email: the export that was missing (v5.293.2, 2026-11-30)
 
-`POST /auth/forgot-password` (school pages and the group portal) saves a one-hour ticket on the user (`pwdTicketHash`, `pwdTicketPurpose: 'reset'`, `pwdTicketExpiresAt`), emails the link with `email.sendPasswordReset` through the school's own SMTP (platform SMTP only as fallback), then writes `auth.forgot_password_requested` to `audit_logs`. The reply is always the same generic message, success or not.
+`POST /auth/forgot-password` (school pages and the group portal) saves a one-hour ticket on the user (`pwdTicketHash`, `pwdTicketPurpose: 'reset'`, `pwdTicketExpiresAt`), emails the link with `email.sendPasswordReset` through the school's own SMTP (strict since v5.297.3 — the platform sender is not a fallback; it is used only for schools with no SMTP of their own, within their daily allowance), then writes `auth.forgot_password_requested` to `audit_logs`. The reply is always the same generic message, success or not.
 
 From 2026-10-29 to v5.293.2, `sendPasswordReset` was not in `utils/email.js`'s `module.exports`, so the call threw after the ticket was saved and no email or audit entry followed. A user with a `pwdTicketPurpose: 'reset'` but no matching audit entry in that window is one of those failed requests.
 

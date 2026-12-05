@@ -25,6 +25,14 @@ const REQUEST_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAX_PER_IP        = 3;
 const MAX_PER_EMAIL     = 1;
 
+/* The school every demo tenant is cloned FROM. It lives here rather than
+   in utils/demo.js on purpose: an id that identifies the template to clone
+   from has no business participating in the "is this school a demo?"
+   rule. When it sat in utils/demo.js it ALSO answered that question by
+   id, which made the rule able to blackhole a real school the moment
+   DEMO_TEMPLATE_SCHOOL_ID was pointed at one. */
+const TEMPLATE_SCHOOL_ID = process.env.DEMO_TEMPLATE_SCHOOL_ID || 'sch_demo';
+
 /* Platform/operational collections that must never be copied into a demo
    tenant. Everything else is cloned when its documents carry the template's
    schoolId — that is what makes new demo tenants look exactly like the
@@ -41,6 +49,22 @@ const CLONE_DENY = new Set([
   'outreach_leads', 'outreach_templates', 'outreach_campaigns',
   'outreach_sends', 'outreach_suppressions', 'outreach_reservations',
   'staff_documents',
+  /* The platform sender's daily cap (utils/email.js _reservePlatformQuota).
+     A quota row is a COUNTER for one school on one UTC day: cloning it
+     would hand every new demo tenant the template's used count, so each
+     clone would start the day already charged (and, worse, the row is
+     keyed by the template's schoolId, so the remap would have to fix it
+     or the clone would charge the template's counter instead of its own). */
+  'email_quota',
+  /* SMTP failure history (utils/email.js _logEmailFailure writes schoolId
+     onto every row). A failure belongs to the school that suffered it: the
+     template's "Custom SMTP failed" rows are its own incident record, not
+     seed data. Cloning them hands a FRESH demo tenant another school's
+     failures — either rows that still point at the template's schoolId, or
+     a red "Custom SMTP failed — sends blocked" banner in Settings → SMTP
+     that the new tenant cannot clear, because nothing it does will ever
+     mark the template's rows resolved. */
+  'email_failures',
   /* Device push tokens are credentials for a REAL handset. Cloning them into
      a demo tenant would hand a cloned school the ability to wake up real
      phones (sendToUsers suppresses demo tenants, but the tokens should never
@@ -304,7 +328,7 @@ async function _provisionDemo(requestId) {
     return { ok: true, data: { status: 'provisioned', loginUrl: demo.loginUrlFor(already.slug) } };
   }
 
-  const templateId = demo.TEMPLATE_SCHOOL_ID;
+  const templateId = TEMPLATE_SCHOOL_ID;
   const template = await db.collection('schools').findOne({ id: templateId });
   if (!template) {
     console.error(`[demo] Template school "${templateId}" not found — cannot provision.`);
@@ -523,6 +547,18 @@ async function extendDemo(schoolId, days = demo.EXTENSION_DAYS, actor) {
   const Schools = _model('schools');
   const school = await Schools.findOne({ id: schoolId }).lean();
   if (!school) return { ok: false, code: 'NOT_FOUND', message: 'School not found.' };
+  /* The shared template is permanent. An extend here writes expiresAt /
+     demoExpiresAt onto a school that has none, and middleware/tenant.js
+     would then answer 403 DEMO_EXPIRED to every demo-school request until
+     the purge removes the whole demo school. Checked BEFORE the isDemo
+     test so the operator gets the real reason, not "not a demo". */
+  if (demo.isSharedDemoTemplate(school)) {
+    return {
+      ok: false,
+      code: 'TEMPLATE_PERMANENT',
+      message: 'The shared demo template is permanent and has no expiry. It is the school every demo tenant is cloned from.',
+    };
+  }
   if (!school.isDemo) return { ok: false, code: 'NOT_DEMO', message: 'Not a demo tenant.' };
   const used = school.demoExtensionCount || 0;
   if (used >= demo.MAX_EXTENSIONS) return { ok: false, code: 'MAX_EXTENSIONS', message: `Extension limit reached (${demo.MAX_EXTENSIONS}).` };
@@ -565,7 +601,14 @@ async function extendDemo(schoolId, days = demo.EXTENSION_DAYS, actor) {
 async function expireDemo(schoolId) {
   const Schools = _model('schools');
   const school = await Schools.findOne({ id: schoolId }).lean();
-  if (!school || !school.isDemo || school.demoExpired) return false;
+  if (!school) return false;
+  /* The shared template never expires — see the note in extendDemo. Refused
+     BY SLUG, and BEFORE the isDemo test rather than after it: the template
+     carries isDemo:false, so a flag-first check answers "not a demo" and the
+     slug test would never run. Slug-first holds for the canonical template
+     AND for a deployment whose old seed already wrote isDemo:true onto it. */
+  if (demo.isSharedDemoTemplate(school)) return false;
+  if (!school.isDemo || school.demoExpired) return false;
   await Schools.updateOne({ id: schoolId }, { $set: { demoExpired: true, demoExpiredAt: new Date().toISOString(), updatedAt: new Date().toISOString() } });
   demo.invalidateDemoCache(schoolId);
   const req = await _model('demo_requests').findOne({ tenantId: schoolId }).lean();
@@ -583,7 +626,19 @@ async function purgeDemo(schoolId) {
   const db = mongoose.connection.db;
   const Schools = _model('schools');
   const school = await Schools.findOne({ id: schoolId }).lean();
-  if (!school || !school.isDemo) return false;
+  if (!school) return false;
+  /* Last line of defence: purgeDemo deletes the schools document itself, so
+     reaching it with the template means deleting the whole demo school.
+     The sweep is already filtered out of it, and extendDemo/expireDemo
+     refuse it — this is the third lock on the same door. Refused BY SLUG,
+     and before the isDemo test: the template carries isDemo:false, so the
+     old flag-first order made this refusal the flag's answer, not the
+     slug's — one reorder away from deleting the demo school. */
+  if (demo.isSharedDemoTemplate(school)) {
+    console.error(`[demo] Refusing to PURGE the shared demo template ${schoolId}`);
+    return false;
+  }
+  if (!school.isDemo) return false;
   const collections = await db.listCollections().toArray();
   for (const c of collections) {
     if (c.name.startsWith('system.')) continue;
@@ -593,6 +648,10 @@ async function purgeDemo(schoolId) {
   if (school.organizationId) await db.collection('organizations').deleteOne({ id: school.organizationId }).catch(() => {});
   await _model('demo_requests').updateOne({ tenantId: schoolId }, { $set: { status: 'purged', purgedAt: new Date(), updatedAt: new Date() } });
   demo.invalidateDemoCache(schoolId);
+  /* The cached SMTP transporter (utils/email.js, 60-minute TTL) outlived
+     the school document: a purged demo that had its own SMTP kept
+     sending through the orphaned credentials for up to an hour. */
+  if (typeof email.invalidateSmtpCache === 'function') email.invalidateSmtpCache(schoolId);
   AuditService.log({
     action: 'demo.tenant.purged',
     actor: { userId: 'system', role: 'system', email: null },
@@ -607,7 +666,14 @@ async function sweep() {
   const Schools = _model('schools');
   const Requests = _model('demo_requests');
   const now = Date.now();
-  const demos = await Schools.find({ isDemo: true }).lean();
+  /* The shared template is excluded here by slug, not by trusting the flag
+     off it: a deployment that ran the earlier seed-demo.js has
+     `isDemo: true` already sitting on sch_demo, and a single
+     Schools.find({isDemo:true}) would hand that permanent school to the
+     expiry/purge path below. demo.demoLifecycleFilter() is built from the
+     same DEMO_SLUG the doc-level predicate uses, so query and document can
+     never disagree about what a demo is. */
+  const demos = await Schools.find(demo.demoLifecycleFilter()).lean();
   const stats = { warned: 0, expired: 0, purged: 0 };
 
   for (const school of demos) {

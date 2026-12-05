@@ -36,7 +36,15 @@ jest.mock('../utils/firebase', () => ({
   isFirebaseConfigured: jest.fn(() => true),
 }));
 
+/* The demo sandbox is a TRI-STATE in production (allow / suppress /
+   unknown) and it fails CLOSED: a school whose record cannot be read is
+   NOT allowed to be pushed to. The old shape,
+   `isDemoSchool(schoolId).catch(() => false)`, treated an unreadable
+   school as "not a demo" and pushed to it anyway. */
 jest.mock('../utils/demo', () => ({
+  DEMO_SANDBOX: { ALLOW: 'allow', SUPPRESS: 'suppress', UNKNOWN: 'unknown' },
+  demoSandboxVerdict: jest.fn().mockResolvedValue('allow'),
+  demoSandboxAllows: jest.fn().mockResolvedValue(true),
   isDemoSchool: jest.fn().mockResolvedValue(false),
 }));
 
@@ -47,13 +55,15 @@ const push     = require('../utils/push');
 beforeEach(() => {
   jest.clearAllMocks();
   mockDeviceRows.length = 0;
+  demo.demoSandboxVerdict.mockResolvedValue('allow');
+  demo.demoSandboxAllows.mockResolvedValue(true);
   demo.isDemoSchool.mockResolvedValue(false);
   mockSendEachForMulticast.mockResolvedValue({ successCount: 1, failureCount: 0, responses: [{ success: true }] });
 });
 
 describe('sendToUsers', () => {
   test('a demo tenant is suppressed before FCM is ever touched', async () => {
-    demo.isDemoSchool.mockResolvedValue(true);
+    demo.demoSandboxVerdict.mockResolvedValue('suppress');
     mockDeviceRows.push({ token: 'tok_demo_parent' });
 
     const result = await push.sendToUsers({
@@ -61,6 +71,21 @@ describe('sendToUsers', () => {
     });
 
     expect(result.skipped).toBe('demo_tenant');
+    expect(result.sent).toBe(0);
+    expect(mockSendEachForMulticast).not.toHaveBeenCalled();
+  });
+
+  /* The same fail-closed rule as the email path: a school whose demo
+     status could not be verified is NOT pushed to. */
+  test('a school whose demo status cannot be verified is NOT pushed to', async () => {
+    demo.demoSandboxVerdict.mockResolvedValue('unknown');
+    mockDeviceRows.push({ token: 'tok_uncertain_parent' });
+
+    const result = await push.sendToUsers({
+      schoolId: 'sch_flaky', userIds: ['usr_1'], title: 'Fees overdue', body: 'Pay now',
+    });
+
+    expect(result.skipped).toBe('sandbox_unknown');
     expect(result.sent).toBe(0);
     expect(mockSendEachForMulticast).not.toHaveBeenCalled();
   });

@@ -1287,15 +1287,50 @@ async function _importTeachers(rows, schoolId, userId, req) {
           console.error('[import/teachers] identity provisioning failed (will self-heal at next restart):', identityErr.message);
         }
 
-        // Send welcome emails only for successfully created accounts — non-fatal
+        // Send welcome emails only for successfully created accounts - non-fatal
         const emailsToSend = credentials.filter(c => insertedEmails.has(c.email.toLowerCase()));
         if (emailsToSend.length > 0) {
           const schoolName  = school?.name  || 'Your School';
           const schoolEmail = school?.systemEmail || school?.email || '';
 
-          enqueueBatch(emailsToSend.map(({ email, name, tempPassword, role }) => () =>
-            emailUtil.sendWelcomeCredentials({ email, name, schoolName, schoolEmail, schoolId, tempPassword, role, slug: school?.slug })
-          )).catch(e => console.warn('[import/teachers] welcome email batch error:', e.message));
+          /* The batch is AWAITED, bounded by a timeout, and its counts are
+             reported. An account without its welcome email is an account
+             the teacher cannot log in with, so the operator has to be
+             told - and the answer is not "it was queued". The queue
+             counts a refused send as a failure (utils/email-queue.js),
+             which is what makes this number meaningful: a school whose
+             daily platform-sender allowance is exhausted gets a refusal
+             for every account past the cap, and the import says so
+             instead of reporting a clean success. */
+          const summary = await Promise.race([
+            enqueueBatch(emailsToSend.map(({ email, name, tempPassword, role }) => () =>
+              emailUtil.sendWelcomeCredentials({ email, name, schoolName, schoolEmail, schoolId, tempPassword, role, slug: school?.slug })
+            )).catch(e => {
+              console.warn('[import/teachers] welcome email batch error:', e.message);
+              return { sent: 0, failed: emailsToSend.length, total: emailsToSend.length };
+            }),
+            /* On the timeout the batch is STILL RUNNING. Reporting every
+               email as "failed" would be a lie in the other direction:
+               some of them may still be delivered. So the outcome is
+               reported as UNKNOWN (sent: null, failed: null), and the
+               operator is told the batch is still in flight. */
+            new Promise(resolve => setTimeout(
+              () => resolve({ sent: null, failed: null, total: emailsToSend.length, timedOut: true }),
+              30_000,
+            )),
+          ]);
+          results.welcomeEmails = summary;
+          if (summary.timedOut) {
+            console.warn(
+              `[import/teachers] ${summary.total} welcome emails are still being sent - their delivery outcome is not known yet.`
+              + ' Those accounts exist; check the school\'s SMTP failure list if the owner reports no sign-in email.'
+            );
+          } else if (summary.failed) {
+            console.warn(
+              `[import/teachers] ${summary.failed}/${summary.total} welcome emails were NOT delivered`
+              + ' - those accounts exist but their owner has no sign-in email.'
+            );
+          }
         }
       }
     } catch (userErr) {
@@ -2046,6 +2081,11 @@ router.post('/:type', authMiddleware, rawText, /* rbac: dynamic — checked via 
         // teachers: login accounts auto-created
         ...(type === 'teachers' && results.usersCreated != null ? { usersCreated: results.usersCreated } : {}),
         ...(type === 'teachers' && results.userAccountError ? { userAccountError: results.userAccountError } : {}),
+        // teachers: how many welcome (sign-in credential) emails were
+        // actually delivered. An account whose email was NOT delivered
+        // exists but cannot be logged into, so the count is part of the
+        // import's outcome, not a side detail.
+        ...(type === 'teachers' && results.welcomeEmails ? { welcomeEmails: results.welcomeEmails } : {}),
       }
     });
   } catch (err) {

@@ -1,7 +1,21 @@
 'use strict';
 
 const mockSend = jest.fn().mockResolvedValue(true);
-jest.mock('../utils/email', () => ({ sendServerErrorAlert: (...args) => mockSend(...args) }));
+/* The error the transport rejected with, when a test wants to simulate a
+   provider failure. The real sendServerErrorAlert calls opts.onFailure(err)
+   in that case; the mock has to do the same, otherwise the Diagnostics
+   canary can never be told WHY an alert did not arrive. */
+let mockFailWith = null;
+/* eslint-disable-next-line global-require */
+jest.mock('../utils/email', () => ({
+  sendServerErrorAlert: async (payload, opts = {}) => {
+    const result = await mockSend(payload, opts);
+    if (result === false && opts.onFailure) {
+      opts.onFailure(mockFailWith || new Error('SMTP send failed'));
+    }
+    return result;
+  },
+}));
 
 let mockRecipientRows = [{ email: 'owner@example.test' }];
 const store = new Map();
@@ -379,6 +393,7 @@ describe('sendTestAlert canary', () => {
     jest.clearAllMocks();
     store.clear();
     mockSend.mockResolvedValue(true);
+    mockFailWith = null;
     delete process.env.PLATFORM_ERROR_ALERT_EMAILS;
     delete process.env.PLATFORM_ERROR_ALERT_FALLBACK_EMAILS;
     delete process.env.PLATFORM_EMAIL;
@@ -396,6 +411,7 @@ describe('sendTestAlert canary', () => {
       recipients: ['operator1@example.test', 'support@msingi.io'],
       enabled: true,
       capRemaining: 20,
+      error: null,
     });
     expect(mockSend).toHaveBeenCalledTimes(1);
     // The template must CLAIM to be a test: kind:'test' is what renders the
@@ -411,7 +427,36 @@ describe('sendTestAlert canary', () => {
     });
     expect(mockSend).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'test', route: '/api/platform/test-email' }),
+      expect.objectContaining({ onFailure: expect.any(Function) }),
     );
+  });
+
+  /* The Diagnostics canary used to report the same generic "no email"
+     for every possible cause, which made the operator go and dig the real
+     reason out of the logs. The transport error is now reported back so
+     the canary can NAME it (e.g. the provider blocked the mailbox). */
+  test('reports the transport error when the alert could not be sent', async () => {
+    mockRecipientRows = [{ email: 'operator1@example.test' }];
+    process.env.PLATFORM_EMAIL = 'support@msingi.io';
+    mockSend.mockResolvedValueOnce(false);
+    mockFailWith = new Error('550 5.4.6 Unusual sending activity detected. Visit https://mail.zoho.com/UnblockMe');
+
+    const result = await alerts.sendTestAlert();
+
+    expect(result.sent).toBe(false);
+    expect(result.error).toMatch(/550 5\.4\.6/);
+    expect(result.error).toMatch(/UnblockMe/);
+    expect(result.recipients).toEqual(['operator1@example.test', 'support@msingi.io']);
+  });
+
+  test('a failed canary releases no claim on the incident store', async () => {
+    mockRecipientRows = [{ email: 'operator1@example.test' }];
+    mockSend.mockResolvedValueOnce(false);
+    mockFailWith = new Error('550 5.4.6 Unusual sending activity detected');
+    await alerts.sendTestAlert();
+    // The canary never writes an incident, so there is nothing to clean up
+    // - but it also must not report success.
+    expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
   test('is throttled on an immediate second call, with no second send', async () => {
@@ -484,7 +529,7 @@ describe('sendTestAlert canary', () => {
   test('no recipients resolves cleanly to sent:false, never throws', async () => {
     mockRecipientRows = [];
     const result = await alerts.sendTestAlert();
-    expect(result).toEqual({ sent: false, recipients: [], enabled: true, capRemaining: 20 });
+    expect(result).toEqual({ sent: false, recipients: [], enabled: true, capRemaining: 20, error: null });
     expect(mockSend).not.toHaveBeenCalled();
   });
 
@@ -497,7 +542,7 @@ describe('sendTestAlert canary', () => {
     const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const result = await alerts.sendTestAlert();
-      expect(result).toEqual({ sent: false, recipients: [], enabled: true, capRemaining: 20 });
+      expect(result).toEqual({ sent: false, recipients: [], enabled: true, capRemaining: 20, error: null });
       expect(mockSend).not.toHaveBeenCalled();
       const lines = logged.mock.calls.map(args => args.join(' ')).join('\n');
       expect(lines).toContain('PLATFORM_ERROR_ALERT_EMAILS');
@@ -534,6 +579,9 @@ describe('sendTestAlert canary', () => {
     const result = await alerts.sendTestAlert();
     // The transport's own throw is contained inside _send(); the canary still
     // reports the recipients it tried and the budget it left untouched.
-    expect(result).toEqual({ sent: false, recipients: ['owner@example.test'], enabled: true, capRemaining: 20 });
+    expect(result).toEqual({
+      sent: false, recipients: ['owner@example.test'], enabled: true, capRemaining: 20,
+      error: 'smtp down',
+    });
   });
 });

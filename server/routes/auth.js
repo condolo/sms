@@ -141,10 +141,40 @@ async function _buildTokenPayload(user, schoolId, schoolDoc = null) {
   };
 
   /* Demo tenants: mark the token so the auth middleware only pays for the
-     expiry lookup on demo sessions, never on ordinary school traffic. */
-  if (schoolDoc?.isDemo) {
+     expiry lookup on demo sessions, never on ordinary school traffic.
+     utils/demo.js isDemoSchoolDoc is THE rule — it also matches the shared
+     demo template by slug, which the flag-only test below used to miss.
+
+     The school document must be RESOLVED here, not assumed. A caller that
+     passed nothing used to get a token with no `demo` claim at all, and
+     middleware/auth.js only runs the expiry gate `if (payload.demo)` — so an
+     unresolvable school doc silently produced a token the expiry gate would
+     never look at: the same fail-open as the middleware's own tri-state bug,
+     one layer further down, at mint time. When the doc cannot be resolved the
+     payload now carries `demoUnverified` instead, and the middleware re-reads
+     THIS school's demo state on every request that token makes.
+
+     Never the other way round: a school that IS resolved is never marked, so
+     ordinary school traffic still costs no query and carries no claim. */
+  let resolvedSchoolDoc = schoolDoc || null;
+  if (!schoolDoc) {
+    try {
+      /* One projected read, and only when the caller could not resolve the doc
+         itself — every other call site already has it in hand. The projection
+         takes the three demo fields plus organizationId, which the
+         supplemental lookup below wants anyway, so this is not a second round
+         trip on top of the old one. */
+      resolvedSchoolDoc = await _model('schools')
+        .findOne({ id: schoolId })
+        .select('isDemo slug expiresAt organizationId')
+        .lean();
+    } catch { resolvedSchoolDoc = null; }   // a failed read is not a resolved school
+  }
+  if (demo.isDemoSchoolDoc(resolvedSchoolDoc)) {
     payload.demo = true;
-    payload.demoExpiresAt = schoolDoc.expiresAt || null;
+    payload.demoExpiresAt = resolvedSchoolDoc.expiresAt || null;
+  } else if (!resolvedSchoolDoc) {
+    payload.demoUnverified = true;
   }
 
   /* Guardian links travel with the token whenever the account holds a
@@ -190,8 +220,10 @@ async function _buildTokenPayload(user, schoolId, schoolDoc = null) {
         console.error('[auth] _buildTokenPayload extraRoles/departmentId lookup failed (non-fatal):', err.message);
         return null;
       });
-    const schoolPromise = schoolDoc && Object.prototype.hasOwnProperty.call(schoolDoc, 'organizationId')
-      ? Promise.resolve(schoolDoc)
+    /* Reuse the doc resolved above when it carries the field; otherwise read it
+       (non-fatal) exactly as before. */
+    const schoolPromise = resolvedSchoolDoc && Object.prototype.hasOwnProperty.call(resolvedSchoolDoc, 'organizationId')
+      ? Promise.resolve(resolvedSchoolDoc)
       : Promise.resolve()
         .then(() => _model('schools').findOne({ id: schoolId }).select('organizationId').lean())
         .catch(() => null);
@@ -589,7 +621,11 @@ async function _handleLogin(req, res, { preverifiedUser = null, identity = null,
     // Can be disabled per-user with mfaEnabled: false
     // Skipped for the demo school — demo accounts have no real email inboxes
     const userRole   = user.primaryRole || user.role;
-    const isDemo     = !!req.school?.isDemo || req.school?.slug === 'demo';   // every demo tenant + the legacy shared demo slug
+    /* utils/demo.js isDemoSchoolDoc is the ONE canonical "is this a demo?"
+       rule. Six inline copies of it used to live in this file and they
+       drifted apart — one of them matched the template by ID, which
+       silently blackholed any real school that id was pointed at. */
+    const isDemo     = demo.isDemoSchoolDoc(req.school);
     // C8/MR-001 Phase 3 — mfaEnabled becomes identity-level once cutover
     // is live and this user has one (ADR-0003 Decision 4, Open Question
     // 3 — a deliberate, tested decision, not a silent behavior change).
@@ -888,7 +924,7 @@ router.post('/login-credentials', loginIpLimiter, async (req, res) => {
           if (fullUser.mustChangePassword || fullUser.mustChangePwd) continue;
           if (_passwordAge(fullUser) >= PASSWORD_MAX_DAYS) continue;
           const role = fullUser.primaryRole || fullUser.role;
-          const isDemoSchool = !!school.isDemo || school.slug === 'demo';
+          const isDemoSchool = demo.isDemoSchoolDoc(school);   // the canonical rule
           if (!isDemoSchool && MFA_ROLES.has(role) && fullUser.mfaEnabled !== false) continue;
           const lastLogin = fullUser.lastLogin || '';
           const session = await _issueMobileSession(req, fullUser, school, {
@@ -1137,7 +1173,7 @@ function _maskEmail(value) {
  */
 async function _stepUpIfRequired(req, res, user) {
   const role = user.primaryRole || user.role;
-  const isDemo = !!req.school?.isDemo || req.school?.slug === 'demo';
+  const isDemo = demo.isDemoSchoolDoc(req.school);   // the canonical rule
   if (isDemo || !MFA_ROLES.has(role) || user.mfaEnabled === false) return false;
 
   const otp = _genOTP();
@@ -1457,8 +1493,7 @@ router.post('/mobile/otp/request', mobileAuthLimiter, async (req, res) => {
        here: when EVERY matching school is a demo tenant, keep the code in
        the database but never send platform mail on its behalf. A mixed set
        still sends, because the real school's account needs the code. */
-    const allDemo = resolved.every(({ school }) =>
-      demo.isDemoSchoolDoc(school) || school.slug === 'demo');
+    const allDemo = resolved.every(({ school }) => demo.isDemoSchoolDoc(school));
     if (allDemo) {
       console.warn(`[auth/mobile/otp] ${email_}: every matching school is a demo tenant — outbound mail suppressed.`);
     } else {
@@ -1511,7 +1546,7 @@ router.post('/mobile/otp/verify', mobileAuthLimiter, async (req, res) => {
       if (demo.isExpired(school)) continue;
 
       const role = fullUser.primaryRole || fullUser.role;
-      const isDemoSchool = !!school.isDemo || school.slug === 'demo';
+      const isDemoSchool = demo.isDemoSchoolDoc(school);   // the canonical rule
       if (!isDemoSchool && MFA_ROLES.has(role) && fullUser.mfaEnabled !== false) {
         // The code was a FIRST factor (PLAN.md §3): privileged roles still
         // complete one more code. Handled below when no silent session exists.
@@ -1644,7 +1679,7 @@ router.post('/mobile/google', mobileAuthLimiter, async (req, res) => {
     for (const { school, user } of accounts) {
       req.school = school;
       const role = user.primaryRole || user.role;
-      const isDemoSchool = !!school.isDemo || school.slug === 'demo';
+      const isDemoSchool = demo.isDemoSchoolDoc(school);   // the canonical rule
       if (!isDemoSchool && MFA_ROLES.has(role) && user.mfaEnabled !== false) {
         stepUpAccounts.push({ school, user });
         continue;
@@ -1884,7 +1919,11 @@ router.post('/force-change', forceChangeLimiter, tenantMiddleware, async (req, r
     );
 
     // Issue JWT
-    const fcTokenPayload = await _buildTokenPayload(user, user.schoolId);
+    // Issue JWT. The school doc fetched above MUST ride along: without it
+    // _buildTokenPayload can see that this is a demo tenant, so no `demo`
+    // claim is minted, so middleware/auth.js never runs the expiry gate and
+    // an ENDED demo keeps full access to every authenticated route.
+    const fcTokenPayload = await _buildTokenPayload(user, user.schoolId, school);
     const token = sign({ ...fcTokenPayload, sessionId: fcSessionId, absoluteExpiry: fcAbsExpiry });
 
     // Send security confirmation email (non-blocking)
@@ -2849,7 +2888,10 @@ router.post('/switch-school', authMiddleware, switchSchoolLimiter, async (req, r
       req.headers['user-agent'] || '',
     );
 
-    const token = sign({ ...(await _buildTokenPayload(targetUser, targetSchoolId)), sessionId, absoluteExpiry });
+    // The target school doc resolved above rides along, for the same reason as
+    // /force-change: without it no `demo` claim is minted and the expiry gate
+    // silently does not run for the token this route is about to hand out.
+    const token = sign({ ...(await _buildTokenPayload(targetUser, targetSchoolId, targetSchool)), sessionId, absoluteExpiry });
     const exchangeCode = _issueExchangeCode(token);
 
     // NOTE: AuditService.log()'s internal org/membership enrichment looks
@@ -3120,7 +3162,7 @@ router.post('/complete-org-login', orgLoginLimiter, async (req, res) => {
    /verify-otp's own pattern (no exchange code — see section header). */
 async function _completeOrgLoginSession(req, res, user, school, identity) {
   const userRole = user.primaryRole || user.role;
-  const isDemo   = !!school?.isDemo || school?.slug === 'demo';   // every demo tenant + the legacy shared demo slug
+  const isDemo   = demo.isDemoSchoolDoc(school);   // the canonical rule (utils/demo.js)
   const mfaEnabled = identity ? identity.mfaEnabled : user.mfaEnabled;
 
   if (!isDemo && MFA_ROLES.has(userRole) && mfaEnabled !== false) {

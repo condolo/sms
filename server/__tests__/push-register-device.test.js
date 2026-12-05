@@ -35,6 +35,9 @@ jest.mock('../utils/firebase', () => ({
 }));
 
 jest.mock('../utils/demo', () => ({
+  DEMO_SANDBOX: { ALLOW: 'allow', SUPPRESS: 'suppress', UNKNOWN: 'unknown' },
+  demoSandboxVerdict: jest.fn().mockResolvedValue('allow'),
+  demoSandboxAllows: jest.fn().mockResolvedValue(true),
   isDemoSchool: jest.fn().mockResolvedValue(false),
 }));
 

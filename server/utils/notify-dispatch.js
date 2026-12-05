@@ -179,7 +179,16 @@ async function dispatchNotification({
             createdAt: new Date().toISOString(),
           });
         } else if (sendEmail) {
-          await sendEmail(r);
+          const sent = await sendEmail(r);
+          /* `false` means the message was NOT delivered — an SMTP failure,
+             a school's own SMTP that cannot be used, or the platform
+             sender's daily cap. The email util already logged the reason;
+             this line ties it to the recipient and the event, so a bulk
+             send's undelivered messages are visible in the server log and
+             not only in the failure collection. */
+          if (sent === false) {
+            console.error(`[notify-dispatch] ${eventKey} → ${r.email || r.userId}: email NOT delivered`);
+          }
         }
       }
     } catch (err) {

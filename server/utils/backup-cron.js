@@ -55,6 +55,25 @@ const _idPart = (school) => String(school.id ?? school._id).replace(/[^a-z0-9]/g
    Files from before v5.286.0 carry only its name, matched exactly and only
    when no other school has that name: a "Trinity" used to match, and prune,
    "Trinity College". */
+/* Which schools belong in the nightly backup set. Exported so it is one
+   declaration rather than two: scripts/check-backups.js has to audit the
+   same set, and a second hand-written copy is how the cron and the audit
+   tool quietly start reporting different things.
+
+   `isDemo: { $ne: true }` excludes the demo CLONES — they expire and are
+   rebuilt from the template, so a backup of one is a snapshot of data that
+   is about to be deleted anyway. It does NOT exclude the shared template
+   (`sch_demo`, slug `demo`), which is permanent, is seeded on every boot
+   and is what every clone is built from: it stays in the set. That is why
+   the template must never carry isDemo:true — a flagged template drops out
+   of the backup set AND out of the audit report, silently and permanently.
+   (The demo-suppression tests pin both halves of this.) */
+const BACKUP_SCHOOL_FILTER = {
+  status: { $nin: ['pending', 'rejected'] },
+  isDemo: { $ne: true },
+  demoRequestId: { $exists: false },
+};
+
 function isBackupOf(school, schools) {
   const own = new RegExp(`^Msingi_Backup_.*__${_idPart(school)}_\\d{4}-\\d{2}-\\d{2}\\.ndjson\\.gz(\\.enc)?$`);
   const shared = schools.filter(s => _slug(s) === _slug(school)).length > 1;
@@ -124,9 +143,7 @@ async function _runNightlyBackup() {
 
   let schools;
   try {
-    // Every school that has data: active or suspended. Not sign-ups still
-    // waiting, nor demo copies (they expire and are rebuilt).
-    schools = await Schools.find({ status: { $nin: ['pending', 'rejected'] }, isDemo: { $ne: true }, demoRequestId: { $exists: false } }).lean();
+    schools = await Schools.find(BACKUP_SCHOOL_FILTER).lean();
   } catch (err) {
     console.error('[backup-cron] Failed to list schools:', err.message);
     return;
@@ -209,4 +226,4 @@ function startBackupCron() {
   console.log(`[backup-cron] Scheduled — "${BACKUP_CRON}" (Africa/Nairobi). Storage: ${storageDesc}`);
 }
 
-module.exports = { startBackupCron, runNightlyBackup, isBackupOf };
+module.exports = { startBackupCron, runNightlyBackup, isBackupOf, BACKUP_SCHOOL_FILTER };

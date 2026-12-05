@@ -113,13 +113,38 @@ async function authMiddleware(req, res, next) {
 
     req.jwtUser = payload;   // { userId, schoolId, role, roles, email, tv, identityId?, itv?, guardianOf? … }
 
-    /* Demo tenants expire server-side, not in the UI. Cached for 30s, so a
-       normal school costs nothing beyond the first request in each window. */
-    /* Demo tenants expire server-side, not in the UI. Only demo tokens carry
-       the `demo` claim, so ordinary school traffic costs no extra query. The
-       lookup is cached for 30s in utils/demo. */
-    if (payload.demo) {
+    /* Demo tenants expire server-side, not in the UI. Only tokens that carry
+       the `demo` claim — or the `demoUnverified` marker minted by
+       routes/auth.js when the school doc could not be resolved at issue —
+       pay for this lookup, so ordinary school traffic costs no extra query.
+       The lookup is cached for 30s in utils/demo. */
+    if (payload.demo || payload.demoUnverified) {
       const demoState = await demo.getDemoState(payload.schoolId);
+      /* Tri-state, and it must stay a tri-state. `known:false` means the
+         school's record could NOT be read — which is neither "not a demo"
+         nor "the demo ended". Reading it as the first is what made this gate
+         fail OPEN: an expired demo tenant whose `schools` row could not be
+         read was waved straight through to /api/students, /api/finance and
+         every other authenticated route. Refusing is not enough either — the
+         refusal has to say the right thing:
+
+           503 DEMO_STATE_UNAVAILABLE — "we could not verify this demo
+             school". Retryable, and true. Nothing is claimed about the demo.
+           403 DEMO_EXPIRED — "your demo ended". Only when we KNOW it did.
+
+         Answering 403 DEMO_EXPIRED here would be a lie told to a live demo
+         tenant during a transient DB failure, and it would tell them their
+         data is being counted down for deletion when nothing of the sort is
+         happening. */
+      if (demo.isDemoStateUnverifiable(demoState)) {
+        return res.status(503).json({
+          success: false,
+          error: {
+            code: 'DEMO_STATE_UNAVAILABLE',
+            message: 'We could not verify this demo school’s status, so the request was refused. Please try again in a moment.',
+          },
+        });
+      }
       if (demo.isDemoStateExpired(demoState)) {
         return res.status(403).json({
           success: false,

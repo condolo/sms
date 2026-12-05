@@ -20,6 +20,11 @@ const { sign } = require('../utils/jwt');
 const { issueCsrfCookie, clearCsrfCookie, PLATFORM_CSRF_COOKIE_NAME } = require('../utils/csrf');
 const email    = require('../utils/email');
 const errorAlerts = require('../utils/error-alerts');
+/* The canonical demo rule. This file used to carry three hand-written
+   copies of it (a slug list here, an inline id check there, a
+   hand-rolled query filter elsewhere), and each one disagreed with the
+   shared rule in utils/demo.js about what counts as a demo. */
+const demo     = require('../utils/demo');
 const { dispatchNotification } = require('../utils/notify-dispatch');
 const { tenantModel, platformModel } = require('../utils/tenant-model');
 const { appUrl, RAW_APP_URL, APP_URL } = require('../utils/app-url');
@@ -2184,7 +2189,12 @@ router.post('/schools/:id/impersonate', async (req, res) => {
        switcher's gate (availableSchools.length > 0) can only ever be
        non-empty when those fields are present. */
     const authRouter    = require('./auth');
-    const tokenPayload  = await authRouter._buildTokenPayload(admin, resolvedSchoolId);
+    /* The school doc is PASSED, not omitted. Without it the token gets no
+       demo claim, and the auth middleware's demo-expiry gate - which
+       only runs for tokens that carry the claim - never runs for the
+       impersonated session: an expired demo tenant would keep full
+       access through an operator's impersonation. */
+    const tokenPayload  = await authRouter._buildTokenPayload(admin, resolvedSchoolId, school);
     tokenPayload.impersonated = true;
 
     // PLAT-01 remediation — a genuinely tracked session, not just an id
@@ -2377,6 +2387,19 @@ const TENANT_COLS = [
   // Billing & misc
   'billing_snapshots','comment_banks',
   'user_photos',
+  /* Platform-sender daily cap (v5.297.3). One row per school per UTC day.
+     Tenant-owned and keyed by schoolId, so it belongs in this list: leave
+     it out and "delete one school and all its data" (DELETE /schools/:id
+     and /schools/all) leaves the school's quota rows behind, which then
+     sit in the collection forever (a TTL index bounds the collection, but
+     it cannot know which school is still meant to exist). */
+  'email_quota',
+  /* The persistent email-failure log. Every row carries a schoolId
+     (utils/email.js _logEmailFailure), so it is tenant-owned: leave it
+     out of this list and "delete one school and all its data" strands
+     the school's failure rows, which then show up in the platform-wide
+     failure feed attributed to a school that no longer exists. */
+  'email_failures',
 ];
 
 /**
@@ -2403,9 +2426,20 @@ function _tenantQuery(school) {
 router.delete('/schools/all', async (req, res) => {
   try {
     const School     = _model('schools');
-    const DEMO_SLUGS = ['msingi', 'demo'];
 
-    const toPurge    = await School.find({ slug: { $nin: DEMO_SLUGS } }).lean();
+    /* The shared demo TEMPLATE is protected by the canonical rule
+       (utils/demo.js), not by a hardcoded slug list that could drift
+       away from it. 'msingi' is a RESERVED platform tenant, not a demo
+       rule, so it stays an explicit reservation.
+       Demo CLONES are still wiped here: this route is a nuke, and
+       DELETE /schools/:id deletes clones the same way - the two must
+       agree. */
+    const toPurge    = await School.find({
+      $and: [
+        demo.notSharedDemoTemplateFilter(),
+        { slug: { $ne: 'msingi' } },
+      ],
+    }).lean();
     const schoolMonIds = toPurge.map(s => s._id);
 
     /* Collect every adminEmail for a guaranteed user cleanup */
@@ -2439,6 +2473,16 @@ router.delete('/schools/all', async (req, res) => {
 
     await Promise.all(ops);
 
+    /* Same cache invalidation as DELETE /schools/:id: a wiped school's
+       cached SMTP transporter would otherwise keep sending through its
+       orphaned credentials for up to an hour. */
+    toPurge.forEach(s => {
+      email.invalidateSmtpCache(s.id);
+      email.invalidateSmtpCache(s._id?.toString());
+      demo.invalidateDemoCache(s.id);
+      demo.invalidateDemoCache(s._id?.toString());
+    });
+
     console.log(`[PLATFORM] Wiped ${toPurge.length} school(s) and all tenant data`);
     // ⚠️ Security: this is the platform's most destructive bulk operation and
     // previously wrote NO audit-log entry at all (console.log only, which lives
@@ -2471,8 +2515,13 @@ router.delete('/schools/:id', async (req, res) => {
     const school = await School.findById(req.params.id).lean();
     if (!school) return res.status(404).json({ error: 'School not found' });
 
-    // Guard: the demo school is permanent and cannot be deleted
-    if (school.slug === 'demo' || school.id === 'sch_demo') {
+    /* Guard: the shared demo TEMPLATE is permanent and cannot be
+       deleted. The canonical helper decides that (by slug) - the old
+       inline check also compared the id against the literal 'sch_demo',
+       and the id is an ENV VAR in some deployments, so a LIVE school
+       could become permanently undeletable with no code path to reach
+       it. Demo CLONES are ordinary tenants and are deleted normally. */
+    if (demo.isSharedDemoTemplate(school)) {
       return res.status(403).json({ error: 'The demo school cannot be deleted. It is required for platform demonstrations.' });
     }
 
@@ -2501,6 +2550,17 @@ router.delete('/schools/:id', async (req, res) => {
     }
 
     await Promise.all(ops);
+
+    /* The cached SMTP transporter (utils/email.js, 60-minute TTL) and
+       the cached demo state both outlive the school document. Without
+       this, a background send for a school that was just deleted kept
+       going out through its orphaned credentials for up to an hour,
+       and the "school not found" guard in _resolveTransporter could
+       never fire because the cache was consulted first. */
+    email.invalidateSmtpCache(school.id);
+    email.invalidateSmtpCache(school._id?.toString());
+    demo.invalidateDemoCache(school.id);
+    demo.invalidateDemoCache(school._id?.toString());
 
     console.log(`[PLATFORM] Deleted school: ${school.name} (${school.slug})`);
     // ⚠️ Security: school deletion is the single most destructive action this
@@ -2950,7 +3010,12 @@ router.get('/test-email', requireOwnerTier, async (req, res) => {
   }
 
   const smtpUser    = process.env.SMTP_USER;
-  const smtpPass    = process.env.SMTP_PASS;
+  /* Whitespace is stripped, exactly as server/utils/email.js does when
+     it decides SMTP_READY. Two different definitions of "configured" in
+     one envelope is how the response ended up saying "SMTP_PASS: ***
+     (set)" while the classifier reported "not configured" and told the
+     operator to go and set a variable the same response called set. */
+  const smtpPass    = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
   const platformAddr = process.env.PLATFORM_EMAIL || smtpUser;
   /* RAW_APP_URL, not APP_URL: this panel deliberately reports the value the
      operator actually has configured — including "not set" — so a
@@ -2959,8 +3024,8 @@ router.get('/test-email', requireOwnerTier, async (req, res) => {
   const configuredAppUrl = RAW_APP_URL || '(not set)';
 
   const config = {
-    SMTP_USER:      smtpUser     ? `${smtpUser.slice(0, 4)}***` : '❌ NOT SET',
-    SMTP_PASS:      smtpPass     ? '*** (set)'                   : '❌ NOT SET',
+    SMTP_USER:      smtpUser     ? `${smtpUser.slice(0, 4)}***` : 'NOT SET',
+    SMTP_PASS:      smtpPass     ? '*** (set)'                   : 'NOT SET',
     /* Owner-session only (requireOwnerTier above): PLATFORM_EMAIL and the
        canary's recipient list are alert routing, so they are never reported
        to a session that is not the owner. */
@@ -2993,9 +3058,22 @@ router.get('/test-email', requireOwnerTier, async (req, res) => {
       alert = await errorAlerts.sendTestAlert();
     } catch (err) {
       console.error('[PLATFORM] Alert canary failed:', err);
-      return res.status(500).json({
+      /* The canary answers with its NORMAL envelope, never a 500. The
+         probe exists to report what state the alert path is in, so a
+         thrown error is itself the finding - and the operator still gets
+         the same JSON shape (recipients, alertEnabled, capRemaining,
+         providerBlock, config, message) that every other canary answer
+         has. The failure is carried in `success` and `error`. */
+      return res.json({
         success: false,
         mode: 'alert',
+        recipients: [],
+        alertEnabled: false,
+        capRemaining: null,
+        throttled: false,
+        providerBlock: false,
+        config,
+        message: `The alert canary itself threw: ${err.message}. The alert path could not be probed. Check the Render logs.`,
         error: 'Alert canary failed.',
       });
     }
@@ -3025,6 +3103,11 @@ router.get('/test-email', requireOwnerTier, async (req, res) => {
     const recipients = Array.isArray(alert.recipients) ? alert.recipients : [];
     const list = recipients.join(', ') || '(none resolved)';
     const alertEnabled = alert.enabled !== false;
+    /* Name the cause when the provider says so. The platform mailbox is
+       blocked by Zoho in production ("550 5.4.6 Unusual sending activity
+       detected"), and only a human can clear it — a generic "no email"
+       makes the operator go and dig for the reason in the logs. */
+    const classified = email.classifyPlatformSendError(alert.error);
     let message;
     if (alert.throttled) {
       const seconds = Math.max(1, Math.ceil((alert.retryAfterMs || 0) / 1000));
@@ -3035,8 +3118,19 @@ router.get('/test-email', requireOwnerTier, async (req, res) => {
         /* The canary can send even when alerts are off, so say so plainly:
            otherwise a successful probe reads as "the alert path is fine". */
         : `⚠️ Canary sent to ${list}, but ERROR_ALERTS_ENABLED=0 — real 5xx alerts are DISABLED in this environment and will never email.`;
+    } else if (classified?.blocked) {
+      message = `BLOCKED - the platform mailbox is blocked by the provider: ${classified.raw}. ${classified.guidance}`;
+    } else if (classified?.code === 'not configured') {
+      /* An unconfigured deployment is NOT a provider rejection. Saying
+         "the platform sender rejected the canary with not configured"
+         sent the operator looking for a provider problem they do not
+         have. */
+      message = `NOT CONFIGURED - this deployment has no platform SMTP credentials, so the alert path cannot send at all. ${classified.guidance}`;
+    } else if (classified?.code) {
+      message = `The platform sender rejected the canary with ${classified.code}: ${classified.raw}. ${classified.guidance}`;
     } else {
-      message = `❌ Alert path produced no email — check Render logs for "[error-alerts]"`;
+      message = `❌ Alert path produced no email — check Render logs for "[error-alerts]"`
+        + (alert.error ? `: ${alert.error}` : '');
     }
 
     return res.json({
@@ -3046,6 +3140,24 @@ router.get('/test-email', requireOwnerTier, async (req, res) => {
       alertEnabled,
       capRemaining: alert.capRemaining,
       throttled: !!alert.throttled,
+      /* The SAME key on EVERY exit of this canary - the throw path above
+         answers with `error: 'Alert canary failed.'`, and the normal path
+         used to omit the key entirely. A consumer that reads `error` saw
+         `undefined` on the ordinary failed-send case and a string on the
+         rare throw case: the same key, two meanings, and a Diagnostics
+         panel that shows an error only when the key is truthy stayed
+         blank on the failure it exists to report. `null` means "no
+         error", the same way it does everywhere else in this API. */
+      error: alert.error || null,
+      /* Set when the provider says the mailbox itself is blocked (Zoho
+         550 5.4.6) — a human has to clear it; no code can. */
+      providerBlock: !!(classified && classified.blocked),
+      ...(classified ? { providerError: {
+        code: classified.code,
+        provider: classified.provider,
+        raw: classified.raw,
+        guidance: classified.guidance,
+      } } : {}),
       ...(alert.throttled ? { retryAfterMs: alert.retryAfterMs } : {}),
       config,
       message,
@@ -3728,12 +3840,27 @@ router.post('/tickets/:id/messages', async (req, res) => {
     ).lean();
 
     /* Tell the requester — but never for internal notes, and never for a
-       demo tenant (its addresses are fictional; outbound is suppressed). */
+       demo tenant (its addresses are fictional; outbound is suppressed).
+
+       `emailSent` / `emailReason` are part of the response: the ticket
+       reply is recorded either way (that is the primary action), but a
+       reply that was NOT emailed must say so. A silent no-op that still
+       answers 200 asserts a delivery that never happened. */
+    let emailSent = null;
+    let emailReason = null;
     if (!internal && updated.requesterEmail) {
       try {
-        const { isDemoSchool } = require('../utils/demo');
-        const isDemo = updated.schoolId ? await isDemoSchool(updated.schoolId) : false;
-        if (!isDemo) {
+        /* The sandbox is a tri-state and fails CLOSED. The boolean form
+           (`isDemoSchool(...).catch(() => false)`) treated a school whose
+           record could not be read as "not a demo" and mailed it anyway.
+           A support reply to a demo tenant reaches fictional addresses
+           from the platform account, which is the same class of leak the
+           email sandbox exists to stop. */
+        const { demoSandboxVerdict, DEMO_SANDBOX } = require('../utils/demo');
+        const verdict = updated.schoolId
+          ? await demoSandboxVerdict(updated.schoolId)
+          : DEMO_SANDBOX.ALLOW;   // no school = platform-level mail
+        if (verdict === DEMO_SANDBOX.ALLOW) {
           const email = require('../utils/email');
           await email.sendSupportReply({
             to: updated.requesterEmail,
@@ -3743,11 +3870,49 @@ router.post('/tickets/:id/messages', async (req, res) => {
             body,
             schoolName: updated.schoolName,
           }).catch(() => {});
+          emailSent = true;
+        } else if (verdict === DEMO_SANDBOX.SUPPRESS) {
+          /* A CONFIRMED demo is working as designed - the address is
+             fictional, so no email is correct. It is not a failure, so
+             it gets no failure row (same as the email sandbox), but the
+             operator is told the requester was not emailed. */
+          emailSent = false;
+          emailReason = 'demo-sandbox';
+          console.warn(
+            `[platform] Support reply ${updated.ref} recorded but NOT emailed - the requester belongs to a demo tenant.`
+          );
+        } else {
+          /* UNKNOWN: the demo status could NOT be verified. This fails
+             CLOSED, and the refusal is RECORDED - a refusal that leaves
+             no trace is indistinguishable from a send that was never
+             attempted. */
+          emailSent = false;
+          emailReason = 'demo-state-unverifiable';
+          const email = require('../utils/email');
+          email._logEmailFailure({
+            schoolId: updated.schoolId,
+            subject: `Re: ${updated.subject || 'support request'}`,
+            to: updated.requesterEmail,
+            via: 'sandbox-unknown',
+            error: new Error(
+              `The demo status of this school could not be verified, so the support reply was recorded but NOT emailed.`
+              + ' Nothing was delivered.'
+            ),
+          }).catch(() => {});
+          console.error(
+            `[platform] Support reply ${updated.ref} recorded but NOT emailed - the demo status of school ${updated.schoolId} could not be verified.`
+          );
         }
-      } catch { /* notification is non-fatal */ }
+      } catch (err) {
+        /* The notification layer is non-fatal, but the refusal still has
+           to be visible: the requester was not emailed. */
+        emailSent = false;
+        emailReason = 'email-notification-failed';
+        console.error(`[platform] Support reply ${updated.ref} was recorded but the requester could not be emailed:`, err.message);
+      }
     }
 
-    return res.json({ success: true, ticket: updated });
+    return res.json({ success: true, ticket: updated, emailSent, emailReason });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -4195,8 +4360,12 @@ router.post('/referrals/schools/:id/convert', async (req, res) => {
 router.get('/referrals/schools', async (req, res) => {
   try {
     const schools = await platformModel('schools').find({
-      isDemo: { $ne: true },
-      slug: { $nin: ['demo', 'msingi'] }, // template tenants have no isDemo flag
+      /* The canonical "not a demo" filter. The hand-rolled version
+         ({isDemo:{$ne:true},slug:{$nin:['demo','msingi']}}) was a
+         fourth copy of the rule, and it excluded the reserved 'msingi'
+         slug for reasons that have nothing to do with demos. */
+      ...demo.notDemoSchoolFilter(),
+      slug: { $ne: 'msingi' }, // the platform's own reserved tenant
     })
       .select('id name slug status isActive')
       .sort({ name: 1 })
