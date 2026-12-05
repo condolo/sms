@@ -323,6 +323,40 @@ const INDEXES = [
       { key: { lastAt: 1 },         name: 'emailfail_lastat' },
     ],
   },
+  /* Platform-sender daily cap (v5.297.3). One row per school per UTC day
+     holds the number of platform emails that school has used. The UNIQUE
+     (schoolId, day) key is what makes the cap exact: the reservation is a
+     conditional atomic increment on this row, and without uniqueness two
+     concurrent requests could each create a row and each count from zero,
+     turning an "8 a day" cap into "8 per row".
+
+     The second index is a TTL: without it the collection grows one row per
+     school per UTC day, forever, with nothing to bound it. 90 days is the
+     retention window — well clear of the 30-day minimum, and far more than
+     the one day a row is ever read for (today's counter), so a counter
+     cannot be collected while it is still in use.
+
+     The row carries a `createdAt`. MongoDB only expires BSON DATE
+     fields, so this index is real rather than decorative ONLY if that
+     field is a date in the database. It is: every _model() schema is
+     built with `timestamps: true`, and mongoose writes `createdAt` as a
+     Date on insert - replacing any value supplied in $setOnInsert with
+     its own Date. utils/email.js also supplies one explicitly, so the
+     field is a date under either mechanism.
+
+     (The wording of this comment used to claim the ISO string in
+     $setOnInsert was "cast". It is not cast - mongoose DISCARDS that
+     value and substitutes its own Date. The stored result is the same,
+     but the next person to "simplify" the $setOnInsert would have been
+     reading a false premise. The stored type is pinned by
+     server/__tests__/email-platform-quota-mongo.test.js.) */
+  {
+    col: 'email_quota',
+    indexes: [
+      { key: { schoolId: 1, day: 1 }, name: 'emailquota_school_day', unique: true },
+      { key: { createdAt: 1 },           name: 'emailquota_ttl',       expireAfterSeconds: 90 * 24 * 60 * 60 },
+    ],
+  },
 
   /* ── messages / notifications ───────────────────────────────
      Primary: inbox query by schoolId + the recipients array */

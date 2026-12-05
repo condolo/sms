@@ -136,6 +136,19 @@ async function _notifyGuardians(ctx, school, createdDocs) {
     const schoolName  = school.name       || '';
     const schoolEmail = school.systemEmail || '';
 
+    /* Per-snapshot dispatch outcome, recorded by the sendEmail callback
+       below. dispatchNotification() invokes that callback and returns
+       nothing, so its own result cannot be read off it — but the callback
+       is OUR code, and utils/email.js's contract for it is explicit: it
+       resolves `false` when the message was NOT delivered (the demo
+       sandbox, a school's own unusable SMTP, an unconfigured platform
+       sender, the daily cap — see notify-dispatch.js's own note on
+       `false`). Capturing that return value is the only way this cron can
+       tell "the email went out" from "the email was refused", so this
+       is the actual dispatch outcome, observed at the send boundary. */
+    const emailNotDelivered = new Set();  // snapshot ids whose send was refused or failed
+    const emailAttempted    = new Set();  // snapshot ids for which a send was actually attempted
+
     await notifyGuardiansForStudents({
       ctx, schoolId: school.id, eventKey: 'weekly_snapshot_ready',
       items: createdDocs.map(d => {
@@ -146,29 +159,61 @@ async function _notifyGuardians(ctx, school, createdDocs) {
           inAppBody:    `This week's snapshot (${d.weekStart} – ${d.weekEnd}) is now available.`,
           emailDigestSubject: `Weekly Snapshot Ready — ${studentName}`,
           emailDigestBody:    `This week's snapshot (${d.weekStart} – ${d.weekEnd}) is now available.`,
-          sendEmail: (recipient) => email.sendWeeklySnapshotReady({
-            recipientName: recipient.name, recipientEmail: recipient.email,
-            studentName, weekStart: d.weekStart, weekEnd: d.weekEnd,
-            schoolName, schoolEmail, schoolId: school.id,
-            // So "View Snapshot" opens THIS child's snapshot on the school's
-            // own address (through login if needed), not the msingi.io homepage.
-            schoolSlug: school.slug, studentId: d.studentId,
-          }),
+          sendEmail: (recipient) => Promise.resolve(
+            email.sendWeeklySnapshotReady({
+              recipientName: recipient.name, recipientEmail: recipient.email,
+              studentName, weekStart: d.weekStart, weekEnd: d.weekEnd,
+              schoolName, schoolEmail, schoolId: school.id,
+              // So "View Snapshot" opens THIS child's snapshot on the school's
+              // own address (through login if needed), not the msingi.io homepage.
+              schoolSlug: school.slug, studentId: d.studentId,
+            })
+          ).then(
+            (sent) => {
+              /* The callback being INVOKED is itself the evidence that a
+                 send was attempted. It is not invoked when the event's
+                 email channel is off for this school, when the frequency
+                 is a daily digest, when the guardian has no email on
+                 file, or when the student has no linked parent - and in
+                 every one of those cases nothing was emailed. */
+              emailAttempted.add(d.id);
+              /* `false` = the message was NOT delivered (see the comment above).
+                 Only a truthy result is a delivered email. */
+              if (sent === false) emailNotDelivered.add(d.id);
+              return sent;
+            },
+            (err) => { emailAttempted.add(d.id); emailNotDelivered.add(d.id); throw err; },
+          ),
         };
       }),
     });
 
-    // Best-effort notified.* timestamp stamp — matches this codebase's
-    // existing posture of not tracking per-recipient delivery success,
-    // only "was dispatch attempted." A finer-grained emailError would
-    // need dispatchNotification to surface per-recipient results, which
-    // no existing call site in this codebase does either.
+    /* Best-effort notified.* timestamp stamp — and emailSentAt is now
+       HONEST: it is stamped only when an email was actually dispatched
+       (see emailNotDelivered above). For a demo tenant every guardian
+       send is refused inside the demo sandbox (utils/email.js
+       _sendAsSchool resolves the verdict against this schoolId), so the
+       row keeps emailSentAt: null instead of claiming a parent was
+       emailed — the support question "did the parent get it?" must not
+       be answered wrongly by the data. inAppSentAt stays unconditional:
+       the in-app message is written by dispatchNotification for demo
+       tenants too — only the mail channel is sandboxed.
+
+       Where no send is attempted at all (the event's email channel
+       switched off for the school, a once-daily digest queue, a guardian
+       with no email on file, or a student with no linked parent) the
+       callback above is never invoked, so there is no outcome to report
+       and no email to claim - emailSentAt keeps its previous stamp.
+       Making those cases observable needs dispatchNotification to surface
+       per-recipient results, which no call site in this codebase does. */
     const nowIso = new Date().toISOString();
     const Snapshots = tenantModel('weekly_snapshots', ctx);
-    await Promise.all(createdDocs.map(d =>
-      Snapshots.updateOne({ id: d.id }, { $set: { 'notified.emailSentAt': nowIso, 'notified.inAppSentAt': nowIso } })
-        .catch(err => console.error(`[weekly-snapshot-cron] Failed to stamp notified.* for snapshot ${d.id}:`, err.message))
-    ));
+    await Promise.all(createdDocs.map(d => {
+      const set = { 'notified.inAppSentAt': nowIso };
+      if (emailAttempted.has(d.id) && !emailNotDelivered.has(d.id)) set['notified.emailSentAt'] = nowIso;
+      return Snapshots.updateOne({ id: d.id }, { $set: set })
+        .catch(err => console.error(`[weekly-snapshot-cron] Failed to stamp notified.* for snapshot ${d.id}:`, err.message));
+    }));
   } catch (err) {
     console.error(`[weekly-snapshot-cron] Notification dispatch failed for school ${school.id}:`, err.message);
   }
@@ -178,7 +223,27 @@ async function runWeeklySnapshots() {
   const Schools = _model('schools');
   let schools;
   try {
-    schools = await Schools.find({ isActive: { $ne: false } }).select('id name slug timezone systemEmail').lean();
+    /* NO demo filter here — deliberately.
+
+       A `$nor: [{isDemo:true},{slug:'demo'}]` on this query was added and
+       then removed again. It did not stop the demo school's guardian mail;
+       it stopped the school from being in this loop at all, which is a
+       different and much larger thing:
+         • maybeGenerateForSchool() never ran, so no `weekly_snapshots`
+           rows were generated and nothing refilled them (the template is
+           permanent, there is no lifecycle that re-seeds it);
+         • _notifyGuardians() never ran, so the in-app message row was
+           never written either — a demo parent's portal went blank three
+           weeks after deploy, not just quiet.
+
+       The outbound email was never at risk from this query anyway:
+       _notifyGuardians passes `schoolId: school.id` into
+       email.sendWeeklySnapshotReady, which goes through _sendAsSchool
+       (utils/email.js), which resolves the demo sandbox with that
+       schoolId and suppresses the send. The school stays in the loop; the
+       mail decision stays where the school identity lives. */
+    schools = await Schools.find({ isActive: { $ne: false } })
+      .select('id name slug timezone systemEmail').lean();
   } catch (err) {
     console.error('[weekly-snapshot-cron] Failed to query schools:', err.message);
     return;

@@ -13,7 +13,12 @@
      From: "<smtpFromName>" <smtpFromEmail>
      Authenticated with the school's own SMTP credentials
      Credentials stored encrypted (AES-256-GCM) on school doc.
-     Falls back to platform SMTP if custom SMTP fails.
+     STRICT: this is the school's only path. A failure is a failure —
+     it is never retried through the platform account.
+
+   ─ School emails with NO SMTP of their own
+     Sent through the platform sender, capped at
+     PLATFORM_SMTP_DAILY_LIMIT emails per school per day.
 
    Custom SMTP requires SMTP_ENCRYPTION_KEY in env.
    ============================================================ */
@@ -51,6 +56,24 @@ const _platformTransporter = nodemailer.createTransport({
 });
 
 const PLATFORM_FROM = `"Msingi Platform" <${SMTP_USER}>`;
+
+/* The exact wording of the "this deployment has no platform SMTP
+   credentials" failure. It is a CONSTANT because the classifier
+   recognises it by its text: when the wording was only in the producer,
+   rewording it silently turned the diagnosis back into the generic
+   "Alert path produced no email" - the exact regression the classifier
+   exists to prevent. */
+const PLATFORM_SMTP_UNCONFIGURED_MESSAGE =
+  'Platform SMTP (SMTP_USER/SMTP_PASS) is not configured';
+
+/* The classifier recognises the unconfigured failure by the SAME constant
+   the producer uses, so rewording the message can never silently demote
+   the diagnosis back to the generic "no email". Escaped for regex use. */
+const _UNCONFIGURED_RE = new RegExp(
+  PLATFORM_SMTP_UNCONFIGURED_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  + '|SMTP_PASS is not set|SMTP_USER is not set',
+  'i',
+);
 
 /* ── Per-school transporter cache ───────────────────────────
    Key:   schoolId (string)
@@ -127,6 +150,224 @@ async function _resolveLogoUrl(schoolId) {
 const _smtpOutcomeThrottle = new Map(); // schoolId -> last-recorded Date.now()
 const SMTP_OUTCOME_THROTTLE_MS = 5 * 60 * 1000;
 
+/* ── Platform sender daily cap ────────────────────────────────
+   The platform account (SMTP_USER) is a shared, provider-rate-limited
+   resource. Zoho blocked it outright — "550 5.4.6 Unusual sending
+   activity detected" — after one school's traffic pushed the daily
+   volume through the provider's unusual-activity threshold.
+
+   A school with no SMTP of its own may therefore use the platform
+   sender for at most PLATFORM_DAILY_LIMIT emails per UTC day. A school
+   with its OWN SMTP is never charged here: it does not use the platform
+   sender at all.
+
+   The counter is DURABLE (one MongoDB row per school per day) rather
+   than an in-process Map, because the cap exists to protect the
+   provider account ACROSS deploys and restarts — a Map would hand
+   every school a fresh allowance on every deploy, which is exactly how
+   the account got blocked in the first place.
+
+   PLATFORM_SMTP_DAILY_LIMIT overrides the default (8) per deployment. */
+/* STRICT integer parsing, deliberately NOT parseInt(). parseInt is
+   lenient in the dangerous direction: '0x10' parses as 16 (a DOUBLING of
+   the allowance), '1e2' as 1, '8abc' as 8. This variable is the
+   deployment's only kill switch for the platform account, so a typo must
+   fall back to the default rather than silently mean something else.
+   Only a plain integer string is accepted — an optional leading minus
+   included, because a negative value is a DISABLE request (see below). */
+const _quotaLimitRaw = (() => {
+  const raw = String(process.env.PLATFORM_SMTP_DAILY_LIMIT ?? '').trim();
+  if (!/^-?\d+$/.test(raw)) return NaN;
+  return Number(raw);
+})();
+/* A negative value is an operator trying to DISABLE the platform sender,
+   not a request for the default — it must not silently become 8, or the
+   deployment's only kill switch for the platform account is a trap that
+   fails visible only in send volume. A non-numeric value falls back to
+   the default. */
+const PLATFORM_DAILY_LIMIT = Number.isFinite(_quotaLimitRaw)
+  ? (_quotaLimitRaw < 0 ? 0 : _quotaLimitRaw)
+  : 8;
+
+function _utcDayKey(now = new Date()) {
+  return now.toISOString().slice(0, 10);
+}
+
+/* Reads today's used count for a school. Never throws — a failure here
+   only degrades a number in an admin-facing message, never the send.
+   The `ok` flag matters: a read that FAILED must not be reported as
+   "the allowance is used up", because those are different problems and
+   the admin is told a different remedy for each. */
+async function _quotaUsed(Quota, schoolId, day) {
+  try {
+    const doc = await Quota.findOne({ schoolId, day }).lean();
+    const n = Number(doc?.count);
+    if (!Number.isFinite(n)) return { used: PLATFORM_DAILY_LIMIT, ok: false };
+    return { used: n, ok: true };
+  } catch {
+    return { used: PLATFORM_DAILY_LIMIT, ok: false };
+  }
+}
+
+/**
+ * Take one slot from this school's daily platform-sender allowance.
+ * Returns { allowed, used, limit, day, via?, reason? }.
+ *
+ * The slot is taken with a CONDITIONAL atomic increment, and it is taken
+ * BEFORE the send. Two sends for the same school starting in the same
+ * millisecond must not both see count=7 and both send — that is how a
+ * "8 a day" cap quietly becomes "9, 10, 11 a day".
+ */
+async function _reservePlatformQuota(schoolId) {
+  const day   = _utcDayKey();
+  const limit = PLATFORM_DAILY_LIMIT;
+
+  if (limit === 0) {
+    return {
+      allowed: false, used: 0, limit, day, via: 'platform-quota',
+      reason: 'The Msingi platform sender is disabled for school email (daily allowance 0). '
+            + 'Set up your own SMTP server in Settings so school email does not depend on the platform account.',
+    };
+  }
+
+  try {
+    const Quota = _model('email_quota');
+    const key   = { schoolId, day };
+
+    /* Cheap first look. If today's counter is already at the limit the
+       send is refused on ONE indexed read, without touching the counter
+       at all. It matters: the daily cap deliberately refuses every email
+       it blocks, so one announcement to 500 recipients would otherwise
+       cost four Mongo round trips for each of the 492 refused ones.
+       The counter in the database stays the single source of truth —
+       nothing is cached here, so a counter that is reset or removed is
+       picked up immediately. */
+    const current = await Quota.findOne(key).lean();
+    if (current && Number(current.count) >= limit) {
+      const used = Number(current.count);
+      return {
+        allowed: false, used, limit, day, via: 'platform-quota',
+        reason: `This school's daily platform-sender allowance is used up (${used}/${limit} sends on ${day}). `
+              + 'Every send attempt counts, including ones the provider rejected. '
+              + 'Set up your own SMTP server in Settings so school email does not depend on the Msingi platform account.',
+      };
+    }
+
+    /* Make sure today's row exists. $setOnInsert leaves an existing row
+       untouched, and a duplicate-key error (11000) means a concurrent
+       request created it first — which is exactly the state we want. */
+    try {
+      await Quota.updateOne(
+        key,
+        { $setOnInsert: {
+            id:        require('crypto').randomUUID(),
+            schoolId,
+            day,
+            count:     0,
+            createdAt: new Date().toISOString(),
+        } },
+        { upsert: true },
+      );
+    } catch (err) {
+      if (err?.code !== 11000) throw err;
+    }
+
+    /* ONE row per (schoolId, day) is what makes the cap exact: the
+       conditional increment below can then only ever see one counter.
+       The UNIQUE index enforces that, and ensureIndexes() runs BEFORE
+       app.listen() — but index creation is reported, not fatal, so a
+       failed build would leave the cap quietly broken ("8 per row"
+       instead of "8 per school per day"). If more than one counter
+       exists for this school-day, the cap cannot be trusted, so the send
+       is REFUSED and the refusal is visible rather than the cap being
+       exceeded in silence. */
+    const rowCount = await Quota.countDocuments(key);
+    if (rowCount > 1) {
+      console.error(
+        `[EMAIL] ❌ Platform quota for school ${schoolId} on ${day} has ${rowCount} counters — `
+        + 'the daily cap cannot be enforced. Refusing to send.'
+      );
+      return {
+        allowed: false, used: null, limit, day, via: 'platform-quota-error',
+        reason: `This school's daily platform-sender allowance is in an inconsistent state (${rowCount} counters for ${day}), so this email was not sent. `
+              + 'Please contact support.',
+      };
+    }
+
+    const row = await Quota.findOneAndUpdate(
+      { schoolId, day, count: { $lt: limit } },
+      { $inc: { count: 1 } },
+      { new: true },
+    );
+    if (row) return { allowed: true, used: row.count, limit, day };
+
+    /* The conditional increment found no counter to increment: either
+       the day rolled over between the upsert and the increment, or the
+       row was deleted underneath us (a TTL edge, a manual reset, another
+       deploy's cleanup). Reading the count tells us WHICH: a readable
+       counter that is at the limit is an exhausted allowance; a counter
+       that cannot be read is a data-integrity event, and the admin is
+       told a different thing for each. */
+    const read = await _quotaUsed(Quota, schoolId, day);
+    if (!read.ok) {
+      return {
+        allowed: false, used: null, limit, day, via: 'platform-quota-error',
+        reason: `This school's daily platform-sender allowance could not be checked (the counter for ${day} could not be read), so this email was not sent. `
+              + 'Set up your own SMTP server in Settings, or contact support.',
+      };
+    }
+    const used = read.used;
+    return {
+      allowed: false, used, limit, day, via: 'platform-quota',
+      reason: `This school's daily platform-sender allowance is used up (${used}/${limit} sends on ${day}). `
+            + 'Every send attempt counts, including ones the provider rejected. '
+            + 'Set up your own SMTP server in Settings so school email does not depend on the Msingi platform account.',
+    };
+  } catch (err) {
+    /* The cap exists to protect the platform account from an unusual
+       volume of sends. If the counter itself cannot be read or written,
+       the cap cannot be enforced — so the send is REFUSED rather than
+       silently becoming an unlimited bypass. The refusal is loud in the
+       log and visible in the school's failure list. */
+    console.error(
+      `[EMAIL] ❌ Platform quota check failed for school ${schoolId}: ${err.message} `
+      + '— refusing to send (the daily cap cannot be verified).'
+    );
+    return {
+      allowed: false, used: null, limit, day, via: 'platform-quota-error',
+      reason: `The daily platform-sender allowance could not be checked (${err.message}), so this email was not sent. `
+            + 'Set up your own SMTP server in Settings, or contact support.',
+    };
+  }
+}
+
+/* Admin-facing view of a school's remaining allowance today.
+   If more than one counter exists for this school-day the cap cannot be
+   enforced, so the view must NOT show a live allowance: the panel used
+   to say "5 of 8 left today" while every send was refused with "the
+   allowance is in an inconsistent state". The number the admin sees has
+   to agree with what the sender will actually do. */
+async function platformQuotaState(schoolId) {
+  const day   = _utcDayKey();
+  const limit = PLATFORM_DAILY_LIMIT;
+  if (!schoolId) return { day, limit, used: null, remaining: null };
+  try {
+    const Quota = _model('email_quota');
+    const key   = { schoolId, day };
+    const rows  = await Quota.countDocuments(key);
+    if (rows > 1) {
+      console.error(
+        `[EMAIL] Platform quota for school ${schoolId} on ${day} has ${rows} counters - the daily cap cannot be enforced.`
+      );
+      return { day, limit, used: null, remaining: null, inconsistent: true, counters: rows };
+    }
+    const doc = await Quota.findOne(key).lean();
+    const used = Number(doc?.count) || 0;
+    return { day, limit, used, remaining: Math.max(0, limit - used) };
+  } catch {
+    return { day, limit, used: null, remaining: null };
+  }
+}
 async function _recordSmtpOutcome(schoolId, { ok, error } = {}) {  if (!schoolId) return;
   /* A SUCCESS is never throttled. The throttle exists only to stop one bad
      credential from turning a school-wide send into a DB write storm — but
@@ -176,6 +417,17 @@ async function _recordSmtpOutcome(schoolId, { ok, error } = {}) {  if (!schoolId
    a broken log must never break a send. */
 const EMAIL_FAILURE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
+/* The retention sweep is throttled to at most one run per minute per
+   process. The daily-cap path writes a failure row for EVERY email it
+   refuses, so one bulk send can produce hundreds of rows in a second; a
+   collection-wide deleteMany on each of them is work for nothing.
+   These two MUST be declared: without them the condition
+   `nowMs - _lastFailureSweep > FAILURE_SWEEP_INTERVAL_MS` evaluates to
+   NaN, which is never greater than anything, so the sweep silently
+   never ran and old failure rows were never pruned. */
+const FAILURE_SWEEP_INTERVAL_MS = 60 * 1000;
+let _lastFailureSweep = 0;
+
 /* Recipient addresses are PII, and an undelivered alert is exactly when they
    would otherwise be printed in full to Render logs and persisted. Log and
    store only a masked form: `owner@example.test` -> `ow***@example.test`,
@@ -203,6 +455,13 @@ async function _logEmailFailure({ schoolId, subject, to, via, error } = {}) {
         subject: String(subject || '').slice(0, 200),
         error:   String(error?.message || error || 'Unknown error').slice(0, 500),
         hour:    now.toISOString().slice(0, 13),
+        /* The sender is part of the key. Without it, the school's own
+           SMTP failing and the platform failing with the SAME error text
+           for the same subject in the same hour shared one row, and the
+           last write flipped that row's `via` — which is exactly the
+           "cannot tell which sender failed" ambiguity this change set
+           out to remove. */
+        via:     via || 'unknown',
       },
       {
         $set: {
@@ -219,9 +478,17 @@ async function _logEmailFailure({ schoolId, subject, to, via, error } = {}) {
       },
       { upsert: true },
     );
-    if (typeof Log.deleteMany === 'function') {
+    /* Retention sweep. It used to run on EVERY failure write, on the
+       assumption that failures are rare. The daily-cap path deliberately
+       writes a row for every email the cap refuses, so one bulk send can
+       produce hundreds of failures in a second — and a collection-wide
+       deleteMany on each of them is a lot of work for nothing. The sweep
+       is now throttled to at most once a minute per process. */
+    const nowMs = Date.now();
+    if (typeof Log.deleteMany === 'function' && nowMs - _lastFailureSweep > FAILURE_SWEEP_INTERVAL_MS) {
+      _lastFailureSweep = nowMs;
       Log.deleteMany({
-        lastAt: { $lt: new Date(Date.now() - EMAIL_FAILURE_RETENTION_MS).toISOString() },
+        lastAt: { $lt: new Date(nowMs - EMAIL_FAILURE_RETENTION_MS).toISOString() },
       }).catch(() => {});
     }
   } catch { /* logging must never break sending */ }
@@ -229,7 +496,14 @@ async function _logEmailFailure({ schoolId, subject, to, via, error } = {}) {
 
 /**
  * Resolve the transporter and From address for a school.
- * Returns { transporter, from } — always falls back to platform.
+ *
+ * STRICT ROUTING (v5.297.3). The platform sender is NOT a backstop:
+ *   • smtpEnabled is false/absent → the school has no SMTP of its own →
+ *     platform sender (capped per school per day by _reservePlatformQuota).
+ *   • smtpEnabled is true → the school owns its SMTP → that transporter,
+ *     or a FAILURE (result.error) when it cannot be built. Never platform.
+ *
+ * Returns { transporter, from, replyTo, isCustom, error? }.
  *
  * Reply-To fallback chain (2026-10-26): opts.schoolEmail (whatever the
  * caller passed — in practice always `school.systemEmail`) wins when
@@ -239,7 +513,7 @@ async function _logEmailFailure({ schoolId, subject, to, via, error } = {}) {
  * and isn't in settings.js's PATCH whitelist, so no school has ever had
  * a way to set it — every caller's `schoolEmail` argument was always
  * empty in production, meaning a reply to ANY email sent through the
- * platform-SMTP fallback path (custom SMTP not configured, or it failed)
+ * platform sender (the school has no SMTP of its own)
  * landed with the platform owner instead of the school, for every school,
  * always. `school.email` (the school's own general contact address) is
  * usually set even when `systemEmail` never was, so this alone fixes most
@@ -257,11 +531,17 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
      custom-SMTP result, which deliberately carries no Reply-To at all). */
   const cached = _smtpCache.get(schoolId);
   if (cached && Date.now() < cached.expiresAt) {
-    if (schoolEmail && !cached.value.isCustom) return { ...cached.value, replyTo: schoolEmail };
-    return cached.value;
+    if (cached.value.isCustom) return cached.value;
+    /* The platform From carries the school's display name, so it is
+       rebuilt from the CURRENT caller instead of being replayed from the
+       cache: a school renamed in Settings used to keep sending as its old
+       name for up to an hour. */
+    const from = schoolName ? `"${schoolName} via Msingi" <${SMTP_USER}>` : PLATFORM_FROM;
+    return { ...cached.value, from, replyTo: schoolEmail || cached.value.replyTo };
   }
 
   let school = null;
+  let readError = null;
   try {
     const Schools = _model('schools');
     school = await Schools.findOne(
@@ -269,33 +549,81 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
       { email:1, systemEmail:1, smtpEnabled:1, smtpHost:1, smtpPort:1, smtpSecure:1, smtpUser:1, smtpPassEnc:1, smtpFromName:1, smtpFromEmail:1 }
     ).lean();
   } catch (err) {
-    console.error(`[EMAIL] ⚠️ Failed to load school ${schoolId} for email resolution: ${err.message} — falling back to platform`);
+    readError = err;
+    console.error(`[EMAIL] ❌ Failed to load school ${schoolId} for email resolution: ${err.message}`);
+  }
+
+  /* STRICT ROUTING, continued. A school whose settings could not be READ
+     is not a school without SMTP of its own — we simply do not know. The
+     old behaviour here fell through to the platform account, which is the
+     exact defect this change exists to remove: a transient database blip
+     sent the message from Msingi's own mailbox while the school believed
+     it was using its own server, burned the school's platform quota, and
+     cached that decision for 60 minutes. A read failure is now a VISIBLE
+     failure, and it is deliberately NOT cached (the next read may
+     succeed). */
+  if (readError) {
+    const error = new Error(
+      `This school's email settings could not be read (${readError.message}), so it is not known whether this school uses its own SMTP server. `
+      + 'The email was not sent through the platform sender.'
+    );
+    /* `unresolved: true` distinguishes "we could not find out" from
+       "the school's own SMTP is misconfigured". The caller records them
+       under different `via` values, because the Settings panel tells the
+       admin different things for each. */
+    return { transporter: null, from: null, replyTo: null, isCustom: true, error, unresolved: true };
+  }
+
+  if (!school) {
+    const error = new Error(
+      `School ${schoolId} was not found, so it is not known whether this school uses its own SMTP server. `
+      + 'The email was not sent through the platform sender.'
+    );
+    return { transporter: null, from: null, replyTo: null, isCustom: true, error, unresolved: true };
   }
 
   const platformReplyTo = schoolEmail || school?.systemEmail || school?.email || PLATFORM_EMAIL;
   const platformResult  = { transporter: _platformTransporter, from: platformFrom, replyTo: platformReplyTo, isCustom: false };
 
-  if (!smtpEncryptReady() || !school?.smtpEnabled || !school?.smtpHost || !school?.smtpUser || !school?.smtpPassEnc) {
-    /* A school that SAVED a full custom-SMTP config (host+user+password all
-       present) but is falling back here is NOT "not configured" — either
-       `smtpEnabled` was turned off, or the server cannot decrypt the saved
-       password (SMTP_ENCRYPTION_KEY missing/rotated). Without recording that,
-       the Settings badge stays GREEN ("Custom SMTP active") while every email
-       silently leaves through the platform account, and the admin cannot
-       re-save (the save route 503s without the key). Reported directly. */
-    const configSaved = !!(school?.smtpHost && school?.smtpUser && school?.smtpPassEnc);
-    if (configSaved && !smtpEncryptReady()) {
-      _recordSmtpOutcome(schoolId, {
-        ok: false,
-        error: new Error('SMTP_ENCRYPTION_KEY is not set on the server — saved credentials cannot be decrypted, emails are using the platform sender.'),
-      }).catch(() => {});
-      // Never cache a key-missing fallback: the env var may be restored on the
-      // next deploy and a 60-minute stale entry would keep the school on
-      // platform SMTP long after the real cause was fixed.
-      return platformResult;
-    }
+  /* STRICT ROUTING (v5.297.3). `smtpEnabled` is the school's own
+     declaration that it has an SMTP server. Once that flag is on, mail
+     goes through the school's SMTP or nowhere — the platform account is
+     not a backstop. A school that never turned it on has no SMTP of
+     its own, and the platform sender is used (within its daily cap). */
+  if (!school?.smtpEnabled) {
     _smtpCache.set(schoolId, { value: platformResult, expiresAt: Date.now() + SMTP_CACHE_TTL });
-    return platformResult;   // custom SMTP not configured (or decryption unavailable) — use platform
+    return platformResult;   // no SMTP of its own — platform sender, within the daily cap
+  }
+
+  /* The school HAS its own SMTP, and we cannot use it. Every reason is
+     reported by name. The old behaviour — quietly use the platform
+     account instead — is exactly what this change removes: it sent the
+     message from Msingi's own mailbox while the failure feed said
+     `via: platform`, so "the school has no SMTP" and "the school's SMTP
+     broke" were indistinguishable in production. */
+  const missing = [];
+  if (!school.smtpHost)    missing.push('SMTP host');
+  if (!school.smtpUser)    missing.push('SMTP user');
+  if (!school.smtpPassEnc) missing.push('SMTP password');
+  if (missing.length) {
+    const error = new Error(
+      `Custom SMTP is enabled for this school but incomplete (missing ${missing.join(', ')}). `
+      + 'The email was not sent through the platform sender.'
+    );
+    _recordSmtpOutcome(schoolId, { ok: false, error }).catch(() => {});
+    return { transporter: null, from: null, replyTo: null, isCustom: true, error };
+  }
+
+  if (!smtpEncryptReady()) {
+    const error = new Error(
+      'SMTP_ENCRYPTION_KEY is not set on the server, so the saved custom SMTP password cannot be decrypted. '
+      + 'The email was not sent through the platform sender.'
+    );
+    _recordSmtpOutcome(schoolId, { ok: false, error }).catch(() => {});
+    // Deliberately NOT cached: the env var can be restored on the next
+    // deploy, and a 60-minute stale "blocked" entry would keep the school
+    // without mail long after the real cause was fixed.
+    return { transporter: null, from: null, replyTo: null, isCustom: true, error };
   }
 
   try {
@@ -321,12 +649,16 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
     _smtpCache.set(schoolId, { value: result, expiresAt: Date.now() + SMTP_CACHE_TTL });
     return result;
   } catch (err) {
-    console.error(`[EMAIL] ⚠️ Failed to load custom SMTP for school ${schoolId}: ${err.message} — falling back to platform`);
-    _recordSmtpOutcome(schoolId, { ok: false, error: err }).catch(() => {});
-    // Do NOT cache a decrypt-failure fallback. A rotated/restored key is fixed
-    // out-of-band; caching the failure for 60 minutes kept every school on
-    // platform SMTP long after the key was correct again.
-    return platformResult;
+    const error = new Error(
+      `The saved custom SMTP password could not be decrypted (${err.message}). `
+      + 'The email was not sent through the platform sender.'
+    );
+    console.error(`[EMAIL] ❌ ${error.message}`);
+    _recordSmtpOutcome(schoolId, { ok: false, error }).catch(() => {});
+    // Deliberately NOT cached: a rotated/restored key is fixed
+    // out-of-band, and caching the failure kept every school without
+    // mail for 60 minutes after the key was correct again.
+    return { transporter: null, from: null, replyTo: null, isCustom: true, error };
   }
 }
 
@@ -344,7 +676,12 @@ async function _send(to, subject, html, opts = {}) {
   /* Platform SMTP path: skip entirely if not configured */
   if (!opts.transporter && !SMTP_READY) {
     console.warn(`[EMAIL] SKIPPED (no platform SMTP): "${subject}" → ${_maskRecipients(to)}`);
-    _logEmailFailure({ schoolId: opts.schoolId, subject, to, via: 'platform-unconfigured', error: new Error('Platform SMTP (SMTP_USER/SMTP_PASS) is not configured') }).catch(() => {});
+    const err = new Error(PLATFORM_SMTP_UNCONFIGURED_MESSAGE);
+    _logEmailFailure({ schoolId: opts.schoolId, subject, to, via: 'platform-unconfigured', error: err }).catch(() => {});
+    /* The caller (the Diagnostics canary) needs the REASON, not just a
+       boolean — an unconfigured account is a completely different
+       problem from a provider block. */
+    _notifyFailure(opts, err);
     return false;
   }
 
@@ -354,14 +691,45 @@ async function _send(to, subject, html, opts = {}) {
     if (opts.replyTo) mailOpts.replyTo = opts.replyTo;
     if (opts.headers && typeof opts.headers === 'object') mailOpts.headers = opts.headers;
     const info = await t.sendMail(mailOpts);
-    if (opts.onSuccess) opts.onSuccess({ messageId: info?.messageId || null });
+    /* A throwing onSuccess hook must NOT turn a DELIVERED mail into a
+       reported failure: the message has already left the building. The
+       hook is a diagnostic side-effect (sendOutreach forwards the
+       CALLER's onSuccess through here), so its own failure is logged and
+       swallowed - exactly like onFailure. Before this guard the call
+       sat inside the try block, so a callback that threw was caught by
+       the catch below, filed as a transport failure and reported to the
+       operator as the PROVIDER's fault - when the provider had in fact
+       accepted the message. */
+    if (opts.onSuccess) {
+      try {
+        opts.onSuccess({ messageId: info?.messageId || null });
+      } catch (hookErr) {
+        console.error('[EMAIL] The onSuccess diagnostic callback threw (ignored):', hookErr?.message || hookErr);
+      }
+    }
     console.log(`[EMAIL] ✅ Sent "${subject}" → ${_maskRecipients(to)}${opts.isCustom ? ' [custom SMTP]' : ''}`);
     return true;
   } catch (err) {
     console.error(`[EMAIL] ❌ Failed "${subject}" → ${_maskRecipients(to)}: ${err.message}`);
     _logEmailFailure({ schoolId: opts.schoolId, subject, to, via: opts.isCustom ? 'custom' : 'platform', error: err }).catch(() => {});
-    if (opts.onFailure) opts.onFailure(err);
+    _notifyFailure(opts, err);
     return false;
+  }
+}
+
+/* Hand the transport error to the caller's diagnostic callback, if it
+   wants one. The callback is called from inside a catch block, so an
+   exception thrown BY the callback would escape _send() as a rejection:
+   the send would look like a crash instead of a failure, and the caller
+   would report the callback's error to the operator instead of the
+   provider's - which is exactly the diagnosis this whole chain exists
+   to get right. A broken diagnostic hook must never corrupt it. */
+function _notifyFailure(opts, err) {
+  if (typeof opts?.onFailure !== 'function') return;
+  try {
+    opts.onFailure(err);
+  } catch (hookErr) {
+    console.error('[EMAIL] The onFailure diagnostic callback threw (ignored):', hookErr?.message || hookErr);
   }
 }
 
@@ -393,27 +761,102 @@ async function sendOutreach({ to, subject, html, text, fromName, replyTo, header
 }
 
 /* ── School email sender ────────────────────────────────────
-   Uses custom SMTP when schoolId is provided and configured.
-   Falls back to platform SMTP transparently on any failure.
+   STRICT ROUTING (v5.297.3):
+     • A school with its OWN SMTP sends ONLY through it. A failure is a
+       failure — the message is never retried through the platform
+       account (see the notes on _resolveTransporter).
+     • A school with NO SMTP of its own sends through the platform
+       sender, capped at PLATFORM_DAILY_LIMIT emails per school per day.
 
    opts:
      schoolName   — display name
      schoolEmail  — systemEmail (Reply-To for platform SMTP path)
-     schoolId     — if provided, enables custom SMTP lookup
+     schoolId     — if provided, enables custom SMTP lookup + the quota
 */
 async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoolId } = {}) {
   /* Demo sandbox: never let a demo tenant send real mail to third parties.
      Platform-level mail (credentials, lifecycle) goes through _send and is
      unaffected. Lazy require avoids a circular import at module load. */
   if (schoolId) {
-    const { isDemoSchool } = require('./demo');
-    if (await isDemoSchool(schoolId)) {
-      console.warn(`[EMAIL] Demo tenant ${schoolId}: outbound "${subject}" suppressed.`);
+    /* The demo sandbox fails CLOSED. A school document that cannot be read
+       is neither a demo nor "not a demo" — the old boolean check collapsed
+       the two, so a transient database error let real mail leave from the
+       very tenant that had already got the platform account blocked. Only
+       a CONFIRMED ordinary school may send. Platform-level mail carries
+       no schoolId and is unaffected. */
+    const { demoSandboxVerdict, DEMO_SANDBOX } = require('./demo');
+    const verdict = await demoSandboxVerdict(schoolId);
+    if (verdict !== DEMO_SANDBOX.ALLOW) {
+      console.warn(
+        verdict === DEMO_SANDBOX.SUPPRESS
+          ? `[EMAIL] Demo tenant ${schoolId}: outbound "${subject}" suppressed.`
+          : `[EMAIL] ${schoolId}: outbound "${subject}" REFUSED — the demo status could not be verified (the school's record could not be read), so nothing was sent.`
+      );
+      /* A CONFIRMED demo is the system working as designed, so it is not
+         a failure and leaves no failure row. An UNVERIFIABLE school is a
+         real failure: the send was refused because the school could not
+         be read, and without a row that refusal existed only in this log
+         line. */
+      if (verdict === DEMO_SANDBOX.UNKNOWN) {
+        _logEmailFailure({
+          schoolId, subject, to, via: 'sandbox-unknown',
+          error: new Error(
+            `The demo status of this school could not be verified (the school's record could not be read), `
+            + 'so the email was refused rather than sent. Nothing was delivered.',
+          ),
+        }).catch(() => {});
+      }
       return false;
     }
   }
 
   const resolved = await _resolveTransporter(schoolId, { schoolName, schoolEmail });
+
+  /* The school has its own SMTP but it cannot be used (incomplete config,
+     missing/rotated SMTP_ENCRYPTION_KEY, undecryptable password). The
+     send fails and is recorded — it is NOT handed to the platform
+     sender. Before v5.297.3 this fell through to the platform account,
+     which sent the message from Msingi's own mailbox while the failure
+     feed said `via: platform`. */
+  if (resolved.error) {
+    console.error(`[EMAIL] ❌ "${subject}" → ${_maskRecipients(to)}: ${resolved.error.message}`);
+    /* Two different problems used to share one bucket. "The school's own
+       SMTP is misconfigured" and "we could not read the school at all"
+       are not the same thing: the second can happen to a school that
+       has no SMTP config, or to one that has been deleted, and labelling
+       it `custom` made the Settings panel say "Custom SMTP failed —
+       sends blocked" for a school with nothing to fix. `custom-unresolved`
+       says what actually happened. */
+    const via = resolved.unresolved ? 'custom-unresolved' : 'custom';
+    _logEmailFailure({ schoolId, subject, to, via, error: resolved.error }).catch(() => {});
+    return false;
+  }
+
+  /* The platform sender is reserved for schools with NO SMTP of their
+     own, and is capped per school per day. The slot is taken BEFORE the
+     send so a burst of concurrent sends cannot slip past the cap. */
+  if (schoolId && !resolved.isCustom) {
+    /* The platform sender is not configured in this deployment. The
+       fast-skip inside _send() cannot catch it, because this path
+       always hands _send() a transporter — so without this guard the
+       send consumed a daily slot and then failed inside nodemailer with
+       a `platform` label, which is both a wasted slot and the wrong
+       diagnosis. */
+    if (!SMTP_READY) {
+      const error = new Error(PLATFORM_SMTP_UNCONFIGURED_MESSAGE);
+      console.error(`[EMAIL] ❌ "${subject}" → ${_maskRecipients(to)}: ${error.message}`);
+      _logEmailFailure({ schoolId, subject, to, via: 'platform-unconfigured', error }).catch(() => {});
+      return false;
+    }
+
+    const quota = await _reservePlatformQuota(schoolId);
+    if (!quota.allowed) {
+      const error = new Error(quota.reason);
+      console.error(`[EMAIL] ❌ "${subject}" → ${_maskRecipients(to)}: ${quota.reason}`);
+      _logEmailFailure({ schoolId, subject, to, via: quota.via, error }).catch(() => {});
+      return false;
+    }
+  }
 
   let customError = null;
   const result = await _send(to, subject, html, {
@@ -427,17 +870,6 @@ async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoo
 
   if (resolved.isCustom) {
     _recordSmtpOutcome(schoolId, result ? { ok: true } : { ok: false, error: customError }).catch(() => {});
-  }
-
-  /* If custom SMTP failed, retry once with platform SMTP */
-  if (!result && resolved.isCustom && SMTP_READY) {
-    console.warn(`[EMAIL] ⚠️ Custom SMTP failed — retrying with platform SMTP`);
-    const platformFrom = schoolName ? `"${schoolName} via Msingi" <${SMTP_USER}>` : PLATFORM_FROM;
-    return _send(to, subject, html, {
-      from:    platformFrom,
-      replyTo: schoolEmail || PLATFORM_EMAIL,
-      schoolId,
-    });
   }
 
   return result;
@@ -588,7 +1020,7 @@ async function sendServerErrorAlert({
   kind = 'first', to, method, route, status, message, count,
   firstSeenAt, lastSeenAt, correlationId, schoolId, userId, role, ip,
   userAgent, commit, occurredAt, stack,
-}) {
+}, opts = {}) {
   const row = (label, value) => value
     ? `<p><strong>${_escapeHtml(label)}:</strong> <code>${_escapeHtml(value)}</code></p>`
     : '';
@@ -641,7 +1073,149 @@ async function sendServerErrorAlert({
   const prefix = kind === 'test'
     ? '[Msingi] TEST'
     : kind === 'resolved' ? '[Msingi] Resolved' : `[Msingi] ${status}`;
-  return _send(to, `${prefix} ${method} ${String(route).slice(0, 120)}`, html);
+  /* opts.onFailure receives the raw transport error, so the Diagnostics
+     canary can name the cause instead of reporting a generic "no email".
+     The alert pipeline itself does not use it. */
+  return _send(to, `${prefix} ${method} ${String(route).slice(0, 120)}`, html, {
+    onFailure: opts.onFailure,
+  });
+}
+
+/* ── Provider-block classification ──────────────────────────────────
+   The platform mailbox is BLOCKED by its provider in production:
+   "550 5.4.6 Unusual sending activity detected", with a link to
+   mail.zoho.com/UnblockMe. That is not a transient failure and no code
+   can clear it - a human has to. The Diagnostics canary used to report
+   the same generic "no email" for every possible cause, which made the
+   cause something the operator had to go and dig out of the logs. This
+   names the cause when the provider says so, and stays factual when it
+   does not. */
+const _PROVIDER_FAILURES = [
+  /* Zoho's provider block. The provider is only NAMED when the error
+     itself carries a Zoho fingerprint - "zoho", the UnblockMe link, or
+     Zoho's own wording "unusual sending activity". The previous version
+     asserted `provider: 'zoho'` for ANY "5.4.6", but 5.4.6 is an
+     RFC 3463 enhanced status code that any MTA can emit, so a 5.4.6
+     from a non-Zoho account was told to go clear Zoho - and was told
+     the Zoho remedy was the way to fix it.
+
+     `primary: '550'` means this entry only applies when the message
+     LEADS with the 550 reply code - see _primarySmtpCode. */
+  {
+    code: '550 5.4.6', provider: 'zoho', blocked: true, primary: '550',
+    test: (raw) => /UnblockMe|unusual sending activity/i.test(raw)
+              || (/zoho/i.test(raw) && /5\.4\.6/i.test(raw)),
+  },
+  /* The same enhanced status code from a provider we cannot identify.
+     It is STILL reported as a block - 5.4.6 is the known production
+     incident and the operator asked for exactly that - but the PROVIDER
+     IS NOT GUESSED. The previous version asserted "zoho" for every
+     5.4.6, so a non-Zoho account was handed a Zoho remedy, and a
+     Zoho account whose message omitted the word "zoho" was told it was
+     not a Zoho problem. */
+  {
+    code: '550 5.4.6', provider: null, blocked: true, primary: '550',
+    test: (raw) => /5\.4\.6/i.test(raw),
+  },
+  /* The unconfigured-deployment message is recognised by the SAME
+     constant the producer uses (PLATFORM_SMTP_UNCONFIGURED_MESSAGE), so
+     rewording the message can never silently demote the diagnosis back
+     to the generic "no email" - which is the regression this classifier
+     exists to prevent. It has no `primary`: it carries no reply code. */
+  {
+    code: 'not configured', provider: 'platform', blocked: false,
+    test: (raw) => _UNCONFIGURED_RE.test(raw),
+  },
+  { code: '535', provider: 'smtp', blocked: false, primary: '535', test: (raw) => /\b535\b|authentication (failed|required)|invalid credentials/i.test(raw) },
+  { code: '421', provider: 'smtp', blocked: false, primary: '421', test: (raw) => /\b421\b|temporary system problem/i.test(raw) },
+  /* 450/451/452 are three DIFFERENT codes. The label used to be the
+     literal string "450/451/452", so the response read "rejected the
+     canary with 450/451/452" - a code no server ever returns. The
+     actual code the provider sent is reported instead. */
+  {
+    code: '450/451/452', provider: 'smtp', blocked: false, primary: ['450', '451', '452'],
+    codeFrom: (raw) => (String(raw).match(/\b45[012]\b/) || [])[0] || '450/451/452',
+    test: (raw) => /\b45[012]\b/i.test(raw),
+  },
+  { code: '550', provider: 'smtp', blocked: false, primary: '550', test: (raw) => /\b550\b/i.test(raw) },
+];
+
+/* The PRIMARY reply code of an SMTP failure.
+
+   An SMTP reply is "CODE [enhanced-code] text", and the FIRST reply
+   code in the message is the one the server is actually answering
+   with; anything after it is context. So "421 4.7.0 450 4.2.1" is a
+   421, and "450 4.2.0 550 5.4.6" is a 450.
+
+   Before this rule the classifier scanned a fixed list top-down and the
+   5.4.6 block entries sat at the top, so a message that mentioned 5.4.6
+   ANYWHERE was always reported as a block: the 450/451/452 entry could
+   not be reached for such a message at all, and the "report the actual
+   code" contract was silently unreachable. The primary code restores it
+   WITHOUT weakening the production diagnosis - Zoho's message leads
+   with 550, so it is still reported as the block it is.
+
+   The search is not anchored to the start of the string: the raw error
+   often carries a prefix ("Error: send failed", a socket message), and
+   the reply code is what matters. A three-digit run is required, so an
+   enhanced status code such as "5.4.6" or "4.7.0" is never mistaken
+   for the reply code. */
+function _primarySmtpCode(raw) {
+  const m = String(raw).match(/\b(\d{3})\b/);
+  return m ? m[1] : null;
+}
+
+/* Pick the entry that describes this failure.
+
+   Pass 1 respects the primary reply code: an entry only applies if the
+   message leads with the code that entry is about. Pass 2 is the
+   content scan, used for a message with no leading reply code at all
+   ("socket hang up", "authentication failed", the UnblockMe link). */
+function _pickProviderFailure(raw) {
+  const primary = _primarySmtpCode(raw);
+  const matchesPrimary = (p) => {
+    if (p.primary === undefined) return true;   // no reply code of its own
+    if (Array.isArray(p.primary)) return p.primary.includes(primary);
+    return p.primary === primary;
+  };
+  const byPrimary = _PROVIDER_FAILURES.find((p) => p.test(raw) && matchesPrimary(p));
+  if (byPrimary) return byPrimary;
+  return _PROVIDER_FAILURES.find((p) => p.test(raw));
+}
+
+function classifyPlatformSendError(err) {
+  /* An Error whose message is empty stringifies to "Error", which would
+     classify as an unknown failure instead of "no message at all". */
+  const raw = String(
+    err && err.message !== undefined && err.message !== null ? err.message : (err || ''),
+  ).trim();
+  if (!raw) return null;
+  const hit = _pickProviderFailure(raw);
+  if (!hit) {
+    return {
+      code: null, provider: null, raw: raw.slice(0, 500), blocked: false,
+      guidance: 'Check the Render logs for the raw SMTP error.',
+    };
+  }
+  const blocked = !!hit.blocked;
+  const unconfigured = hit.code === 'not configured';
+  /* Report the code the provider actually sent, not a range label. */
+  const code = hit.codeFrom ? hit.codeFrom(raw) : hit.code;
+  return {
+    code,
+    provider: hit.provider,
+    raw: raw.slice(0, 500),
+    blocked,
+    guidance: blocked
+      ? (hit.provider === 'zoho'
+        ? 'The provider has blocked this mailbox for unusual sending activity, so NO email can leave the Msingi account - not alerts, not registration, nothing. Only a human can clear it: sign in to the mailbox provider and use its unblock page (for Zoho: https://www.zoho.com/mail/help/unblock-email.html, or mail.zoho.com/UnblockMe).'
+        : 'The provider has blocked this mailbox, so NO email can leave the Msingi account - not alerts, not registration, nothing. Only a human can clear it: sign in to the mailbox provider and use its unblock page. The error did not name the provider, so check whichever provider this deployment uses.')
+      : unconfigured
+        ? 'The deployment has no platform SMTP credentials (SMTP_USER / SMTP_PASS), so the alert path cannot send at all. Set them in the Render environment variables and redeploy.'
+        : code === '550 5.4.6'
+          ? 'The provider returned the enhanced status code 5.4.6. That code means different things at different providers - check the provider documentation and the Render logs for the full message.'
+          : `The provider rejected the send with ${code}. Check the SMTP credentials, the provider's sending limits and the mailbox status.`,
+  };
 }
 
 /* Build a school's dedicated subdomain login URL from its slug.
@@ -1851,6 +2425,9 @@ module.exports = {
   invalidateSmtpCache,
   invalidateLogoCache,
   _resolveTransporter, // test-only access — see students-bulk-welcome-email-fix.test.js's sibling email-resolve-transporter.test.js
+  platformQuotaState, // admin-facing view of a school's remaining daily platform allowance
+  classifyPlatformSendError, // names the provider's rejection (e.g. Zoho's 550 5.4.6 block)
+  PLATFORM_DAILY_LIMIT, // the platform sender's per-school, per-day cap
   _wrap, // test-only access — see email-branding.test.js
   _logEmailFailure, // test-only access — see email-school-routing.test.js
   _buildSchoolPageUrl, // test-only access — see notification-deep-link.test.js

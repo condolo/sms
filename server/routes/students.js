@@ -1203,9 +1203,21 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
           const emailUtil = require('../utils/email');
           if (typeof emailUtil.sendLoginEmailChanged === 'function') {
             const school = await _model('schools').findOne({ id: schoolId }).select('name systemEmail').lean();
+            /* The result is reported, not discarded. A refused send - a
+               school's own SMTP failing, or the daily platform allowance
+               being used up - is counted as a failure by
+               utils/email-queue.js, so the number below is the number of
+               addresses that were NOT told. */
             enqueueBatch([oldEmail, newEmail].map(to => () => emailUtil.sendLoginEmailChanged({
               name: account.name, email: to, newEmail, schoolId, schoolName: school?.name, schoolEmail: school?.systemEmail,
-            }))).catch(() => {});
+            }))).then(summary => {
+              if (summary && summary.failed) {
+                console.warn(
+                  `[students] ${summary.failed}/${summary.total} guardian email-change notices were NOT delivered`
+                  + ' (the address change itself was saved).'
+                );
+              }
+            }).catch(() => {});
           }
         } catch (_) { /* notice is best-effort */ }
       } catch (e) {

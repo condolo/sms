@@ -1,7 +1,26 @@
 /* ============================================================
    Msingi — Lesson Coverage Email Templates
-   Uses the shared email utility (_sendAsSchool) so all mail
-   routes through the permanent SMTP sender.
+
+   THIS IS A SEPARATE SENDER, NOT THE STRICT ROUTING PATH. Read this
+   before assuming anything about where lesson-reminder mail goes.
+
+   It builds its own nodemailer transporter from the hard-coded host
+   `smtp.gmail.com` and the PLATFORM's own SMTP_USER / SMTP_PASS, and it
+   calls sendMail directly. It therefore does NOT route through the
+   school's own SMTP (no schoolId, no _resolveTransporter, no
+   _sendAsSchool), does NOT go through the demo sandbox, and does NOT
+   consume the platform sender's daily cap (utils/email.js
+   email_quota). Whatever a school has configured in Settings → SMTP is
+   bypassed by every message this file sends.
+
+   The demo tenant is not currently reachable from here, but only by
+   accident: utils/lesson-reminders.js skips any school whose plan is not
+   standard / premium / enterprise, and every demo — the shared template
+   and every clone — carries plan 'family'. That is an accident of the
+   plan gate, not a guard in this file: change the gate, or set a demo's
+   plan to a paid tier, and this sender will mail real third-party
+   addresses from the demo tenant through the platform account with no
+   suppression and no cap. Nothing here knows a schoolId.
    ============================================================ */
 'use strict';
 
@@ -23,7 +42,15 @@ const transporter = SMTP_READY ? nodemailer.createTransport({
   auth: { user: SMTP_USER, pass: SMTP_PASS },
 }) : null;
 
-/* ── Core send ──────────────────────────────────────────────── */
+/* ── Core send ────────────────────────────────────────────────
+   NOTE (v5.297.3): `schoolId` is deliberately NOT threaded in from the
+   caller, so this send has no notion of which school it belongs to and
+   cannot ask the demo sandbox anything. Making that safe means changing
+   utils/lesson-reminders.js to pass the schoolId it already has down
+   into sendLessonReminder / sendHodEscalation, and having _send refuse
+   when demoSandboxAllows(schoolId) is false — that caller is outside the
+   strict-SMTP change and is left for the follow-up. Until then the header
+   comment above states the truth about what bypasses what. */
 async function _send(to, subject, html, fromName) {
   if (!SMTP_READY || !transporter) {
     console.warn(`[LessonEmail] SKIPPED (no SMTP): "${subject}" → ${to}`);

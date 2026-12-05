@@ -30,15 +30,60 @@ let mockUpdateOneCalls = [];
 let mockSendMailImpl   = () => Promise.resolve({});
 let mockCapturedMails      = [];
 
+/* Collection-aware: the platform-sender daily quota (v5.297.3) lives in
+   its own collection, so "email_quota" must not be answered with the
+   schools stub — a shared stub cannot express a quota reservation and
+   would silently turn the cap into a hard send failure. */
 jest.mock('../utils/model', () => ({
-  _model: jest.fn(() => ({
-    findOne: () => ({ lean: () => Promise.resolve(mockSchoolDoc) }),
-    updateOne: jest.fn((filter, update, options) => {
-      mockUpdateOneCalls.push({ filter, update, options });
-      return Promise.resolve({ matchedCount: 1 });
-    }),
-    deleteMany: jest.fn(() => Promise.resolve({ deletedCount: 0 })),
-  })),
+  _model: jest.fn((col) => {
+    if (col === 'email_quota') {
+      const rows = new Map();
+      const keyOf = (f) => `${f.schoolId}|${f.day}`;
+      return {
+        updateOne: jest.fn(async (filter, update, options) => {
+          const key = keyOf(filter);
+          let row = rows.get(key);
+          if (!row && options && options.upsert) {
+            row = { id: 'quota-row', count: 0, ...(update.$setOnInsert || {}) };
+            rows.set(key, row);
+          }
+          if (row && update.$inc) {
+            for (const [k, v] of Object.entries(update.$inc)) row[k] = (row[k] || 0) + v;
+          }
+          return { matchedCount: row ? 1 : 0 };
+        }),
+        findOneAndUpdate: jest.fn(async (filter, update) => {
+          const row = rows.get(keyOf(filter));
+          if (!row) return null;
+          if (filter.count && typeof filter.count.$lt === 'number' && !(row.count < filter.count.$lt)) return null;
+          if (update.$inc) {
+            for (const [k, v] of Object.entries(update.$inc)) row[k] = (row[k] || 0) + v;
+          }
+          return { ...row };
+        }),
+        findOne: jest.fn((filter) => {
+          const row = rows.get(keyOf(filter));
+          const doc = row ? { ...row } : null;
+          /* A real mongoose Query is BOTH awaitable and lean()-able. */
+          return {
+            lean: () => Promise.resolve(doc),
+            then: (res, rej) => Promise.resolve(doc).then(res, rej),
+          };
+        }),
+        /* The cap fails closed if the one-row-per-school-day invariant is
+           broken (a missing unique index would allow a second counter). */
+        countDocuments: jest.fn(async (filter) => (rows.has(keyOf(filter)) ? 1 : 0)),
+      };
+    }
+    return {
+      findOne: () => ({ lean: () => Promise.resolve(mockSchoolDoc) }),
+      updateOne: jest.fn((filter, update, options) => {
+        mockUpdateOneCalls.push({ filter, update, options });
+        return Promise.resolve({ matchedCount: 1 });
+      }),
+      deleteMany: jest.fn(() => Promise.resolve({ deletedCount: 0 })),
+    };
+  }),
 }));
 
 jest.mock('../utils/smtpEncrypt', () => ({
@@ -46,7 +91,12 @@ jest.mock('../utils/smtpEncrypt', () => ({
   smtpEncryptReady: jest.fn(() => true),
 }));
 
-jest.mock('../utils/demo', () => ({ isDemoSchool: jest.fn(() => Promise.resolve(false)) }));
+jest.mock('../utils/demo', () => ({
+  DEMO_SANDBOX: { ALLOW: 'allow', SUPPRESS: 'suppress', UNKNOWN: 'unknown' },
+  demoSandboxVerdict: jest.fn(() => Promise.resolve('allow')),
+  demoSandboxAllows: jest.fn(() => Promise.resolve(true)),
+  isDemoSchool: jest.fn(() => Promise.resolve(false)),
+}));
 
 jest.mock('nodemailer', () => ({
   createTransport: jest.fn((config) => ({

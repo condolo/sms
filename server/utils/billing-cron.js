@@ -10,6 +10,7 @@
 const cron   = require('node-cron');
 const { _model }  = require('./model');
 const emailUtil   = require('./email');
+const demo        = require('./demo');
 const { createBillingSnapshot } = require('../routes/billing');
 
 /* Daily 06:00 Kenya (UTC+3) = 03:00 UTC */
@@ -61,7 +62,7 @@ async function runBillingCheck() {
     try {
       const school = await Schools.findOne({ id: schoolId }).lean();
       if (!school) {
-        console.warn(`[billing-cron] No school document found for ${schoolId} — skipping`);
+        console.warn(`[billing-cron] No school document found for ${schoolId} - skipping`);
         continue;
       }
 
@@ -80,6 +81,24 @@ async function runBillingCheck() {
 
         if (existing) {
           console.log(`[billing-cron] Snapshot already exists for ${schoolId} | ${year.name} T${termDef.term} — skipping`);
+          continue;
+        }
+
+        /* Demo tenants never get invoice mail. This check runs at the SEND
+           boundary — immediately around _sendInvoiceEmail — and NOT in the
+           school query and NOT before createBillingSnapshot, for the same
+           reason weekly-snapshot-cron.js and plan-cron.js keep a demo school
+           in the loop: a query-level filter (or a `continue` above the work)
+           silently stops the non-mail side effects as well, which here is
+           the billing_snapshots row itself. A demo tenant still gets its
+           snapshot created and written — that row is its invoice, its
+           finance record and what a support agent points the user at — and
+           only this call is suppressed. The shared demo template (slug
+           `demo`) is covered by the same shared predicate
+           (utils/demo.js isDemoSchoolDoc) — previously its mail went out
+           through the platform sender. */
+        if (demo.isDemoSchoolDoc(school)) {
+          console.log(`[billing-cron] ${schoolId} is a demo tenant - billing snapshot written, invoice email suppressed`);
           continue;
         }
 

@@ -32,6 +32,12 @@ const { platformModel } = require('../utils/tenant-model');
 const { appUrl } = require('../utils/app-url');
 const email = require('../utils/email');
 const AuditService = require('./audit');
+/* The canonical "is this school a demo?" rule (utils/demo.js) — the single
+   source of truth. It answers for BOTH shapes: a demo CLONE (isDemo flag)
+   and the shared demo TEMPLATE (slug 'demo', written isDemo:false). A bare
+   `school.isDemo` check gets the template wrong — it is the one school the
+   flag lies about. */
+const demo = require('../utils/demo');
 
 const DEFAULT_PROGRAM = {
   // Closed until an operator turns it on in Platform → Referrals. A money
@@ -519,7 +525,13 @@ async function recordConversion({
     .select('id name slug adminEmail isDemo referralCode referralPartnerId referralAttributedAt')
     .lean();
   if (!school) return { ok: false, code: 'SCHOOL_NOT_FOUND', message: 'School not found.' };
-  if (school.isDemo) return { ok: true, recorded: false, reason: 'demo_school' };
+  /* Refuse both demo shapes, not just the flag. The shared demo TEMPLATE
+     (sch_demo, slug 'demo') is written isDemo:false, so the old flag-only
+     check let a conversion be recorded AGAINST the permanent template —
+     crediting a referral partner for the demo school "paying". The
+     canonical rule refuses the clone (flag) and the template (slug) alike.
+     The return shape is unchanged: callers branch on `reason`. */
+  if (demo.isDemoSchoolDoc(school)) return { ok: true, recorded: false, reason: 'demo_school' };
   if (!school.referralPartnerId) return { ok: true, recorded: false, reason: 'not_referred' };
 
   const existing = await Conversions.findOne({ schoolId }).lean();
@@ -1045,6 +1057,20 @@ async function firstInvoiceDiscount({ school, grossAmount, priorSnapshotCount = 
   if (!school || !school.referralPartnerId) return null;
   if (priorSnapshotCount > 0) return null;
 
+  /* A DEMO tenant's billing snapshot is not a paid invoice, so it must
+     not consume the referee's first-invoice discount. A demo clone
+     carries the referral code from the demo request (demoService's
+     provisionDemo writes it), and createBillingSnapshot runs for demo
+     tenants too — so without this guard the demo's first snapshot ate
+     the discount, and when the tenant later converted (a demo converts
+     by clearing the flag) its REAL first paid invoice was no longer
+     eligible. The referee's entitlement was consumed by a tenant that
+     had not paid anything.
+
+     The demo test is the canonical one (utils/demo.js): the flag OR the
+     shared template's slug. */
+  if (demo.isDemoSchoolDoc(school)) return null;
+
   const program = await getProgramSettings();
   if (!program.enabled) return null;
   const { type, value } = program.refereeIncentive;
@@ -1148,7 +1174,9 @@ async function getPartner(id) {
       schoolSlug: s.slug,
       schoolAdminEmail: s.adminEmail || null,
       plan: s.plan || null,
-      isDemo: !!s.isDemo,
+      /* The canonical rule: the shared template carries no isDemo flag, so
+         `!!s.isDemo` reported it to the partner as a plain signup. */
+      isDemo: demo.isDemoSchoolDoc(s),
       schoolStatus: s.status || (s.isActive === false ? 'inactive' : 'active'),
       joinedAt: s.referralAttributedAt || s.createdAt || null,
       conversion: conversion
@@ -1246,8 +1274,24 @@ async function attachToSchool({ schoolId, code, force = false, actor = null }) {
   if (!schoolId) return { ok: false, code: 'SCHOOL_NOT_FOUND', message: 'School not found.' };
   const Schools = platformModel('schools');
   const Conversions = platformModel('referral_conversions');
-  const school = await Schools.findOne({ id: schoolId }).select('id name slug referralPartnerId referralCode').lean();
+  const school = await Schools.findOne({ id: schoolId }).select('id name slug isDemo referralPartnerId referralCode').lean();
   if (!school) return { ok: false, code: 'SCHOOL_NOT_FOUND', message: 'School not found.' };
+
+  /* The SHARED demo template is permanent: it never converts, so an
+     attribution attached to it can never produce a legitimate conversion
+     — it only pollutes the partner's signup count and, if the flag were
+     ever cleared, the template's first invoice would take a discount
+     that no paying school earned. The referral picker filters the
+     template out of the UI, but a UI filter is not a guard on a
+     state-changing endpoint. (Demo CLONES are allowed: a clone converts
+     by clearing its flag, and its referral attribution is real.) */
+  if (demo.isSharedDemoTemplate(school)) {
+    return {
+      ok: false,
+      code: 'DEMO_TEMPLATE',
+      message: 'The shared demo template cannot be attributed to a referral partner - it never converts to a paying school.',
+    };
+  }
 
   /* Once a conversion exists the reward has already been assigned to a
      specific partner; re-pointing the school would leave the payout row
@@ -1318,7 +1362,9 @@ async function getHub(token) {
   const bySchool = new Map(conversions.map((c) => [c.schoolId, c]));
   const referrals = schools.map((s) => {
     const conversion = bySchool.get(s.id) || null;
-    let status = s.isDemo ? 'demo' : 'signed_up';
+    /* The canonical rule, so the shared template (no isDemo flag) is shown
+       in the partner's dashboard as the demo it is, not a paying signup. */
+    let status = demo.isDemoSchoolDoc(s) ? 'demo' : 'signed_up';
     if (conversion) {
       status = conversion.rewardStatus === 'paid'
         ? 'reward_paid'

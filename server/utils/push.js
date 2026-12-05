@@ -25,7 +25,7 @@
 const crypto = require('crypto');
 const { _model } = require('./model');
 const { getFirebaseAdmin } = require('./firebase');
-const { isDemoSchool } = require('./demo');
+const { demoSandboxVerdict, DEMO_SANDBOX } = require('./demo');
 
 const COLLECTION = 'mobile_devices';
 
@@ -151,9 +151,23 @@ async function sendToTokens({ tokens, title, body, data }) {
 async function sendToUsers({ schoolId, userIds, title, body, data }) {
   if (!schoolId) return { sent: 0, failed: 0, invalidTokens: [], skipped: 'no_school' };
 
-  if (await isDemoSchool(schoolId).catch(() => false)) {
-    console.warn(`[push] demo tenant ${schoolId}: "${title}" suppressed.`);
-    return { sent: 0, failed: 0, invalidTokens: [], skipped: 'demo_tenant' };
+  /* The sandbox fails CLOSED. It used to be
+     `isDemoSchool(schoolId).catch(() => false)` - a school whose record
+     could not be read was treated as "not a demo" and got its push
+     notifications anyway. The email path was fixed for exactly this
+     reason; push is the other outbound channel, so it gets the same
+     treatment: only a CONFIRMED ordinary school may be pushed to. */
+  const verdict = await demoSandboxVerdict(schoolId);
+  if (verdict !== DEMO_SANDBOX.ALLOW) {
+    console.warn(
+      verdict === DEMO_SANDBOX.SUPPRESS
+        ? `[push] demo tenant ${schoolId}: "${title}" suppressed.`
+        : `[push] ${schoolId}: "${title}" REFUSED - the demo status could not be verified (the school's record could not be read), so nothing was sent.`,
+    );
+    return {
+      sent: 0, failed: 0, invalidTokens: [],
+      skipped: verdict === DEMO_SANDBOX.SUPPRESS ? 'demo_tenant' : 'sandbox_unknown',
+    };
   }
 
   const tokens = await tokensForUsers({ schoolId, userIds });

@@ -33,7 +33,18 @@ jest.mock('../../utils/error-alerts', () => ({
 /* SMTP is configured and healthy (matching proven production state), so the
    route reaches the alert branch instead of the 503 precondition. */
 const mockSendAdminNewSchoolAlert = jest.fn(() => Promise.resolve(true));
+/* The route also asks the email module to CLASSIFY a failed alert send,
+   and the classification is the whole point of the probe: it is what
+   turns "no alert arrived" into "the provider blocked the mailbox".
+
+   The REAL classifier is used (jest.requireActual), not a hand-rolled
+   copy of it. The copy this file used to carry was a second
+   implementation of the same rules, so every route-level assertion
+   about providerBlock / providerError was really an assertion about
+   the MOCK - it passed even if the real classifier was wrong or
+   missing. */
 jest.mock('../../utils/email', () => ({
+  ...jest.requireActual('../../utils/email'),
   sendAdminNewSchoolAlert: mockSendAdminNewSchoolAlert,
 }));
 
@@ -160,12 +171,99 @@ describe('GET /api/platform/test-email — alert-path canary', () => {
     expect(mockSendAdminNewSchoolAlert).not.toHaveBeenCalled();
   });
 
-  test('a throwing canary is answered 500, never a false success', async () => {
+  test('a throwing canary answers with the NORMAL envelope, never a 500', async () => {
+    /* The canary's contract: it always answers with its normal JSON
+       envelope. A 500 used to be the answer, which lost the envelope
+       shape every other canary response has - so the one moment the
+       operator most needs the full picture (the probe itself broke)
+       gave them the least. */
     mockSendTestAlert.mockRejectedValue(new Error('smtp down'));
     const res = await supertest(buildApp()).get('/api/platform/test-email?alerts=1')
       .set('Cookie', cookies(ownerSession()));
-    expect(res.status).toBe(500);
-    expect(res.body).toEqual({ success: false, mode: 'alert', error: 'Alert canary failed.' });
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(false);
+    expect(res.body.mode).toBe('alert');
+    expect(res.body.error).toBe('Alert canary failed.');
+    /* The envelope is complete: every key a normal canary answer has. */
+    expect(res.body).toHaveProperty('recipients');
+    expect(res.body).toHaveProperty('alertEnabled');
+    expect(res.body).toHaveProperty('capRemaining');
+    expect(res.body).toHaveProperty('throttled');
+    expect(res.body).toHaveProperty('providerBlock');
+    expect(res.body).toHaveProperty('config');
+    expect(res.body).toHaveProperty('message');
+    expect(res.body.message).toContain('smtp down');
+  });
+
+  test('the error key is present on EVERY canary answer, with one meaning', async () => {
+    /* The throw path answered `error: 'Alert canary failed.'` while the
+       normal path omitted the key entirely - so `res.body.error` was a
+       string when the probe threw and `undefined` when it merely failed
+       to send. A Diagnostics panel reading `if (r.error)` showed an
+       error on the rare throw and nothing on the ordinary failure it
+       exists to report. Same key, same meaning, on every exit:
+       string = what went wrong, null = nothing went wrong. */
+    mockSendTestAlert.mockResolvedValue({
+      sent: false, recipients: ['support@msingi.io'], enabled: true,
+      error: '550 5.4.6 Unusual sending activity detected',
+    });
+    const failed = await supertest(buildApp()).get('/api/platform/test-email?alerts=1')
+      .set('Cookie', cookies(ownerSession()));
+    expect(failed.status).toBe(200);
+    expect(failed.body).toHaveProperty('error');
+    expect(failed.body.error).toBe('550 5.4.6 Unusual sending activity detected');
+
+    mockSendTestAlert.mockResolvedValue({ sent: true, recipients: ['support@msingi.io'], enabled: true });
+    const ok = await supertest(buildApp()).get('/api/platform/test-email?alerts=1')
+      .set('Cookie', cookies(ownerSession()));
+    expect(ok.status).toBe(200);
+    expect(ok.body).toHaveProperty('error');
+    expect(ok.body.error).toBeNull();
+  });
+
+  test('with ?alerts=1 a Zoho provider block is NAMED, not reported as a generic failure', async () => {
+    /* The exact production incident: "550 5.4.6 Unusual sending activity
+       detected". The operator asked for this to be detected SPECIFICALLY
+       and reported as the provider block, instead of the generic "no
+       email" that sent them to the logs. */
+    mockSendTestAlert.mockResolvedValue({
+      sent: false,
+      recipients: ['support@msingi.io'],
+      enabled: true,
+      error: '550 5.4.6 Unusual sending activity detected. Visit https://mail.zoho.com/UnblockMe',
+    });
+
+    const res = await supertest(buildApp()).get('/api/platform/test-email?alerts=1')
+      .set('Cookie', cookies(ownerSession()));
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(false);
+    expect(res.body.providerBlock).toBe(true);
+    expect(res.body.providerError).toBeTruthy();
+    expect(res.body.providerError.code).toBe('550 5.4.6');
+    expect(res.body.providerError.provider).toBe('zoho');
+    /* The message names the block and the human-only remedy. */
+    expect(res.body.message).toMatch(/BLOCKED/i);
+    expect(res.body.message).toMatch(/UnblockMe|zoho\.com/i);
+    /* And it is NOT the generic "no email" message. */
+    expect(res.body.message).not.toContain('produced no email');
+  });
+
+  test('with ?alerts=1 an unconfigured deployment is reported as UNCONFIGURED, not as a provider rejection', async () => {
+    mockSendTestAlert.mockResolvedValue({
+      sent: false, recipients: ['support@msingi.io'], enabled: true,
+      error: 'Platform SMTP (SMTP_USER/SMTP_PASS) is not configured',
+    });
+
+    const res = await supertest(buildApp()).get('/api/platform/test-email?alerts=1')
+      .set('Cookie', cookies(ownerSession()));
+
+    expect(res.status).toBe(200);
+    expect(res.body.providerBlock).toBe(false);
+    expect(res.body.providerError.code).toBe('not configured');
+    expect(res.body.message).toMatch(/NOT CONFIGURED/i);
+    /* It must NOT claim the provider rejected it. */
+    expect(res.body.message).not.toMatch(/rejected the canary/i);
   });
 
   test('the canary audit entry records sent, recipient count and throttle state', async () => {

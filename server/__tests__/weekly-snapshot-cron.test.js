@@ -90,7 +90,20 @@ beforeEach(() => {
     for (const s of roster) m.set(s.id, emptySections());
     return m;
   });
-  mockNotifyGuardiansForStudents.mockResolvedValue(undefined);
+  /* Simulate the real dispatch (notify-students -> notify-dispatch),
+     which invokes each item's sendEmail once per guardian when the
+     email channel is on. weekly-snapshot-cron stamps emailSentAt only
+     when that callback was actually invoked and did not refuse the
+     send, so a mock that never calls it now correctly leaves
+     emailSentAt null - this file's shape test asserts the stamp, so
+     the mock must dispatch like the real one. */
+  mockNotifyGuardiansForStudents.mockImplementation(async ({ items = [] }) => {
+    for (const item of items) {
+      if (typeof item.sendEmail === 'function') {
+        await item.sendEmail({ name: 'Pat Guardian', email: 'pat@example.test' });
+      }
+    }
+  });
 });
 
 afterEach(() => {

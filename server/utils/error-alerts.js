@@ -224,7 +224,7 @@ async function _reopen(req, fingerprint, status, message, error) {
 /** `toOverride` lets a caller send to a list it has already resolved and
  *  reported (the canary), so the email goes to exactly the addresses the
  *  response names. Every existing caller omits it and resolves internally. */
-async function _send(kind, incident, toOverride = null) {
+async function _send(kind, incident, toOverride = null, opts = {}) {
   const to = toOverride && toOverride.length ? toOverride : await recipients();
   if (!to.length) {
     // This used to be a silent `return false`: no email, no log line. Name the
@@ -256,7 +256,7 @@ async function _send(kind, incident, toOverride = null) {
     stack: incident.stack || null,
   };
   try {
-    const sent = await email.sendServerErrorAlert(payload);
+    const sent = await email.sendServerErrorAlert(payload, { onFailure: opts.onFailure });
     if (!sent) {
       // sendServerErrorAlert returns false (rather than throwing) when the mail
       // transport is unconfigured or the SMTP send itself failed — log it here
@@ -268,6 +268,14 @@ async function _send(kind, incident, toOverride = null) {
     return sent;
   } catch (err) {
     console.error(`[error-alerts] "${kind}" alert threw for ${incident.method} ${incident.route}: ${err.message}`);
+    /* Guarded: this runs inside a catch block, so a callback that throws
+       would escape as a rejection and replace the real diagnosis with
+       the callback's own error - the operator would be told the wrong
+       cause. A broken diagnostic hook must never corrupt it. */
+    if (typeof opts.onFailure === 'function') {
+      try { opts.onFailure(err); }
+      catch (hookErr) { console.error('[error-alerts] the onFailure callback threw (ignored):', hookErr?.message || hookErr); }
+    }
     return false;
   }
 }
@@ -443,6 +451,11 @@ async function sendTestAlert() {
       throttled: true,
       retryAfterMs: TEST_ALERT_COOLDOWN_MS - (now - _lastTestAlertAt),
       capRemaining: _capRemaining(now),
+      /* The SAME shape on every exit. The key used to be present on some
+         branches and absent on others, so a consumer that read
+         `error` after a throttle saw `undefined` where a success saw
+         `null` - the same value meant two different things. */
+      error: null,
     };
   }
 
@@ -451,7 +464,7 @@ async function sendTestAlert() {
     to = await recipients();
     if (!to.length) {
       console.error(`[error-alerts] sendTestAlert: no recipients resolved — ${_recipientHint()}.`);
-      return { sent: false, recipients: [], enabled: ENABLED, capRemaining: _capRemaining(now) };
+      return { sent: false, recipients: [], enabled: ENABLED, capRemaining: _capRemaining(now), error: null };
     }
     // Claimed before the send: a failed probe must not be retryable at once.
     _lastTestAlertAt = now;
@@ -473,11 +486,25 @@ async function sendTestAlert() {
       userAgent: null,
       stack: null,
     };
-    const sent = await _send('test', incident, to);
-    return { sent: !!sent, recipients: to, enabled: ENABLED, capRemaining: _capRemaining(Date.now()) };
+    /* The transport error is captured so the Diagnostics canary can name
+       the cause ("the provider blocked this mailbox") instead of reporting
+       the same generic "no email" for every possible failure. */
+    let sendError = null;
+    const sent = await _send('test', incident, to, { onFailure: (err) => { sendError = err; } });
+    return {
+      sent: !!sent,
+      recipients: to,
+      enabled: ENABLED,
+      capRemaining: _capRemaining(Date.now()),
+      error: sendError ? String(sendError.message || sendError) : null,
+    };
   } catch (err) {
     console.error(`[error-alerts] sendTestAlert failed: ${err.message}`);
-    return { sent: false, recipients: to || [], enabled: ENABLED, capRemaining: _capRemaining(Date.now()) };
+    return {
+      sent: false, recipients: to || [], enabled: ENABLED,
+      capRemaining: _capRemaining(Date.now()),
+      error: String(err?.message || err),
+    };
   }
 }
 
@@ -568,6 +595,12 @@ module.exports = {
   startSweeper,
   stopSweeper,
   _resetForTests,
+  /* Test-only access, same pattern as routes/auth.js's
+     router._buildTokenPayload export: the alert FAILURE CHAIN
+     (transport error -> onFailure -> sendTestAlert -> the Diagnostics
+     canary) is a contract between four modules, and it can only be
+     pinned hop by hop if each hop is reachable from a test. */
+  _send,
   _messageOf,
   _normalizePath,
   _fingerprint,
