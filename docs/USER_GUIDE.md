@@ -1000,7 +1000,7 @@ Some actions used to depend on the role's **name** (Admin, HR, Principal and so 
 | Behaviour → Categories tab | Behaviour → **Edit Records** |
 | Edit school houses | Settings → **School** |
 | Growth Profile records, projects, recommendations, verification | Growth Profile → **Add / Edit / Delete Records**, **Projects**, **Recommendations**, **Verify** |
-| Every teacher's lesson plans | Lessons → **Manage All Lesson Plans** *(new)*: View to see, Edit to change, Delete to delete |
+| Every teacher's lesson plans | Lessons → **Manage All Lesson Plans** *(new)*: View to see them and the Lessons Overview, Edit to change, Delete to delete. Before v5.298.0 this row had no effect. |
 | Group analytics (all schools in your organisation) | Analytics → **Group Analytics** *(new)* |
 
 **If you ticked "everything" for a role before v5.279.0,** open it again and tick the rows marked *new*: they didn't exist yet. Users then refresh the page.

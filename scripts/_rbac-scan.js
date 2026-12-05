@@ -41,7 +41,7 @@ const ROUTE_RE = /router\.(get|post|put|patch|delete)\s*\(\s*['"`]([^'"`]+)['"`]
 //   // rbac:                 — manual annotation for intentional non-rbac guards
 //   planGate(                — plan-tier gate (bell-schedule, elearning, etc.)
 //   _pdfAccess               — custom PDF access guard (report-cards /:id/pdf)
-//   _can(                    — teacher/admin inline guard (lesson-plans)
+//   _can(                    — teacher/admin inline guard
 //   _typeGuard               — growth-records type-based access guard
 //   behaviourAccess(         — behaviour.js's rbac('behaviour', action) wrapper;
 //                              also lets the assigned Behaviour Officer through

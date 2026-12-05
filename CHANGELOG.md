@@ -32,6 +32,19 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.298.0] - 2026-12-05 - fix(lessons): "Manage All Lesson Plans" now works; the unused second lesson-plans API is removed
+
+Found by the 2026-12-05 dead-code audit. `server/routes/lesson-plans.js` (mounted at `/api/lesson-plans`) was a second API writing the same `lesson_plans` collection as the live `/api/lessons/plans`, with no plan gate and no module on/off check. No screen called it, and none of the 17 lesson plans in production was ever created through it (its ids start `lp_`; none exist). Nothing in this repo's mobile routes or docs refers to lesson plans; the mobile app's own code is not in this repo.
+
+v5.279.0 added Settings → Lessons → **Manage All Lesson Plans (any teacher)** but wired it only into that unused route. In the live app, who could see or change every teacher's plans was decided by role name alone, so ticking the row changed nothing.
+
+- **Live routes now honour the row** (`lessons.js`, `_plansAllGrant`, strict, no fallback to the general Lessons grant): **View** lists and opens every teacher's plans (`GET /plans`, `GET /plans/:id`, `GET /plans/:id/pdf`) and opens the Overview (`GET /summary`); **Edit** changes another teacher's plan (`PUT /plans/:id`); **Delete** deletes one (`DELETE /plans/:id`). Admin-level roles, HODs and section heads keep exactly the access they had by role.
+- **Lessons page:** the Overview tab, where every teacher's plans are reached, also shows for a person with the row ticked (`LessonsPage.jsx`, read strictly).
+- **Removed:** `server/routes/lesson-plans.js`, its mount in `server/index.js`, and `lesson-plans-oversight.test.js` (ported to the live routes). References updated in `telemetry-core.js`, `resolveTeacher.js`, `scripts/audit-user-access.js` (now reports the live rule), `scripts/release-gate.js`, `scripts/_rbac-scan.js` and `docs/module-flows/lessons.md`. `scripts/endpoint-inventory.json` is a stale generated file and was left as is.
+- Tests: new `server/__tests__/routes/lessons-plans-all-grant.test.js` (11 tests; 4 fail on the previous code).
+
+---
+
 ## [v5.297.3] - 2026-12-04 - fix(email): a school with its own SMTP no longer falls back to the platform sender — and the platform sender is capped at 8 emails a day
 
 Reported directly: *"prevent the email from falling back to the platform email if they have their own email — strictly use their smtp"*, *"only use platform smtp if the school has no smtp and limit it to 8 emails a day"*, *"then have well error handling"*.

@@ -425,9 +425,6 @@ app.use('/api/teacher-portal', require('./routes/teacher-portal'));
    under /api/{auth,parent-portal,...} — this router carries none of it. */
 app.use('/api/mobile', require('./routes/mobile'));
 
-/* ── Lesson Plans ── */
-app.use('/api/lesson-plans', require('./routes/lesson-plans'));
-
 /* ── Growth Profile (v4.22.0) ── */
 app.use('/api/growth-profile',         require('./routes/growth-profile'));
 app.use('/api/growth-records',         require('./routes/growth-records'));

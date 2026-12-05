@@ -8,7 +8,7 @@
    Back-fills `userId` on the teacher doc on first email-match
    so all subsequent calls hit the fast userId path instead.
 
-   Used by: teacher-portal.js, lesson-plans.js, birthdays.js
+   Used by: teacher-portal.js, lessons.js, birthdays.js
    ============================================================ */
 const mongoose = require('mongoose');
 const { _model } = require('./model');

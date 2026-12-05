@@ -36,7 +36,11 @@ function useRole() {
     || all.has('acting_deputy') || all.has('head_of_school'); // extraRoles responsibility tags — see server/config/staffResponsibilities.js
   const isHod   = all.has('hod') || all.has('section_head');
   const isTeacher = all.has('teacher') || isHod;
-  return { isAdmin, isHod, isTeacher, all };
+  // Settings → Lessons → "Manage All Lesson Plans" (v5.298.0). Read strictly, as
+  // the server does: the shared can() would fall back to the general Lessons grant.
+  const plansAll = session?.user?.permissions?.lessons__plans_all;
+  const canSeeAllPlans = isAdmin || isHod || (Array.isArray(plansAll) && plansAll.length > 0);
+  return { isAdmin, isHod, isTeacher, canSeeAllPlans, all };
 }
 
 /* ── Progress ring component ─────────────────────────────────── */
@@ -2333,7 +2337,7 @@ function CopyYearSlideOver({ subjectId, subjectName, currentYear, onClose, onCop
 
 /* ── Main page ───────────────────────────────────────────────── */
 export default function LessonsPage() {
-  const { isAdmin, isHod, isTeacher } = useRole();
+  const { isTeacher, canSeeAllPlans } = useRole();
   const school = useAuthStore(s => s.session?.school);
   const can = useAuthStore(s => s.can.bind(s));
   const role = useAuthStore(s => s.session?.user?.role);
@@ -2344,8 +2348,8 @@ export default function LessonsPage() {
   // Plan".
   const canConfigureTemplate = isAdminLevel || can('lessons__template', 'update');
 
-  // Default tab: admin/hod see overview; teachers see their classes
-  const defaultTab = (isAdmin || isHod) ? 'overview' : 'my-classes';
+  // Default tab: admin/hod (and anyone allowed every teacher's plans) see overview; teachers see their classes
+  const defaultTab = canSeeAllPlans ? 'overview' : 'my-classes';
   const [tab, setTab] = useState(defaultTab);
 
   // Teaching tabs follow what a person actually teaches, not only the
@@ -2363,7 +2367,7 @@ export default function LessonsPage() {
   const tabs = [
     ...(canTeach ? [{ key: 'my-classes', label: 'Topics & Coverage', Icon: BookCheck }] : []),
     ...(canTeach ? [{ key: 'plans',      label: 'Lesson Plans',      Icon: NotebookPen }] : []),
-    ...((isAdmin || isHod) ? [{ key: 'overview', label: 'Overview', Icon: BarChart3 }] : []),
+    ...(canSeeAllPlans ? [{ key: 'overview', label: 'Overview', Icon: BarChart3 }] : []),
     ...(canConfigureTemplate ? [{ key: 'template', label: 'Template', Icon: Settings }] : []),
   ];
 

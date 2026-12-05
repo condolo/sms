@@ -12,7 +12,7 @@
       roles/tv), so `req.jwtUser.name` was undefined on every request —
       and `req.jwtUser.name ?? ''` turned that into a permanently blank
       name baked into the record. The staff record's title + names is what
-      a plan is signed with elsewhere in this module (lesson-plans.js, and
+      a plan is signed with elsewhere in this module (the old lesson-plans.js, removed in v5.298.0, and
       the seeded coverage rows read "Ms. Lilian Wairimu"), so the writer
       now resolves that at write time, falling back to the login's own
       display name when there is no staff profile.

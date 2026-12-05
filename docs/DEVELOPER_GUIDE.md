@@ -7964,6 +7964,20 @@ A class that resolves to an `rc_templates` doc (`resolveRcTemplate`: explicit `c
 
 Not changed: existing numeric marks in template classes are kept (one school had 20 from before its template covered those subjects); imports (`import-export.js`) are not guarded. Tests: `server/__tests__/routes/assessment-kg-class-refuses-scores.test.js`.
 
+### Lesson plans: one API, and "Manage All Lesson Plans" is enforced (v5.298.0, 2026-12-05)
+
+Lesson plans live in `lesson_plans` and are served only by `routes/lessons.js` under `/api/lessons/plans`. The old `routes/lesson-plans.js` (`/api/lesson-plans`, ids `lp_…`) was a second, ungated write path that no screen used; it was removed. Do not add another route over `lesson_plans`.
+
+Who may act on another teacher's plan (`lessons.js`):
+
+| Action | By role | By Settings row `lessons__plans_all` (strict, `hasExplicitSubGrant`) |
+|---|---|---|
+| List / open / PDF any plan; Overview (`GET /summary`) | `isHodOrAdmin` | View, Edit or Delete ticked |
+| Change another teacher's plan (`PUT /plans/:id`) | `isAdmin` | Edit |
+| Delete another teacher's plan (`DELETE /plans/:id`) | `isAdmin` | Delete |
+
+`_plansAllGrant(req)` resolves the three actions once per request and degrades to "no grant" on any error, never a 500. The client reads `permissions.lessons__plans_all` directly (not `can()`, which falls back to the coarse grant) to show the Overview tab. Tests: `server/__tests__/routes/lessons-plans-all-grant.test.js`.
+
 ### Curriculum writes refresh every curriculum view (v5.297.0, 2026-12-01)
 
 A class curriculum is `class_subjects` (`routes/class-subjects.js`). Client screens that read it, and their query keys:

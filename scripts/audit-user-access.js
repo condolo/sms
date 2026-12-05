@@ -60,7 +60,8 @@ const STRICT = new Set([
    self-service-scope.js where exported; others mirrored from the file named. */
 const MANAGEMENT  = new Set(['admin', 'superadmin', 'deputy_principal', 'deputy', 'principal', 'hod']);           // subject-scope.js
 const HR_ROLES    = new Set(['superadmin', 'admin', 'hr']);                                                       // hr.js
-const LP_ADMIN    = new Set(['superadmin', 'admin', 'principal', 'head_teacher']);                                // lesson-plans.js
+const LP_ADMIN    = new Set(['superadmin', 'admin', 'principal', 'deputy', 'deputy_principal', 'acting_deputy',
+  'head_of_school', 'hod', 'section_head']);                                                                     // lessons.js isHodOrAdmin (v5.298.0)
 const EXAM_STATUS = new Set(['teacher', 'exams_officer', 'admin', 'superadmin']);                                 // exams.js
 const EXAM_CANCEL = new Set(['exams_officer', 'admin', 'superadmin']);                                            // exams.js
 const PATRON      = new Set(['admin', 'principal', 'deputy_principal', 'superadmin']);                            // council.js
@@ -77,7 +78,7 @@ function roleFloors(keys) {
   if (has(ScopeEngine.LESSONS_FLOOR_ROLES)) out.push('Lessons & coverage: every class');
   if (has(ScopeEngine.TIMETABLE_FLOOR_ROLES)) out.push('Timetable: whole-school management');
   if (has(HR_ROLES)) out.push('HR: Staff tab & overview, all staff documents, all payslips');
-  if (has(LP_ADMIN)) out.push("Lesson plans: every teacher's plans");
+  if (has(LP_ADMIN)) out.push("Lesson plans: see every teacher's plans (admin-level roles also edit and delete them)");
   if (has(EXAM_CANCEL)) out.push('Exams: start, complete and cancel any exam');
   else if (has(EXAM_STATUS)) out.push('Exams: start and complete exams (not cancel)');
   if (has(PATRON)) out.push('Student Council: patron console');
