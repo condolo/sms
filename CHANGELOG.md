@@ -32,6 +32,22 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.300.0] - 2026-12-07 - fix(markbook): a teacher's class list follows their teaching assignments again, like the register
+
+Reported at Trinitas: a KG teacher's Markbook class list showed every class in the school (Demo Class, KG, Year 1–8), while her register shows only her own. The Markbook was made to list the teacher's own classes on 5 Oct (e05f06a). On 19 Oct (0580f48), so an exams officer could see every class, the **View Whole-School Mark List** grant (`reports__mark_list_school_wide`) was made to widen the Markbook scope when its **view** box is ticked. Trinitas's roles were saved on 23 Nov with that view box ticked for the **teacher** role, so every Trinitas teacher got every class in the picker. They still could enter marks only for their own subjects (writing needs the grant's edit box), so the long list was noise.
+
+### Fixed
+- **`ScopeEngine.resolveAssessmentClassPickerScope`** (the Markbook class picker, `GET /api/classes?assessmentScope=true`): a caller with the view-only grant (no `update`) who has teaching assignments of their own now gets their own classes, with stream assignments folded to the parent class, as the register does.
+
+### Unchanged
+- The floor roles (admin, principal, deputy) and anyone with the grant's **edit** box still see every class.
+- A caller with the view-only grant and **no** teaching assignments (e.g. an exams officer who only reviews) still sees every class.
+- The roster and stream scope (`resolveAssessmentScope`), the Mark List and report-card visibility the grant opens, and who may save marks.
+
+Tests: new `server/__tests__/routes/classes-assessment-picker-view-grant.test.js` (6; the 2 view-only-teacher cases fail on the old code, the 4 unchanged cases pass on both).
+
+---
+
 ## [v5.299.0] - 2026-12-07 - fix(markbook): subjects assigned before a teacher's login was linked now show in their markbook
 
 Reported at Trinity: some subjects assigned to a teacher in Timetable → Subject allocation never appeared in that teacher's markbook. Two causes were found; this release fixes the second.

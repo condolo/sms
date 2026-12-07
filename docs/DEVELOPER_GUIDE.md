@@ -6879,6 +6879,8 @@ Raised directly: an exam officer had to open the Markbook one subject at a time 
 
 **RBAC**: new `reports__mark_list_school_wide` sub-grant (`moduleRegistry.js` + `SettingsPage.jsx` mirror), same `hasExplicitSubGrant` pattern Assessment Analytics uses. Checked against the narrow `ASSESSMENT_FLOOR_ROLES` floor (`resolveAssessmentScope` itself uses), deliberately not the generic `ScopeEngine.isUnrestricted` — a `'school'`-level role for most other modules (exams_officer, admissions_officer, finance, hr, timetabler, discipline_committee) gets `req.scope===null` generically, which would silently grant the whole-school view with no explicit permission.
 
+**Markbook class picker and this grant (v5.300.0):** `resolveAssessmentScope` returns unrestricted for the grant's `read` action (0580f48). `resolveAssessmentClassPickerScope` (classes.js `GET /?assessmentScope=true`) narrows that back to the caller's own teaching assignments when they hold `read` without `update` and have assignments, so a school that ticks the view box for the teacher role does not hand every teacher every class in the Markbook picker. Floor roles, the `update` action, and a view-only caller with no assignments still get every class. Roster/stream scope is unchanged.
+
 Caught before shipping: `taughtPairs()` returns `null` to mean "management — sees everything" (its own `MANAGEMENT_ROLES`, which includes `hod`, a role outside `ASSESSMENT_FLOOR_ROLES`) — naively coercing that `null` into an empty pairs list would show `hod` zero subjects instead of all of them.
 
 ## 127. MarkList CSV Export; `isPublished` Sync Gap With Report Cards Closed (v5.197.0)

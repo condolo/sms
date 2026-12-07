@@ -309,7 +309,7 @@ Admins can **edit** or **delete** subjects directly from the catalogue. A subjec
 **Where a class's curriculum shows** (Subjects → Curriculum). Adding, removing or changing a subject updates straight away (*v5.297.0*):
 - **Timetable → Subject allocation**: a subject added to a class gets a row needing a teacher; a removed subject's existing assignments are marked "not in this class's curriculum".
 - **Markbook (admins)**: the class's subject list is its curriculum.
-- **Markbook (teachers)**: a teacher sees the subjects they are assigned in Subject allocation, so a new subject appears for them once they are assigned it. This includes assignments made before the teacher's login was linked to their staff record.
+- **Markbook (teachers)**: a teacher sees the subjects they are assigned in Subject allocation, so a new subject appears for them once they are assigned it. This includes assignments made before the teacher's login was linked to their staff record. The class list shows the teacher's own classes, as the register does, even when the school has given teachers the view-only "View Whole-School Mark List" permission.
 - **Kindergarten classes**: the markbook also lists only subjects in the class's Kindergarten report template.
 
 ### Timetable
