@@ -32,6 +32,25 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.299.0] - 2026-12-07 - fix(markbook): subjects assigned before a teacher's login was linked now show in their markbook
+
+Reported at Trinity: some subjects assigned to a teacher in Timetable → Subject allocation never appeared in that teacher's markbook. Two causes were found; this release fixes the second.
+
+1. **Kindergarten template (not a bug, unchanged).** A KG class's markbook lists only subjects that are on its Kindergarten template (v5.290.0). Moral and Emotional Development, Personal Development, Social Skills, CRE and PE are in Trinity's KG curriculum but not on the template, so they don't show for anyone. That is template content, fixed in Exams → Kindergarten Templates.
+2. **Assignments saved under the staff record's id.** `teaching_assignments.teacherId` is meant to be the login id, but rows saved before the login was linked carry `teachers.id`. Scope (`_loadAssigned`) and Subject allocation already accept both forms; `GET /api/teaching-assignments` did not. For a plain teacher it matched the login id only, and the markbook's subject picker is built from that list. Trinity had 54 such rows; 4 had no login-id copy, so those subjects were missing (e.g. Numeracy and Daily Life Activities for one Playgroup teacher).
+
+### Fixed
+- **`GET /api/teaching-assignments`, a plain teacher's own list,** now matches `teacherId: { $in: teacherIdForms(login) }`, the same forms `_loadAssigned` uses: the login's ids and the `teachers.id` of the staff record linked to it (or unlinked with the same email). A staff record linked to a different login is never included.
+- **`?teacherId=`** now matches both ids of that one staff record (`userId` and `id`) instead of only the canonical one, so a teacher's profile Assignments tab lists rows saved under either.
+
+### Not changed
+- No data was rewritten. Writes were already allowed: the mark write gate resolves the same id forms (`subject-scope.js`).
+- A plain teacher who passes `?teacherId=` still gets that teacher's list, as before.
+
+Tests: new `server/__tests__/routes/teaching-assignments-list-id-forms.test.js` (5; 4 fail on the old code). `teaching-assignments-timetabler-tag.test.js` mock now understands `$in` and mocks `utils/model`; its expectations are unchanged.
+
+---
+
 ## [v5.298.0] - 2026-12-05 - fix(lessons): "Manage All Lesson Plans" now works; the unused second lesson-plans API is removed
 
 Found by the 2026-12-05 dead-code audit. `server/routes/lesson-plans.js` (mounted at `/api/lesson-plans`) was a second API writing the same `lesson_plans` collection as the live `/api/lessons/plans`, with no plan gate and no module on/off check. No screen called it, and none of the 17 lesson plans in production was ever created through it (its ids start `lp_`; none exist). Nothing in this repo's mobile routes or docs refers to lesson plans; the mobile app's own code is not in this repo.

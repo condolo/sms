@@ -58,6 +58,7 @@ const { invalidateScopeCache } = require('../middleware/scopeMiddleware');
 const { checkConflicts } = require('../utils/timetable-conflicts');
 const { markTimetableChanged } = require('../utils/timetable-publish');
 const { WHOLE_CLASS } = require('../utils/lesson-audience');
+const { teacherIdForms } = require('../utils/teacher-id-forms');
 
 const router = express.Router();
 
@@ -245,8 +246,15 @@ router.get('/', authMiddleware, async (req, res) => { // rbac: self-scoped below
       !['admin','superadmin','principal','deputy','acting_deputy','head_of_school','hod','timetabler','timetable_coordinator']
         .some(r => eff.has(r));
 
+    // Every id form this login's rows may be keyed by (v5.299.0). Rows saved
+    // under the staff record's own id (teachers.id) before the login was
+    // linked were left out here, so the subject never reached the teacher's
+    // Markbook picker, although scope and Subject allocation accept that
+    // form (utils/teacher-id-forms.js). Found live at Trinity: 4 assignments
+    // keyed by teachers.id with no login-id copy.
     if (isTeacherOnly) {
-      filter.teacherId = req.jwtUser.userId ?? req.jwtUser.id;
+      const self = req.jwtUser.userId ?? req.jwtUser.id;
+      filter.teacherId = { $in: await teacherIdForms(self, schoolId) };
     }
 
     // Query filters
@@ -263,7 +271,10 @@ router.get('/', authMiddleware, async (req, res) => { // rbac: self-scoped below
         schoolId,
         $or: [{ userId: req.query.teacherId }, { id: req.query.teacherId }],
       }).select('id userId').lean();
-      filter.teacherId = qTeacher?.userId || qTeacher?.id || req.query.teacherId;
+      // Both ids of that one staff record (its login id and its own id), so a
+      // row keyed by teachers.id still shows on the profile (v5.299.0).
+      const forms = [qTeacher?.userId, qTeacher?.id].filter(Boolean);
+      filter.teacherId = forms.length ? { $in: forms } : req.query.teacherId;
     }
     if (req.query.classId)    filter.classId    = req.query.classId;
     if (req.query.subjectId)  filter.subjectId  = req.query.subjectId;
