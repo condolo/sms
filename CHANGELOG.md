@@ -32,6 +32,23 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.302.0] - 2026-12-08 - fix(markbook): every teaching role sees only its own subjects, not just the role named "Teacher"
+
+Agreed rule: a teacher sees only the classes, streams and subjects they are assigned. The Markbook's subject list (and its stream list) narrowed to the caller's own assignments only when the role was literally `teacher`. Staff on a role a school created for teaching — Co-Teacher, Intern, Coach — were treated like an admin: picking a class listed its whole curriculum (16 subjects for a Year 4 coach assigned only Mathematics), although saving a mark for any subject not theirs was refused. Found at Trinitas and Trinity: 5 active accounts on such roles today.
+
+### Fixed
+- **Markbook subject list follows the same rule as the save.** The screen asks the server (`GET /api/teaching-assignments?mine=true`) instead of checking the role's name. Only those the server lets write any subject — management (admin, principal, deputy, head of department) or Edit on "View Whole-School Mark List" — see every subject of the class; everyone else sees their own. No subjects show until the server has answered, so the whole curriculum never flashes up first.
+- **`?mine=true` on `GET /api/teaching-assignments`** returns the caller's own rows whatever their role, plus `pagination.writesAnySubject` from the new `subject-scope.js` `canWriteAnySubject` (the exact bypass `canWriteSubject` uses). Without `mine` the route is unchanged: plain teachers see their own rows and other roles see every row, as other screens need.
+
+### Not changed
+- Who may save a mark or comment. Plain teachers and management see the same lists as before.
+- Report Cards and the Exams tab are separate screens and are not touched here.
+
+### Tests
+- New `teaching-assignments-mine.test.js` (12 tests; 11 fail on the old route): a Coach gets only their own rows (both id forms) and `writesAnySubject: false`; `mine` wins over `?teacherId`; Edit (not View) on the whole-school mark list, and admin/principal/deputy/HOD (also as a second role), give `true`; without `mine` the list is unchanged.
+
+---
+
 ## [v5.301.0] - 2026-12-08 - chore(cleanup): dead-code audit follow-up — unused landing files, one shared EmptyState, stale timetable comments
 
 Follow-up to the December dead-code audit (findings 4 and 7). Code only: no route, collection, setting or database record changed, and nothing a school sees looks different.

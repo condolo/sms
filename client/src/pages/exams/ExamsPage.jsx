@@ -625,7 +625,9 @@ const SCHED_BADGE = {
 function MarkbookTab({ years }) {
   const qc        = useQueryClient();
   const role      = useAuthStore(s => s.session?.user?.role ?? '');
-  const isTeacher = role === 'teacher';
+  // Only a fallback until the server answers (see `isTeacher` below the
+  // assignments query): the role's NAME is not what decides the subject list.
+  const roleIsTeacher = role === 'teacher';
 
   const [yearId,     setYearId]     = useState('');
   const [termNumber, setTermNumber] = useState('');
@@ -739,11 +741,20 @@ function MarkbookTab({ years }) {
      Server auto-scopes to the caller's own assignments; classId narrows it further. */
   const { data: assignmentsData } = useQuery({
     queryKey: ['teaching-assignments', 'mine', classId],
-    queryFn:  () => taApi.list({ classId }),
+    queryFn:  () => taApi.list({ classId, mine: true }),
     enabled:  !!classId,
     staleTime: 5 * 60_000,
   });
   const assignments = assignmentsData?.data ?? [];
+  // A teacher sees only the subjects and streams they are assigned (v5.302.0).
+  // Decided by the server — the same rule its own mark/comment save applies
+  // (subject-scope.js canWriteAnySubject: management roles, or Edit on
+  // "View Whole-School Mark List") — not by the role being named 'teacher'.
+  // Custom teaching roles (Co-Teacher, Intern, Coach) used to get the whole
+  // class curriculum here, though the save refused every subject not theirs.
+  const isTeacher = assignmentsData
+    ? assignmentsData.pagination?.writesAnySubject !== true
+    : roleIsTeacher;
 
   /* ── Classes — server-scoped to the caller's own assignments ──
      Was: fetch every class, then filter client-side to assignments.map
@@ -883,8 +894,10 @@ function MarkbookTab({ years }) {
   }, [resolvedTemplate, subjectsList, subjectId]);
 
   function _baseSubjects() {
+    // Nothing until the server has said whose subjects these are, so a
+    // narrowed caller never sees the whole curriculum flash up first.
+    if (!classId || !assignmentsData) return [];
     if (isTeacher) {
-      if (!classId) return [];
       const seen = new Set();
       // Whole-class assignments (electives) are always offered; stream assignments only for the chosen stream.
       return assignments

@@ -135,6 +135,15 @@ async function _timetableGrants(req, pairs) {
  * pre-Milestone-2 caller does) only ever matches whole-class assignments,
  * same as before — it never widens what an existing caller could already do.
  */
+/** Whether the caller may write marks/comments for ANY subject, not just their
+ *  own assignments — the exact bypass canWriteSubject applies first. The
+ *  Markbook asks this (GET /teaching-assignments?mine=true) instead of
+ *  checking the role's name, so a custom teaching role (Co-Teacher, Intern,
+ *  Coach) is narrowed to its own subjects like a teacher (v5.302.0). */
+async function canWriteAnySubject(req) {
+  return _isManagement(req) || (await _hasSchoolWideMarkGrant(req));
+}
+
 async function canWriteSubject(req, classId, subjectId, streamId) {
   if (_isManagement(req)) return true;
   if (await _hasSchoolWideMarkGrant(req)) return true;
@@ -188,4 +197,4 @@ async function unassignedPairs(req, pairs) {
   return missing.filter(p => !_slotAssigned(slots, p));
 }
 
-module.exports = { isSubjectAssignmentEnforced, canWriteSubject, unassignedPairs, isManagement: _isManagement };
+module.exports = { isSubjectAssignmentEnforced, canWriteSubject, canWriteAnySubject, unassignedPairs, isManagement: _isManagement };
