@@ -1,6 +1,6 @@
 /* ============================================================
    CoverTab — daily substitution management
-   Reads from substitutions collection; never touches timetable_slots.
+   Reads from substitutions collection; never touches the `timetable` collection.
    Props: teachers []  — active teacher list
    ============================================================ */
 import { useState } from 'react';
@@ -62,7 +62,7 @@ function SubstituteCell({ sub, date, onAssign }) {
   );
 }
 
-// Must match exactly what AddSlotSlideOver stores as timetable_slots.teacherId
+// Must match exactly what AddSlotSlideOver stores as timetable.teacherId
 // (its own teacherKey helper) — markAbsent looks up this teacher's slots for
 // the day by an exact teacherId match server-side, so the wrong identifier
 // form here silently finds zero lessons for a teacher who clearly has some.

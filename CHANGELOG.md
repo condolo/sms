@@ -32,6 +32,23 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.301.0] - 2026-12-08 - chore(cleanup): dead-code audit follow-up — unused landing files, one shared EmptyState, stale timetable comments
+
+Follow-up to the December dead-code audit (findings 4 and 7). Code only: no route, collection, setting or database record changed, and nothing a school sees looks different.
+
+### Removed
+- `client/src/components/landing/FeeRegisterMockup.jsx`, `GradientHeroBG.jsx` and `ReportGovernanceMockup.jsx`. The July homepage redesign (7aadb82) dropped their imports; nothing has used them since.
+
+### Changed
+- **Hostel, Library and Transport use the shared `EmptyState`** (`client/src/components/ui/EmptyState.jsx`) instead of three identical local copies. The shared component now draws exactly what those copies drew, so the empty screens look the same. Nothing else imported the old shared version.
+- **Five comments no longer call `timetable_slots` the live timetable store** (`server/routes/timetable.js` ×2, `CoverTab.jsx` ×2, `TimetablePage.jsx`). The live collection is `timetable`; `timetable_slots` is the orphaned legacy one (v5.105.0).
+
+### Not changed, deliberately
+- **`SocialLinks.jsx` kept.** The audit listed it as unused, but it is the missing half of a feature: the platform console saves social-media links and the public settings API returns them, yet the public footer never shows them. Needs a decision (wire it in or remove the console fields).
+- **Platform QA Dashboard (`PlatformQATab.jsx`, `qa-health.js`) kept.** `qa-health.js` also holds the identity-cutover readiness checks that `identity-cutover.js` and ADR-0003 say to consult before turning on `IDENTITY_CUTOVER_ENABLED`; its route was never mounted. Needs a decision.
+
+---
+
 ## [v5.300.0] - 2026-12-07 - fix(markbook): a teacher's class list follows their teaching assignments again, like the register
 
 Reported at Trinitas: a KG teacher's Markbook class list showed every class in the school (Demo Class, KG, Year 1–8), while her register shows only her own. The Markbook was made to list the teacher's own classes on 5 Oct (e05f06a). On 19 Oct (0580f48), so an exams officer could see every class, the **View Whole-School Mark List** grant (`reports__mark_list_school_wide`) was made to widen the Markbook scope when its **view** box is ticked. Trinitas's roles were saved on 23 Nov with that view box ticked for the **teacher** role, so every Trinitas teacher got every class in the picker. They still could enter marks only for their own subjects (writing needs the grant's edit box), so the long list was noise.

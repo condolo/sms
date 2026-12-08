@@ -1206,7 +1206,7 @@ router.get('/my-children', authMiddleware, async (req, res) => {
 /* ══════════════════════════════════════════════════════════════
    SUBSTITUTION ROUTES
    Date-specific overrides of the master timetable.
-   Substitutions NEVER modify timetable_slots — they are always
+   Substitutions NEVER modify the `timetable` collection — they are always
    date-specific records stored separately.
    ══════════════════════════════════════════════════════════════ */
 
@@ -1652,7 +1652,7 @@ router.put('/substitutions/:id', authMiddleware, PLAN, MODGATE, timetableManageA
       if (substituteTeacherId) {
         // GET /available-teachers (the dropdown this id comes from) returns
         // each candidate's userId as `id` specifically so it matches
-        // timetable_slots' own teacherId format — but a lookup here that
+        // the `timetable` collection's own teacherId format — but a lookup here that
         // only matched the literal `id` FIELD on the teachers collection
         // (the staff record's own id, a different value from userId) never
         // found the teacher, silently fell back to storing the raw id

@@ -4481,6 +4481,13 @@ Fixed with an inline comment per rule (matching the file's own existing `finance
 ### Verified
 Full Jest suite (223 suites / 2201 tests) and production client build both pass. Settings page (the heaviest user of the touched icon-import list) live-checked in the browser post-edit — renders fully, no console errors referencing any removed identifier.
 
+### Follow-up, December 2026 audit (v5.301.0) — code only, no database change
+- **Removed:** `components/landing/FeeRegisterMockup.jsx`, `GradientHeroBG.jsx`, `ReportGovernanceMockup.jsx`. Their imports were dropped by the July homepage redesign (7aadb82); nothing has imported them since (no barrel files or `import.meta.glob` in `client/src`).
+- **`EmptyState` is now one shared component.** Hostel, Library and Transport each had an identical local `EmptyState({ icon: Icon, message })`; they now import `@/components/ui/EmptyState.jsx`, whose markup was changed to theirs (nothing else imported the old emoji/title version). Pass a lucide-react **component** as `icon`, not an element. `ErrorState` in the same file is unchanged.
+- **Five comments no longer name `timetable_slots` as the live store** (`timetable.js` substitution header and cover-teacher lookup, `CoverTab.jsx` ×2, `TimetablePage.jsx`). The live collection is `timetable`; see the `timetable` vs `timetable_slots` section above.
+- **Kept on purpose — `components/landing/SocialLinks.jsx`.** It looks dead (nothing imports it), but it is the missing half of a feature: the platform console saves `socialLinks` (`platform.html`, `PUT` in `platform.js`) and the public settings response returns them, yet `PublicFooter.jsx` never renders them. Wire it into the footer or remove the console fields — a decision, not a deletion.
+- **Still flagged — `PlatformQATab.jsx` + `qa-health.js`.** Not removed: besides the unmounted `GET /health`, `qa-health.js` holds the identity-cutover readiness checks (`_checkDanglingIdentityFK`, `_checkPasswordHashMismatch`, `_identityMigrationStatus`, `_checkOrgSchoolSlugCollisions`) that `identity-cutover.js` and ADR-0003/0007 tell the operator to consult (as `GET /api/qa/health`) before setting `IDENTITY_CUTOVER_ENABLED`. Because the route was never mounted, that documented gate cannot be reached over HTTP today.
+
 ---
 
 ## 44. Attendance — School-Wide Report + the "Excused" Status Contract Bug (v5.112.0)
