@@ -1126,7 +1126,10 @@ function MarkbookTab({ years }) {
 
   /* ── Subject comments, one per student for this subject ──
      Stored per subject per term (report_card_draft_comments). The toggle on the
-     assessment decides whether the comment column is shown for it. */
+     assessment decides whether the comment column is shown for it.
+     Same rule as the server (report-cards.js _canWriteSubjectComments): the
+     right to enter marks, or the older report-cards Edit right. */
+  const canComment = useAuthStore(s => s.can('grades', 'create') || s.can('report_cards', 'update'));
   const commentsOn = !!selectedEntry && selectedEntry.commentsEnabled !== false;
   const { data: draftCommentsByStudent } = useQuery({
     queryKey: ['reportCards', 'draftComments', { classId, termNum: Number(selectedEntry?.termNumber), yearId: selectedEntry?.academicYearId || undefined }],
@@ -1758,7 +1761,7 @@ function MarkbookTab({ years }) {
                           <GridComment
                             key={`${sid}|${subjectId}|${selectedEntry?.termNumber}|${selectedEntry?.academicYearId ?? ''}`}
                             value={draftCommentsByStudent?.[sid]?.subjectComments?.[subjectId] ?? ''}
-                            disabled={false}
+                            disabled={!canComment}
                             unsaved={sid in pendingComments}
                             error={commentErrors[sid]}
                             saving={sid in savingIds}

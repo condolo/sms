@@ -4005,8 +4005,35 @@ router.put('/draft-comments/:studentId', authMiddleware, PLAN, MODGATE, rbac('re
   }
 });
 
+/* A subject comment goes with the marks (agreed with the school owner,
+   2026-12): whoever may enter marks — grades:create, the same right
+   POST /assessment/marks checks — may write the comment for a subject they
+   teach. report_cards:update still works too, so no role that could save
+   comments before loses that. Live case (Trinitas, 2026-12): the Co-Teacher,
+   Intern and Coach roles had grades:create but report_cards read-only, so
+   they could enter marks yet every comment was refused. Which subject and
+   stream is still decided below by canWriteSubject / canTeachElective. */
+const _subjectCommentGates = [rbac('grades', 'create'), rbac('report_cards', 'update')];
+function _canWriteSubjectComments(req, res, next) {
+  let i = 0;
+  const tryGate = () => {
+    const gate = _subjectCommentGates[i++];
+    if (!gate) return E.forbidden(res, 'Your role cannot save subject comments. It needs permission to enter marks.');
+    // Each gate is the ordinary rbac() middleware: it calls next() when
+    // allowed, or answers through res when not — caught here so the next
+    // gate gets its turn instead of the refusal reaching the client.
+    let settled = false;
+    const probe = {
+      status() { return probe; },
+      json() { if (!settled) { settled = true; tryGate(); } return probe; },
+    };
+    gate(req, probe, () => { if (!settled) { settled = true; next(); } });
+  };
+  tryGate();
+}
+
 // PUT /draft-comments/:studentId/subject/:subjectId — update one subject comment only (teacher-safe merge)
-router.put('/draft-comments/:studentId/subject/:subjectId', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'update'), async (req, res) => {
+router.put('/draft-comments/:studentId/subject/:subjectId', authMiddleware, PLAN, MODGATE, _canWriteSubjectComments, async (req, res) => {
   try {
     const { schoolId, userId: updatedBy } = req.jwtUser;
     const { studentId, subjectId } = req.params;

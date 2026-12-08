@@ -32,6 +32,26 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.303.0] - 2026-12-08 - fix(comments): subject comments go with the marks right, and are written in the Markbook
+
+Agreed rule: teachers enter marks and subject comments in the Markbook; the report card is for class teachers. Saving a subject comment needed Edit on Report Cards, which is separate from the right to enter marks. Live case (Trinitas): the Co-Teacher, Intern and Coach roles had the marks right but Report Cards view-only, so they could enter marks but every comment was refused with "Your role does not have 'update' permission on 'report_cards'".
+
+### Fixed
+- **A subject comment can be saved by anyone who may enter marks** (`grades` create, the right `POST /api/assessment/marks` checks), or by anyone with Report Cards Edit as before, so no role loses anything. Which subject and stream is unchanged: the teacher must still be assigned it (`canWriteSubject` / `canTeachElective`). A role with neither right gets "Your role cannot save subject comments. It needs permission to enter marks."
+
+### Changed
+- **Report Cards shows subject comments read-only** to anyone who cannot write every subject, with the line "Subject teachers enter these in the Markbook." Management and anyone with Edit on "View Whole-School Mark List" can still correct them there. The class teacher's remark and the other report-level fields are unchanged.
+- **The Markbook's comment box is greyed out** for a role that can do neither, instead of accepting text the server then refuses.
+
+### Not changed
+- The class teacher's remark route (`PUT /api/report-cards/draft-comments/:studentId`) still needs Report Cards Edit.
+- Kindergarten classes still take no subject comments.
+
+### Tests
+- New `server/__tests__/routes/subject-comment-permission.test.js` (6 tests): marks right alone saves, Report Cards Edit alone saves, neither is refused and nothing is written, the marks right does not widen the stream, and the class-teacher remark keeps its own rule.
+
+---
+
 ## [v5.302.0] - 2026-12-08 - fix(markbook): every teaching role sees only its own subjects, not just the role named "Teacher"
 
 Agreed rule: a teacher sees only the classes, streams and subjects they are assigned. The Markbook's subject list (and its stream list) narrowed to the caller's own assignments only when the role was literally `teacher`. Staff on a role a school created for teaching — Co-Teacher, Intern, Coach — were treated like an admin: picking a class listed its whole curriculum (16 subjects for a Year 4 coach assigned only Mathematics), although saving a mark for any subject not theirs was refused. Found at Trinitas and Trinity: 5 active accounts on such roles today.

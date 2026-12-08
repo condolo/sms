@@ -787,7 +787,7 @@ const SECTIONS = [
       },
       {
         q: "Teachers can't save subject comments. What do we tick?",
-        a: 'In Settings → Roles & Permissions, open the Teacher role, tick Edit on Report Card Settings → Manage Draft Comments, and Save. Teachers can then write subject comments only for the classes and subjects they teach, in the Markbook. The same tick also lets them read other report comments and write the class teacher\'s remark. It does not let them change the approval workflow, the publication policy or the report label: each of those needs its own row.',
+        a: 'Anyone allowed to enter marks can write subject comments, in the Markbook, for the classes and subjects they teach. If their role cannot enter marks either, open it in Settings → Roles & Permissions and tick the right to enter marks; the teacher may need to sign out and back in afterwards. Edit on Report Card Settings → Manage Draft Comments also still works, and is what lets a role write the class teacher\'s remark. On the Report Cards screen subject comments are read-only, except for management and anyone given Edit on "View Whole-School Mark List".',
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',

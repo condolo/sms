@@ -85,7 +85,7 @@ const bulkRemarksOf = (d) => ({
   observationRatings: d?.observationRatings ?? {},
 });
 
-function SubjectCommentField({ label, value, onSave }) {
+function SubjectCommentField({ label, value, onSave, readOnly = false }) {
   const [text, setText] = useState(value);
   const [status, setStatus] = useState(null); // null | 'saving' | 'saved' | 'error'
   const ref = useRef(null);
@@ -127,6 +127,19 @@ function SubjectCommentField({ label, value, onSave }) {
     } catch {
       setStatus('error');
     }
+  }
+
+  // Subject teachers write their comments in the Markbook; here they are
+  // shown read-only, except to management / school-wide mark editors.
+  if (readOnly) {
+    return (
+      <div className="flex gap-3 items-start rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2">
+        <span className="text-xs font-semibold text-slate-700 min-w-[120px] shrink-0 pt-1">{label}</span>
+        <p className={`flex-1 min-w-0 text-xs pt-1 whitespace-pre-wrap ${value ? 'text-slate-700' : 'text-slate-400 italic'}`}>
+          {value || 'No comment entered'}
+        </p>
+      </div>
+    );
   }
 
   return (
@@ -251,7 +264,7 @@ const StudentReportCard = forwardRef(function StudentReportCard({
   studentDeviations, behaviourSummary, snapshot,
   observationConfig, showRanking,
   attendanceSummary, showAttendance,
-  reportLabel, coveredKeys = null,
+  reportLabel, coveredKeys = null, canEditSubjectComments = true,
 }, ref) {
   const types      = customTypes ?? DEFAULT_CUSTOM_TYPES;
   // No local fallback — the server always returns the exact bands it used
@@ -598,12 +611,16 @@ const StudentReportCard = forwardRef(function StudentReportCard({
           {/* Subject teacher comments — one per subject, written by whoever teaches it */}
           <div>
             <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Subject Teacher Comments</p>
+            {!canEditSubjectComments && (
+              <p className="text-[11px] text-slate-500 mb-2">Subject teachers enter these in the Markbook.</p>
+            )}
             <div className="space-y-1.5">
               {subjectEntries.map(({ subId, name: sName }) => (
                 <SubjectCommentField
                   key={subId}
                   label={sName}
                   value={comment.subjectComments?.[subId] ?? ''}
+                  readOnly={!canEditSubjectComments}
                   onSave={(text) => saveSubjectComment(subId, text)}
                 />
               ))}

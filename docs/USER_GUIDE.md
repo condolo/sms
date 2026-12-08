@@ -548,6 +548,8 @@ Scheduled → In Progress → Completed
 
 > **Note**: Subject comments are never blocked by any of this — see §9a below. A teacher can write the comment and enter marks in either order, before or after publishing.
 
+> **Who writes subject comments** *(v5.303.0)*: subject teachers write them in the Markbook, next to the marks. Anyone allowed to enter marks for a subject can write its comment, including roles your school created (such as Co-Teacher, Intern or Coach). On the Report Cards screen these comments are shown read-only, with "Subject teachers enter these in the Markbook", except to management and anyone given Edit on "View Whole-School Mark List", who can still correct them there. The class teacher's remark is still written on the report card.
+
 ### Status History
 Every status change is logged. Open an exam and click **Status History** to see a full audit trail: who changed it, when, and why.
 
