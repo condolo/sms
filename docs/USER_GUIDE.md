@@ -316,7 +316,7 @@ Admins can **edit** or **delete** subjects directly from the catalogue. A subjec
 Navigate to **Timetable** to build the weekly schedule.
 - Select a class to view or edit its timetable.
 - Click an empty slot to assign a subject and teacher.
-- A lesson that would put a class, teacher or room in two places at once is refused, with the reason. Imports skip such rows and say why.
+- A lesson that would put a class, teacher or room in two places at once is refused, with the reason. Imports skip such rows and say why. This holds whether the teacher's lessons were saved under their staff record or their login: both count as the same person.
 - **Lessons to place** shows, for each class and subject, how many lessons a week are needed (from teaching assignments), how many are placed, and how many are left.
 - **Days & rules** sets the working days (add Saturday if your school teaches then) and the timetable rules (e.g. most lessons a teacher teaches in a day).
 - In **Teacher View**, **Availability** marks the periods or days a teacher can't teach.

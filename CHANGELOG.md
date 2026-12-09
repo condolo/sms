@@ -32,6 +32,27 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.305.0] - 2026-12-09 - fix(timetable): clash checks treat a teacher's staff id and login id as one person
+
+A lesson can store its teacher under the staff record's id (what the generator writes for an assignment made before the login was linked) or under the login id (what a lesson added by hand stores). The generator already treated both as one person, but the clash checks outside it compared raw ids, so a teacher with a lesson under each id at the same time was not reported as double-booked. Live exposure found by audit (2026-12-09): Harriet Chebet (Trinitas), all 18 lessons under her staff id. No real school had an actual split yet; only the demo schools did.
+
+### Fixed
+- **Adding or editing a lesson** (`checkConflicts`): the teacher's lessons are looked up under every id form the staff record links (`expandTeacherIds`).
+- **Bulk save** (`batchConflicts`): lessons inside one batch are compared by teacher key.
+- **School-wide clash scan** (`GET /api/timetable/conflicts`): lessons are grouped by teacher key; a lesson that lists both of one person's ids counts once, so it never clashes with itself.
+- **Draft warnings before publish** (`_overlapWarnings`): same teacher key.
+
+New `server/utils/teacher-keys.js` holds the rule (the same one `timetable-generator/prepare.js` uses): every form of a staff record (`id`, `userId`, `_id`) maps to that record's key; an id no record links stays as it is, so two people are never merged, and another school's records are never read.
+
+### Not changed
+- The generator, unavailable times (always stored under the staff record's id) and the cover-teacher finder and auto-assign (they already checked both ids).
+- No data changed.
+
+### Tests
+- New `server/__tests__/timetable-teacher-id-clashes.test.js` (10) and `server/__tests__/routes/timetable-conflicts-teacher-ids.test.js` (3). 5 of them fail on the previous code.
+
+---
+
 ## [v5.304.0] - 2026-12-09 - fix(assignments): an assignment saved under the staff record counts for saving everywhere, not just for listing
 
 An assignment made before a teacher's login was linked is stored under their staff-record id (`teachers.id`) rather than their login id. Subject allocation, the attendance register and the Markbook's subject list already accepted both ids, so the teacher looked assigned, but every check that decides whether they may **save** matched the login id only and refused with "You are not assigned to teach this subject in this class". Earlier fixes (attendance, the Markbook list) closed this one screen at a time; this closes it for every remaining check at once. Live case (Trinity, 2026-12-09): Jennifer Kakai could not save PEARL 2 Sensorial, and Lordwick Ojwang Jr. PEARL 2 and EMERALD 3 Games: 11 assignments across 5 teachers.

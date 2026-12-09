@@ -409,7 +409,7 @@ const SECTIONS = [
     articles: [
       {
         q: 'How do I build a class timetable?',
-        a: 'Go to Timetable → select a class. If that class has streams, select a stream too — each stream runs its own timetable, so you build one stream at a time (a whole-class entry like Assembly can still be added by leaving the stream as "Whole class"). Click any empty cell in the grid → choose subject, teacher, and room → Save. Repeat for each period across the week.',
+        a: 'Go to Timetable → select a class. If that class has streams, select a stream too — each stream runs its own timetable, so you build one stream at a time (a whole-class entry like Assembly can still be added by leaving the stream as "Whole class"). Click any empty cell in the grid → choose subject, teacher, and room → Save. Repeat for each period across the week. A lesson that would put the teacher, class or room in two places at once is refused, whether the other lessons of that teacher were saved under their staff record or their login.',
       },
       {
         q: 'In Bell Schedules, how do I mark a row as a break or lunch?',
