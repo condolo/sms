@@ -107,10 +107,10 @@ function _slotAssigned(slots, { classId, subjectId, streamId }) {
   );
 }
 
-async function _timetableGrants(req, pairs) {
+async function _timetableGrants(req, pairs, knownForms) {
   const { schoolId, userId } = req.jwtUser;
   if (!schoolId || !userId || pairs.length === 0) return [];
-  const forms = await teacherIdForms(userId, schoolId);
+  const forms = knownForms || await teacherIdForms(userId, schoolId);
   return tenantModel('timetable', tenantContext(req))
     .find({
       schoolId,
@@ -149,11 +149,15 @@ async function canWriteSubject(req, classId, subjectId, streamId) {
   if (await _hasSchoolWideMarkGrant(req)) return true;
 
   const { schoolId, userId } = req.jwtUser;
+  // Login id AND staff-record id (v5.304.0): a row made before the login
+  // was linked is keyed by teachers.id. Resolved once, reused for the
+  // timetable fallback below.
+  const forms = await teacherIdForms(userId, schoolId);
   const doc = await tenantModel('teaching_assignments', tenantContext(req))
-    .findOne({ schoolId, teacherId: userId, classId, subjectId, $or: _streamOr(streamId) }).select('id').lean();
+    .findOne({ schoolId, teacherId: { $in: forms }, classId, subjectId, $or: _streamOr(streamId) }).select('id').lean();
   if (doc) return true;
   const slot = { classId, subjectId, streamId };
-  return _slotAssigned(await _timetableGrants(req, [slot]), slot);
+  return _slotAssigned(await _timetableGrants(req, [slot], forms), slot);
 }
 
 /**
@@ -170,9 +174,10 @@ async function unassignedPairs(req, pairs) {
   if (await _hasSchoolWideMarkGrant(req)) return [];
 
   const { schoolId, userId } = req.jwtUser;
+  const forms = await teacherIdForms(userId, schoolId); // both id forms, see canWriteSubject
   const assigned = await tenantModel('teaching_assignments', tenantContext(req))
     .find({
-      schoolId, teacherId: userId,
+      schoolId, teacherId: { $in: forms },
       $or: pairs.map(({ classId, subjectId, streamId }) => ({
         classId, subjectId, $or: _streamOr(streamId),
       })),
@@ -193,7 +198,7 @@ async function unassignedPairs(req, pairs) {
 
   /* Same timetable-is-the-assignment rule as canWriteSubject, batched:
      one query for every still-uncovered pair. */
-  const slots = await _timetableGrants(req, missing);
+  const slots = await _timetableGrants(req, missing, forms);
   return missing.filter(p => !_slotAssigned(slots, p));
 }
 

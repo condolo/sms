@@ -24,6 +24,7 @@ const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { ok, created, E, parsePagination, paginate } = require('../utils/response');
 const email              = require('../utils/email');
 const { mergeConfig, resolveCurrentPeriod } = require('./academic-config');
@@ -2872,7 +2873,7 @@ router.get('/reminders', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
        carry a mark; it is not a reminder target. */
     let targets = null;
     if (!overseeing) {
-      const own = await Assignments.find({ schoolId, teacherId: userId }).lean();
+      const own = await Assignments.find({ schoolId, teacherId: { $in: await teacherIdForms(userId, schoolId) } }).lean();
       const seen = new Set();
       targets = own.filter((a) => {
         if (!a.classId || !a.subjectId) return false;

@@ -34,6 +34,7 @@ const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { timetableReaderFor } = require('../utils/timetable-publish');
 const { ok, created, paginate, parsePagination, E, fail } = require('../utils/response');
 const { resolveAcademicPeriod } = require('../utils/academic-period');
@@ -503,7 +504,7 @@ function _validate(schema, data) {
 /* ── Helper: get teacher's assignments ─────────────────────── */
 async function _teacherAssignments(schoolId, teacherId) {
   const rows = await tenantModel('teaching_assignments', { schoolId })
-    .find({ schoolId, teacherId })
+    .find({ schoolId, teacherId: { $in: await teacherIdForms(teacherId, schoolId) } })
     .select('classId className subjectId subjectName streamId streamName')
     .lean();
   return _collapseAssignments(rows);
@@ -2270,7 +2271,7 @@ async function _hasBulkImportGrant(req) {
 // class (no stream split) assignments come back with streamId undefined.
 async function _importAssignments(schoolId, teacherId, classId, subjectId) {
   const rows = await tenantModel('teaching_assignments', { schoolId })
-    .find({ schoolId, teacherId, classId, subjectId })
+    .find({ schoolId, teacherId: { $in: await teacherIdForms(teacherId, schoolId) }, classId, subjectId })
     .select('classId subjectId streamId streamName')
     .lean();
   /* Collapsed for the same reason as _teacherAssignments, and it matters

@@ -155,7 +155,7 @@ const SECTIONS = [
       },
       {
         q: 'I changed a class\'s curriculum. Where does it show?',
-        a: 'Straight away in Timetable → Subject allocation (an added subject gets a row needing a teacher) and in the admin markbook\'s subject list. Teachers see a subject in their markbook once they are assigned it in Subject allocation, including assignments made before their login was linked. The markbook\'s class list shows a teacher\'s own classes, as the register does. This holds for every teaching role, including ones your school created (such as Co-Teacher or Intern); only management, and anyone given Edit on "View Whole-School Mark List", see every subject. For Kindergarten classes, the markbook also lists only the subjects in the class\'s Kindergarten report template.',
+        a: 'Straight away in Timetable → Subject allocation (an added subject gets a row needing a teacher) and in the admin markbook\'s subject list. Teachers see a subject in their markbook once they are assigned it in Subject allocation, including assignments made before their login was linked, and they can save marks and comments for those too. The markbook\'s class list shows a teacher\'s own classes, as the register does. This holds for every teaching role, including ones your school created (such as Co-Teacher or Intern); only management, and anyone given Edit on "View Whole-School Mark List", see every subject. For Kindergarten classes, the markbook also lists only the subjects in the class\'s Kindergarten report template.',
       },
       {
         q: 'What is a compulsory subject?',

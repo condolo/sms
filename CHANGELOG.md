@@ -32,6 +32,28 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.304.0] - 2026-12-09 - fix(assignments): an assignment saved under the staff record counts for saving everywhere, not just for listing
+
+An assignment made before a teacher's login was linked is stored under their staff-record id (`teachers.id`) rather than their login id. Subject allocation, the attendance register and the Markbook's subject list already accepted both ids, so the teacher looked assigned, but every check that decides whether they may **save** matched the login id only and refused with "You are not assigned to teach this subject in this class". Earlier fixes (attendance, the Markbook list) closed this one screen at a time; this closes it for every remaining check at once. Live case (Trinity, 2026-12-09): Jennifer Kakai could not save PEARL 2 Sensorial, and Lordwick Ojwang Jr. PEARL 2 and EMERALD 3 Games: 11 assignments across 5 teachers.
+
+### Fixed
+Every remaining `teaching_assignments` lookup by the caller's own id now uses `teacherIdForms()` (the login id, its `_id` form, and a staff record linked to this login or unlinked with its exact email, never one linked to someone else):
+- **Marks and subject comments**: `subject-scope.js` `canWriteSubject` and `unassignedPairs`.
+- **Electives**: `elective-scope.js` `canTeachElective`.
+- **Which subjects a teacher is scoped to**: `teaching-scope.js` `taughtPairs`.
+- **Which subject comments a teacher may read**: `comment-scope.js` `scopeDraftCommentsForCaller`.
+- **Exams** (creating an exam for a taught class), **mark submissions** (whole-class check), **behaviour** (subjects offered for a student), **assessment reminders** (the teacher's own targets), and **lesson plans** (`lessons.js` `_teacherAssignments`, `_importAssignments`).
+
+### Not changed
+- No data was changed: existing rows keep their staff-record id and now simply count.
+- New assignments are still saved under the login id whenever the teacher has one, as before.
+- The stream rule and every other condition on these checks are unchanged.
+
+### Tests
+- New `server/__tests__/staff-id-assignment-writes.test.js` (8 tests) with a store that honours `$in`: a staff-record row lets that teacher save (marks, bulk marks, elective, scope), the stream rule still applies, and another teacher gains nothing. 4 of them fail on the previous code.
+
+---
+
 ## [v5.303.0] - 2026-12-08 - fix(comments): subject comments go with the marks right, and are written in the Markbook
 
 Agreed rule: teachers enter marks and subject comments in the Markbook; the report card is for class teachers. Saving a subject comment needed Edit on Report Cards, which is separate from the right to enter marks. Live case (Trinitas): the Co-Teacher, Intern and Coach roles had the marks right but Report Cards view-only, so they could enter marks but every comment was refused with "Your role does not have 'update' permission on 'report_cards'".
