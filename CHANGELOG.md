@@ -6,6 +6,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.4] - 2026-12-10 - fix(reports): Download PDF now renders the Print format on every host
+
+Reported directly: the report card format (cover page, subject/comment rows, grading scale, observations, sign-off) showed only under **Print**; **Download PDF** produced a different document, for school and parent accounts alike.
+
+**Root cause.** Print and Download already shared one renderer by design: both build the same server HTML (`report-layouts.js`), Print by opening it in the browser, Download by printing that HTML server-side (`server/utils/html-to-pdf.js`, single shared headless Chromium). On Render's native Node runtime the downloaded Chrome could not launch at all (confirmed in the production log: `Could not find Chrome`), so every download silently used the older PDFKit fallback renderer - a different layout that had been kept only as a safety net. The cache-dir pin in `render.yaml` fixed finding the binary, not launching it: the host lacks the system shared libraries (libnss3, libatk, ...) Chrome needs.
+
+### Fixed
+- **Three-tier Chromium launch in `server/utils/html-to-pdf.js`.** Tier 1: system Puppeteer (unchanged where it works). Tier 2: puppeteer-core + `@sparticuz/chromium` - a Chromium build bundling its runtime libraries, needing no system Chrome. Tier 3: the existing PDFKit fallback, now genuinely last-resort. Tier 2 unwraps the package's ESM `.default` export (without this it threw on every host), probe-executes the binary with `--version`, and - because `@sparticuz/chromium` only extracts its bundled `al2023` libraries when it detects an AWS Lambda-ish environment, which Render is not - extracts those libraries itself and points `LD_LIBRARY_PATH`/`FONTCONFIG_PATH` at them via `setupLambdaEnvironment` when the probe fails. A binary that still cannot execute (e.g. a truncated extraction, which `inflate` would otherwise reuse forever on its `existsSync` check) is discarded and re-extracted once.
+- **Launch failures can no longer storm or poison the cache** (cross-model adversarial review, cycle 1): concurrent waiters on a failed launch share one serialized relaunch instead of racing N Chromium spawns on a 0.5-CPU/512MB host; a browser disconnect drops it from the cache (ownership-checked); a `newPage()` failure relaunch-and-retries exactly once instead of degrading that request to PDFKit; extraction/launch run under a hard time budget; shutdown only closes a still-connected browser.
+- **Ops visibility:** every launch logs which tier served it (`Chromium launched via puppeteer` / `via bundled @sparticuz/chromium`), probe failures log the loader's own message, and `PDF_RENDERER=pdfkit` remains as a kill-switch that skips Chromium entirely.
+
+### Tests
+- New `server/__tests__/html-to-pdf-launcher.test.js` (10 tests) pins tier selection and every failure path above with mocked launchers: tier-1 success never touches the bundled build; the Render launch failure renders through tier 2; a failing probe extracts the bundled libraries and relaunches; an unexecutable binary re-extracts once then falls back; `PDF_RENDERER=pdfkit` bypasses Chromium; failed launches are not cached; concurrent waiters share one relaunch (the review's simulation, now green); dead-browser `newPage()` retries once; disconnect events drop the cache.
+- Existing PDF suites (preview-pdf, kg preview, HTML routes, behaviour export, coverage report) green; local end-to-end: demo login -> `preview-html` and `preview-pdf` for the same payload both 200, PDF is 2 pages A4 rendered by Chromium with no fallback engaged.
+
+### Not changed
+- Layout code itself: no report template, route, or client button changed. Print and Download were always supposed to be the same document; this makes the download path actually render it on the production host. On hosts where system Chrome already launched, behaviour is identical (tier 1, same flags, same idle-close).
+
+---
+
 ## [Unreleased] - feat(notifications): push is now an explicit, per-event, school-configurable channel
 
 Push notifications used to fire for **every** dispatched event and no school could turn one off. Two separate omissions caused it: `EVENT_REGISTRY` declared `push` on only one of its events, and `isEnabled()`'s deliberate fail-open (`evtCfg?.[channel] !== false`) reads a *missing* key exactly the same way it reads `true` — so an undeclared channel looked enabled; on top of that the save endpoint and the Settings UI only ever handled `email` and `inApp`, so a push choice could not be persisted even if it were shown.
