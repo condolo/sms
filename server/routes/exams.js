@@ -16,6 +16,7 @@ const { planGate }       = require('../middleware/plan');
 const { scopeMiddleware } = require('../middleware/scopeMiddleware');
 const ScopeEngine        = require('../utils/scopeEngine');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { ok, created, paginate, parsePagination, E, strParam } = require('../utils/response');
 const { getConfig: _getAssessmentConfig } = require('./assessment');
 const { resolveCurrentPeriod } = require('./academic-config');
@@ -226,7 +227,7 @@ router.post('/announce', authMiddleware, PLAN, MODGATE, async (req, res) => { //
 
     // Validate teacher owns this class + subject
     const assignment = await tenantModel('teaching_assignments', tenantContext(req)).findOne({
-      schoolId, teacherId: userId, classId: d.classId, subjectId: d.subjectId,
+      schoolId, teacherId: { $in: await teacherIdForms(userId, schoolId) }, classId: d.classId, subjectId: d.subjectId,
     }).lean();
     if (!assignment) {
       return E.forbidden(res, 'You are not assigned to teach this subject in this class.');

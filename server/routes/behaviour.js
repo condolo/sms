@@ -18,6 +18,7 @@ const { moduleGate }     = require('../middleware/module-gate');
 const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { ok, created, paginate, parsePagination, E, strParam } = require('../utils/response');
 const AuditService = require('../services/audit');
 const { notifyGuardiansForStudents } = require('../utils/notify-students');
@@ -924,7 +925,7 @@ router.get('/subject-options', authMiddleware, PLAN, MODGATE, behaviourAccess('c
     if (!student?.classId) return ok(res, []);
     const [links, mine] = await Promise.all([
       tenantModel('class_subjects', ctx).find({ schoolId, classId: student.classId }).select('subjectId').lean(),
-      tenantModel('teaching_assignments', ctx).find({ schoolId, classId: student.classId, teacherId: userId }).select('subjectId').lean(),
+      tenantModel('teaching_assignments', ctx).find({ schoolId, classId: student.classId, teacherId: { $in: await teacherIdForms(userId, schoolId) } }).select('subjectId').lean(),
     ]);
     const mineIds = new Set(mine.map(m => m.subjectId).filter(Boolean));
     const ids = [...new Set([...links.map(l => l.subjectId), ...mineIds].filter(Boolean))];

@@ -309,14 +309,14 @@ Admins can **edit** or **delete** subjects directly from the catalogue. A subjec
 **Where a class's curriculum shows** (Subjects → Curriculum). Adding, removing or changing a subject updates straight away (*v5.297.0*):
 - **Timetable → Subject allocation**: a subject added to a class gets a row needing a teacher; a removed subject's existing assignments are marked "not in this class's curriculum".
 - **Markbook (admins)**: the class's subject list is its curriculum.
-- **Markbook (teachers)**: a teacher sees the subjects they are assigned in Subject allocation, so a new subject appears for them once they are assigned it.
+- **Markbook (teachers)**: a teacher sees the subjects they are assigned in Subject allocation, so a new subject appears for them once they are assigned it. This includes assignments made before the teacher's login was linked to their staff record, and since v5.304.0 those count for saving marks, comments, exams, lesson plans and electives too, not just for showing the subject. The class list shows the teacher's own classes, as the register does, even when the school has given teachers the view-only "View Whole-School Mark List" permission. This applies to every teaching role, including roles a school creates itself (for example Co-Teacher, Intern or Coach): only management (admin, principal, deputy, head of department) and anyone given Edit on "View Whole-School Mark List" see every subject of the class.
 - **Kindergarten classes**: the markbook also lists only subjects in the class's Kindergarten report template.
 
 ### Timetable
 Navigate to **Timetable** to build the weekly schedule.
 - Select a class to view or edit its timetable.
 - Click an empty slot to assign a subject and teacher.
-- A lesson that would put a class, teacher or room in two places at once is refused, with the reason. Imports skip such rows and say why.
+- A lesson that would put a class, teacher or room in two places at once is refused, with the reason. Imports skip such rows and say why. This holds whether the teacher's lessons were saved under their staff record or their login: both count as the same person.
 - **Lessons to place** shows, for each class and subject, how many lessons a week are needed (from teaching assignments), how many are placed, and how many are left.
 - **Days & rules** sets the working days (add Saturday if your school teaches then) and the timetable rules (e.g. most lessons a teacher teaches in a day).
 - In **Teacher View**, **Availability** marks the periods or days a teacher can't teach.
@@ -547,6 +547,8 @@ Scheduled → In Progress → Completed
 5. If a mark needs correcting after publishing, ask an admin to unlock it from the **Review** tab (a reason is required). The unlock is temporary — it automatically re-locks 24 hours later unless an admin acts again first. After correcting the mark, an admin re-publishes to update the report card.
 
 > **Note**: Subject comments are never blocked by any of this — see §9a below. A teacher can write the comment and enter marks in either order, before or after publishing.
+
+> **Who writes subject comments** *(v5.303.0)*: subject teachers write them in the Markbook, next to the marks. Anyone allowed to enter marks for a subject can write its comment, including roles your school created (such as Co-Teacher, Intern or Coach). On the Report Cards screen these comments are shown read-only, with "Subject teachers enter these in the Markbook", except to management and anyone given Edit on "View Whole-School Mark List", who can still correct them there. The class teacher's remark is still written on the report card.
 
 ### Status History
 Every status change is logged. Open an exam and click **Status History** to see a full audit trail: who changed it, when, and why.
@@ -1000,7 +1002,7 @@ Some actions used to depend on the role's **name** (Admin, HR, Principal and so 
 | Behaviour → Categories tab | Behaviour → **Edit Records** |
 | Edit school houses | Settings → **School** |
 | Growth Profile records, projects, recommendations, verification | Growth Profile → **Add / Edit / Delete Records**, **Projects**, **Recommendations**, **Verify** |
-| Every teacher's lesson plans | Lessons → **Manage All Lesson Plans** *(new)*: View to see, Edit to change, Delete to delete |
+| Every teacher's lesson plans | Lessons → **Manage All Lesson Plans** *(new)*: View to see them and the Lessons Overview, Edit to change, Delete to delete. Before v5.298.0 this row had no effect. |
 | Group analytics (all schools in your organisation) | Analytics → **Group Analytics** *(new)* |
 
 **If you ticked "everything" for a role before v5.279.0,** open it again and tick the rows marked *new*: they didn't exist yet. Users then refresh the page.

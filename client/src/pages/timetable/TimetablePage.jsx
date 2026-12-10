@@ -195,7 +195,7 @@ export default function TimetablePage() {
   });
   const allSlots = allSlotsData?.data ?? [];
   const teacherList = teachersData?.data ?? [];
-  // Must match exactly what AddSlotSlideOver stores as timetable_slots.
+  // Must match exactly what AddSlotSlideOver stores as timetable.
   // teacherId (its own teacherKey helper) — the server's GET
   // /timetable/teacher/:teacherId does a strict literal match, no id/_id
   // tolerance, so sending the wrong identifier form here silently returns

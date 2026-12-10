@@ -155,7 +155,7 @@ const SECTIONS = [
       },
       {
         q: 'I changed a class\'s curriculum. Where does it show?',
-        a: 'Straight away in Timetable → Subject allocation (an added subject gets a row needing a teacher) and in the admin markbook\'s subject list. Teachers see a subject in their markbook once they are assigned it in Subject allocation. For Kindergarten classes, the markbook also lists only the subjects in the class\'s Kindergarten report template.',
+        a: 'Straight away in Timetable → Subject allocation (an added subject gets a row needing a teacher) and in the admin markbook\'s subject list. Teachers see a subject in their markbook once they are assigned it in Subject allocation, including assignments made before their login was linked, and they can save marks and comments for those too. The markbook\'s class list shows a teacher\'s own classes, as the register does. This holds for every teaching role, including ones your school created (such as Co-Teacher or Intern); only management, and anyone given Edit on "View Whole-School Mark List", see every subject. For Kindergarten classes, the markbook also lists only the subjects in the class\'s Kindergarten report template.',
       },
       {
         q: 'What is a compulsory subject?',
@@ -409,7 +409,7 @@ const SECTIONS = [
     articles: [
       {
         q: 'How do I build a class timetable?',
-        a: 'Go to Timetable → select a class. If that class has streams, select a stream too — each stream runs its own timetable, so you build one stream at a time (a whole-class entry like Assembly can still be added by leaving the stream as "Whole class"). Click any empty cell in the grid → choose subject, teacher, and room → Save. Repeat for each period across the week.',
+        a: 'Go to Timetable → select a class. If that class has streams, select a stream too — each stream runs its own timetable, so you build one stream at a time (a whole-class entry like Assembly can still be added by leaving the stream as "Whole class"). Click any empty cell in the grid → choose subject, teacher, and room → Save. Repeat for each period across the week. A lesson that would put the teacher, class or room in two places at once is refused, whether the other lessons of that teacher were saved under their staff record or their login.',
       },
       {
         q: 'In Bell Schedules, how do I mark a row as a break or lunch?',
@@ -787,7 +787,7 @@ const SECTIONS = [
       },
       {
         q: "Teachers can't save subject comments. What do we tick?",
-        a: 'In Settings → Roles & Permissions, open the Teacher role, tick Edit on Report Card Settings → Manage Draft Comments, and Save. Teachers can then write subject comments only for the classes and subjects they teach, in the Markbook. The same tick also lets them read other report comments and write the class teacher\'s remark. It does not let them change the approval workflow, the publication policy or the report label: each of those needs its own row.',
+        a: 'Anyone allowed to enter marks can write subject comments, in the Markbook, for the classes and subjects they teach. If their role cannot enter marks either, open it in Settings → Roles & Permissions and tick the right to enter marks; the teacher may need to sign out and back in afterwards. Edit on Report Card Settings → Manage Draft Comments also still works, and is what lets a role write the class teacher\'s remark. On the Report Cards screen subject comments are read-only, except for management and anyone given Edit on "View Whole-School Mark List".',
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
@@ -825,7 +825,7 @@ const SECTIONS = [
       },
       {
         q: 'Can leaders see the syllabus topics and lesson plans teachers have added?',
-        a: 'Yes. Admins, deputies and heads of department open Lessons → Overview. Each row is one teacher, class, stream and subject. Click a row to see the topics for it, with coverage. Click "View plans" to see its lesson plans. Both views are read-only for leaders. Topics belong to a class and are shared by the class\'s streams. Filter by department, class, stream, subject or teacher to see just those rows on screen. Export downloads what the filters show (the whole school with none), as PDF or Excel (CSV), with every topic and the date covered if you tick List every topic.',
+        a: 'Yes. Admins, deputies and heads of department open Lessons → Overview. Anyone else can be given the same view in Settings → Roles & Permissions → Lessons → Manage All Lesson Plans (View; Edit and Delete let them change or delete other teachers\' plans). Each row is one teacher, class, stream and subject. Click a row to see the topics for it, with coverage. Click "View plans" to see its lesson plans. Both views are read-only for leaders. Topics belong to a class and are shared by the class\'s streams. Filter by department, class, stream, subject or teacher to see just those rows on screen. Export downloads what the filters show (the whole school with none), as PDF or Excel (CSV), with every topic and the date covered if you tick List every topic.',
       },
       {
         q: 'Do teachers only see their assigned classes in Lessons?',

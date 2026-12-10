@@ -15,6 +15,7 @@ import {
   behaviour as behaviourApi,
   attendance as attendanceApi,
   academicConfig as academicConfigApi,
+  teachingAssignments as taApi,
 } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import { TERM_NUMBERS, DEFAULT_CUSTOM_TYPES } from '../constants.js';
@@ -213,6 +214,18 @@ export default function ReportCardsTab() {
     || can('grades', 'create', 'report_generate');
 
   /* ── Data queries ─────────────────────────────────────── */
+
+  // Subject comments are written in the Markbook (agreed 2026-12); here they
+  // are read-only except for those who may write every subject — the same
+  // flag the Markbook uses (GET /teaching-assignments?mine=true →
+  // pagination.writesAnySubject, i.e. subject-scope.js canWriteAnySubject).
+  // Until it answers, the boxes stay read-only.
+  const { data: writesAnySubject = false } = useQuery({
+    queryKey: ['teachingAssignments', 'mine', 'writesAnySubject'],
+    queryFn:  () => taApi.list({ mine: true }),
+    staleTime: 5 * 60_000,
+    select:   (res) => res?.pagination?.writesAnySubject === true,
+  });
 
   // Reported directly, with a live comparison: a teacher with no
   // assignment to a class at all could still pick it from this dropdown,
@@ -1079,6 +1092,7 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
               draftComment={commentsMap?.[student.studentId]}
               onSaveComment={(data) => saveComment({ studentId: student.studentId, data })}
               onSaveSubjectComment={(subjectId, comment) => saveSubjectComment({ studentId: student.studentId, subjectId, comment })}
+              canEditSubjectComments={writesAnySubject}
               termNum={Number(termNum)}
               school={school}
               academicYear={displayAcademicYear}

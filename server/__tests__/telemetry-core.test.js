@@ -49,7 +49,6 @@ describe('moduleForPath', () => {
     expect(moduleForPath('/api/report-cards')).toBe('report_cards');
     expect(moduleForPath('/api/teacher-portal')).toBe('teachers');
     expect(moduleForPath('/api/weekly-snapshots')).toBe('weekly_snapshot');
-    expect(moduleForPath('/api/lesson-plans')).toBe('lessons');
   });
 
   test('unknown modules collapse to other — never an unbounded key', () => {

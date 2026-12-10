@@ -2880,7 +2880,7 @@ Both `student-portal.js` and `parent-portal.js` now query `report_card_snapshots
 | GET | `/api/report-cards/bulk-pdf` | grades:read | Class-wide merged PDF (registered ahead of `/:id`, see RC-fix note below) |
 | GET | `/api/report-cards/draft-comments` | report_cards:read | List draft comment docs for a class/term |
 | PUT | `/api/report-cards/draft-comments/:studentId` | report_cards:update | Upsert a student's draft comments (legacy fixed fields) |
-| PUT | `/api/report-cards/draft-comments/:studentId/subject/:subjectId` | report_cards:update | Update one subject comment (RC6-scoped) |
+| PUT | `/api/report-cards/draft-comments/:studentId/subject/:subjectId` | grades:create OR report_cards:update | Update one subject comment (RC6-scoped; v5.303.0) |
 | PATCH | `/api/report-cards/draft-comments/:studentId/advance` | report_cards:update | Write + advance a report-level remark chain step (RC8) |
 | GET/PUT | `/api/report-cards/workflow-config` | report_cards:{read,update} | School-configured `report_comment_approval` chain (RC8) |
 | GET/PATCH | `/api/report-cards/publication-policy` | report_cards:{read,update} | Publish gating rules — moderation/comment-completeness (RC9) |
@@ -4480,6 +4480,13 @@ Fixed with an inline comment per rule (matching the file's own existing `finance
 
 ### Verified
 Full Jest suite (223 suites / 2201 tests) and production client build both pass. Settings page (the heaviest user of the touched icon-import list) live-checked in the browser post-edit — renders fully, no console errors referencing any removed identifier.
+
+### Follow-up, December 2026 audit (v5.301.0) — code only, no database change
+- **Removed:** `components/landing/FeeRegisterMockup.jsx`, `GradientHeroBG.jsx`, `ReportGovernanceMockup.jsx`. Their imports were dropped by the July homepage redesign (7aadb82); nothing has imported them since (no barrel files or `import.meta.glob` in `client/src`).
+- **`EmptyState` is now one shared component.** Hostel, Library and Transport each had an identical local `EmptyState({ icon: Icon, message })`; they now import `@/components/ui/EmptyState.jsx`, whose markup was changed to theirs (nothing else imported the old emoji/title version). Pass a lucide-react **component** as `icon`, not an element. `ErrorState` in the same file is unchanged.
+- **Five comments no longer name `timetable_slots` as the live store** (`timetable.js` substitution header and cover-teacher lookup, `CoverTab.jsx` ×2, `TimetablePage.jsx`). The live collection is `timetable`; see the `timetable` vs `timetable_slots` section above.
+- **Kept on purpose — `components/landing/SocialLinks.jsx`.** It looks dead (nothing imports it), but it is the missing half of a feature: the platform console saves `socialLinks` (`platform.html`, `PUT` in `platform.js`) and the public settings response returns them, yet `PublicFooter.jsx` never renders them. Wire it into the footer or remove the console fields — a decision, not a deletion.
+- **Still flagged — `PlatformQATab.jsx` + `qa-health.js`.** Not removed: besides the unmounted `GET /health`, `qa-health.js` holds the identity-cutover readiness checks (`_checkDanglingIdentityFK`, `_checkPasswordHashMismatch`, `_identityMigrationStatus`, `_checkOrgSchoolSlugCollisions`) that `identity-cutover.js` and ADR-0003/0007 tell the operator to consult (as `GET /api/qa/health`) before setting `IDENTITY_CUTOVER_ENABLED`. Because the route was never mounted, that documented gate cannot be reached over HTTP today.
 
 ---
 
@@ -6879,6 +6886,16 @@ Raised directly: an exam officer had to open the Markbook one subject at a time 
 
 **RBAC**: new `reports__mark_list_school_wide` sub-grant (`moduleRegistry.js` + `SettingsPage.jsx` mirror), same `hasExplicitSubGrant` pattern Assessment Analytics uses. Checked against the narrow `ASSESSMENT_FLOOR_ROLES` floor (`resolveAssessmentScope` itself uses), deliberately not the generic `ScopeEngine.isUnrestricted` — a `'school'`-level role for most other modules (exams_officer, admissions_officer, finance, hr, timetabler, discipline_committee) gets `req.scope===null` generically, which would silently grant the whole-school view with no explicit permission.
 
+**Markbook class picker and this grant (v5.300.0):** `resolveAssessmentScope` returns unrestricted for the grant's `read` action (0580f48). `resolveAssessmentClassPickerScope` (classes.js `GET /?assessmentScope=true`) narrows that back to the caller's own teaching assignments when they hold `read` without `update` and have assignments, so a school that ticks the view box for the teacher role does not hand every teacher every class in the Markbook picker. Floor roles, the `update` action, and a view-only caller with no assignments still get every class. Roster/stream scope is unchanged.
+
+**Markbook subject list follows the server's write rule (v5.302.0):** `MarkbookTab` used to narrow subjects (and its stream list) to the caller's own assignments only when `role === 'teacher'`, so custom teaching roles (Co-Teacher, Intern, Coach) got the whole class curriculum while `canWriteSubject` refused every subject that wasn't theirs. It now calls `GET /api/teaching-assignments?classId=X&mine=true`, which (a) returns only the caller's own rows whatever their role — without `mine`, the route still self-scopes only plain teachers and other roles get every row, which other screens rely on — and (b) returns `pagination.writesAnySubject` from `subject-scope.js` `canWriteAnySubject(req)`, the exact bypass `canWriteSubject` applies first (`MANAGEMENT_ROLES` across role + roles, or strict `reports__mark_list_school_wide` `update`). The screen offers every curriculum subject only when that is `true`, and shows no subjects until the answer arrives. `mine` wins over `?teacherId`. Test: `teaching-assignments-mine.test.js`. Not changed: timetable-only grants (`_timetableGrants`) still don't add a subject to the picker, as before.
+
+**Subject comments go with the marks right (v5.303.0):** `PUT /report-cards/draft-comments/:studentId/subject/:subjectId` is gated by `_canWriteSubjectComments` in `report-cards.js`, which tries the ordinary `rbac('grades','create')` gate and then `rbac('report_cards','update')`, passing if either allows (each gate's refusal is caught on a probe `res` so the next gets its turn; a role with neither gets one 403). It is built from the two `rbac()` gates, not `hasPermission`, so it uses exactly the same permission logic as every other route. Per-subject/stream scoping (`canWriteSubject` / `canTeachElective`) runs after it, unchanged. The report-level route `PUT /draft-comments/:studentId` keeps `rbac('report_cards','update')`. Client: `StudentReportCard`'s `SubjectCommentField` takes `readOnly`; `ReportCardsTab` passes `canEditSubjectComments` from `GET /teaching-assignments?mine=true` → `pagination.writesAnySubject` (read-only until it answers); the Markbook's `GridComment` is `disabled` unless `can('grades','create') || can('report_cards','update')`. Test: `subject-comment-permission.test.js`.
+
+**Rule: never match `teaching_assignments.teacherId` against the caller's login id alone (v5.304.0).** A row made before the teacher's login was linked is keyed by `teachers.id`, and the lazy re-key paths (`timetable.js` GET /my, `settings.js` invite-with-staffId) only run when `teachers.userId` was still unset, so such rows persist. Any lookup of "the caller's own assignments" must use `teacher-id-forms.js` `teacherIdForms(userId, schoolId)` → `teacherId: { $in: forms }`. As of v5.304.0 every such lookup does: `subject-scope.js` (`canWriteSubject`, `unassignedPairs`, `_timetableGrants`), `elective-scope.js`, `teaching-scope.js`, `comment-scope.js`, `exams.js` POST, `mark-submissions.js` whole-class check, `behaviour.js` subject list, `assessment.js` reminder targets, `lessons.js` `_teacherAssignments`/`_importAssignments`, plus the earlier attendance scope and `GET /teaching-assignments` list. Test: `staff-id-assignment-writes.test.js` (its fake store honours `$in`; the older `subject-scope.test.js` mocks ignore the filter and could not catch this).
+
+**Timetable clash checks use one key per teacher (v5.305.0).** A lesson's `teacherId` / `coTeacherIds` may hold the staff record's id or the login id. `utils/teacher-keys.js` gives `keyMapFromTeachers` / `loadTeacherKeyOf(ctx, schoolId)` (any form → `teachers.id`, unknown ids unchanged) and `expandTeacherIds(ctx, schoolId, ids)` (all forms the school's records link, for a DB query). Used by `timetable-conflicts.js` `checkConflicts` (teacher query via `expandTeacherIds`) and `batchConflicts(slots, electiveInfo, keyOf)` (keyOf optional; without it raw ids, as before), and in `timetable.js` by `GET /conflicts` (groups by key, one entry per person per lesson) and `_overlapWarnings`. Same rule as `timetable-generator/prepare.js`'s own `tk()`. Any new code comparing lesson teacher ids must go through one of these. Tests: `timetable-teacher-id-clashes.test.js`, `routes/timetable-conflicts-teacher-ids.test.js`.
+
 Caught before shipping: `taughtPairs()` returns `null` to mean "management — sees everything" (its own `MANAGEMENT_ROLES`, which includes `hod`, a role outside `ASSESSMENT_FLOOR_ROLES`) — naively coercing that `null` into an empty pairs list would show `hod` zero subjects instead of all of them.
 
 ## 127. MarkList CSV Export; `isPublished` Sync Gap With Report Cards Closed (v5.197.0)
@@ -7650,6 +7667,7 @@ Any hit that contains an `<input>`, `<textarea>`, `<select>` or contenteditable 
 - `scopeMiddleware._teacherIdForms(userId, schoolId)` returns every id provably belonging to that login: the userId, the user doc's `id` and `String(_id)`, and the `teachers.id` of the staff record linked to it — or unlinked with the same email. A staff record linked to a *different* login is never included. Lookup failure → `[userId]` (fail closed).
 - `_loadAssigned()` uses `teacherId: { $in: forms }`. Every module on `scopeMiddleware` / `resolve*Scope` benefits.
 - **Rule:** any new code that looks up a person's `teaching_assignments` by `teacherId` must go through `_loadAssigned()` / `_teacherIdForms()`, never `teacherId: req.jwtUser.userId` directly. Existing direct matches elsewhere (teacher-portal, elective checks, some exams/lessons paths) still use the exact form and are candidates for the same treatment.
+- `GET /api/teaching-assignments` (v5.299.0): a plain teacher's own list uses `teacherId: { $in: teacherIdForms(login) }` (from `utils/teacher-id-forms.js`); `?teacherId=` matches both `userId` and `id` of that staff record. The Markbook's teacher subject picker (`ExamsPage.jsx`, `taApi.list({ classId })`) is built from this list, so a row keyed by `teachers.id` used to be missing there while scope and Subject allocation showed it.
 
 **Attendance class scope is now grantable from Settings.** `resolveAttendanceScope` returns `null` (unrestricted) when the caller holds `attendance__all_classes` with `read` or `create` via `hasExplicitSubGrant` (strict, no coarse fallback). The sub is listed in `moduleRegistry.js` and mirrored in `SettingsPage.jsx`'s `ALL_MODULES`; its role defaults are `N` everywhere the other strict attendance subs (`report`/`absentees`/`conflicts`) are `N`. Test files that `jest.mock('../../middleware/rbac')` and exercise `resolveAttendanceScope` must stub `hasExplicitSubGrant` too, or the call throws and the route 500s.
 
@@ -7963,6 +7981,20 @@ A class that resolves to an `rc_templates` doc (`resolveRcTemplate`: explicit `c
 - **Server** (`assessment.js`): `POST /marks` and `POST /marks/bulk` refuse (400) any mark whose class resolves to a template, after the curriculum check, for every role (`_kgClassIds`, `KG_NUMERIC_REFUSED`). Numeric marks for such a class were never read by the KG report (`kg-report.js` reads only `indicator_marks` for template subjects).
 
 Not changed: existing numeric marks in template classes are kept (one school had 20 from before its template covered those subjects); imports (`import-export.js`) are not guarded. Tests: `server/__tests__/routes/assessment-kg-class-refuses-scores.test.js`.
+
+### Lesson plans: one API, and "Manage All Lesson Plans" is enforced (v5.298.0, 2026-12-05)
+
+Lesson plans live in `lesson_plans` and are served only by `routes/lessons.js` under `/api/lessons/plans`. The old `routes/lesson-plans.js` (`/api/lesson-plans`, ids `lp_…`) was a second, ungated write path that no screen used; it was removed. Do not add another route over `lesson_plans`.
+
+Who may act on another teacher's plan (`lessons.js`):
+
+| Action | By role | By Settings row `lessons__plans_all` (strict, `hasExplicitSubGrant`) |
+|---|---|---|
+| List / open / PDF any plan; Overview (`GET /summary`) | `isHodOrAdmin` | View, Edit or Delete ticked |
+| Change another teacher's plan (`PUT /plans/:id`) | `isAdmin` | Edit |
+| Delete another teacher's plan (`DELETE /plans/:id`) | `isAdmin` | Delete |
+
+`_plansAllGrant(req)` resolves the three actions once per request and degrades to "no grant" on any error, never a 500. The client reads `permissions.lessons__plans_all` directly (not `can()`, which falls back to the coarse grant) to show the Overview tab. Tests: `server/__tests__/routes/lessons-plans-all-grant.test.js`.
 
 ### Curriculum writes refresh every curriculum view (v5.297.0, 2026-12-01)
 

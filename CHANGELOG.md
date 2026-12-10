@@ -52,6 +52,151 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.305.0] - 2026-12-09 - fix(timetable): clash checks treat a teacher's staff id and login id as one person
+
+A lesson can store its teacher under the staff record's id (what the generator writes for an assignment made before the login was linked) or under the login id (what a lesson added by hand stores). The generator already treated both as one person, but the clash checks outside it compared raw ids, so a teacher with a lesson under each id at the same time was not reported as double-booked. Live exposure found by audit (2026-12-09): Harriet Chebet (Trinitas), all 18 lessons under her staff id. No real school had an actual split yet; only the demo schools did.
+
+### Fixed
+- **Adding or editing a lesson** (`checkConflicts`): the teacher's lessons are looked up under every id form the staff record links (`expandTeacherIds`).
+- **Bulk save** (`batchConflicts`): lessons inside one batch are compared by teacher key.
+- **School-wide clash scan** (`GET /api/timetable/conflicts`): lessons are grouped by teacher key; a lesson that lists both of one person's ids counts once, so it never clashes with itself.
+- **Draft warnings before publish** (`_overlapWarnings`): same teacher key.
+
+New `server/utils/teacher-keys.js` holds the rule (the same one `timetable-generator/prepare.js` uses): every form of a staff record (`id`, `userId`, `_id`) maps to that record's key; an id no record links stays as it is, so two people are never merged, and another school's records are never read.
+
+### Not changed
+- The generator, unavailable times (always stored under the staff record's id) and the cover-teacher finder and auto-assign (they already checked both ids).
+- No data changed.
+
+### Tests
+- New `server/__tests__/timetable-teacher-id-clashes.test.js` (10) and `server/__tests__/routes/timetable-conflicts-teacher-ids.test.js` (3). 5 of them fail on the previous code.
+
+---
+
+## [v5.304.0] - 2026-12-09 - fix(assignments): an assignment saved under the staff record counts for saving everywhere, not just for listing
+
+An assignment made before a teacher's login was linked is stored under their staff-record id (`teachers.id`) rather than their login id. Subject allocation, the attendance register and the Markbook's subject list already accepted both ids, so the teacher looked assigned, but every check that decides whether they may **save** matched the login id only and refused with "You are not assigned to teach this subject in this class". Earlier fixes (attendance, the Markbook list) closed this one screen at a time; this closes it for every remaining check at once. Live case (Trinity, 2026-12-09): Jennifer Kakai could not save PEARL 2 Sensorial, and Lordwick Ojwang Jr. PEARL 2 and EMERALD 3 Games: 11 assignments across 5 teachers.
+
+### Fixed
+Every remaining `teaching_assignments` lookup by the caller's own id now uses `teacherIdForms()` (the login id, its `_id` form, and a staff record linked to this login or unlinked with its exact email, never one linked to someone else):
+- **Marks and subject comments**: `subject-scope.js` `canWriteSubject` and `unassignedPairs`.
+- **Electives**: `elective-scope.js` `canTeachElective`.
+- **Which subjects a teacher is scoped to**: `teaching-scope.js` `taughtPairs`.
+- **Which subject comments a teacher may read**: `comment-scope.js` `scopeDraftCommentsForCaller`.
+- **Exams** (creating an exam for a taught class), **mark submissions** (whole-class check), **behaviour** (subjects offered for a student), **assessment reminders** (the teacher's own targets), and **lesson plans** (`lessons.js` `_teacherAssignments`, `_importAssignments`).
+
+### Not changed
+- No data was changed: existing rows keep their staff-record id and now simply count.
+- New assignments are still saved under the login id whenever the teacher has one, as before.
+- The stream rule and every other condition on these checks are unchanged.
+
+### Tests
+- New `server/__tests__/staff-id-assignment-writes.test.js` (8 tests) with a store that honours `$in`: a staff-record row lets that teacher save (marks, bulk marks, elective, scope), the stream rule still applies, and another teacher gains nothing. 4 of them fail on the previous code.
+
+---
+
+## [v5.303.0] - 2026-12-08 - fix(comments): subject comments go with the marks right, and are written in the Markbook
+
+Agreed rule: teachers enter marks and subject comments in the Markbook; the report card is for class teachers. Saving a subject comment needed Edit on Report Cards, which is separate from the right to enter marks. Live case (Trinitas): the Co-Teacher, Intern and Coach roles had the marks right but Report Cards view-only, so they could enter marks but every comment was refused with "Your role does not have 'update' permission on 'report_cards'".
+
+### Fixed
+- **A subject comment can be saved by anyone who may enter marks** (`grades` create, the right `POST /api/assessment/marks` checks), or by anyone with Report Cards Edit as before, so no role loses anything. Which subject and stream is unchanged: the teacher must still be assigned it (`canWriteSubject` / `canTeachElective`). A role with neither right gets "Your role cannot save subject comments. It needs permission to enter marks."
+
+### Changed
+- **Report Cards shows subject comments read-only** to anyone who cannot write every subject, with the line "Subject teachers enter these in the Markbook." Management and anyone with Edit on "View Whole-School Mark List" can still correct them there. The class teacher's remark and the other report-level fields are unchanged.
+- **The Markbook's comment box is greyed out** for a role that can do neither, instead of accepting text the server then refuses.
+
+### Not changed
+- The class teacher's remark route (`PUT /api/report-cards/draft-comments/:studentId`) still needs Report Cards Edit.
+- Kindergarten classes still take no subject comments.
+
+### Tests
+- New `server/__tests__/routes/subject-comment-permission.test.js` (6 tests): marks right alone saves, Report Cards Edit alone saves, neither is refused and nothing is written, the marks right does not widen the stream, and the class-teacher remark keeps its own rule.
+
+---
+
+## [v5.302.0] - 2026-12-08 - fix(markbook): every teaching role sees only its own subjects, not just the role named "Teacher"
+
+Agreed rule: a teacher sees only the classes, streams and subjects they are assigned. The Markbook's subject list (and its stream list) narrowed to the caller's own assignments only when the role was literally `teacher`. Staff on a role a school created for teaching — Co-Teacher, Intern, Coach — were treated like an admin: picking a class listed its whole curriculum (16 subjects for a Year 4 coach assigned only Mathematics), although saving a mark for any subject not theirs was refused. Found at Trinitas and Trinity: 5 active accounts on such roles today.
+
+### Fixed
+- **Markbook subject list follows the same rule as the save.** The screen asks the server (`GET /api/teaching-assignments?mine=true`) instead of checking the role's name. Only those the server lets write any subject — management (admin, principal, deputy, head of department) or Edit on "View Whole-School Mark List" — see every subject of the class; everyone else sees their own. No subjects show until the server has answered, so the whole curriculum never flashes up first.
+- **`?mine=true` on `GET /api/teaching-assignments`** returns the caller's own rows whatever their role, plus `pagination.writesAnySubject` from the new `subject-scope.js` `canWriteAnySubject` (the exact bypass `canWriteSubject` uses). Without `mine` the route is unchanged: plain teachers see their own rows and other roles see every row, as other screens need.
+
+### Not changed
+- Who may save a mark or comment. Plain teachers and management see the same lists as before.
+- Report Cards and the Exams tab are separate screens and are not touched here.
+
+### Tests
+- New `teaching-assignments-mine.test.js` (12 tests; 11 fail on the old route): a Coach gets only their own rows (both id forms) and `writesAnySubject: false`; `mine` wins over `?teacherId`; Edit (not View) on the whole-school mark list, and admin/principal/deputy/HOD (also as a second role), give `true`; without `mine` the list is unchanged.
+
+---
+
+## [v5.301.0] - 2026-12-08 - chore(cleanup): dead-code audit follow-up — unused landing files, one shared EmptyState, stale timetable comments
+
+Follow-up to the December dead-code audit (findings 4 and 7). Code only: no route, collection, setting or database record changed, and nothing a school sees looks different.
+
+### Removed
+- `client/src/components/landing/FeeRegisterMockup.jsx`, `GradientHeroBG.jsx` and `ReportGovernanceMockup.jsx`. The July homepage redesign (7aadb82) dropped their imports; nothing has used them since.
+
+### Changed
+- **Hostel, Library and Transport use the shared `EmptyState`** (`client/src/components/ui/EmptyState.jsx`) instead of three identical local copies. The shared component now draws exactly what those copies drew, so the empty screens look the same. Nothing else imported the old shared version.
+- **Five comments no longer call `timetable_slots` the live timetable store** (`server/routes/timetable.js` ×2, `CoverTab.jsx` ×2, `TimetablePage.jsx`). The live collection is `timetable`; `timetable_slots` is the orphaned legacy one (v5.105.0).
+
+### Not changed, deliberately
+- **`SocialLinks.jsx` kept.** The audit listed it as unused, but it is the missing half of a feature: the platform console saves social-media links and the public settings API returns them, yet the public footer never shows them. Needs a decision (wire it in or remove the console fields).
+- **Platform QA Dashboard (`PlatformQATab.jsx`, `qa-health.js`) kept.** `qa-health.js` also holds the identity-cutover readiness checks that `identity-cutover.js` and ADR-0003 say to consult before turning on `IDENTITY_CUTOVER_ENABLED`; its route was never mounted. Needs a decision.
+
+---
+
+## [v5.300.0] - 2026-12-07 - fix(markbook): a teacher's class list follows their teaching assignments again, like the register
+
+Reported at Trinitas: a KG teacher's Markbook class list showed every class in the school (Demo Class, KG, Year 1–8), while her register shows only her own. The Markbook was made to list the teacher's own classes on 5 Oct (e05f06a). On 19 Oct (0580f48), so an exams officer could see every class, the **View Whole-School Mark List** grant (`reports__mark_list_school_wide`) was made to widen the Markbook scope when its **view** box is ticked. Trinitas's roles were saved on 23 Nov with that view box ticked for the **teacher** role, so every Trinitas teacher got every class in the picker. They still could enter marks only for their own subjects (writing needs the grant's edit box), so the long list was noise.
+
+### Fixed
+- **`ScopeEngine.resolveAssessmentClassPickerScope`** (the Markbook class picker, `GET /api/classes?assessmentScope=true`): a caller with the view-only grant (no `update`) who has teaching assignments of their own now gets their own classes, with stream assignments folded to the parent class, as the register does.
+
+### Unchanged
+- The floor roles (admin, principal, deputy) and anyone with the grant's **edit** box still see every class.
+- A caller with the view-only grant and **no** teaching assignments (e.g. an exams officer who only reviews) still sees every class.
+- The roster and stream scope (`resolveAssessmentScope`), the Mark List and report-card visibility the grant opens, and who may save marks.
+
+Tests: new `server/__tests__/routes/classes-assessment-picker-view-grant.test.js` (6; the 2 view-only-teacher cases fail on the old code, the 4 unchanged cases pass on both).
+
+---
+
+## [v5.299.0] - 2026-12-07 - fix(markbook): subjects assigned before a teacher's login was linked now show in their markbook
+
+Reported at Trinity: some subjects assigned to a teacher in Timetable → Subject allocation never appeared in that teacher's markbook. Two causes were found; this release fixes the second.
+
+1. **Kindergarten template (not a bug, unchanged).** A KG class's markbook lists only subjects that are on its Kindergarten template (v5.290.0). Moral and Emotional Development, Personal Development, Social Skills, CRE and PE are in Trinity's KG curriculum but not on the template, so they don't show for anyone. That is template content, fixed in Exams → Kindergarten Templates.
+2. **Assignments saved under the staff record's id.** `teaching_assignments.teacherId` is meant to be the login id, but rows saved before the login was linked carry `teachers.id`. Scope (`_loadAssigned`) and Subject allocation already accept both forms; `GET /api/teaching-assignments` did not. For a plain teacher it matched the login id only, and the markbook's subject picker is built from that list. Trinity had 54 such rows; 4 had no login-id copy, so those subjects were missing (e.g. Numeracy and Daily Life Activities for one Playgroup teacher).
+
+### Fixed
+- **`GET /api/teaching-assignments`, a plain teacher's own list,** now matches `teacherId: { $in: teacherIdForms(login) }`, the same forms `_loadAssigned` uses: the login's ids and the `teachers.id` of the staff record linked to it (or unlinked with the same email). A staff record linked to a different login is never included.
+- **`?teacherId=`** now matches both ids of that one staff record (`userId` and `id`) instead of only the canonical one, so a teacher's profile Assignments tab lists rows saved under either.
+
+### Not changed
+- No data was rewritten. Writes were already allowed: the mark write gate resolves the same id forms (`subject-scope.js`).
+- A plain teacher who passes `?teacherId=` still gets that teacher's list, as before.
+
+Tests: new `server/__tests__/routes/teaching-assignments-list-id-forms.test.js` (5; 4 fail on the old code). `teaching-assignments-timetabler-tag.test.js` mock now understands `$in` and mocks `utils/model`; its expectations are unchanged.
+
+---
+
+## [v5.298.0] - 2026-12-05 - fix(lessons): "Manage All Lesson Plans" now works; the unused second lesson-plans API is removed
+
+Found by the 2026-12-05 dead-code audit. `server/routes/lesson-plans.js` (mounted at `/api/lesson-plans`) was a second API writing the same `lesson_plans` collection as the live `/api/lessons/plans`, with no plan gate and no module on/off check. No screen called it, and none of the 17 lesson plans in production was ever created through it (its ids start `lp_`; none exist). Nothing in this repo's mobile routes or docs refers to lesson plans; the mobile app's own code is not in this repo.
+
+v5.279.0 added Settings → Lessons → **Manage All Lesson Plans (any teacher)** but wired it only into that unused route. In the live app, who could see or change every teacher's plans was decided by role name alone, so ticking the row changed nothing.
+
+- **Live routes now honour the row** (`lessons.js`, `_plansAllGrant`, strict, no fallback to the general Lessons grant): **View** lists and opens every teacher's plans (`GET /plans`, `GET /plans/:id`, `GET /plans/:id/pdf`) and opens the Overview (`GET /summary`); **Edit** changes another teacher's plan (`PUT /plans/:id`); **Delete** deletes one (`DELETE /plans/:id`). Admin-level roles, HODs and section heads keep exactly the access they had by role.
+- **Lessons page:** the Overview tab, where every teacher's plans are reached, also shows for a person with the row ticked (`LessonsPage.jsx`, read strictly).
+- **Removed:** `server/routes/lesson-plans.js`, its mount in `server/index.js`, and `lesson-plans-oversight.test.js` (ported to the live routes). References updated in `telemetry-core.js`, `resolveTeacher.js`, `scripts/audit-user-access.js` (now reports the live rule), `scripts/release-gate.js`, `scripts/_rbac-scan.js` and `docs/module-flows/lessons.md`. `scripts/endpoint-inventory.json` is a stale generated file and was left as is.
+- Tests: new `server/__tests__/routes/lessons-plans-all-grant.test.js` (11 tests; 4 fail on the previous code).
+
+---
+
 ## [v5.297.3] - 2026-12-04 - fix(email): a school with its own SMTP no longer falls back to the platform sender — and the platform sender is capped at 8 emails a day
 
 Reported directly: *"prevent the email from falling back to the platform email if they have their own email — strictly use their smtp"*, *"only use platform smtp if the school has no smtp and limit it to 8 emails a day"*, *"then have well error handling"*.

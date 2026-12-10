@@ -33,8 +33,16 @@ jest.mock('../../middleware/auth', () => ({
 jest.mock('../../middleware/rbac', () => ({ hasPermission: jest.fn().mockResolvedValue(false) }));
 jest.mock('../../middleware/scopeMiddleware', () => ({ invalidateScopeCache: jest.fn() }));
 
+// teacherIdForms (v5.299.0) looks the login up here; no user doc means the
+// login id alone, which is all this suite is about.
+jest.mock('../../utils/model', () => ({
+  _model: () => ({ findOne: () => ({ select: () => ({ lean: () => Promise.resolve(null) }) }) }),
+}));
+
 function mockMatches(doc, filter) {
-  return Object.entries(filter || {}).every(([k, v]) => doc[k] === v);
+  // teacherId is { $in: [...forms] } for a plain teacher since v5.299.0.
+  return Object.entries(filter || {}).every(([k, v]) =>
+    (v && typeof v === 'object' && '$in' in v) ? v.$in.includes(doc[k]) : doc[k] === v);
 }
 const mockRows = [
   { id: 'ta_self',  schoolId: SCHOOL, teacherId: 'usr_self',  subjectId: 'subj_1', classId: 'cls_1' },

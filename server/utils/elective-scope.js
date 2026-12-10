@@ -18,6 +18,7 @@
 'use strict';
 
 const { tenantModel, tenantContext } = require('./tenant-model');
+const { teacherIdForms } = require('./teacher-id-forms');
 const { isManagement } = require('./subject-scope');
 
 /** This class's curriculum row for this subject (or null), read once per request.
@@ -100,7 +101,7 @@ async function canTeachElective(req, classId, subjectId) {
   if (isManagement(req)) return true;
   const { schoolId, userId } = req.jwtUser;
   const doc = await tenantModel('teaching_assignments', tenantContext(req))
-    .findOne({ schoolId, teacherId: userId, classId, subjectId }).select('id').lean();
+    .findOne({ schoolId, teacherId: { $in: await teacherIdForms(userId, schoolId) }, classId, subjectId }).select('id').lean();
   return !!doc;
 }
 

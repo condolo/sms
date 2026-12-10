@@ -50,6 +50,7 @@ const ScopeEngine = require('../utils/scopeEngine');
 const { timesOverlap, checkConflicts, batchConflicts } = require('../utils/timetable-conflicts');
 const { loadElectiveInfo } = require('../utils/elective-groups');
 const { studentStreamOr, teacherLessonClause, lessonTeacherIds, audiencesOverlap, filterElectivesForStudent } = require('../utils/lesson-audience');
+const { loadTeacherKeyOf } = require('../utils/teacher-keys');
 const { getTimetableSettings, setWorkingDays, setRules, notWorkingDayMsg, ALL_DAYS } = require('../utils/timetable-settings');
 const teacherAvailability = require('../utils/teacher-availability');
 const { computePlacement } = require('../utils/timetable-placement');
@@ -426,7 +427,10 @@ router.get('/conflicts', authMiddleware, PLAN, MODGATE, timetableManageAccess('r
 
     const conflicts = [];
 
-    // Group by teacher+day and room+day — then check pairwise for overlap
+    // Group by teacher+day and room+day — then check pairwise for overlap.
+    // A teacher is grouped by one key whatever id the lesson stores (staff
+    // record or login, v5.305.0), so a clash across the two forms is found.
+    const keyOf = await loadTeacherKeyOf(tenantContext(req), schoolId);
     const teacherDay = {};
     const roomDay    = {};
 
@@ -434,8 +438,12 @@ router.get('/conflicts', authMiddleware, PLAN, MODGATE, timetableManageAccess('r
       const id = slot.id || String(slot._id);
 
       // Each teacher of the lesson, co-teachers included (v5.270.0).
+      const seenKeys = new Set();   // one entry per person per lesson, even if both forms are listed
       lessonTeacherIds(slot).forEach((tid, i) => {
-        const k = `${tid}|${slot.day}`;
+        const tKey = keyOf(tid);
+        if (seenKeys.has(tKey)) return;
+        seenKeys.add(tKey);
+        const k = `${tKey}|${slot.day}`;
         if (!teacherDay[k]) teacherDay[k] = [];
         teacherDay[k].push({ ...slot, teacherId: tid, teacherName: i === 0 ? slot.teacherName : ((slot.coTeacherNames || [])[i - 1] || ''), _slotId: id });
       });
@@ -712,7 +720,9 @@ function _canEdit(req) {
 
 // Two lessons that overlap in time and share a teacher, a room, or a class and stream.
 // Each pair is one warning. Publishing still goes ahead; the timetabler is told what to check.
-function _overlapWarnings(slots) {
+function _overlapWarnings(slots, keyOf = (id) => id) {
+  // keyOf: staff id and login id of one person → one key (v5.305.0).
+  const tKeys = (s) => lessonTeacherIds(s).map(keyOf);
   const byDay = {};
   for (const sl of slots) (byDay[(sl.day || '').toLowerCase()] = byDay[(sl.day || '').toLowerCase()] || []).push(sl);
   const room = sl => (sl.room || '').trim().toLowerCase();
@@ -725,8 +735,8 @@ function _overlapWarnings(slots) {
         const a = list[i], b = list[j];
         if (!(a.startTime < b.endTime && b.startTime < a.endTime)) continue;
         let why = null;
-        const tb = lessonTeacherIds(b);
-        if (lessonTeacherIds(a).some(t => tb.includes(t))) why = 'the same teacher';
+        const tb = tKeys(b);
+        if (tKeys(a).some(t => tb.includes(t))) why = 'the same teacher';
         else if (room(a) && room(a) === room(b)) why = 'the same room';
         else if (a.classId === b.classId && sameStream(a, b)) why = 'the same class';
         if (why) out.push(`${day} ${a.startTime}–${a.endTime}: ${why} is in two lessons (${a.subject || 'lesson'} and ${b.subject || 'lesson'})`);
@@ -745,7 +755,7 @@ async function _draftProblems(req) {
     .select('day period startTime endTime teacherId teacherName coTeacherIds coTeacherNames classId streamId streamIds room subject subjectId type scheduleStale academicYearId')
     .lean();
   const untimed = all.filter(sl => !sl.startTime || !sl.endTime);
-  const warnings = _overlapWarnings(all.filter(sl => sl.startTime && sl.endTime));
+  const warnings = _overlapWarnings(all.filter(sl => sl.startTime && sl.endTime), await loadTeacherKeyOf(ctx, schoolId));
 
   // Rule warnings (v5.268.0): lessons in a time the teacher marked unavailable, and teachers
   // over the school's lessons-a-day limit. This academic year's lessons only. Never block.
@@ -1206,7 +1216,7 @@ router.get('/my-children', authMiddleware, async (req, res) => {
 /* ══════════════════════════════════════════════════════════════
    SUBSTITUTION ROUTES
    Date-specific overrides of the master timetable.
-   Substitutions NEVER modify timetable_slots — they are always
+   Substitutions NEVER modify the `timetable` collection — they are always
    date-specific records stored separately.
    ══════════════════════════════════════════════════════════════ */
 
@@ -1652,7 +1662,7 @@ router.put('/substitutions/:id', authMiddleware, PLAN, MODGATE, timetableManageA
       if (substituteTeacherId) {
         // GET /available-teachers (the dropdown this id comes from) returns
         // each candidate's userId as `id` specifically so it matches
-        // timetable_slots' own teacherId format — but a lookup here that
+        // the `timetable` collection's own teacherId format — but a lookup here that
         // only matched the literal `id` FIELD on the teachers collection
         // (the staff record's own id, a different value from userId) never
         // found the teacher, silently fell back to storing the raw id
@@ -1990,7 +2000,7 @@ router.post('/bulk', authMiddleware, PLAN, MODGATE, timetableManageAccess('creat
     // this batch replaces. Nothing is written if any lesson clashes.
     // Electives no student takes together may share a period (option blocks, v5.269.1).
     const electiveInfo = await loadElectiveInfo(tenantContext(req), schoolId, [...new Set(toInsert.map(s => s.classId).filter(Boolean))]);
-    const clashes = batchConflicts(toInsert, electiveInfo).map(c => ({ index: c.index, message: c.message }));
+    const clashes = batchConflicts(toInsert, electiveInfo, await loadTeacherKeyOf(tenantContext(req), schoolId)).map(c => ({ index: c.index, message: c.message }));
     for (let i = 0; i < toInsert.length && clashes.length < 20; i++) {
       const msg = await checkConflicts(schoolId, toInsert[i], replacedIds);
       if (msg) clashes.push({ index: i, message: msg });
