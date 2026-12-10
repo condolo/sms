@@ -56,7 +56,9 @@ function _scheduleIdleClose() {
   _idleTimer = setTimeout(async () => {
     const browser = await _browserPromise?.catch(() => null);
     _browserPromise = null;
-    if (browser) await browser.close().catch(() => {});
+    // Nothing awaits this timer, so a throw here would surface as an
+    // unhandled rejection somewhere unrelated.
+    try { await browser?.close(); } catch { /* already gone */ }
   }, IDLE_CLOSE_MS);
   _idleTimer.unref?.(); // never keeps the process alive just for this
 }

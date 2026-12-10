@@ -5748,6 +5748,7 @@ Raised directly: the GitHub Action kept failing after every push. Rather than as
 - **`attendanceConflictAccess(action)`** (3 routes) — same shape, `attendance.js`'s equivalent for its conflict-resolution routes.
 - **`hasExplicitSubGrant(...)` called inline, unwrapped** (1 route: `attendance.js`'s `GET /absentee-officer-config`) — the real primitive both wrappers above call internally, but here invoked directly inside the handler body instead of through a named middleware wrapper. This is the SAME mechanism `rbac()` itself is built on, just reached for by hand where a check doesn't fit `rbac()`'s coarse module+action shape (here, a distinct `'absentees'` sub-key). Recognizing the primitive itself, not just wrappers around it, was the fix for this one — several other places in the codebase call it the same unwrapped way.
 - **`_hasBulkImportGrant(req)`** (2 routes: `lessons.js`'s `/plans/import/preview` and `/plans/import/commit`) — a local one-line wrapper (`return hasExplicitSubGrant(req, 'lessons', 'import', 'create')`, plus a floor-role bypass) called inline in the handler body. Its own definition contains `hasExplicitSubGrant(`, but that string isn't in the scanner's 4-line context window at the CALL site — only the wrapper's own name is — so it needed its own explicit allowlist entry.
+- **`_canWriteSubjectComments`** (added v5.307.1, 1 route: `report-cards.js`'s subject comment save) — passes on `grades:create` or `report_cards:update`, refuses otherwise.
 
 None of these 28 routes were ever actually open to unauthorized access.
 

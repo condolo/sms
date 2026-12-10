@@ -6,6 +6,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.307.1] - 2026-12-10 - fix(ci): two false alarms in the GitHub checks
+
+### Fixed
+- **RBAC Coverage Gate** failed on `PUT /report-cards/draft-comments/:studentId/subject/:subjectId`. The route was never open: `_canWriteSubjectComments` requires `grades:create` or `report_cards:update`. `scripts/_rbac-scan.js` did not recognise that wrapper; it is now listed there and in `generate-endpoint-inventory.js`.
+- **An unrelated test could fail five minutes after a PDF test.** The idle-close timer in `server/utils/html-to-pdf.js` could throw with nothing awaiting it. It now handles every close failure. PDF output is unchanged.
+
+### Tests
+- New `server/__tests__/html-to-pdf-idle-close.test.js`.
+
+---
+
 ## [v5.297.4] - 2026-12-10 - fix(reports): Download PDF now renders the Print format on every host
 
 Reported directly: the report card format (cover page, subject/comment rows, grading scale, observations, sign-off) showed only under **Print**; **Download PDF** produced a different document, for school and parent accounts alike.
