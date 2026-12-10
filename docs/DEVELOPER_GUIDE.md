@@ -3030,7 +3030,9 @@ To access old versions: `GET /api/report-cards?history=1&classId=&termId=`
 
 ### PDF Generation
 
-Uses **PDFKit** (no Puppeteer, no headless browser) — runs synchronously, ~50ms per card.
+**Download PDF** prints the same HTML as **Print**, through `server/utils/html-to-pdf.js` (`htmlToPdfBufferOrFallback`). Launch order since v5.297.4: system Puppeteer, then `puppeteer-core` with `@sparticuz/chromium`, then the older PDFKit renderer. `PDF_RENDERER=pdfkit` skips Chromium. One browser is shared and closes after 5 idle minutes; nothing awaits that timer, so it must never throw (v5.307.1, `html-to-pdf-idle-close.test.js`).
+
+The PDFKit renderer runs synchronously, ~50ms per card.
 
 **DRAFT watermark**: any snapshot where `status !== 'published'` OR `superseded === true` gets a diagonal watermark at 6% opacity — "DRAFT" or "SUPERSEDED".
 

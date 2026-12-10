@@ -15,6 +15,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Tests
 - New `server/__tests__/html-to-pdf-idle-close.test.js`.
 
+### Docs
+- School Admin Guide: moving a stream to its own class, and who can do it. Kindergarten Teacher Guide (and its Word copy): streams share indicators; remark length. Teacher Guide: subject comments need only the right to enter marks, and belong to one academic year. Developer Guide: how Download PDF is rendered.
+- The Word copies of the Admissions, Exams Officer and Kindergarten Teacher guides did not open in Word 2010 (list level missing). Fixed; wording unchanged.
+
 ---
 
 ## [v5.297.4] - 2026-12-10 - fix(reports): Download PDF now renders the Print format on every host

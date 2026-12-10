@@ -143,6 +143,12 @@ Each class needs:
 - **Homeroom Teacher** (optional at creation, assign later)
 - **Capacity** (max students)
 
+### One class with streams, or a class per stream *(2026-12)*
+
+Streams of one class share its subjects and, in kindergarten, its indicators. If each group needs its own indicators (e.g. KG Emerald, KG Ruby and KG Pearl), make each one a class in the same section.
+
+If the streams already have children and marks, do not move the children by hand. Open the class and use **Move to its own class** on the stream: it takes this year's registers, marks, comments, indicators and report cards with the children, shows what will move first, and can be undone. Do it after school hours, and before publishing if report cards should show the new class name. Steps: [User Guide](USER_GUIDE.md), "Moving a Stream to Its Own Class".
+
 ---
 
 ## 5. Subjects & Curriculum
@@ -335,6 +341,10 @@ Each role has a permission matrix — you can customise what each role can **Vie
 ### Renaming a role *(2026-09)*
 
 Hover a role in the list and click the pencil icon — this works for both custom roles and Msingi's own built-in roles (Teacher, Finance, Deputy Principal, etc.). Renaming only changes the **name shown throughout the app**; it never changes what that role can access, and staff already assigned to it keep their access unaffected. A built-in role's rename can be reset back to its default name from the same dialog. A custom role can also be deleted entirely (trash icon); a built-in role can only be **hidden** from the invite form (eye icon) — existing staff already on it keep their access, and it can be restored at any time.
+
+### Who can move a stream to its own class *(2026-12)*
+
+Admins can always do it. To let one other person do it, choose **Per User**, pick the person, and tick **Edit** on **Classes → Move a Stream to Its Own Class**, then **Save Permissions**. It is off for every other role, and the right to edit classes does not include it.
 
 ### Who can take attendance for which classes *(2026-11)*
 

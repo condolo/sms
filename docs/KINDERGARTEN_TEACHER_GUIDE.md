@@ -61,6 +61,8 @@ You can edit an indicator from its pencil control. You can delete an indicator o
 
 Definitions are term-specific. A new term needs its own indicators; do not assume last term's list will appear automatically. Check the academic-year and term selectors before concluding an indicator has disappeared.
 
+Indicators belong to the class, so all its streams share one list: a change made for one stream shows for the others. If each group needs its own list, an administrator can move the stream to its own class, and its marks and indicators go with it. Refresh your screen after such a move, before entering marks.
+
 ## 5. Score each learner
 
 1. Review the student roster and select **Score** beside the learner. Use **Edit scores** when revisiting an existing entry.
@@ -83,6 +85,8 @@ If the save fails, read the displayed error and keep the current selection. Chec
 Kindergarten report cards use a separate indicator-and-band layout. They show the configured indicators and their bands, and may show scores and grades depending on the template's display settings. This is different from the numeric report card's CA/HW/MT/ET breakdown.
 
 The Kindergarten Markbook does not have per-subject comment entry. The report-card draft provides **Class Teacher Remarks** and **Principal / Section Head Remarks**. The class-teacher remark is restricted to the assigned form teacher for that class/stream; the principal/section-head remark requires the appropriate authority. Follow the school's role and assignment rules.
+
+The class-teacher and principal remarks can be up to 2,000 characters each.
 
 1. Open **Report Cards**, select the correct class, stream, academic year, and term.
 2. Confirm the preview is the Kindergarten indicator layout and that the learner, subjects, indicators, bands, and scores are correct.
