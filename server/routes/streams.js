@@ -10,14 +10,19 @@ const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
-const { rbac }           = require('../middleware/rbac');
+const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
-const { scopeMiddleware } = require('../middleware/scopeMiddleware');
+const { scopeMiddleware, invalidateScopeCache } = require('../middleware/scopeMiddleware');
 const ScopeEngine         = require('../utils/scopeEngine');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, created, paginate, parsePagination, E } = require('../utils/response');
 const { applyOptimisticLock } = require('../utils/optimistic-lock');
 const { leftoversOrNone } = require('../utils/whole-class-leftovers');
+const { fail } = require('../utils/response');
+const StreamMove = require('../utils/stream-class-move');
+const { expandTeacherIds } = require('../utils/teacher-keys');
+const { resolveCurrentPeriod } = require('./academic-config');
+const AuditService = require('../services/audit');
 
 const router = express.Router();
 const PLAN   = planGate('classes');
@@ -171,6 +176,105 @@ router.get(
     console.error('[streams GET]', err);
     return E.serverError(res);
   }
+});
+
+/* ── Move a stream to its own class (v5.307.0) ─────────────────
+   Admins, or a person ticked for "Move a Stream to Its Own Class"
+   (classes__move_stream). Strict: holding Edit Class is not enough, since
+   this moves a whole stream's registers and marks at once. */
+const MOVE_FLOOR = new Set(['admin', 'superadmin']);
+async function _canMoveStream(req) {
+  return MOVE_FLOOR.has(req.jwtUser?.role) || hasExplicitSubGrant(req, 'classes', 'move_stream', 'update');
+}
+const MOVE_DENIED = 'Needs Admin, or Edit on Classes & Streams → Move a Stream to Its Own Class.';
+
+const MoveSchema = z.object({
+  targetClassId: z.string().min(1).max(100).optional(),
+  newClassName:  z.string().trim().min(1).max(100).optional(),
+  choices: z.object({
+    assignments: z.record(z.string(), z.enum(['move', 'copy', 'leave'])).optional(),
+    formTeacher: z.enum(['stream', 'class']).optional(),
+    assistant:   z.enum(['stream', 'class']).optional(),
+  }).optional(),
+  token: z.string().max(100).optional(),
+});
+const _moveParams = (req, data) => ({
+  streamId: req.params.id, targetClassId: data.targetClassId, newClassName: data.targetClassId ? undefined : data.newClassName,
+  choices: data.choices || {}, currentPeriod: resolveCurrentPeriod,
+});
+const _refused = (res, r) => fail(res, 'MOVE_REFUSED', r.message, r.status);
+async function _actor(req) {
+  const u = await tenantModel('users', tenantContext(req)).findOne({ id: req.jwtUser.userId }).select('name').lean().catch(() => null);
+  return { userId: req.jwtUser.userId, userName: u?.name || '' };
+}
+/* Teachers see the new class at once, not when their cached classes expire. */
+async function _refreshTeachers(req, teacherIds) {
+  const { schoolId } = req.jwtUser;
+  for (const id of await expandTeacherIds(tenantContext(req), schoolId, teacherIds)) invalidateScopeCache(id, schoolId);
+}
+
+/* GET /api/streams/moves?classId= — moves from or to a class, newest first */
+router.get('/moves', authMiddleware, PLAN, rbac('classes', 'read'), async (req, res) => {
+  try {
+    if (!(await _canMoveStream(req))) return E.forbidden(res, MOVE_DENIED);
+    const classId = typeof req.query.classId === 'string' ? req.query.classId : null;
+    const rows = await tenantModel('stream_moves', tenantContext(req))
+      .find({ status: { $in: ['done', 'undone'] }, ...(classId ? { $or: [{ fromClassForms: classId }, { toClassForms: classId }] } : {}) })
+      .sort({ startedAt: -1 }).limit(20)
+      .select('id status streamName fromClassId fromClassName toClassId toClassName studentCount doneAt startedByName undoneAt undoneByName').lean();
+    return ok(res, rows);
+  } catch (err) { console.error('[streams GET /moves]', err); return E.serverError(res); }
+});
+
+/* POST /api/streams/:id/move-to-class/preview — reads only */
+router.post('/:id/move-to-class/preview', authMiddleware, PLAN, rbac('classes', 'update'), async (req, res) => {
+  try {
+    if (!(await _canMoveStream(req))) return E.forbidden(res, MOVE_DENIED);
+    const { data, error } = _validate(MoveSchema, req.body);
+    if (error) return E.validation(res, error);
+    const r = await StreamMove.previewMove(tenantContext(req), _moveParams(req, data));
+    return r.plan ? ok(res, StreamMove.publicPlan(r.plan)) : _refused(res, r);
+  } catch (err) { console.error('[streams POST /move-to-class/preview]', err); return E.serverError(res); }
+});
+
+/* POST /api/streams/:id/move-to-class — { …as previewed, token } */
+router.post('/:id/move-to-class', authMiddleware, PLAN, rbac('classes', 'update'), async (req, res) => {
+  try {
+    if (!(await _canMoveStream(req))) return E.forbidden(res, MOVE_DENIED);
+    const { data, error } = _validate(MoveSchema, req.body);
+    if (error) return E.validation(res, error);
+    if (!data.token) return E.badRequest(res, 'Check the preview first.');
+    const { schoolId } = req.jwtUser;
+    const r = await StreamMove.runMove(tenantContext(req), _moveParams(req, data), { token: data.token, ...(await _actor(req)) });
+    if (!r.move) return _refused(res, r);
+    const { move, plan } = r;
+    await _refreshTeachers(req, plan.teacherIds);
+    await AuditService.log({
+      action: 'stream.moved_to_class', actor: req.jwtUser, schoolId, severity: 'critical', req,
+      target: { type: 'stream', id: move.streamId, label: `${move.fromClassName} ${move.streamName}` },
+      details: { moveId: move.id, fromClassId: move.fromClassId, toClassId: move.toClassId, toClassName: move.toClassName, students: move.studentCount, changes: move.changes },
+    });
+    return ok(res, { moveId: move.id, classId: move.toClassId, className: move.toClassName, streamName: move.streamName, students: move.studentCount, sections: move.sections, after: plan.after, from: { id: plan.from.id, name: plan.from.name } });
+  } catch (err) { console.error('[streams POST /move-to-class]', err); return E.serverError(res); }
+});
+
+/* POST /api/streams/moves/:moveId/undo — only while nothing new depends on the move */
+router.post('/moves/:moveId/undo', authMiddleware, PLAN, rbac('classes', 'update'), async (req, res) => {
+  try {
+    if (!(await _canMoveStream(req))) return E.forbidden(res, MOVE_DENIED);
+    const { schoolId } = req.jwtUser, ctx = tenantContext(req);
+    const r = await StreamMove.undoMove(ctx, req.params.moveId, await _actor(req));
+    if (!r.move) return _refused(res, r);
+    const tas = await tenantModel('teaching_assignments', ctx).find({ classId: { $in: r.move.fromClassForms } }).select('teacherId').lean();
+    const stream = await tenantModel('streams', ctx).findOne({ id: r.move.streamId }).select('formTeacherId assistantFormTeacherId').lean();
+    await _refreshTeachers(req, [...tas.map(a => a.teacherId), stream?.formTeacherId, stream?.assistantFormTeacherId]);
+    await AuditService.log({
+      action: 'stream.move_undone', actor: req.jwtUser, schoolId, severity: 'critical', req,
+      target: { type: 'stream', id: r.move.streamId, label: `${r.move.fromClassName} ${r.move.streamName}` },
+      details: { moveId: r.move.id, fromClassId: r.move.fromClassId, toClassId: r.move.toClassId },
+    });
+    return ok(res, { moveId: r.move.id, classId: r.move.fromClassId, className: r.move.fromClassName });
+  } catch (err) { console.error('[streams POST /moves/:moveId/undo]', err); return E.serverError(res); }
 });
 
 /* ── GET /api/streams/:id ────────────────────────────────────── */

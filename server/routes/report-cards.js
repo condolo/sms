@@ -230,38 +230,7 @@ async function _nextReportId(schoolId, termNumber, academicYear) {
    that way. The numeric branch's field list/order is byte-for-byte
    identical to before this branch was added — changing it would
    silently invalidate every already-published numeric report's hash. */
-function _hashSnapshot(snap) {
-  const payload = snap.layoutKey === 'kindergarten'
-    ? JSON.stringify({
-        studentId:     snap.studentId,
-        studentName:   snap.studentName,
-        admissionNo:   snap.admissionNo,
-        classId:       snap.classId,
-        termNumber:    snap.termNumber,
-        academicYear:  snap.academicYear,
-        kgSubjects:    snap.kgSubjects,
-        overallAvgPct: snap.overallAvgPct,
-        overallGrade:  snap.overallGrade,
-        overallBandOnly:  snap.overallBandOnly,
-        overallBandLabel: snap.overallBandLabel,
-        publishedAt:   snap.publishedAt,
-      })
-    : JSON.stringify({
-        studentId:   snap.studentId,
-        studentName: snap.studentName,
-        admissionNo: snap.admissionNo,
-        classId:     snap.classId,
-        termNumber:  snap.termNumber,
-        academicYear: snap.academicYear,
-        subjects:    snap.subjects,
-        totalScore:  snap.totalScore,
-        averageScore: snap.averageScore,
-        gpa:         snap.gpa,
-        rankings:    snap.rankings,
-        publishedAt: snap.publishedAt,
-      });
-  return crypto.createHash('sha256').update(payload).digest('hex');
-}
+const { hashSnapshot: _hashSnapshot } = require('../utils/report-hash');
 
 /* ── School-timezone-aware timestamp for the report footer's "Generated:"
    line. Reported directly: "is there somewhere in the system to

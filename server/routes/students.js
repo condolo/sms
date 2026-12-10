@@ -31,6 +31,8 @@ const { enqueueBatch } = require('../utils/email-queue');
 const { recordClassHistory, yearForClass, yearIdOf } = require('../utils/class-history');
 const { resolveCurrentPeriod } = require('./academic-config');
 
+const { staleStreamChoice } = require('../utils/stream-class-move');
+
 const router = express.Router();
 const PLAN   = planGate('students');
 const MODGATE = moduleGate('students');
@@ -1017,6 +1019,8 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
     // if it has more than one, a real streamId belonging to that class
     // is required.
     if (data.classId !== undefined && data.classId !== existing.classId) {
+      const stale = await staleStreamChoice(tenantContext(req), { classId: data.classId, streamId: data.streamId });
+      if (stale) return E.conflict(res, stale);
       const classStreams = await tenantModel('streams', tenantContext(req))
         .find({ schoolId, classId: data.classId }).select('id name').lean();
       if (classStreams.length > 0) {

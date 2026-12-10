@@ -53,6 +53,7 @@ async function _kgClassIds(schoolId, classIds) {
 }
 
 const { studentClassProblems } = require('../utils/mark-students');
+const { movedAway } = require('../utils/stream-class-move');
 
 const router = express.Router();
 const PLAN   = planGate('grades');
@@ -1197,6 +1198,9 @@ router.post('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), a
     const markStudent = await tenantModel('students', tenantContext(req))
       .findOne({ schoolId, id: d.studentId }).select('streamId').lean();
 
+    const gone = await movedAway(tenantContext(req), [d]);
+    if (gone) return _err(res, gone, 409);
+
     // Guard: the student exists here and is (or was) in this class.
     const [studentProblem] = await studentClassProblems(tenantContext(req), schoolId, [{ studentId: d.studentId, classId: d.classId }]);
     if (studentProblem) {
@@ -1387,6 +1391,8 @@ router.post('/marks/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
 
     // Guard: every student exists here and is (or was) in the mark's class.
     // The whole batch is refused, as for the curriculum check, naming the students.
+    const gone = await movedAway(tenantContext(req), marks);
+    if (gone) return _err(res, gone, 409);
     const studentProblems = await studentClassProblems(tenantContext(req), schoolId, [...new Map(marks.map(d => [`${d.studentId}|${d.classId}`, { studentId: d.studentId, classId: d.classId }])).values()]);
     if (studentProblems.length) {
       const missing = studentProblems.filter(p => p.problem === 'not_found').map(p => p.studentId);

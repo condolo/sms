@@ -89,6 +89,8 @@ const ROLE_FLOOR_SUB_KEYS = new Set([
   // v5.281.0: no role floor at all (routes/message-oversight.js). Listed so a
   // general Messages grant can't hand it on, while an admin can tick it.
   'messages__oversight',
+  // v5.307.0: moves a whole stream's records at once (routes/streams.js).
+  'classes__move_stream',
 ]);
 
 module.exports = { explicitSub, withFinanceSubGrants, EXPLICIT_SUB_KEYS, FINANCE_SUB_GRANTS, ROLE_FLOOR_SUB_KEYS };

@@ -128,12 +128,20 @@ const SECTIONS = [
         a: 'Sections group classes by school division (e.g. "Primary" contains Years 1–6; "Secondary" contains Forms 1–4). They are optional but help with reporting and permission scoping for Section Heads.',
       },
       {
+        q: 'How do I turn a stream into its own class?',
+        a: 'Open the class and click "Move to its own class" on the stream. Choose the class to move to (in the same section) or name a new one, then "See what moves". Check the list, choose where each whole-class teacher will teach, and confirm. The children move with this year\'s registers, marks, comments, indicators and report cards; earlier years stay with the old class. Do it when no one is marking, then ask teachers to refresh. You can undo it from the bottom of the class page until something new is saved in the new class. Admins can do this; anyone else needs "Move a Stream to Its Own Class" in Settings → Roles & Permissions.',
+      },
+      {
+        q: 'A class shows a message that I am not assigned to it. Why?',
+        a: 'You can open the class, but its students are shown only to staff assigned to it. Ask a school admin to assign you if you teach there.',
+      },
+      {
         q: 'Can I delete a class that has students?',
         a: 'No. A class with active streams cannot be deleted, and a stream with active students cannot be deleted. Move or deactivate students first, then remove the stream, then the class.',
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Classes\n• Create Class\n• Edit Class\n• Delete Class\n• Export Classes (CSV)\n• Import Classes (CSV)\n• Manage Sections & Streams\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Classes\n• Create Class\n• Edit Class\n• Delete Class\n• Export Classes (CSV)\n• Import Classes (CSV)\n• Manage Sections & Streams\n• Move a Stream to Its Own Class (admins, until ticked for someone else)\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },

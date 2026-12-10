@@ -291,6 +291,21 @@ Msingi supports four **sections**: KG, Primary, Secondary, and A-Level. Each sec
 - **Edit/Delete**: use the action buttons on each class row.
 - Class capacity and room assignment are optional but recommended.
 
+### Moving a Stream to Its Own Class (*2026-12, v5.307.0*)
+Use this when streams of one class should each be a class, e.g. KG Emerald, KG Ruby and KG Pearl. You need to be an admin, or have **Move a Stream to Its Own Class** in Settings → Roles & Permissions.
+
+1. Do it when no one is marking a register or entering marks.
+2. Open the class and click **Move to its own class** on the stream.
+3. Choose the class to move to (same section), or **A new class…**, then **See what moves**.
+4. Read the list. Choose where each teacher assigned to the whole class will teach. Anything in red must be sorted out first.
+5. Click **Move**. The children go with this year's registers, marks, comments, indicators and report cards. Earlier years stay with the old class.
+6. Ask teachers to refresh their screens.
+
+- **Undo** is at the bottom of the class page. It works until something new is saved in the new class.
+- Each class then has its own indicators: changing one no longer changes the other.
+- A report card published before the move keeps the class name that was printed on it.
+- When the old class has no streams left, you can delete it on the Classes page. Its earlier years are kept.
+
 ### Homeroom Teacher
 Each class can have one homeroom teacher. This teacher sees all class students in the Attendance and Behaviour modules.
 

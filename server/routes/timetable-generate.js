@@ -216,6 +216,7 @@ router.post('/runs/:id/apply', authMiddleware, planGate('timetable_generator'), 
     const run = await Runs(req).findOne({ schoolId, id: req.params.id }).lean();
     if (!run) return E.notFound(res, 'Run not found');
     if (run.appliedAt) return E.conflict(res, 'This run has already been applied.');
+    if (run.staleReason) return fail(res, 'STALE_RUN', `${run.staleReason} Generate again.`, 409);
     if (!run.lessons?.length) return E.badRequest(res, 'This run placed no lessons.');
 
     const Timetable = tenantModel('timetable', tenantContext(req));
@@ -303,6 +304,7 @@ router.post('/runs/:id/undo', authMiddleware, planGate('timetable_generator'), M
     const run = await Runs(req).findOne({ schoolId, id: req.params.id }).lean();
     if (!run) return E.notFound(res, 'Run not found');
     if (!run.appliedAt || run.undoneAt) return E.conflict(res, 'This run is not applied.');
+    if (run.staleReason) return fail(res, 'STALE_RUN', `${run.staleReason} It can no longer be undone.`, 409);
     const latest = await Runs(req).find({ schoolId, appliedAt: { $exists: true }, undoneAt: { $exists: false } })
       .sort({ appliedAt: -1 }).limit(1).select('id').lean();
     if (latest[0]?.id !== run.id) return E.conflict(res, 'Only the most recently applied run can be undone.');

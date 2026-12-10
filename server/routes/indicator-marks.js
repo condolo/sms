@@ -69,6 +69,8 @@ const { restrictToTaught } = require('../utils/teaching-scope');
 const { scopeMiddleware } = require('../middleware/scopeMiddleware');
 const { resolveRcTemplate, effectiveBandsForSubjectId, isBandOnlySubject } = require('../utils/rc-template-scale');
 
+const { movedAway } = require('../utils/stream-class-move');
+
 const router  = express.Router();
 const PLAN    = planGate('grades');
 const MODGATE = moduleGate('grades');
@@ -169,6 +171,9 @@ router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), as
         return E.badRequest(res, 'This academic year is locked — marks cannot be added or modified.');
       }
     }
+
+    const gone = await movedAway(tenantContext(req), marks);
+    if (gone) return E.conflict(res, gone);
 
     // Guard: subject-teacher scoping (RC6) — unconditional, same as
     // assessment.js's /marks/bulk. Resolve each student's stream first

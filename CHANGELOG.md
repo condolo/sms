@@ -32,6 +32,32 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.307.0] - 2026-12-10 - feat(classes): move a stream to its own class
+
+Requested for Trinitas Kindergarten: one class (KG) with streams Emerald, Ruby and Pearl, where each should be a class of its own with one stream, so each class has its own indicators. Staff tried by hand: they made the three classes and moved three children, but the children's registers and marks stayed under KG.
+
+### Added
+- **Classes → a class → Move to its own class** on each stream. Choose an existing class in the same section, or name a new one; see exactly what will move; then confirm. It works for any school, class and stream.
+- **What moves:** the children, and this year's registers, marks, indicator marks, report card comments, published report cards, subject enrolments, behaviour and clinic records, weekly snapshots, teacher assignments, timetable, lesson plans, topics covered, homework, home room and applications in progress. Curriculum subjects, bell schedule and report card template are given to the new class as well. Earlier academic years stay with the class they were recorded in.
+- **Indicators and syllabus topics are separated:** those only this stream uses move; those with marks in another stream too are copied, so each class has its own and every mark keeps its indicator.
+- **Children already moved by hand** get their records back, and an empty copy of the stream in the new class is replaced.
+- **Undo**, while nothing new has been saved in the new class.
+- **Permission "Move a Stream to Its Own Class"** (`classes__move_stream`). Admins have it; anyone else must be ticked in Settings → Roles & Permissions. Edit Class alone is not enough.
+
+### Safety
+- Nothing is guessed. A teacher assigned to the whole class who does not clearly belong to one stream must be decided; shared lessons, whole-class homework, exams, upcoming cover, duplicate records or any link the tool does not know stop the move with the reason.
+- A restore copy is saved first. The move is one database transaction, its totals are checked before it is kept, and any mismatch puts everything back.
+- A register, mark sheet or student form opened before the move cannot save into the old class. A generated timetable made before the move can no longer be applied or undone.
+
+### Fixed
+- **A class you are not assigned to said "No students enrolled in this class yet".** The class page and the stream's student list now say that you are not assigned to the class.
+
+### Tests
+- New `routes/stream-class-move-real-mongo.test.js` (real routes, real MongoDB transactions, data shaped like the Kindergarten above): the move, undo back to the exact same database, every refusal, a failure half-way, permissions, and old screens.
+- New `stream-move-registry.test.js` fails when a new collection is not placed in `utils/stream-move-registry.js`.
+
+---
+
 ## [v5.306.0] - 2026-12-10 - feat(report-cards): class teacher and principal remarks up to 2000 characters
 
 Reported directly: kindergarten class teachers write one long comment (there are no subject comments there) and the space is too small. Two causes: the limit was 1000 characters, and the box was three lines tall, could not be stretched, and stopped taking text without saying so. Audit of saved remarks (2026-12-10): 8 class teacher remarks at or near the limit (2 at Trinity KG, 6 at Trinitas).

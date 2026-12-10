@@ -3328,6 +3328,7 @@ const PERM_MODULES = [
     { key: 'export',  label: 'Export Classes (CSV)' },
     { key: 'import',  label: 'Import Classes (CSV)' },
     { key: 'section', label: 'Manage Sections & Streams' },
+    { key: 'move_stream', label: 'Move a Stream to Its Own Class' },
   ]},
   { key: 'attendance', label: 'Attendance', subs: [
     { key: 'view',   label: 'View Register' },
@@ -3890,6 +3891,8 @@ function _makeDefaultPerms(modules = PERM_MODULES) {
       // Strict (v5.285.0): what parents see of a clinic visit is admin's until ticked.
       if (key === 'medical__settings' && !['superadmin','admin'].includes(role)) cell = N;
       if (key === 'medical__profile' && role === 'admissions_officer') cell = E;
+      // Strict (v5.307.0): moves a whole stream's records at once (routes/streams.js).
+      if (key === 'classes__move_stream' && !['superadmin','admin'].includes(role)) cell = N;
       const mask = FINANCE_SUB_MASK[key];
       perms.byRole[role][key] = mask
         ? { v: cell.v && mask.v, e: cell.e && mask.e, d: cell.d && mask.d }

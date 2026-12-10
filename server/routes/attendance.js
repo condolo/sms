@@ -36,6 +36,8 @@ const ABSENTEE_OFFICER_WORKFLOW_KEY  = 'attendance_absentee_officer';
    any conflicting one. Tenant isolation here is enforced at the data
    accessor, not assumed in the handler. */
 
+const { movedAway } = require('../utils/stream-class-move');
+
 const router = express.Router();
 const PLAN   = planGate('attendance');
 const MODGATE = moduleGate('attendance');
@@ -752,6 +754,9 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('attendance', 'create'), sc
     const student = await tenantModel('students', tenantContext(req))
       .findOne({ schoolId, id: data.studentId }).select('streamId').lean();
 
+    const gone = await movedAway(tenantContext(req), [data]);
+    if (gone) return E.conflict(res, gone);
+
     // Scope was previously only enforced on the GET list — a scoped
     // ('assigned') account could mark attendance for any class in the
     // school via this route regardless of what teaching_assignments says,
@@ -815,6 +820,10 @@ router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('attendance', 'create')
     if (error) return E.validation(res, error);
 
     const { classId, streamId, date, period, records, subjectId } = data;
+
+    // A register opened before this stream became its own class.
+    const gone = await movedAway(tenantContext(req), records.map(r => ({ studentId: r.studentId, classId, date })));
+    if (gone) return E.conflict(res, gone);
 
     if (subjectId) {
       // Elective group register: one roster across streams, enrolled students only, and the
@@ -987,8 +996,12 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('attendance', 'update'), 
     // denormalized at create time) to scope-check, since a partial update
     // may not include one, and a caller could otherwise try to reassign an
     // in-scope record onto an out-of-scope class via `data.classId`.
-    const existing = await Attendance.findOne({ id: req.params.id, schoolId }).select('classId streamId').lean();
+    const existing = await Attendance.findOne({ id: req.params.id, schoolId }).select('classId streamId studentId date').lean();
     if (!existing) return E.notFound(res, 'Attendance record not found');
+    if (data.classId && data.classId !== existing.classId) {
+      const gone = await movedAway(tenantContext(req), [{ studentId: existing.studentId, classId: data.classId, date: data.date || existing.date }]);
+      if (gone) return E.conflict(res, gone);
+    }
     const originalScope = req.scope;
     req.scope = await ScopeEngine.resolveAttendanceScope(req);
     const inScope = ScopeEngine.isClassInScope(req, 'attendance', existing.classId, existing.streamId) &&

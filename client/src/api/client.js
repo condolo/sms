@@ -362,6 +362,10 @@ export const classes = {
 export const streams = {
   ..._resource('streams'),
   students: (streamId, params) => _get(`/streams/${streamId}/students`, params),
+  movePreview: (streamId, data) => _post(`/streams/${streamId}/move-to-class/preview`, data),
+  moveToClass: (streamId, data) => _post(`/streams/${streamId}/move-to-class`, data),
+  moves:       (params)         => _get('/streams/moves', params),
+  undoMove:    (moveId)         => _post(`/streams/moves/${moveId}/undo`, {}),
 };
 
 export const attendance = {
