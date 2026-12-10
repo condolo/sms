@@ -326,22 +326,22 @@ describe('PUT /draft-comments/:studentId enforces the same length caps the clien
   // length validation at all for classTeacherRemark/sportsAndTalent/
   // classTeacherName/etc. A client-side maxLength was the only thing
   // stopping an unbounded write. CommentSchema (above, in report-cards.js)
-  // already capped classTeacherRemark/principalRemark at 1000 but was only
+  // already capped classTeacherRemark/principalRemark but was only
   // ever wired to the legacy PUT /:id/comments route.
   const draftUrl = (studentId) => `/api/report-cards/draft-comments/${studentId}`;
 
-  test('classTeacherRemark over 1000 chars is rejected', async () => {
-    const res = await supertest(buildApp()).put(draftUrl('stu1')).send({ termNumber: 3, classTeacherRemark: 'x'.repeat(1001) });
+  test('classTeacherRemark over 2000 chars is rejected', async () => {
+    const res = await supertest(buildApp()).put(draftUrl('stu1')).send({ termNumber: 3, classTeacherRemark: 'x'.repeat(2001) });
     expect(res.status).toBe(422);
   });
 
-  test('classTeacherRemark at exactly 1000 chars is accepted', async () => {
-    const res = await supertest(buildApp()).put(draftUrl('stu1')).send({ termNumber: 3, classTeacherRemark: 'x'.repeat(1000) });
+  test('classTeacherRemark at exactly 2000 chars is accepted', async () => {
+    const res = await supertest(buildApp()).put(draftUrl('stu1')).send({ termNumber: 3, classTeacherRemark: 'x'.repeat(2000) });
     expect(res.status).toBe(200);
   });
 
-  test('sportsAndTalent over 1000 chars is rejected', async () => {
-    const res = await supertest(buildApp()).put(draftUrl('stu1')).send({ termNumber: 3, sportsAndTalent: 'x'.repeat(1001) });
+  test('sportsAndTalent over 2000 chars is rejected', async () => {
+    const res = await supertest(buildApp()).put(draftUrl('stu1')).send({ termNumber: 3, sportsAndTalent: 'x'.repeat(2001) });
     expect(res.status).toBe(422);
   });
 

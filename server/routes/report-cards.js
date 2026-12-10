@@ -480,15 +480,20 @@ const PublishSchema = z.object({
   keepTeacherNames: z.boolean().default(false),
 });
 
+// Longest class teacher, principal or sports remark (v5.306.0, was 1000):
+// kindergarten has no subject comments, so teachers write one long remark.
+// Keep in step with REMARK_MAX in client .../grades/components/remarkForm.js,
+// and no higher than sanitisePdfStr's own 2000 cut-off, or a PDF loses the end.
+const REMARK_MAX = 2000;
+
 const CommentSchema = z.object({
   // Reported directly: "my 85-word comment won't fit, only 73 words
   // accepted" — 500 characters was roughly 70-85 words depending on word
-  // length, noticeably tighter than the 1000-character room given to the
-  // class teacher's and principal's remarks for no principled reason.
-  // Matched to the same 1000 every other report-card comment field uses.
+  // length. Raised to 1000, and kept there while remarks allow REMARK_MAX:
+  // one report can carry ten or more subject comments.
   subjectComments:    z.record(z.string().max(1000)).optional(),
-  classTeacherRemark: z.string().max(1000).optional(),
-  principalRemark:    z.string().max(1000).optional(),
+  classTeacherRemark: z.string().max(REMARK_MAX).optional(),
+  principalRemark:    z.string().max(REMARK_MAX).optional(),
 });
 
 // Platform audit (2026-10-18): this schema existed above but was only ever
@@ -496,7 +501,7 @@ const CommentSchema = z.object({
 // calls, PUT /draft-comments/:studentId below, had NO length validation on
 // any of these fields at all, so a client-side cap (if one even existed)
 // was the only thing stopping an unbounded write. Caps match the client's
-// own StudentReportCard.jsx/KgStudentReportCard.jsx Field usage: 1000 for
+// own StudentReportCard.jsx/KgStudentReportCard.jsx usage: REMARK_MAX for
 // the same remark fields as CommentSchema above, 200 for a name, 100 for
 // the free-text closing/next-term date strings (Field renders them as
 // plain text inputs, not date pickers).
@@ -505,10 +510,10 @@ const DraftCommentBodySchema = z.object({
   cycle:              z.string().max(50).trim().optional(),
   academicYearId:     z.string().max(100).nullable().optional(),
   classTeacherName:   z.string().max(200).optional(),
-  classTeacherRemark: z.string().max(1000).optional(),
-  sportsAndTalent:    z.string().max(1000).optional(),
+  classTeacherRemark: z.string().max(REMARK_MAX).optional(),
+  sportsAndTalent:    z.string().max(REMARK_MAX).optional(),
   principalName:      z.string().max(200).optional(),
-  principalRemark:    z.string().max(1000).optional(),
+  principalRemark:    z.string().max(REMARK_MAX).optional(),
   closingDate:        z.string().max(100).optional(),
   nextTermBegin:      z.string().max(100).optional(),
   // Left unvalidated here on purpose — the route's own manual check further

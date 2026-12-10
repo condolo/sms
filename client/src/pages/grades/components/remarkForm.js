@@ -11,6 +11,10 @@
    that emptiness on the next class/term/year/cycle switch.
    ============================================================ */
 
+/** Longest class teacher, principal or sports remark. Keep in step with
+    REMARK_MAX in server/routes/report-cards.js. Subject comments stay at 1000. */
+export const REMARK_MAX = 2000;
+
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Field by field: the typed value where it was edited, else the saved one. */

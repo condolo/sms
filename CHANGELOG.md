@@ -32,6 +32,23 @@ Push notifications used to fire for **every** dispatched event and no school cou
 
 ---
 
+## [v5.306.0] - 2026-12-10 - feat(report-cards): class teacher and principal remarks up to 2000 characters
+
+Reported directly: kindergarten class teachers write one long comment (there are no subject comments there) and the space is too small. Two causes: the limit was 1000 characters, and the box was three lines tall, could not be stretched, and stopped taking text without saying so. Audit of saved remarks (2026-12-10): 8 class teacher remarks at or near the limit (2 at Trinity KG, 6 at Trinitas).
+
+### Changed
+- **Class teacher, principal and Sports & Talent remarks: 2000 characters** (was 1000), for every class, on the screen and in both server schemas (`REMARK_MAX`). Subject comments stay at 1000, because one report can carry ten or more.
+- **The remark box grows with the text** and shows the characters left while typing, and near or at the limit (`RemarkBox.jsx`, shared by the numeric and kindergarten report cards).
+
+### Fixed
+- **Paragraphs are kept when a report card is printed.** The printed page joined a remark's paragraphs into one block; the PDFKit fallback already kept them. Published reports show them too when printed again, with the same text.
+- **`legacy_tabular` PDF:** a remark longer than two lines ran past its fixed 30pt box and over the signatures. The box now fits the text, and signatures move to a new page when needed. Remarks of up to two lines print exactly as before (the golden call-sequence tests pass unchanged). No live snapshot uses this layout.
+
+### Tests
+- New `server/__tests__/report-remark-length.test.js`: a 2000-character remark reaches the PDF whole and keeps its paragraphs in every layout; the old layout's box grows only when needed; screen and server use the same limit. `report-card-comment-rights.test.js` updated to the new limit.
+
+---
+
 ## [v5.305.0] - 2026-12-09 - fix(timetable): clash checks treat a teacher's staff id and login id as one person
 
 A lesson can store its teacher under the staff record's id (what the generator writes for an assignment made before the login was linked) or under the login id (what a lesson added by hand stores). The generator already treated both as one person, but the clash checks outside it compared raw ids, so a teacher with a lesson under each id at the same time was not reported as double-booked. Live exposure found by audit (2026-12-09): Harriet Chebet (Trinitas), all 18 lessons under her staff id. No real school had an actual split yet; only the demo schools did.

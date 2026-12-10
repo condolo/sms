@@ -407,6 +407,8 @@ A normal score uses the **present** state and is always counted.
 - **Class teachers** can add an overall remark per student
 - **Principals** (admin role) can add a principal's comment per student
 
+The class teacher's and principal's remarks, and Sports & Talent, can be up to **2,000 characters** each; a subject comment can be up to 1,000. The remark box grows as you type and shows how many characters are left. Leave a line between paragraphs and they print that way.
+
 Comments carry forward when a report card is republished — they are not wiped on re-generation.
 
 ### Viewing Progress

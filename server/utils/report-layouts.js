@@ -212,7 +212,7 @@ function _sportsAndTalentHtml(s) {
   return `
   <div style="margin:16px 0 0">
     <p style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#475569;margin:0 0 4px">Sports &amp; Talent</p>
-    <p style="margin:0;padding:6px 10px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px">${_esc(s.comments.sportsAndTalent)}</p>
+    <p style="margin:0;padding:6px 10px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;white-space:pre-line">${_esc(s.comments.sportsAndTalent)}</p>
   </div>`;
 }
 
@@ -240,7 +240,7 @@ function _remarkSignOffHtml({ roleLabel, personName, remarkText, signatureUrl, s
       ${stampUrl ? `<img src="${_esc(stampUrl)}" alt="" style="position:absolute;top:28px;right:0;height:50px;width:50px;object-fit:contain;opacity:0.85" />` : ''}
       ${showRemark ? `
       <div style="background:${BRAND};color:#fff;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;text-align:center;padding:7px;border-radius:4px 4px 0 0">${_esc(roleLabel)}'s General Comment</div>
-      <div style="border:1px solid #e2e8f0;border-top:none;border-radius:0 0 4px 4px;padding:10px 12px;min-height:66px;font-size:11px;color:#475569">${_esc(remarkText)}</div>` : ''}
+      <div style="border:1px solid #e2e8f0;border-top:none;border-radius:0 0 4px 4px;padding:10px 12px;min-height:66px;font-size:11px;color:#475569;white-space:pre-line">${_esc(remarkText)}</div>` : ''}
       <div style="margin-top:${showRemark ? '18px' : '4px'};display:flex;align-items:flex-end;justify-content:space-between;gap:16px">
         <div>
           ${signatureUrl ? `<img src="${_esc(signatureUrl)}" alt="" style="height:32px;max-width:160px;object-fit:contain;display:block;margin-bottom:4px" />` : '<div style="height:32px"></div>'}
@@ -487,23 +487,46 @@ function _renderLegacyTabularPdf(doc, s, images, isFirstPage) {
      directly: turning Principal's Comment off still left its label and an
      empty box on the page instead of removing it and reclaiming the space. */
   rowY += 12;
+  // A remark of up to two lines keeps the original 30pt box, so those reports
+  // print exactly as before. A longer one used to run past its box and over
+  // what follows; the box now fits the text (v5.306.0).
+  const REMARKS_BOTTOM = doc.page.height - 55;
+  let grew = false;
+  const remarkBoxHeight = (text) => {
+    // Up to 90 characters always fits in two lines; only longer text is measured.
+    const t = String(text || '');
+    let textH = 0;
+    if (t.length > 90 || t.includes('\n')) {
+      doc.fontSize(9).font('Helvetica');
+      textH = doc.heightOfString(t, { width: PAGE_WIDTH - 12 });
+    }
+    const fits = 9 + textH <= 30;
+    if (!fits) grew = true;
+    const h = fits ? 30 : textH + 18;
+    if (grew && rowY + 12 + h > REMARKS_BOTTOM) { doc.addPage(); rowY = 40; }
+    return h;
+  };
   if (s.comments.showClassTeacherRemark) {
+    const boxH = remarkBoxHeight(s.comments.classTeacherRemark);
     doc.fillColor(DARK).fontSize(9).font('Helvetica-Bold').text("CLASS TEACHER'S REMARK:", 40, rowY);
     rowY += 12;
-    doc.rect(40, rowY, PAGE_WIDTH, 30).fill('white').stroke(BORDER);
+    doc.rect(40, rowY, PAGE_WIDTH, boxH).fill('white').stroke(BORDER);
     doc.fillColor(DARK).fontSize(9).font('Helvetica')
        .text(s.comments.classTeacherRemark, 46, rowY + 9, { width: PAGE_WIDTH - 12 });
-    rowY += 38;
+    rowY += boxH + 8;
   }
 
   if (s.comments.showPrincipalRemark) {
+    const boxH = remarkBoxHeight(s.comments.principalRemark);
     doc.fillColor(DARK).fontSize(9).font('Helvetica-Bold').text("PRINCIPAL'S COMMENT:", 40, rowY);
     rowY += 12;
-    doc.rect(40, rowY, PAGE_WIDTH, 30).fill('white').stroke(BORDER);
+    doc.rect(40, rowY, PAGE_WIDTH, boxH).fill('white').stroke(BORDER);
     doc.fillColor(DARK).fontSize(9).font('Helvetica')
        .text(s.comments.principalRemark, 46, rowY + 9, { width: PAGE_WIDTH - 12 });
-    rowY += 42;
+    rowY += boxH + 12;
   }
+  // Grown boxes can reach the footer: the signatures then go on a new page.
+  if (grew && rowY + 8 + 40 > REMARKS_BOTTOM) { doc.addPage(); rowY = 72; }
 
   /* SIGNATURES */
   const sigY = rowY + 8;
@@ -2292,7 +2315,7 @@ function _renderKindergartenHtml(s) {
     <div style="border:1px solid #d8d6d0;border-radius:5px;margin-bottom:12px;overflow:hidden">
       ${show ? `
       <div style="background:#1f2d3d;color:#fff;font-weight:600;font-size:10px;text-align:center;padding:7px;text-transform:uppercase">${_esc(roleLabel)}'s General Comment</div>
-      <div style="padding:12px 16px;font-size:11px;color:#5b5f68">${_esc(remarkText)}</div>` : ''}
+      <div style="padding:12px 16px;font-size:11px;color:#5b5f68;white-space:pre-line">${_esc(remarkText)}</div>` : ''}
       <div style="display:flex;justify-content:space-between;padding:${show ? '0' : '10px'} 16px 12px;font-size:10px;color:#5b5f68">
         <span>${_esc(personName || '—')}<br/><span style="font-size:8.5px;color:#9195a0">${_esc(roleLabel)}</span></span>
         <span style="color:#9195a0">Date: ${_esc(signDate)}</span>

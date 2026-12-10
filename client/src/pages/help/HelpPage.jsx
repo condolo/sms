@@ -786,6 +786,10 @@ const SECTIONS = [
         a: "The Markbook has one comment box per learner, subject and term. When a report card is published, the comments in it are kept in that report.\n• To keep both reports visible to parents, publish each with its own Report Cycle (Mid-Term, then End-Term). Publishing Whole Term twice in a term replaces the first one.\n• After a Whole Term report is published, comments in the Markbook open with the marks: if the assessment takes comments and its marks can be entered, the comment can be too. To correct a comment in a published report, unlock those marks (Exams & Assessment → Review) and its comments open with them. If a comment can't be saved, the reason shows under its box.\n• The box still shows the Mid-Term comment until the teacher types over it, so replace it before publishing End-Term.\n• To change a Mid-Term comment after End-Term has started, use Report Cards with Mid-Term picked as the Report Cycle.\n• In a new academic year the box is empty. Pick an earlier year to see its comments.",
       },
       {
+        q: 'How long can a report card comment be?',
+        a: 'Class teacher and principal remarks, and Sports & Talent, can be up to 2,000 characters each, in every class including kindergarten. A subject comment can be up to 1,000. The remark box grows as you type and shows how many characters are left. Leave a line between paragraphs and they print that way.',
+      },
+      {
         q: "Teachers can't save subject comments. What do we tick?",
         a: 'Anyone allowed to enter marks can write subject comments, in the Markbook, for the classes and subjects they teach. If their role cannot enter marks either, open it in Settings → Roles & Permissions and tick the right to enter marks; the teacher may need to sign out and back in afterwards. Edit on Report Card Settings → Manage Draft Comments also still works, and is what lets a role write the class teacher\'s remark. On the Report Cards screen subject comments are read-only, except for management and anyone given Edit on "View Whole-School Mark List".',
       },

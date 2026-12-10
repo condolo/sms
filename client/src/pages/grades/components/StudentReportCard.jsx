@@ -31,6 +31,7 @@
    ============================================================ */
 import { Fragment, useState, useCallback, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import { mergeRemarks, remarksDirty } from './remarkForm';
+import RemarkBox from './RemarkBox';
 import { Printer, Download, Save, Check, BarChart2, MessageSquare, Award, CheckCircle, Loader2, CalendarCheck } from 'lucide-react';
 import { DEFAULT_CUSTOM_TYPES, _gradeFromScale } from '../constants.js';
 import { reportCards as reportCardsApi } from '@/api/client.js';
@@ -179,9 +180,9 @@ function SubjectCommentField({ label, value, onSave, readOnly = false }) {
 
 // Platform audit (2026-10-18): these fields had no client-side maxLength
 // at all — caps now match the server's DraftCommentBodySchema in
-// report-cards.js (keep in sync): 1000 for a remark, 200 for a name, 100
-// for the closing/next-term date strings (plain text inputs, not pickers).
-function Field({ label, value, onChange, multiline = false, readOnly = false, placeholder = '', maxLength }) {
+// report-cards.js (keep in sync): 200 for a name, 100 for the closing/next-
+// term date strings (plain text inputs, not pickers). Remarks: RemarkBox.
+function Field({ label, value, onChange, readOnly = false, placeholder = '', maxLength }) {
   return (
     <div className="flex flex-col gap-1">
       <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{label}</label>
@@ -189,9 +190,6 @@ function Field({ label, value, onChange, multiline = false, readOnly = false, pl
         <p className="text-xs text-slate-700 border border-slate-100 bg-slate-50 rounded-md px-2.5 py-1.5 min-h-[30px]">
           {value || <span className="text-slate-300 italic">{placeholder || 'Not set'}</span>}
         </p>
-      ) : multiline ? (
-        <textarea value={value} onChange={e => onChange(e.target.value)} rows={3} maxLength={maxLength}
-          className="w-full text-xs text-slate-700 border border-slate-200 rounded-md px-2.5 py-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-indigo-400" />
       ) : (
         <input type="text" value={value} onChange={e => onChange(e.target.value)} maxLength={maxLength}
           className="w-full text-xs text-slate-700 border border-slate-200 rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-400" />
@@ -638,16 +636,16 @@ const StudentReportCard = forwardRef(function StudentReportCard({
                 placeholder="Auto-resolved from stream"
                 maxLength={200}
               />
-              <Field label="Class Teacher Remarks" value={comment.classTeacherRemark} onChange={set('classTeacherRemark')} multiline maxLength={1000} />
+              <RemarkBox label="Class Teacher Remarks" value={comment.classTeacherRemark} onChange={set('classTeacherRemark')} />
             </div>
             <div className="space-y-2">
               <Field label="Principal / Section Head Name" value={comment.principalName} onChange={set('principalName')} maxLength={200} />
-              <Field label="Principal / Section Head Remarks" value={comment.principalRemark} onChange={set('principalRemark')} multiline maxLength={1000} />
+              <RemarkBox label="Principal / Section Head Remarks" value={comment.principalRemark} onChange={set('principalRemark')} />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Sports & Talent / Co-Curricular" value={comment.sportsAndTalent} onChange={set('sportsAndTalent')} multiline maxLength={1000} />
+            <RemarkBox label="Sports & Talent / Co-Curricular" value={comment.sportsAndTalent} onChange={set('sportsAndTalent')} />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
