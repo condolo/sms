@@ -24,6 +24,17 @@ services:
     # an arbitrary $HOME) makes both phases resolve the exact same Chrome
     # binary. The explicit `browsers install` call is a redundant safety
     # net in case a postinstall script is ever skipped.
+    # Belt-and-braces (2026-12-10): even with the cache dir pinned,
+    # report downloads still came out in the old PDFKit layout while
+    # Print (the browser rendering the same HTML) was correct - the
+    # downloaded Chrome could not LAUNCH on this host (missing system
+    # shared libraries a native Node runtime does not provide).
+    # server/utils/html-to-pdf.js therefore now falls back to
+    # puppeteer-core + @sparticuz/chromium (a Chromium build bundling
+    # those libraries, extracted to /tmp at runtime) before ever
+    # reaching the PDFKit fallback, so Download PDF renders the exact
+    # Print document everywhere. The browsers-install step below is
+    # kept so tier 1 (system Puppeteer) still works wherever it can.
     buildCommand: npm install && npx puppeteer browsers install chrome && cd client && npm install --legacy-peer-deps && npm run build:ssg
     startCommand: node server/index.js
     healthCheckPath: /api/health
