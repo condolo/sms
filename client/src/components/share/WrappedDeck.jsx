@@ -5,7 +5,10 @@
    child, cards already shaped { key, type, title, value, subtitle,
    shareable } by the server. This component only presents them:
      • one card at a time, tap/click or arrow key to advance,
-       with a progress rail;
+       with a progress rail — the deck OPENS on its hero highlight
+       (deck.heroKey / children[].heroKey, a card key or null),
+       and that card alone gets the primary Share highlight and
+       WhatsApp actions;
      • the cover and closing beats are private (shareable:false) and
        never offer a Share action;
      • a card with nothing to say is simply absent — the deck is
@@ -15,10 +18,10 @@
 
    390px-safe, fully keyboard-operable, reduced-motion respected.
    ============================================================ */
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Sparkles, Users } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, MessageCircle, Sparkles, Users } from 'lucide-react';
 import SharePreviewModal from './SharePreviewModal.jsx';
-import { wrapped as wrappedApi } from '@/api/client.js';
+import { shares as sharesApi, wrapped as wrappedApi } from '@/api/client.js';
 
 /* Card visual weight — the value is the headline, the subtitle the
    whisper. Kept presentational: every string is server-composed. */
@@ -33,6 +36,15 @@ function CardFace({ card, accent }) {
       {card.subtitle ? <p className="mt-4 text-[13px] leading-relaxed text-slate-500">{card.subtitle}</p> : null}
     </div>
   );
+}
+
+/* The deck opens on its hero — the one highlight card the server named
+   (deck.heroKey / children[].heroKey: a card key, or null when nothing
+   qualifies). Falls back to the first card. */
+function heroIndexOf(deck) {
+  if (!deck?.heroKey) return 0;
+  const i = (deck.cards || []).findIndex(c => c.key === deck.heroKey);
+  return i >= 0 ? i : 0;
 }
 
 function Rail({ index, total }) {
@@ -60,6 +72,9 @@ export default function WrappedDeck({
   const [cardIdx, setCardIdx] = useState(0);
   const [error, setError] = useState('');
   const [shareCard, setShareCard] = useState(null);   // the card being shared
+  const [waBusy, setWaBusy] = useState(false);
+  const waUrlCacheRef = useRef(new Map());   // one minted link per card per deck visit
+  const [waError, setWaError] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -70,27 +85,32 @@ export default function WrappedDeck({
           : await wrappedApi.student({ period: 'term' });
         if (!alive) return;
         const payload = res.data;
+        let built;
         if (audience === 'parent') {
-          setDecks((payload.children || []).map(c => ({
+          built = (payload.children || []).map(c => ({
             snapshotId: payload.id,
             studentId: c.studentId,
             childFirstName: c.childFirstName,
             childSurnameInitial: c.childSurnameInitial,
             cards: (c.cards || []).filter(Boolean),
-          })));
+            heroKey: c.heroKey ?? null,
+          }));
           setPeriodLabel(payload.periodLabel || '');
         } else {
           const list = Array.isArray(payload.decks) ? payload.decks : [payload];
-          setDecks(list.map(d => ({
+          built = list.map(d => ({
             snapshotId: d.id,
             studentId: d.subjectId,
             childFirstName: d.cards?.find(c => c.childFirstName)?.childFirstName || '',
             childSurnameInitial: d.cards?.find(c => c.childSurnameInitial)?.childSurnameInitial || '',
             cards: (d.cards || []).filter(Boolean),
-          })));
+            heroKey: d.heroKey ?? null,
+          }));
           setPeriodLabel(payload.periodLabel || list[0]?.periodLabel || '');
         }
-        setCardIdx(0);
+        setDecks(built);
+        // The recap OPENS on its highlight card, not on the cover.
+        setCardIdx(heroIndexOf(built[0]));
         setChildIdx(0);
       } catch (e) {
         if (alive) setError(e.message || 'Your recap could not be loaded.');
@@ -120,6 +140,47 @@ export default function WrappedDeck({
     const initial = deck.childSurnameInitial || '';
     return [first, initial].filter(Boolean).join(' ') || 'Your';
   }, [deck]);
+
+  /* The hero is the one card the server named as the highlight — the deck
+     opens on it. Only that card gets the primary share actions. */
+  const isHero = !!(card && deck?.heroKey && card.key === deck.heroKey);
+
+  /* WhatsApp deep link: the URL has to be minted first (a share is a real,
+     expiring link, never a guess), so the anchor carries the fallback
+     message and the click mints, then opens wa.me with the real url. */
+  const waFallbackHref = 'https://wa.me/?text=' + encodeURIComponent('My Wrapped from Msingi');
+
+  const shareHeroOnWhatsApp = async (e) => {
+    e.preventDefault();
+    if (waBusy || !deck?.snapshotId || !card) return;
+    setWaBusy(true);
+    setWaError('');
+    try {
+      const cacheKey = `${deck.snapshotId}:${card.key}:${card.studentId || deck?.studentId || ''}`;
+      const cachedUrl = waUrlCacheRef.current.get(cacheKey);
+      if (cachedUrl) {
+        window.open('https://wa.me/?text=' + encodeURIComponent(cachedUrl), '_blank', 'noopener');
+        return;
+      }
+      const res = await sharesApi.create({
+        entityType: audience === 'parent' ? 'wrapped_parent' : 'wrapped_student',
+        entityId: deck.snapshotId,
+        audience: 'external_link',
+        expiresIn: '7d',
+        include: { name: true, photo: false },
+        cardKey: card.key,
+        meta: { cardKey: card.key, source: 'wrapped-deck', audience, studentId: card.studentId || deck?.studentId || null },
+      });
+      const url = res?.data?.url;
+      if (!url) throw new Error('The link could not be created.');
+      waUrlCacheRef.current.set(cacheKey, url);
+      window.open('https://wa.me/?text=' + encodeURIComponent(url), '_blank', 'noopener');
+    } catch (err) {
+      setWaError(err.message || 'The link could not be created.');
+    } finally {
+      setWaBusy(false);
+    }
+  };
 
   if (error) {
     return (
@@ -164,7 +225,7 @@ export default function WrappedDeck({
             <button
               key={d.studentId || i}
               type="button"
-              onClick={() => { setChildIdx(i); setCardIdx(0); }}
+              onClick={() => { setChildIdx(i); setCardIdx(heroIndexOf(d)); }}
               aria-current={i === childIdx ? 'true' : undefined}
               className={"shrink-0 rounded-full px-3 py-1.5 text-[12px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 " + (
                 i === childIdx ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -182,7 +243,7 @@ export default function WrappedDeck({
         onKeyDown={onKeyDown}
         tabIndex={0}
         role="group"
-        aria-label={"Recap card " + (cardIdx + 1) + " of " + cards.length}
+        aria-label={(isHero ? 'Highlight card ' : 'Recap card ') + (cardIdx + 1) + ' of ' + cards.length}
       >
         <Rail index={cardIdx} total={cards.length} />
 
@@ -195,6 +256,36 @@ export default function WrappedDeck({
         >
           {card ? <CardFace card={card} accent={accent} /> : null}
         </button>
+
+        {/* the hero's primary actions: a full Share highlight button plus the
+            WhatsApp deep link. Quiet elsewhere — every other card keeps only
+            the small per-card Share. */}
+        {isHero && (
+          <div className="border-t border-slate-100 px-6 pt-3 pb-1">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-center">
+              <button
+                type="button"
+                onClick={() => setShareCard(card)}
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+              >
+                <Sparkles size={14} />
+                Share highlight
+              </button>
+              <a
+                href={waFallbackHref}
+                onClick={shareHeroOnWhatsApp}
+                aria-disabled={waBusy || undefined}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+              >
+                <MessageCircle size={14} className={waBusy ? 'opacity-50' : undefined} />
+                {waBusy ? 'Opening WhatsApp…' : 'Share on WhatsApp'}
+              </a>
+            </div>
+            {waError && (
+              <p role="alert" className="mt-2 text-center text-[11px] text-red-600">{waError}</p>
+            )}
+          </div>
+        )}
 
         {/* per-card footer: whose card it is, and Share when the server
             marked it shareable */}

@@ -372,6 +372,225 @@ describe('a deck with nothing to say is short, not broken', () => {
 });
 
 /* ============================================================
+   Hero highlight — ONE shareable beat opens the deck
+   ============================================================ */
+/* Extra students for precedence cases the seed data cannot express: each
+   is pushed the same way the same-term-cycle test above builds one. */
+const heroStu = (id, first, last, classId = 'cls_1') =>
+  ({ id, schoolId: SCHOOL, firstName: first, lastName: last, classId });
+const heroSnap = (o) => snap({
+  id: 'snap_hero', studentId: 'stu_hero', termId: 't3', termName: 'Term 3', termNumber: 3,
+  averageScore: 75, publishedAt: '2026-11-20T09:00:00.000Z',
+  subjects: { math: { finalScore: 80 }, eng: { finalScore: 70 }, sci: { finalScore: 60 } }, ...o,
+});
+const heroMerit = (id, studentId, points) => ({ id, schoolId: SCHOOL, studentId, type: 'merit', points, date: '2026-10-01' });
+
+describe('pickHero — pure precedence over shareable cards', () => {
+  const card = (key, extra = {}) => ({ key, type: 'x', title: key, value: '', subtitle: '', shareable: true, ...extra });
+
+  test('cover, closing, fees and messages are never the hero', () => {
+    expect(wrapped.pickHero([card('cover', { shareable: false }), card('closing', { shareable: false })])).toBe(null);
+    expect(wrapped.pickHero([card('cover', { shareable: false }), card('fees_cleared', { shareable: false }),
+      card('messages_school', { shareable: false }), card('closing', { shareable: false })])).toBe(null);
+    expect(wrapped.pickHero([card('cover', { shareable: false }), card('closing', { shareable: false })])).toBe(null);
+    expect(wrapped.pickHero([])).toBe(null);
+    expect(wrapped.pickHero(null)).toBe(null);
+  });
+
+  test('a merits milestone outranks improvement, attendance and best_subject', () => {
+    const cards = [card('cover', { shareable: false }), card('attendance', { meta: { rate: 100 } }),
+      card('best_subject'), card('most_improved'),
+      card('merits', { meta: { points: 70, milestone: 'silver' } }), card('closing', { shareable: false })];
+    expect(wrapped.pickHero(cards)).toBe('merits');
+  });
+
+  test('without a milestone on the card, merits qualify only at 25+ points', () => {
+    expect(wrapped.pickHero([card('merits', { meta: { points: 25 } }), card('attendance', { meta: { rate: 60 } })])).toBe('merits');
+    expect(wrapped.pickHero([card('merits', { meta: { points: 24 } }), card('attendance', { meta: { rate: 60 } })])).toBe('merits');
+    expect(wrapped.pickHero([card('merits', { meta: { points: 24 } }), card('best_subject')])).toBe('best_subject');
+    expect(wrapped.pickHero([card('merits', { meta: { points: 100, milestone: 'gold' } }), card('most_improved')])).toBe('merits');
+  });
+
+  test('most_improved outranks 95%+ attendance and best_subject', () => {
+    const cards = [card('attendance', { meta: { rate: 99 } }), card('best_subject'),
+      card('merits', { meta: { points: 10 } }), card('most_improved')];
+    expect(wrapped.pickHero(cards)).toBe('most_improved');
+  });
+
+  test('95%+ attendance outranks best_subject and plain merits; 94.9% does not', () => {
+    expect(wrapped.pickHero([card('best_subject'), card('merits', { meta: { points: 10 } }),
+      card('attendance', { meta: { rate: 95 } })])).toBe('attendance');
+    expect(wrapped.pickHero([card('best_subject'), card('attendance', { meta: { rate: 94.9 } })])).toBe('best_subject');
+    expect(wrapped.pickHero([card('merits', { meta: { points: 10 } }), card('attendance', { meta: { rate: 94.9 } })])).toBe('merits');
+  });
+
+  test('a chosen card that is not shareable is skipped, never promoted', () => {
+    const cards = [card('merits', { shareable: false, meta: { points: 70, milestone: 'silver' } }),
+      card('most_improved', { shareable: false }), card('attendance', { meta: { rate: 100 } })];
+    expect(wrapped.pickHero(cards)).toBe('attendance');
+    expect(wrapped.pickHero([card('merits', { shareable: false, meta: { points: 30 } }),
+      card('closing', { shareable: false })])).toBe(null);
+  });
+});
+
+describe('the hero highlight — decks and payloads', () => {
+  test('a merits milestone beats improvement, high attendance and best_subject', async () => {
+    const period = await termPeriod();
+    mockDb.data.students.push(heroStu('stu_hero_mile', 'Mile', 'Stone'));
+    mockDb.data.report_card_snapshots.push(
+      heroSnap({ id: 'snap_hm_t2', studentId: 'stu_hero_mile', termId: 't2', termName: 'Term 2', termNumber: 2,
+        averageScore: 60, publishedAt: '2026-08-10T09:00:00.000Z',
+        subjects: { math: { finalScore: 60 }, eng: { finalScore: 60 }, sci: { finalScore: 60 } } }),
+      heroSnap({ id: 'snap_hm_t3', studentId: 'stu_hero_mile' }));
+    mockDb.data.attendance.push(...marks('stu_hero_mile', presentDays(4), 'present'));
+    mockDb.data.behaviour_incidents.push(heroMerit('hm1', 'stu_hero_mile', 30));   // Bronze
+
+    const deck = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: 'stu_hero_mile', period });
+    expect(cardsOf(deck, 'most_improved')).toHaveLength(1);      // the rivals exist…
+    expect(cardsOf(deck, 'best_subject')).toHaveLength(1);
+    expect(cardsOf(deck, 'attendance')[0].meta.rate).toBe(100);
+    expect(deck.heroKey).toBe('merits');                        // …and the milestone still wins
+    expect(deck.cards.find(c => c.key === 'merits').meta.milestone).toBe('bronze');
+  });
+
+  test('most_improved beats high attendance and best_subject', async () => {
+    const period = await termPeriod();
+    const deck = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: 'stu_yr', period });
+    expect(deck.heroKey).toBe('most_improved');
+  });
+
+  test('95%+ attendance beats best_subject and plain merits', async () => {
+    const period = await termPeriod();
+    const deck = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: 'stu_best3', period });
+    expect(cardsOf(deck, 'best_subject')).toHaveLength(1);
+    expect(deck.heroKey).toBe('attendance');
+  });
+
+  test('best_subject beats plain merits and ordinary attendance', async () => {
+    const period = await termPeriod();
+    mockDb.data.students.push(heroStu('stu_hero_best', 'Best', 'Case'));
+    mockDb.data.report_card_snapshots.push(heroSnap({ id: 'snap_hb', studentId: 'stu_hero_best' }));
+    // 10 present + 8 absent = 18 marked, 55.6% — an ordinary attendance card
+    mockDb.data.attendance.push(...marks('stu_hero_best', presentDays(10), 'present'));
+    mockDb.data.attendance.push(...marks('stu_hero_best',
+      Array.from({ length: 8 }, (_, i) => new Date(Date.parse('2026-09-20T00:00:00Z') + i * 86400000).toISOString().slice(0, 10)), 'absent'));
+    mockDb.data.behaviour_incidents.push(heroMerit('hb1', 'stu_hero_best', 5));
+
+    const deck = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: 'stu_hero_best', period });
+    expect(cardsOf(deck, 'best_subject')).toHaveLength(1);
+    expect(cardsOf(deck, 'merits')).toHaveLength(1);
+    expect(cardsOf(deck, 'attendance')[0].meta.rate).toBeLessThan(95);
+    expect(deck.heroKey).toBe('best_subject');
+  });
+
+  test('plain merits beat ordinary attendance, and an empty deck has no hero at all', async () => {
+    const period = await termPeriod();
+    mockDb.data.students.push(heroStu('stu_hero_plain', 'Plain', 'Merit'));
+    mockDb.data.attendance.push(...marks('stu_hero_plain', presentDays(10), 'present'));
+    mockDb.data.attendance.push(...marks('stu_hero_plain',
+      Array.from({ length: 8 }, (_, i) => new Date(Date.parse('2026-09-20T00:00:00Z') + i * 86400000).toISOString().slice(0, 10)), 'absent'));
+    mockDb.data.behaviour_incidents.push(heroMerit('hp1', 'stu_hero_plain', 5));
+
+    const deck = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: 'stu_hero_plain', period });
+    expect(cardsOf(deck, 'attendance')[0].meta.rate).toBeLessThan(95);
+    expect(deck.heroKey).toBe('merits');
+
+    // cover + closing only → no hero, and heroKey is null, not missing
+    const empty = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: 'stu_empty', period });
+    expect(keysOf(empty)).toEqual(['cover', 'closing']);
+    expect(empty.heroKey).toBe(null);
+  });
+
+  test('a family deck carries the hero per child, and its own deck-level heroKey is null', async () => {
+    const period = await termPeriod();
+    mockDb.data.users.push({ id: 'par_hero', schoolId: SCHOOL, role: 'parent',
+      studentIds: ['stu_high', 'stu_empty'], guardianOf: [], name: 'Mrs Hero' });
+    const deck = await wrapped.computeParent({ ctx: { schoolId: SCHOOL }, guardianUserId: 'par_hero', period });
+    // the family payload's hero lives per child — the family-level cards
+    // (fees, messages) are never heroes, so deck-level stays null
+    expect(deck.heroKey).toBe(null);
+    expect(deck.children.map(c => [c.studentId, c.heroKey])).toEqual([
+      ['stu_high', 'attendance'],
+      ['stu_empty', null],      // cover + closing only → no hero
+    ]);
+  });
+
+  test('whatever the hero is, it is a shareable card that exists in the deck', async () => {
+    const period = await termPeriod();
+    const yearP = await yearPeriod();
+    for (const id of ['stu_high', 'stu_yr', 'stu_merit', 'stu_best3', 'stu_low', 'stu_empty']) {
+      for (const p of [period, yearP]) {
+        const deck = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: id, period: p });
+        expect(deck.heroKey === null || typeof deck.heroKey === 'string').toBe(true);
+        if (deck.heroKey) {
+          const hero = deck.cards.find(c => c.key === deck.heroKey);
+          expect(hero).toBeTruthy();
+          expect(hero.shareable).toBe(true);
+          expect(['cover', 'closing', 'fees_cleared', 'messages_school', 'teacher_note']).not.toContain(hero.key);
+        }
+      }
+    }
+  });
+});
+
+/* ============================================================
+   The teacher_note moment — published remarks only
+   ============================================================ */
+describe('a class-teacher remark becomes ONE teacher_note card', () => {
+  const REMARK = 'Ada leads the class with quiet confidence.';
+
+  test('the remark rides on the PUBLISHED snapshot, trimmed, right after merits', async () => {
+    const period = await termPeriod();
+    mockDb.data.report_card_snapshots.find(s => s.id === 'snap_only')
+      .comments = { classTeacherRemark: `  ${REMARK}  ` };
+
+    const deck = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: 'stu_high', period });
+    const note = cardsOf(deck, 'teacher_note')[0];
+    expect(note).toBeTruthy();
+    expect(cardsOf(deck, 'teacher_note')).toHaveLength(1);      // ONE moment, not one per snapshot
+    expect(note).toMatchObject({
+      key: 'teacher_note', type: 'moment', title: 'A note from your teacher',
+      subtitle: REMARK, shareable: false,   // free text stays in-app only — never a public link
+    });
+    expect(keysOf(deck).indexOf('teacher_note')).toBe(keysOf(deck).indexOf('merits') + 1);
+    expectCardShape(deck.cards);
+    // the moment is never the hero, however warm it is
+    expect(deck.heroKey).toBe('attendance');
+  });
+
+  test('no published remark → no note card, and draft text is never a source', async () => {
+    const period = await termPeriod();
+    // draft comments live in their own collection and are NOT seeded here —
+    // the service reads report_card_snapshots only, so there is nothing to leak.
+    expect(mockDb.data.report_card_draft_comments).toBeUndefined();
+    const deck = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: 'stu_high', period });
+    expect(cardsOf(deck, 'teacher_note')).toHaveLength(0);
+    expect(keysOf(deck)).toEqual(['cover', 'attendance', 'merits', 'closing']);
+  });
+
+  test('a blank remark is skipped, not rendered empty', async () => {
+    const period = await termPeriod();
+    mockDb.data.report_card_snapshots.find(s => s.id === 'snap_only')
+      .comments = { classTeacherRemark: '   ' };
+    const deck = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: 'stu_high', period });
+    expect(cardsOf(deck, 'teacher_note')).toHaveLength(0);
+  });
+
+  test('each child in a family deck gets their OWN teacher_note, or none', async () => {
+    const period = await termPeriod();
+    mockDb.data.report_card_snapshots.find(s => s.id === 'snap_only')
+      .comments = { classTeacherRemark: REMARK };
+    mockDb.data.students.push(heroStu('stu_note_sib', 'Sib', 'Ling'));
+    mockDb.data.behaviour_incidents.push(heroMerit('ns1', 'stu_note_sib', 5));
+    const deck = await wrapped.computeParent({ ctx: { schoolId: SCHOOL }, guardianUserId: 'par_multi', period });
+    const high = deck.children.find(c => c.studentId === 'stu_high');
+    const low = deck.children.find(c => c.studentId === 'stu_low');
+    expect(keysOf(high).includes('teacher_note')).toBe(true);
+    expect(low.cards.find(c => c.key === 'teacher_note')).toBeUndefined();
+  });
+});
+
+/* ============================================================
    Parent deck — per child, no comparisons, positive-only fees
    ============================================================ */
 describe('the parent deck is one deck per child, with no sibling comparison', () => {
@@ -468,6 +687,22 @@ describe('GET /api/wrapped/student', () => {
     expectCardShape(res.body.data.decks[0].cards);
   });
 
+  test('every deck in the payload carries heroKey — a card key, or null', async () => {
+    const res = await get({ period: 'term' });
+    expect(res.status).toBe(200);
+    for (const deck of res.body.data.decks) {
+      expect(deck.heroKey === null || typeof deck.heroKey === 'string').toBe(true);
+      if (deck.heroKey) {
+        const hero = deck.cards.find(c => c.key === deck.heroKey);
+        expect(hero).toBeTruthy();
+        expect(hero.shareable).toBe(true);
+        expect(['cover', 'closing', 'fees_cleared', 'messages_school', 'teacher_note']).not.toContain(hero.key);
+      }
+    }
+    // stu_high: 12/12 present (100%) with 5 plain merits → attendance outranks plain merits
+    expect(res.body.data.decks[0].heroKey).toBe('attendance');
+  });
+
   test('an unresolvable termId is an error, never a year-wide deck', async () => {
     const period = await wrapped._resolvePeriod({ schoolId: SCHOOL }, { periodType: 'term', academicYearId: 'y26', termId: 'no_such_term' });
     expect(period.error).toBeTruthy();
@@ -550,6 +785,26 @@ describe('GET /api/wrapped/parent', () => {
     expect(res.body.data.children).toHaveLength(2);
     expect(res.body.data.cards.find(c => c.key === 'fees_cleared')).toBeTruthy();
     expectCardShape(res.body.data.cards);
+  });
+
+  test('each child carries their own heroKey, and family cards are never it', async () => {
+    as_(PARENT_MULTI);
+    const res = await supertest(app).get('/api/wrapped/parent').query({ period: 'term' });
+    expect(res.status).toBe(200);
+    // stu_high: 100% present; stu_low: 83.3% and nothing else — plain attendance is
+    // still the hero when nothing outranks it (precedence 6).
+    expect(res.body.data.children.map(k => k.heroKey)).toEqual(['attendance', 'attendance']);
+    for (const child of res.body.data.children) {
+      expect(child.heroKey === null || typeof child.heroKey === 'string').toBe(true);
+      if (child.heroKey) {
+        const hero = child.cards.find(c => c.key === child.heroKey);
+        expect(hero).toBeTruthy();
+        expect(hero.shareable).toBe(true);
+      }
+    }
+    // the family-level cards exist in the flat list but are never a hero
+    expect(res.body.data.cards.find(c => c.key === 'messages_school')).toBeTruthy();
+    expect(res.body.data.heroKey).toBe(null);
   });
 
   test('a student may not open a family recap', async () => {

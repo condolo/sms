@@ -202,14 +202,14 @@ async function _periodSnapshots({ ctx, studentId, period }) {
   if (period.periodType === 'term' && period.termId) filter.termId = period.termId;
   let snaps = await tenantModel('report_card_snapshots', ctx)
     .find(filter)
-    .select('id academicYear academicYearId termName termNumber termId publishedAt averageScore subjects')
+    .select('id academicYear academicYearId termName termNumber termId publishedAt averageScore subjects comments')
     .lean();
   // Older snapshots may carry no termId — fall back to the publish-date
   // window so a school's first-ever wrapped deck still finds its reports.
   if (!snaps.length && period.startDate) {
     snaps = await tenantModel('report_card_snapshots', ctx)
       .find({ studentId, status: 'published', superseded: { $ne: true }, publishedAt: { $gte: `${period.startDate}T00:00:00.000Z`, $lte: `${period.endDate || '9999-12-31'}T23:59:59.999Z` } })
-      .select('id academicYear academicYearId termName termNumber termId publishedAt averageScore subjects')
+      .select('id academicYear academicYearId termName termNumber termId publishedAt averageScore subjects comments')
       .lean();
   }
   // A term can publish more than one cycle (Mid-Term + End-Term). For
@@ -358,6 +358,86 @@ function _closingCard({ periodType }) {
   };
 }
 
+/* ── The human moment — a class-teacher/form-tutor remark ────
+   The PUBLISHED snapshot's own `comments.classTeacherRemark`,
+   frozen onto report_card_snapshots at publish time (the same
+   document the marks come from). The draft-comments collection is
+   deliberately NEVER read here: it holds unapproved text, and the
+   wrapped contract is published data only. ONE card, placed right
+   after the merits beat. */
+function _teacherNoteCard(snapshots) {
+  const remark = String(snapshots?.[0]?.comments?.classTeacherRemark || '').trim();
+  if (!remark) return null;    // no remark published → no card, never an empty one
+  return {
+    key: 'teacher_note',
+    type: 'moment',
+    tone: 'support',
+    title: 'A note from your teacher',
+    value: '',
+    subtitle: remark,
+    visual: 'note',
+    // Free text may name other pupils — it stays in-app only, never a public link.
+    shareable: false,
+    meta: { source: 'report_card_snapshot_comments_classTeacherRemark' },
+  };
+}
+
+/* ── Hero selection ─────────────────────────────────────────
+   ONE highlight card per deck — the beat the recap opens on.
+   Precedence, first present wins, over cards that are actually
+   shareable (a match that is not shareable:true is skipped, never
+   promoted):
+
+     1. merits WITH a milestone (Bronze/Silver/Gold). Without a
+        milestone on the card, merits qualify only at 25+ points
+        (the Bronze threshold) — a bare merit count alone never
+        outranks a real story;
+     2. most_improved;
+     3. attendance at 95%+;
+     4. best_subject;
+     5. merits (any);
+     6. attendance (any).
+
+   Cover, closing, fees, messages and the teacher_note moment are
+   NEVER the hero. Pure function of the card list: the deck (or a
+   cached snapshot) hands its own cards in, out comes the hero's
+   key — or null when nothing qualifies. */
+const HERO_MIN_MERIT_POINTS = MERIT_MILESTONES[MERIT_MILESTONES.length - 1].min;   // Bronze = 25
+
+function pickHero(cards) {
+  const list = Array.isArray(cards) ? cards.filter(Boolean) : [];
+  const shareable = key => list.filter(c => c && c.key === key && c.shareable === true);
+  const first = key => shareable(key)[0] || null;
+
+  const merits = shareable('merits')[0] || null;
+  if (merits) {
+    const milestone = merits.meta?.milestone;
+    const known = MERIT_MILESTONES.some(m => m.key === milestone);
+    const points = typeof merits.meta?.points === 'number' ? merits.meta.points : 0;
+    if (known || points >= HERO_MIN_MERIT_POINTS) return merits.key;
+  }
+  if (first('most_improved')) return 'most_improved';
+  if (shareable('attendance').some(c => typeof c.meta?.rate === 'number' && c.meta.rate >= 95)) return 'attendance';
+  if (first('best_subject')) return 'best_subject';
+  if (merits) return 'merits';
+  if (first('attendance')) return 'attendance';
+  return null;
+}
+
+/* Serve heroKey even from a snapshot cached before this field
+   existed — pickHero is pure, so the stored cards are enough. */
+function _withHeroKey(snapshot) {
+  if (!snapshot || snapshot.heroKey !== undefined) return snapshot;
+  if (Array.isArray(snapshot.children)) {
+    return {
+      ...snapshot,
+      heroKey: null,
+      children: snapshot.children.map(c => ({ ...c, heroKey: pickHero(c.cards) })),
+    };
+  }
+  return { ...snapshot, heroKey: pickHero(snapshot.cards) };
+}
+
 /* ══════════════════════════════════════════════════════════════
    computeStudent — the term mini-deck (6 cards) / year deck
    (up to 10). Cards with insufficient data are skipped; the deck
@@ -386,6 +466,10 @@ async function computeStudent({ ctx, studentId, period }) {
 
   const merits = await _meritsCard({ ctx, studentId, period });
   if (merits) cards.push({ ...merits, studentId, childFirstName, childSurnameInitial, shareable: true });
+
+  // The human moment — one class-teacher remark, straight after merits.
+  const note = _teacherNoteCard(snapshots);
+  if (note) cards.push({ ...note, studentId, childFirstName, childSurnameInitial });
 
   if (period.periodType === 'year') {
     // Year-only extras — each skips itself when the data isn't there.
@@ -441,7 +525,7 @@ async function computeStudent({ ctx, studentId, period }) {
   }
 
   cards.push(_closingCard({ periodType: period.periodType }));
-  return { cards, snapshotsUsed: snapshots.length };
+  return { cards, snapshotsUsed: snapshots.length, heroKey: pickHero(cards) };
 }
 
 /* ── Parent: positive-only fees ──────────────────────────────
@@ -544,6 +628,9 @@ async function computeParent({ ctx, guardianUserId, period }) {
       childFirstName,
       childSurnameInitial,
       cards: deck.cards,
+      // The child's own deck computed its hero — carry it through so
+      // each child's entry names the beat that child's recap opens on.
+      heroKey: deck.heroKey ?? null,
     });
     for (const card of deck.cards) {
       cards.push({ ...card, key: `${card.key}_${childId}`, group: childId });
@@ -555,7 +642,10 @@ async function computeParent({ ctx, guardianUserId, period }) {
   const messages = await _messagesCard({ ctx, userId: guardianUserId, period });
   if (messages) cards.push(messages);
 
-  return { children, cards };
+  // Deck-level heroKey stays null on purpose: a family deck's highlight
+  // lives per child (children[].heroKey), and the family-level cards
+  // (fees, messages) are never heroes. One hero per child's own deck.
+  return { children, cards, heroKey: null };
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -583,7 +673,7 @@ async function getOrBuild({ ctx, audience, subjectId, period }) {
     && existing.generatedAt
     && (Date.now() - new Date(existing.generatedAt).getTime()) < SNAPSHOT_STALE_MS;
   if (fresh) {
-    return { snapshot: existing, built: false };
+    return { snapshot: _withHeroKey(existing), built: false };
   }
 
   const data = audience === 'student'
@@ -601,6 +691,10 @@ async function getOrBuild({ ctx, audience, subjectId, period }) {
     periodLabel: period.label,
     cards: data.cards,
     children: data.children || null,
+    // The highlight card this deck opens on (a card key, or null when
+    // nothing qualifies). Parent decks carry it per child instead — see
+    // computeParent.
+    heroKey: data.heroKey ?? null,
     data: { cards: data.cards, children: data.children || null },
     generatedAt: _nowIso(),
     notifiedAt: null,
@@ -621,13 +715,13 @@ async function getOrBuild({ ctx, audience, subjectId, period }) {
     // Concurrent first-fetch race lost on the unique lookup index: serve the winner.
     if (err && err.code === 11000) {
       const winner = await tenantModel('wrapped_snapshots', ctx).findOne(filter).lean();
-      if (winner) return { snapshot: winner, built: false };
+      if (winner) return { snapshot: _withHeroKey(winner), built: false };
     }
     throw err;
   }
 
   const built = !fresh;
-  return { snapshot: saved, built };
+  return { snapshot: _withHeroKey(saved), built };
 }
 
 /* ── wrapped_ready — once per snapshot ───────────────────────
@@ -686,6 +780,7 @@ module.exports = {
   computeParent,
   getOrBuild,
   notifyWrappedReady,
+  pickHero,
   _resolvePeriod,
   MERIT_MILESTONES,
   MIN_SUBJECTS_FOR_BEST,

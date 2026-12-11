@@ -974,6 +974,15 @@ export default function ParentDashboard() {
           />
         </div>
 
+        <a href="/wrapped" id="wrapped-entry" aria-label="Open your child's Wrapped recap" className="flex items-center gap-3 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 transition hover:bg-teal-100/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white"><Star size={16} /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-bold text-teal-900">Your child's Wrapped recap</span>
+            <span className="block text-[11px] text-teal-700">Attendance, subjects, merits and highlights — in their own story</span>
+          </span>
+          <span aria-hidden="true" className="text-lg leading-none text-teal-600">›</span>
+        </a>
+
         {isModuleEnabled('timetable') && d.timetableToday?.length > 0 && (
           <Card id="section-timetable">
             <CardHeader
