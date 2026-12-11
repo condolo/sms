@@ -247,7 +247,7 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
        the term/attendance filters resolved below. */
     const [student, school, academicYears] = await Promise.all([
       Students.findOne({ id: childId, schoolId })
-        .select('id firstName lastName admissionNumber classId className streamId photo status dateOfBirth gender')
+        .select('id firstName lastName admissionNumber classId className streamId photo status dateOfBirth gender sharingConsent')
         .lean(),
       // Live-resolved, not the schools.academicYear cached field — that
       // field is only ever written by academic-config.js's year-transition
@@ -649,6 +649,12 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
         photo:           student.photo || null,
         gender:          student.gender,
         status:          student.status,
+        // Report sharing (Phase 1): the child's own name/photo switches, so
+        // the share dialog can offer a photo toggle that means something
+        // instead of promising an image the server will refuse. The server
+        // re-checks this at render time regardless — this is the prompt, not
+        // the gate.
+        sharingConsent:  student.sharingConsent || null,
       },
       school:             { name: school?.name, academicYear, currentTerm, portalConfig: school?.portalConfig || null, mpesaEnabled },
       attendance:         attSummary,

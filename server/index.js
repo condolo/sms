@@ -439,6 +439,9 @@ app.use('/api/weekly-snapshots',       require('./routes/weekly-snapshots'));
 app.use('/api/ops',                    require('./routes/ops'));
 app.use('/api/audit',                  require('./routes/audit'));
 app.use('/api/support',                require('./routes/support'));   // user-facing support tickets
+app.use('/api/shares',   require('./routes/shares'));      // report sharing — mint/revoke expiring links
+app.use('/api/wrapped',  require('./routes/wrapped'));     // Wrapped term/year recaps (Phase 2)
+app.use('/api/wrapped',  require('./routes/wrapped-teacher')); // Teacher deck + class summary (Phase 3) — falls through after core wrapped routes
 
 /* ── School-facing announcement routes (JWT auth, not platform key) ── */
 const { authMiddleware } = require('./middleware/auth');
@@ -591,6 +594,17 @@ app.use('/js', express.static(path.join(ROOT_DIR, 'js'), {
   index: false,
   maxAge: 0,
 }));
+
+/* Public share pages — GET /s/:token + /s/:token/card.png (report sharing).
+   Mounted HERE, immediately before the SPA fallback below and BEFORE the
+   catch-all, so a browser opening a shared link is served the share
+   router's standalone HTML (noindex, no-store, no app shell) instead of
+   index.html — which would boot the React app and show a login wall for
+   a link that is meant to work without an account. The share router has
+   NO authMiddleware: the token itself is the credential (ADR-0001 §4
+   public exception, same class as report-cards' /verify/:reportId).
+   Own rate limiters live inside the router (per IP + per token). */
+app.use('/s', require('./routes/shares').publicRouter);
 
 // SPA fallback — serve the appropriate index.html for all non-API routes.
 // Universal wildcard: any new React route works without editing this file.

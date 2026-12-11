@@ -1210,6 +1210,32 @@ export const weeklySnapshots = {
     _downloadPdf(`/weekly-snapshots/${studentId}/${weekStart}/pdf`, filename ?? `weekly-snapshot-${studentId}-${weekStart}.pdf`),
 };
 
+/* ── Report sharing (Phase 1) — expiring, revocable public links ──
+   The token is returned ONCE, by create(): the list endpoint never
+   returns it again, by design. `include` is an object of booleans
+   ({ name, photo }) — the same shape the mobile clients send. */
+export const shares = {
+  /** Mint a link. Returns { id, token, url, expiresAt, entityType,
+   *  consentSnapshot, meta } — persist the url NOW; it cannot be
+   *  recovered later. */
+  create:   (body)         => _post('/shares', body),
+  /** Attach the captured PNG (≤400 KB) to an existing share. */
+  attachCard: (shareId, body) => _post(`/shares/${shareId}/card`, body),
+  /** My links, with views/expiry/revocation — never a token. */
+  mine:     ()             => _get('/shares', { mine: 1 }),
+  /** Revoke instantly and permanently. */
+  revoke:   (shareId, reason) => _delete(`/shares/${shareId}`, { reason }),
+};
+
+/* ── Wrapped term/year recaps (Phase 2) ──
+   ?period=term|year plus optional academicYearId/termId; without them
+   the server live-resolves the current period. */
+export const wrapped = {
+  student:  (params)       => _get('/wrapped/student', params),
+  parent:   (params)       => _get('/wrapped/parent', params),
+  regenerate: (body)       => _post('/wrapped/regenerate', body),
+};
+
 export const analytics = {
   /** Leadership snapshot: attendance risk, fee exposure, behaviour, academic
    *  health. { dateFrom, dateTo } — dateFrom omitted means "lifetime" (no

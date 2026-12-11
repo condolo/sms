@@ -90,11 +90,18 @@ const HISTORY = Object.freeze({
   smart_alert_state: 'alert already sent', smart_reminder_runs: 'reminder already sent', birthday_sent: 'already sent',
   queue_jobs: 'jobs hold record ids, not classes', council_cases: 'class named when the case was raised',
   backup_logs: 'backup log', behaviour_appeals: 'belongs to its incident',
+  /* Derived, regenerable recap caches (wrapped decks per period/audience). They
+     name the class as it was when the deck was built, but they are computed
+     output, not source data: never rewritten on a move (a stale deck simply
+     regenerates), and never a reason to refuse one. */
+  wrapped_snapshots: 'derived recap cache for a period (regenerable)',
+  content_shares: 'share links name the class as it was when minted (TTL-bounded)',
 });
 
 /* Files, with the link on another record. Not searched: large. */
 const FILES = Object.freeze({
   user_photos: 'photos', message_attachments: 'files', assignment_attachments: 'files', staff_documents: 'files',
+  share_cards: 'files',
 });
 
 /* No class or stream id today. Still searched before every move. */

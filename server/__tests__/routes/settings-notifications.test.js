@@ -169,7 +169,7 @@ describe('GET /api/settings/notifications exposes push where it exists', () => {
     expect(withoutPush).toEqual([
       'assessment_reminder', 'exam_results', 'password_expiry', 'role_changed', 'welcome_user',
     ]);
-    expect(withPush).toHaveLength(27);
+    expect(withPush).toHaveLength(28);
   });
 });
 

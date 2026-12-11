@@ -86,6 +86,8 @@ const StudentDashboard     = lazy(() => import('@/pages/student-portal/StudentDa
 const StudentCouncilPage   = lazy(() => import('@/pages/council/StudentCouncilPage.jsx'));
 const CouncilPage          = lazy(() => import('@/pages/council/CouncilPage.jsx'));
 const ParentDashboard      = lazy(() => import('@/pages/parent-portal/ParentDashboard.jsx'));
+const WrappedPage         = lazy(() => import('@/pages/wrapped/WrappedPage.jsx'));
+const TeacherWrappedPage = lazy(() => import('@/pages/wrapped/TeacherWrappedPage.jsx'));
 const GroupDashboard       = lazy(() => import('@/pages/group-portal/GroupDashboard.jsx'));
 const PlatformConsole      = lazy(() => import('@/pages/ops/PlatformConsole.jsx'));
 
@@ -226,6 +228,11 @@ export const router = createBrowserRouter([
   // Parent portal — accessible after parent login (no AppShell)
   { path: '/parent-dashboard', element: <SuspenseWrapper><ParentDashboard /></SuspenseWrapper> },
 
+  // Wrapped — term/year recap. Same no-AppShell portal posture as the
+  // dashboards beside it: parent and student roles only, one deck per
+  // child for a family, never a sibling comparison.
+  { path: '/wrapped', element: <SuspenseWrapper><WrappedPage /></SuspenseWrapper> },
+
   // Group director portal — read-only, merged cross-school analytics only (no AppShell)
   { path: '/group-dashboard', element: <SuspenseWrapper><GroupDashboard /></SuspenseWrapper> },
 
@@ -345,6 +352,9 @@ export const router = createBrowserRouter([
       { path: 'elearning/classroom',    element: <SuspenseWrapper><ELearningPage /></SuspenseWrapper> },
       { path: 'elearning/meet',         element: <SuspenseWrapper><ELearningPage /></SuspenseWrapper> },
       { path: 'elearning/zoom',         element: <SuspenseWrapper><ELearningPage /></SuspenseWrapper> },
+
+      // Wrapped recaps — teacher private deck (Phase 3)
+      { path: 'wrapped/teacher',      element: <SuspenseWrapper><TeacherWrappedPage /></SuspenseWrapper> },
 
       // Fallback
       { path: '*',                     element: <SuspenseWrapper><NotFound /></SuspenseWrapper> },

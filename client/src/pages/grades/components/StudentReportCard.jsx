@@ -32,9 +32,11 @@
 import { Fragment, useState, useCallback, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import { mergeRemarks, remarksDirty } from './remarkForm';
 import RemarkBox from './RemarkBox';
-import { Printer, Download, Save, Check, BarChart2, MessageSquare, Award, CheckCircle, Loader2, CalendarCheck } from 'lucide-react';
+import { Printer, Download, Save, Check, BarChart2, MessageSquare, Award, CheckCircle, Loader2, CalendarCheck, Share2 } from 'lucide-react';
+import SharePreviewModal, { minimiseName } from '@/components/share/SharePreviewModal.jsx';
 import { DEFAULT_CUSTOM_TYPES, _gradeFromScale } from '../constants.js';
 import { reportCards as reportCardsApi } from '@/api/client.js';
+import useAuthStore from '@/store/auth.js';
 
 /* ── Helpers ─────────────────────────────────────────────── */
 /* coveredKeys (v5.271.0): 'TYPE|instance' a cycle report covers — a
@@ -264,6 +266,9 @@ const StudentReportCard = forwardRef(function StudentReportCard({
   attendanceSummary, showAttendance,
   reportLabel, coveredKeys = null, canEditSubjectComments = true,
 }, ref) {
+  /* Individual-student sharing is admin-only (the server refuses teaching
+     staff). Hiding the button on staff surfaces avoids a guaranteed 403. */
+  const canShareReport = ['admin', 'superadmin'].includes(useAuthStore(s => s.session?.user?.role ?? ''));
   const types      = customTypes ?? DEFAULT_CUSTOM_TYPES;
   // No local fallback — the server always returns the exact bands it used
   // to grade this student's subjects (report-cards.js's _normalizeGradeScaleBands).
@@ -299,6 +304,11 @@ const StudentReportCard = forwardRef(function StudentReportCard({
   const autoClassTeacherName = student.classTeacherName ?? null;
 
   const [section, setSection] = useState('marks');
+  /* Report sharing (Phase 1) — a published report can be shared as an
+     expiring, revocable link to a minimised snapshot. The PDF itself is
+     deliberately NOT shareable through the link (QA D2): the file stays a
+     direct download for the account that owns it. */
+  const [shareOpen, setShareOpen] = useState(false);
 
   const [comment, setComment] = useState(() => ({
     ...bulkRemarksOf(draftComment),
@@ -508,8 +518,37 @@ const StudentReportCard = forwardRef(function StudentReportCard({
             className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 transition">
             {printing ? <Loader2 size={13} className="animate-spin" /> : <Printer size={13} />} Print
           </button>
+          {/* Share — published snapshots only: a draft has nothing stable to
+              point a link at, and the server refuses one anyway. */}
+          {snapshot?.id && canShareReport && (
+            <button onClick={() => setShareOpen(true)} title="Share a private link to this report"
+              aria-label={`Share ${name}'s report card as a private link`}
+              className="flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-100 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500">
+              <Share2 size={13} /> Share
+            </button>
+          )}
         </div>
       </div>
+
+      {snapshot?.id && (
+        <SharePreviewModal
+          open={shareOpen}
+          onClose={() => setShareOpen(false)}
+          entityType="report"
+          entityId={snapshot.id}
+          variant="report"
+          card={{
+            title: `Term ${termNum ?? '—'}${reportLabel ? ` · ${reportLabel}` : ''}`,
+            who: minimiseName(studentInfo ? `${studentInfo.firstName} ${studentInfo.lastName}` : ''),
+            averageScore: student.averageScore,
+            subjectCount: subjectEntries.length,
+            subjects: Object.fromEntries(subjectEntries.map(e => [e.name, e.data?.finalScore ?? e.data?.score ?? '—'])),
+            periodLabel: academicYear,
+          }}
+          school={school ? { name: school.name, shortName: school.shortName || school.name, primaryColor: school.primaryColor, logoUrl: school.logoUrl || null } : null}
+          meta={{ source: 'report-cards', classId, termNumber: termNum, academicYear }}
+        />
+      )}
 
       {/* Stats bar */}
       <div className="grid grid-cols-4 sm:grid-cols-8 divide-x divide-slate-100 border-b border-slate-100 bg-slate-50/40 text-center text-xs">

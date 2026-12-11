@@ -145,6 +145,22 @@ const EVENT_REGISTRY = {
     implemented: true,
   },
 
+  /* ── Wrapped recaps (Phase 2) ─────────────────────────────
+     Sent by services/wrappedService.js the first time a student's or a
+     family's term/year recap is BUILT (never on a cache hit, so a daily
+     visitor gets one notice per period, not one per visit). Push-capable
+     like its closest sibling weekly_snapshot_ready above — a phone buzz
+     is the natural "your recap is up" nudge; email stays off because the
+     recap lives in the app, not in an inbox. */
+  wrapped_ready: {
+    label:       'Wrapped Recap Ready',
+    desc:        'When a student or family term/year recap is generated',
+    group:       'academic',
+    audience:    ['parents', 'students'],
+    channels:    { email: false, inApp: true, push: true },
+    implemented: true,
+  },
+
   /* ── Finance ─────────────────────────────────────────────── */
   invoice_created: {
     label:       'Invoice Generated',
