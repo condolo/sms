@@ -49,6 +49,25 @@ function matches(doc, filter = {}) {
   });
 }
 
+/* Deep clone a row the way JSON round-tripping used to — Dates to ISO
+   strings, plain objects/arrays copied — but Buffers stay Buffers. A
+   stored binary payload (share_cards.bytes) must survive a read as the
+   bytes it is, or a route serving it would serialise JSON instead. */
+function cloneRow(value) {
+  if (Buffer.isBuffer(value)) return Buffer.from(value);
+  if (Array.isArray(value)) return value.map(cloneRow);
+  if (value instanceof Date) return value.toISOString();
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const k of Object.keys(value)) {
+      const c = cloneRow(value[k]);
+      if (c !== undefined) out[k] = c;
+    }
+    return out;
+  }
+  return value;
+}
+
 /* select('a b c') keeps only those fields (+ always nothing else);
    select('-a -b') drops them. Honoured so allow-list leaks show up. */
 function project(row, spec) {
@@ -80,7 +99,7 @@ function query(rowsFn) {
     catch(fn) { return Promise.resolve(run()).catch(fn); },
   };
   function run() {
-    let rows = rowsFn().map(r => JSON.parse(JSON.stringify(r)));
+    let rows = rowsFn().map(r => cloneRow(r));
     if (sortSpec) {
       const [[key, dir]] = Object.entries(sortSpec);
       rows.sort((a, b) => (a[key] > b[key] ? 1 : a[key] < b[key] ? -1 : 0) * dir);
@@ -138,6 +157,13 @@ function createFakeDb(seed = {}) {
           for (const k of keys.slice(0, -1)) o = (o[k] = o[k] || {});
           o[keys[keys.length - 1]] = v;
         }
+        for (const [path, v] of Object.entries(update.$inc || {})) {
+          const keys = path.split('.');
+          let o = r;
+          for (const k of keys.slice(0, -1)) o = (o[k] = o[k] || {});
+          const last = keys[keys.length - 1];
+          o[last] = (typeof o[last] === 'number' ? o[last] : 0) + Number(v || 0);
+        }
         return { modifiedCount: 1 };
       },
       // Plain-object updates (Mongoose's implicit $set) or { $set }; returns the doc ({ new: true }).
@@ -152,7 +178,7 @@ function createFakeDb(seed = {}) {
             for (const k of keys.slice(0, -1)) o = (o[k] = o[k] || {});
             o[keys[keys.length - 1]] = v;
           }
-          return JSON.parse(JSON.stringify(r));
+          return cloneRow(r);
         };
         return { lean: () => Promise.resolve(run()), then: (res, rej) => Promise.resolve(run()).then(res, rej) };
       },

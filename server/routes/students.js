@@ -22,6 +22,7 @@ const { mergeStudentData } = require('../utils/student-merge');
 const { ok, created, fail, paginate, parsePagination, E, strParam } = require('../utils/response');
 const { applyOptimisticLock } = require('../utils/optimistic-lock');
 const AuditService            = require('../services/audit');
+const shareService            = require('../services/shareService');
 const { linkExistingGuardians, resolveGuardianEmailChange, relinkByEmail } = require('../utils/guardian-linking');
 const { canMedical, studentFor } = require('../utils/medical-access');
 const { forbiddenForSelfServiceRole } = require('../utils/self-service-scope');
@@ -160,6 +161,24 @@ const StudentCreateSchema = z.object({
 
 const StudentUpdateSchema = StudentCreateSchema.partial().omit({ status: true }).extend({
   status: z.enum(['active', 'inactive', 'suspended', 'graduated', 'transferred', 'withdrawn']).optional(),
+  /* ── Sharing consent (report sharing, Phase 1) ──────────────────
+     Two independent switches, both optional (absent = unchanged):
+       name  — the child's first name + surname initial may appear on a
+               shared report card / achievement / Wrapped card;
+       photo — the child's photo may appear on it. A photo identifies a
+               child outright, so it is only ever rendered when this is
+               explicitly true, re-checked at render time (shareService
+               _photoConsentActive), never cached on the share.
+     recordedAt/recordedBy are deliberately NOT accepted from the client:
+     PUT /:id stamps them itself, only when a boolean actually changes —
+     the same "server owns the audit-trail metadata" posture as
+     medical.parentConsent* below. Withdrawing either one instantly
+     revokes every active share for this child (QA MUST-FIX), so a link
+     minted a minute ago stops resolving the moment consent is pulled. */
+  sharingConsent: z.object({
+    name:  z.boolean().optional(),
+    photo: z.boolean().optional(),
+  }).optional(),
 });
 
 function _validate(schema, data) {
@@ -1104,6 +1123,32 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
       };
     }
 
+    /* ── Sharing consent (report sharing, Phase 1) ────────────────
+       Same server-owns-the-audit posture as the medical block above:
+       sharingConsentRecordedAt/By are stamped HERE, never trusted from
+       the client, and only refreshed when a boolean ACTUALLY changes —
+       an unrelated edit (updating allergies, changing class) must not
+       silently overwrite who/when consent was last recorded. The stamp
+       lives inside the sharingConsent object, mirroring
+       medical.parentConsentRecordedAt. */
+    const prevSharing = existing.sharingConsent || {};
+    const sharingWithdrawn = [];
+    if (data.sharingConsent) {
+      const nextName  = data.sharingConsent.name;
+      const nextPhoto = data.sharingConsent.photo;
+      const nameChanged  = nextName  !== undefined && nextName  !== prevSharing.name;
+      const photoChanged = nextPhoto !== undefined && nextPhoto !== prevSharing.photo;
+      if (nameChanged  && nextName  === false) sharingWithdrawn.push('name');
+      if (photoChanged && nextPhoto === false) sharingWithdrawn.push('photo');
+      const sharingChanged = nameChanged || photoChanged;
+      data.sharingConsent = {
+        ...prevSharing,
+        ...data.sharingConsent,
+        sharingConsentRecordedAt: sharingChanged ? new Date().toISOString() : prevSharing.sharingConsentRecordedAt,
+        sharingConsentRecordedBy: sharingChanged ? userId : prevSharing.sharingConsentRecordedBy,
+      };
+    }
+
     const { doc, conflict } = await applyOptimisticLock(
       Students,
       { _id: existing._id },
@@ -1267,6 +1312,43 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
         target: { type: 'student', id: doc.id ?? String(doc._id), label: `${doc.firstName} ${doc.lastName}` },
         req,
       });
+    }
+
+    /* ── Sharing consent withdrawn → revoke every active share ──────
+       A link minted minutes ago must stop resolving the instant consent
+       is pulled (QA MUST-FIX). revokeSharesForStudent soft-revokes the
+       still-active shares for this child and writes one share.revoked
+       audit per revoked link naming the actor who withdrew; the reason
+       below additionally records WHICH field was withdrawn, and this
+       route writes one family-level share.revoked line for the
+       withdrawal itself. Non-fatal by design: a failed revocation must
+       never turn the profile save that caused it into a 500 — the
+       consent change is already persisted, and the render-time consent
+       re-check in shareService (D1) strips a photo independently. */
+    if (sharingWithdrawn.length) {
+      try {
+        const studentCtx = tenantContext(req);
+        const result = await shareService.revokeSharesForStudent({
+          ctx: studentCtx,
+          studentId: studentDocId,
+          actorUserId: userId,
+          actorRole: req.jwtUser.role,
+          reason: `sharing_consent_withdrawn:${sharingWithdrawn.join('+')}`,
+        });
+        AuditService.log({
+          action: 'share.revoked', actor: req.jwtUser, schoolId,
+          target: { type: 'student', id: doc.id ?? String(doc._id), label: `${doc.firstName} ${doc.lastName}` },
+          details: {
+            withdrawn: sharingWithdrawn,
+            revokedShares: result.revoked,
+            auto: true,
+            trigger: 'consent_withdrawn',
+          },
+          req,
+        });
+      } catch (e) {
+        console.error('[students PUT/:id] share revocation on consent withdrawal failed:', e.message);
+      }
     }
 
     const view = studentFor(doc, await _medicalAccess(req));

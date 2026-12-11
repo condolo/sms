@@ -1470,6 +1470,59 @@ const INDEXES = [
       { key: { schoolId: 1, userId: 1, createdAt: 1 }, name: 'ndig_school_user_date' },
     ],
   },
+
+  /* ── content_shares (report sharing — Phase 1) ────────────────
+     Shareable report/achievement/wrapped links. Primary query:
+     resolvePublicShare() looks up by tokenHash ALONE, with no
+     schoolId — an intentional public-by-design lookup, the same
+     ADR-0001 §4 exception class as report-cards' /verify/:reportId
+     (the token is globally unique, so a single-argument query is
+     safe). The index is UNIQUE so two shares can never collide on a
+     token, sparse for the same reason every `id` index here is
+     sparse. Secondary: listMine by school+creator; TTL on expiresAt
+     so an expired link is removed rather than merely rejected.
+     revokeShare writes revokedAt (soft revoke) while the link is
+     live; resolvePublicShare rejects on revokedAt OR expiresAt. The
+     expiresAt TTL then removes the share and its card bytes — the
+     durable record is the share.created audit entry, not the row. */
+  {
+    col: 'content_shares',
+    indexes: [
+      { key: { tokenHash: 1 },                                name: 'share_token_hash',  unique: true, sparse: true },
+      { key: { schoolId: 1, createdBy: 1, createdAt: -1 },     name: 'share_mine' },
+      { key: { expiresAt: 1 },                                 name: 'share_expiry_ttl',  expireAfterSeconds: 0 },
+    ],
+  },
+
+  /* ── share_cards (report sharing — Phase 1) ────────────────────
+     The PNG captured client-side (≤400 KB) lives in Mongo for the
+     MVP (plan §4.2). Read once per public view by shareId; TTL on
+     expiresAt mirrors content_shares so the card bytes die with the
+     link instead of outliving it. */
+  {
+    col: 'share_cards',
+    indexes: [
+      { key: { shareId: 1 },  name: 'sharecard_share' },
+      { key: { expiresAt: 1 }, name: 'sharecard_expiry_ttl', expireAfterSeconds: 0 },
+    ],
+  },
+
+  /* ── wrapped_snapshots (Wrapped — Phase 2) ─────────────────────
+     One cached deck per {school, period type, year, term, audience,
+     subject} — getOrBuild() reads by exactly that key, so it is
+     UNIQUE: two concurrent first-fetches must not both compute and
+     insert a deck for the same subject/period. A year-scoped deck
+     carries termId:null (one year deck per subject, not one per
+     term-of-that-year). generatedAt backs staleness rebuilds; notifiedAt
+     (reset to null on every rebuild, claimed atomically by
+     notifyWrappedReady) is the once-only marker for wrapped_ready. */
+  {
+    col: 'wrapped_snapshots',
+    indexes: [
+      { key: { schoolId: 1, periodType: 1, academicYearId: 1, termId: 1, audience: 1, subjectId: 1 }, name: 'wrap_lookup', unique: true },
+      { key: { schoolId: 1, generatedAt: -1 }, name: 'wrap_recent' },
+    ],
+  },
 ];
 
 /* ── One-time index migrations ──────────────────────────────────

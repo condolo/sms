@@ -2,19 +2,31 @@
    OverviewTab — BPS dashboard: stats, stage alerts,
    milestone achievers, serious incidents, stage reference
    ============================================================ */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
-  TrendingUp, TrendingDown, Scale, CheckCircle2, Flag, Award, Star, ShieldAlert,
+  TrendingUp, TrendingDown, Scale, CheckCircle2, Flag, Award, Star, ShieldAlert, Share2,
 } from 'lucide-react';
 import {
   STAGES, meritTotal, demeritTotal, studentStage, studentMilestone, matrixLabel,
 } from '../bpsConstants.js';
 import { behaviour as behaviourApi, students as studentsApi } from '@/api/client.js';
 import { StageBadge, MilestoneBadge, StatCard } from './BehaviourPrimitives.jsx';
+import SharePreviewModal, { minimiseName } from '@/components/share/SharePreviewModal.jsx';
+import useAuthStore from '@/store/auth.js';
 
 export default function OverviewTab() {
+  /* Report sharing (Phase 1) is offered where the server will actually
+     allow it: management shares, not teaching staff (an individual
+     student's card from a teacher account is refused by design — class
+     aggregates are a later phase). Showing a teacher a button that 403s
+     would be worse than showing none. */
+  const role = useAuthStore(s => s.session?.user?.role ?? '');
+  const school = useAuthStore(s => s.session?.school || null);
+  const canShare = ['admin', 'superadmin'].includes(role);
+  const [shareTarget, setShareTarget] = useState(null);
+
   const { data: incData, isLoading } = useQuery({
     queryKey: ['behaviour', 'incidents', 'all'],
     queryFn:  () => behaviourApi.incidents.list({ limit: 1000 }),
@@ -58,6 +70,21 @@ export default function OverviewTab() {
       .sort((a, b) => b.total - a.total)
       .slice(0, 8)
   ), [allLogs, students]);
+
+  /* The shareable unit for a milestone is ONE merit — the server resolves
+     a single positive incident (a demerit can never be shared, and neither
+     can a cumulative badge). Latest merit first, so the card points at the
+     freshest achievement rather than the whole history. */
+  const latestMeritOf = useMemo(() => {
+    const byStudent = new Map();
+    for (const log of allLogs) {
+      if (log.type !== 'merit') continue;
+      const key = log.studentId;
+      const prev = byStudent.get(key);
+      if (!prev || String(log.date || '') > String(prev.date || '')) byStudent.set(key, log);
+    }
+    return (studentId) => byStudent.get(studentId) || null;
+  }, [allLogs]);
 
   const seriousLogs = allLogs
     .filter(l => l.type === 'demerit' && Math.abs(l.points ?? 0) >= 5)
@@ -152,6 +179,15 @@ export default function OverviewTab() {
                   <div className="flex flex-col items-end gap-1">
                     <MilestoneBadge milestone={ms} />
                     <p className="text-xs font-semibold text-emerald-600">+{total} pts</p>
+                    {canShare && latestMeritOf(s.id ?? s._id) && (
+                      <button
+                        onClick={() => setShareTarget({ student: s, merit: latestMeritOf(s.id ?? s._id) })}
+                        aria-label={`Share ${s.firstName} ${s.lastName}'s latest merit as a private link`}
+                        className="mt-0.5 flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[10px] font-semibold text-teal-700 hover:bg-teal-100 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                      >
+                        <Share2 size={10} /> Share
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -159,6 +195,24 @@ export default function OverviewTab() {
           )}
         </div>
       </div>
+
+      {shareTarget && (
+        <SharePreviewModal
+          open={!!shareTarget}
+          onClose={() => setShareTarget(null)}
+          entityType="achievement"
+          entityId={shareTarget.merit.id ?? shareTarget.merit._id}
+          variant="achievement"
+          card={{
+            title: shareTarget.merit.itemLabel || shareTarget.merit.title || 'Behaviour achievement',
+            subtitle: shareTarget.merit.category || 'Behaviour achievement',
+            points: shareTarget.merit.points,
+            who: minimiseName(`${shareTarget.student.firstName ?? ''} ${shareTarget.student.lastName ?? ''}`),
+          }}
+          school={school ? { name: school.name, primaryColor: school.primaryColor, logoUrl: school.logoUrl || null, tagline: school.tagline || null } : null}
+          meta={{ source: 'behaviour-overview', studentId: shareTarget.student.id ?? shareTarget.student._id }}
+        />
+      )}
 
       {/* Serious incidents */}
       {seriousLogs.length > 0 && (
