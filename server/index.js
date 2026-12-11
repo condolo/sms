@@ -1111,6 +1111,17 @@ async function start() {
       console.error('[smart-alert-cron] Failed to start:', err.message);
     }
 
+    // Wrapped end-of-term cron — once a term's last teaching day has passed
+    // (Settings → School → Academic Years) and reports are published, each
+    // ready deck is built once and the wrapped_ready notice is sent
+    // (utils/wrapped-cron.js; daily 22:00 Nairobi).
+    try {
+      const { startWrappedCron } = require('./utils/wrapped-cron');
+      startWrappedCron();
+    } catch (err) {
+      console.error('[wrapped-cron] Failed to start:', err.message);
+    }
+
     // Invoice overdue reminder cron — daily sweep across all schools for
     // unpaid invoices past their due date (notif-settings.js's invoice_overdue).
     try {
