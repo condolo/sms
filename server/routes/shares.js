@@ -125,7 +125,7 @@ const tokenLookupTokenLimiter = rateLimit({
    Authenticated routes
    ============================================================ */
 
-router.post('/', authMiddleware, shareCreateLimiter, async (req, res) => {
+router.post('/', authMiddleware, shareCreateLimiter, async (req, res) => { /* rbac: ownership + consent enforced in shareService (linked-child / self / admin) */
   try {
     const parsed = CreateShareSchema.safeParse(req.body || {});
     if (!parsed.success) {
@@ -150,7 +150,7 @@ router.post('/', authMiddleware, shareCreateLimiter, async (req, res) => {
   }
 });
 
-router.post('/:id/card', authMiddleware, shareUploadLimiter, async (req, res) => {
+router.post('/:id/card', authMiddleware, shareUploadLimiter, async (req, res) => { /* rbac: ownership + consent enforced in shareService (linked-child / self / admin) */
   try {
     const parsed = AttachCardSchema.safeParse(req.body || {});
     if (!parsed.success) {
@@ -172,7 +172,7 @@ router.post('/:id/card', authMiddleware, shareUploadLimiter, async (req, res) =>
   }
 });
 
-router.get('/', authMiddleware, async (req, res) => {
+router.get('/', authMiddleware, async (req, res) => { /* rbac: ownership + consent enforced in shareService (linked-child / self / admin) */
   try {
     const mine = req.query.mine === '1' || req.query.mine === 'true';
     if (!mine) return E.badRequest(res, 'Use ?mine=1 to list your own shares.');
@@ -185,7 +185,7 @@ router.get('/', authMiddleware, async (req, res) => {
   }
 });
 
-router.delete('/:id', authMiddleware, async (req, res) => {
+router.delete('/:id', authMiddleware, async (req, res) => { /* rbac: ownership + consent enforced in shareService (linked-child / self / admin) */
   try {
     const result = await share.revokeShare({ user: req.jwtUser, shareId: req.params.id, reason: req.body && req.body.reason });
     return ok(res, result);

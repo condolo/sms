@@ -62,7 +62,7 @@ function _childDenial(user, studentId) {
    deck for each linked child (their portal already switches child,
    but returning all is convenient and safe). With ?studentId the
    response is a single deck, ownership-checked. */
-router.get('/student', authMiddleware, async (req, res) => {
+router.get('/student', authMiddleware, async (req, res) => { /* rbac: ownership enforced in handler via _childDenial / linkedStudentIds scope */
   try {
     const parsed = PeriodQuery.safeParse(req.query || {});
     if (!parsed.success) return E.badRequest(res, 'Invalid period selection.');
@@ -117,7 +117,7 @@ router.get('/student', authMiddleware, async (req, res) => {
 /* ---- GET /parent --------------------------------------------
    The guardian's own family deck: one deck per linked child plus
    family-level cards (positive-only fees, school messages). */
-router.get('/parent', authMiddleware, async (req, res) => {
+router.get('/parent', authMiddleware, async (req, res) => { /* rbac: ownership enforced in handler via _childDenial / linkedStudentIds scope */
   try {
     const parsed = PeriodQuery.safeParse(req.query || {});
     if (!parsed.success) return E.badRequest(res, 'Invalid period selection.');
@@ -146,7 +146,7 @@ router.get('/parent', authMiddleware, async (req, res) => {
 /* ---- POST /regenerate ---------------------------------------
    Owner-forced rebuild of their own cached deck. Admin may force
    any deck in their school. Always rebuilds — never serves cache. */
-router.post('/regenerate', authMiddleware, async (req, res) => {
+router.post('/regenerate', authMiddleware, async (req, res) => { /* rbac: ownership enforced in handler via _childDenial / linkedStudentIds scope */
   try {
     const parsed = z.object({
       audience: z.enum(['student', 'parent']),
