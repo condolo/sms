@@ -216,6 +216,52 @@ describe('the period a deck covers', () => {
     expect(period.endDate).toBe('2026-08-07');
   });
 
+  test('between terms the default is the term that just ended, not the next one', () => {
+    // The end-of-term cron announces the ended term; opening Wrapped must
+    // land on that same term, not on an upcoming term with no marks.
+    const terms = [
+      { id: 'a', name: 'Term 1', startDate: '2026-01-08', endDate: '2026-04-10' },
+      { id: 'b', name: 'Term 2', startDate: '2026-05-04', endDate: '2026-08-07' },
+      { id: 'c', name: 'Term 3', startDate: '2026-09-01', endDate: '2026-11-27' },
+    ];
+    expect(wrapped._pickDefaultTerm(terms, '2026-12-13').id).toBe('c'); // gap after Term 3
+    expect(wrapped._pickDefaultTerm(terms, '2026-04-20').id).toBe('a'); // gap between 1 and 2
+    expect(wrapped._pickDefaultTerm(terms, '2026-06-15').id).toBe('b'); // inside Term 2
+    expect(wrapped._pickDefaultTerm(terms, '2025-12-01').id).toBe('a'); // before the year starts
+    expect(wrapped._pickDefaultTerm([], '2026-06-15')).toBeNull();
+  });
+
+  test('across academic years, the default is the latest ended term — the one the cron announced', () => {
+    // A school that has already transitioned to next year still has the
+    // just-ended term in the PREVIOUS year. Choosing within the isCurrent
+    // year alone would open the new year's empty Term 1 instead.
+    const y2025 = { id: 'y25', name: '2025', isCurrent: false, terms: [
+      { id: 'a1', name: 'Term 1', startDate: '2025-01-06', endDate: '2025-04-04' },
+      { id: 'a2', name: 'Term 2', startDate: '2025-05-05', endDate: '2025-08-01' },
+      { id: 'a3', name: 'Term 3', startDate: '2025-09-01', endDate: '2025-11-28' },
+    ] };
+    const y2026 = { id: 'y26', name: '2026', isCurrent: true, terms: [
+      { id: 'b1', name: 'Term 1', startDate: '2026-01-05', endDate: '2026-04-03' },
+      { id: 'b2', name: 'Term 2', startDate: '2026-05-04', endDate: '2026-08-07' },
+      { id: 'b3', name: 'Term 3', startDate: '2026-09-01', endDate: '2026-11-27' },
+    ] };
+    const picked = wrapped._pickDefaultPeriod([y2025, y2026], '2026-01-02'); // January gap
+    expect(picked.year.id).toBe('y25');
+    expect(picked.term.id).toBe('a3');
+  });
+
+  test('term dates stored as Date objects or ISO datetimes still resolve', () => {
+    // The Academic Years editor writes 'YYYY-MM-DD', but the field is
+    // stored unvalidated. A raw comparison against a Date object is
+    // silently false, which used to fall through to an arbitrary term.
+    const terms = [
+      { id: 'x', name: 'Term 1', startDate: new Date('2026-01-08T00:00:00Z'), endDate: new Date('2026-04-10T00:00:00Z') },
+      { id: 'y', name: 'Term 2', startDate: '2026-05-04T00:00:00.000Z', endDate: '2026-08-07T00:00:00.000Z' },
+    ];
+    expect(wrapped._pickDefaultTerm(terms, '2026-06-15').id).toBe('y');
+    expect(wrapped._pickDefaultTerm(terms, '2026-04-20').id).toBe('x');
+  });
+
   test('a deck for Term 2 is built from Term 2\'s snapshot, not Term 3\'s', async () => {
     const period = await wrapped._resolvePeriod(
       { schoolId: SCHOOL }, { periodType: 'term', academicYearId: 'y26', termId: 't2' },

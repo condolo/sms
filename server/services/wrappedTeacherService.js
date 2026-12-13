@@ -48,6 +48,8 @@ const { tenantModel } = require('../utils/tenant-model');
 const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { aggregateAssessmentMarks } = require('../utils/academic-calc');
 const { NOT_DELETED, signedPoints } = require('../utils/behaviour-points');
+const { nairobiToday, dayString } = require('../utils/school-day');
+const { _pickDefaultPeriod, _pickDefaultTerm } = require('./wrappedService');
 
 /* Deck schema version — bump when the card set changes so cached
    snapshots from an older build stop being served. */
@@ -68,16 +70,16 @@ function _card(key, card) {
   return { key, shareable: false, private: true, ...card };
 }
 
-function _isoDay(d = new Date()) {
-  return d.toISOString().slice(0, 10);
-}
-
 /* ── Period resolution ──────────────────────────────────────
    Mirrors utils/academic-period.js's "term dates are truth" model
    (attendance records carry no termId at all — see
    academic-calc.attendanceSummary's own comment). Explicit
-   academicYearId/termId always win; otherwise the term containing
-   today is current, falling back to the latest term by endDate.
+   academicYearId/termId always win; otherwise the SAME default the
+   student/parent decks use (wrappedService._pickDefaultPeriod): the
+   term containing today, else the latest ended term across every
+   academic year, else the earliest upcoming one. Teacher and family
+   decks must never disagree about which term a recap covers, and the
+   day boundary is the school's (Africa/Nairobi), not the server's UTC.
    Returns nulls (period unresolved) rather than throwing — the deck
    then computes over all data and says so. */
 async function _resolvePeriod(ctx, { periodType = 'term', academicYearId = null, termId = null } = {}) {
@@ -85,27 +87,37 @@ async function _resolvePeriod(ctx, { periodType = 'term', academicYearId = null,
   if (!years.length) {
     return { periodType, academicYearId: null, termId: null, termNumber: null, termName: null, academicYearName: null, termStart: null, termEnd: null, dateScoped: false };
   }
-  const today = _isoDay();
+  const today = nairobiToday();
   let year = null;
+  let term = null;
   if (academicYearId) {
     year = years.find(y => (y.id || y._id?.toString()) === academicYearId) || null;
     if (!year) return { error: `academicYearId "${academicYearId}" does not match any academic year for this school` };
-  } else {
-    year = years.find(y => (y.terms || []).some(t => t.startDate && t.endDate && t.startDate <= today && today <= t.endDate))
-      || years.find(y => y.startDate && y.endDate && y.startDate <= today && today <= y.endDate)
-      || [...years].sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')))[0]
+  } else if (periodType === 'term' && !termId) {
+    const picked = _pickDefaultPeriod(years, today);
+    year = picked.year;
+    term = picked.term;
+  }
+  if (!year) {
+    year = years.find(y => (y.terms || []).some(t => {
+      const s = dayString(t.startDate); const e = dayString(t.endDate);
+      return s && e && s <= today && today <= e;
+    }))
+      || years.find(y => {
+        const s = dayString(y.startDate); const e = dayString(y.endDate);
+        return s && e && s <= today && today <= e;
+      })
+      || [...years].sort((a, b) => dayString(b.startDate).localeCompare(dayString(a.startDate)))[0]
       || null;
   }
   if (!year) return { periodType, academicYearId: null, termId: null, termNumber: null, termName: null, academicYearName: null, termStart: null, termEnd: null, dateScoped: false };
 
   const terms = Array.isArray(year.terms) ? year.terms : [];
-  let term = null;
   if (termId) {
     term = terms.find(t => t.id === termId) || null;
     if (!term) return { error: `termId "${termId}" does not match academic year "${year.name || year.id}"` };
-  } else if (periodType === 'term') {
-    term = terms.find(t => t.startDate && t.endDate && t.startDate <= today && today <= t.endDate) || null;
-    if (!term && terms.length) term = [...terms].sort((a, b) => String(b.endDate || '').localeCompare(String(a.endDate || '')))[0];
+  } else if (!term && periodType === 'term') {
+    term = _pickDefaultTerm(terms, today);
   }
   const termNumber = term ? (terms.indexOf(term) + 1) : null;
   return {
@@ -115,8 +127,8 @@ async function _resolvePeriod(ctx, { periodType = 'term', academicYearId = null,
     termId: term?.id ?? null,
     termNumber,
     termName: term?.name ?? null,
-    termStart: term?.startDate ?? null,
-    termEnd: term?.endDate ?? null,
+    termStart: dayString(term?.startDate) || null,
+    termEnd: dayString(term?.endDate) || null,
     dateScoped: !!(term?.startDate && term?.endDate),
   };
 }
@@ -655,4 +667,5 @@ module.exports = {
   getOrBuild,
   getOrBuildTeacher,
   getOrBuildClass,
+  _resolvePeriod,
 };

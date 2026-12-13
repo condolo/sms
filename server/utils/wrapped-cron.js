@@ -72,29 +72,10 @@ const BATCH_SIZE = 25;
    Exported for tests: the "has this term ended?" decision must
    be provable without a database. */
 
-/* YYYY-MM-DD in Africa/Nairobi — the school day, not the server's
-   UTC clock (the cron tick itself runs UTC). */
-function nairobiToday(now = new Date()) {
-  try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
-    }).formatToParts(now);
-    const get = (type) => parts.find(p => p.type === type)?.value || '';
-    return `${get('year')}-${get('month')}-${get('day')}`;
-  } catch {
-    return now.toISOString().slice(0, 10);
-  }
-}
-
-/* A stored date as YYYY-MM-DD. Terms are written as 'YYYY-MM-DD'
-   strings by the Academic Years editor, but a Date object sorts
-   the same way once normalised — same normalisation
-   wrappedService's _resolvePeriod applies. */
-function _day(value) {
-  if (!value) return '';
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  return String(value).slice(0, 10);
-}
+/* The school day and date normalisation live in utils/school-day.js:
+   wrappedService needs the same two answers to pick the term a deck
+   covers, and the two must never disagree about which term just ended. */
+const { nairobiToday, dayString: _day } = require('./school-day');
 
 /**
  * The LATEST term that has ended strictly before todayStr, across
