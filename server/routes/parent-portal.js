@@ -350,7 +350,9 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
       authorisedAbsence: attSummary.authorisedAbsence,
     });
     attSummary.total = attRate.denominator;
-    attSummary.percentage = attRate.rate === null ? 0 : Math.round(attRate.rate);
+    /* No marked records is null, not 0% - an unmarked register is not an
+       absence. The client renders null as an em dash. */
+    attSummary.percentage = attRate.rate === null ? null : Math.round(attRate.rate);
 
     // Last 5 attendance records for the parent
     const recentAttendance = attRecords
@@ -481,8 +483,12 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
     reportCards = sortReportsByPeriod(reportCards, academicYears).slice(0, 6);
     const latestSubjects  = reportCards[0]?.subjects || {};
     const markSubjectIds  = Object.keys(latestSubjects);
-    const markSubjectDocs = markSubjectIds.length
-      ? await Subjects.find({ id: { $in: markSubjectIds }, schoolId }).select('id name').lean()
+    /* Name every subject that appears on ANY listed card, not just the
+       latest one: each row has its own Share button, and a subject added or
+       dropped between terms would otherwise reach the poster as a raw id. */
+    const allSubjectIds = [...new Set(reportCards.flatMap(rc => Object.keys(rc.subjects || {})))];
+    const markSubjectDocs = allSubjectIds.length
+      ? await Subjects.find({ id: { $in: allSubjectIds }, schoolId }).select('id name').lean()
       : [];
     const markSubjectNameMap = Object.fromEntries(markSubjectDocs.map(s => [s.id, s.name]));
     const subjectMarks = markSubjectIds
@@ -506,8 +512,30 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
       .sort((a, b) => a.subjectName.localeCompare(b.subjectName));
     // subjectMarks carries the published snapshot's own per-type split
     // (breakdown/classAverage/deviation) for the portal's Grades page; the
-    // report-card LIST itself still only ever needs the summary fields.
-    const reportCardsOut = reportCards.map(({ subjects, ...rc }) => rc);
+    // report-card LIST itself only needs the summary fields plus a compact
+    // name -> score map, which is what the share poster draws its subject
+    // bars from. Without it the poster rendered empty "Subjects" / "Top
+    // subject" tiles as em dashes.
+    const reportCardsOut = reportCards.map(({ subjects, ...rc }) => {
+      const scores = {};
+      for (const [subjectId, raw] of Object.entries(subjects || {})) {
+        const name = markSubjectNameMap[subjectId];
+        if (!name) continue;   // a deleted subject never becomes a raw id on a poster
+        const score = typeof raw === 'number' ? raw : (raw?.finalScore ?? raw?.score ?? null);
+        if (typeof score === 'number' && Number.isFinite(score)) scores[name] = score;
+      }
+      const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+      /* Deliberately NOT named `subjects`: the raw per-type breakdown
+         (grade/breakdown/classAverage/deviation) must never ride along in
+         the list. This is only the name -> final score pairs the share
+         poster draws its bars from. */
+      return {
+        ...rc,
+        subjectScores: scores,
+        subjectCount: ranked.length,
+        topSubject: ranked.length ? { name: ranked[0][0], score: ranked[0][1] } : null,
+      };
+    });
 
     // Per-subject improvement/drop vs previous published report card.
     const previousReportCard = reportCards.length >= 2 ? reportCards[1] : null;
@@ -893,9 +921,22 @@ router.get('/attendance/:childId', authMiddleware, PLAN, async (req, res) => {
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([date, r]) => ({ date, status: r.status }));
 
-    const summary = { present: 0, absent: 0, late: 0, total: days.length };
-    for (const d of days) if (summary[d.status] !== undefined) summary[d.status] += 1;
-    summary.percentage = summary.total ? Math.round((summary.present / summary.total) * 100) : 0;
+    const summary = { present: 0, absent: 0, late: 0, authorisedAbsence: 0, total: 0 };
+    for (const d of days) {
+      if (d.status === 'present') summary.present += 1;
+      else if (d.status === 'absent') summary.absent += 1;
+      else if (d.status === 'late') summary.late += 1;
+      else if (d.status === 'authorised_absence') summary.authorisedAbsence += 1;
+      // holiday / excluded / partial are shown on the calendar but never counted
+    }
+    /* Same counting rule as the dashboard: marked days only, and no
+       denominator means no rate (null), never a false 0%. */
+    const monthRate = attendanceRate({
+      present: summary.present, late: summary.late,
+      absent: summary.absent, authorisedAbsence: summary.authorisedAbsence,
+    });
+    summary.total = monthRate.denominator;
+    summary.percentage = monthRate.rate === null ? null : Math.round(monthRate.rate);
 
     return ok(res, {
       month,

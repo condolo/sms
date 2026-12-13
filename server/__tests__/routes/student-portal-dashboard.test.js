@@ -428,12 +428,13 @@ describe('GET /dashboard — attendance', () => {
     expect(att.percentage).toBe(33); // 1/3
   });
 
-  test('a student with no attendance records gets 0% and total 0', async () => {
+  test('a student with no attendance records gets null and total 0', async () => {
+    // An unmarked register is not an absence: no denominator, no rate.
     mockAttendanceDocs = [];
     const res = await supertest(buildApp()).get('/api/student-portal/dashboard');
     const att = res.body.data.attendance;
     expect(att.total).toBe(0);
-    expect(att.percentage).toBe(0);
+    expect(att.percentage).toBeNull();
   });
 
   // Regression for the live bug (reported 2026-10-27): the dashboard used to

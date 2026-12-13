@@ -1030,10 +1030,10 @@ export default function StudentDashboard() {
               Icon={CheckCircle}
               iconColor="text-green-600"
               label="Attendance"
-              value={`${attendance.percentage ?? 0}%`}
+              value={attendance?.percentage != null ? `${attendance.percentage}%` : '—'}
               valueColor="text-slate-900"
               subHighlight={null}
-              sub={`${attendance.present ?? 0}/${attendance.total ?? 0} days present`}
+              sub={attendance?.total ? `${attendance.present ?? 0}/${attendance.total} days present` : 'Not marked yet'}
             />
 
             <StatCard

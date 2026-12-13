@@ -160,7 +160,12 @@ describe('GET /api/parent-portal/dashboard/:childId — subjectMarks (real marks
     }];
     const res = await supertest(buildApp()).get(`/api/parent-portal/dashboard/${CHILD_1}`);
     expect(res.body.data.reportCards[0].id).toBe('rc_1');
+    // The raw breakdown (grade/breakdown/classAverage/deviation) stays out.
     expect(res.body.data.reportCards[0].subjects).toBeUndefined();
+    // What the share poster needs is a compact name -> score map, and only that.
+    expect(res.body.data.reportCards[0].subjectScores).toEqual({ 'English Language': 55 });
+    expect(res.body.data.reportCards[0].subjectCount).toBe(1);
+    expect(res.body.data.reportCards[0].topSubject).toEqual({ name: 'English Language', score: 55 });
   });
 
   test('no published report card yet — subjectMarks is empty, not an error', async () => {

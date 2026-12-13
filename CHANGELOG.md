@@ -41,6 +41,20 @@ Reported directly: the report card format (cover page, subject/comment rows, gra
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Wrapped was recapping the wrong term.** `_resolvePeriod` resolved the current term, then a fallback written as `else if` chained to the "term not found" branch overwrote it with the **last** term of the academic year. A parent or student whose current term was Term 2 got a Term 3 deck — and because Term 3 had no marks yet, the deck was cover + closing only, with no hero and nothing shareable. An explicit `termId` was clobbered the same way. The fallback now only runs when nothing resolved a term.
+- **"0% attendance" for a child with no marked register.** Both portal dashboards coerced a null rate to `0`, so a child whose register had not been taken showed 0% (and, on the parent overview, "—" in the header next to "0%" in the card). The rate is now `null` when the denominator is 0 — an unmarked day is not an absence — and both dashboards render it as an em dash ("Not marked yet" on the attendance page).
+- **The share poster printed em dashes where it had no data.** The parent portal's report-card list deliberately strips the raw per-type `subjects` breakdown, so the poster's "Subjects" and "Top subject" tiles rendered "—" and the subject bars were missing entirely, leaving a large empty area. The list now carries a compact `subjectScores` (name → final score) map plus `subjectCount`/`topSubject` — still never the raw breakdown — and the poster omits a tile it has no value for instead of drawing a dash.
+
+### Tests
+- `wrapped-recap`: an explicit `termId` is honoured and a Term 2 deck is built from Term 2's snapshot (regression for the `else if` fallback).
+- `parent-portal-dashboard-attendance` / `student-portal-dashboard`: no marked records yields `null`, not `0`.
+- `parent-portal-subject-marks`: the report-card list still never carries the raw `subjects` breakdown, and now carries the compact `subjectScores`/`subjectCount`/`topSubject` the poster needs.
+
+---
+
 ## [Unreleased] - feat(notifications): push is now an explicit, per-event, school-configurable channel
 
 Push notifications used to fire for **every** dispatched event and no school could turn one off. Two separate omissions caused it: `EVENT_REGISTRY` declared `push` on only one of its events, and `isEnabled()`'s deliberate fail-open (`evtCfg?.[channel] !== false`) reads a *missing* key exactly the same way it reads `true` — so an undeclared channel looked enabled; on top of that the save endpoint and the Settings UI only ever handled `email` and `inApp`, so a push choice could not be persisted even if it were shown.
