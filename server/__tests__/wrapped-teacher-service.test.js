@@ -162,6 +162,26 @@ beforeEach(() => {
 
 const cardBy = (deck, key) => deck.cards.find(c => c.key === key);
 
+describe('the period a teacher deck covers when none is named', () => {
+  test('between terms it is the term that just ended, not the next one', async () => {
+    // Term 3 is cut short so today falls in the holiday gap, and a Term 4
+    // is added. The old fallback ("latest term by endDate") picked Term 4 -
+    // a term that has not started and has no registers.
+    mockFake.data.academic_years[0].terms[2].endDate = '2026-12-10';
+    mockFake.data.academic_years[0].terms.push({
+      id: 'term_2026_4', name: 'Term 4', startDate: '2027-01-05', endDate: '2027-03-01',
+    });
+    const period = await svc._resolvePeriod(CTX, { periodType: 'term' });
+    expect(period.termId).toBe('term_2026_3');
+    expect(period.termEnd).toBe('2026-12-10');
+  });
+
+  test('inside a term it is that term', async () => {
+    const period = await svc._resolvePeriod(CTX, { periodType: 'term' });
+    expect(period.termId).toBe('term_2026_3');
+  });
+});
+
 describe('computeTeacher — the caller’s own year, from real actor fields only', () => {
   test('classes taught come from teaching_assignments (+ form-teacher streams)', async () => {
     const deck = await svc.computeTeacher({ schoolId: SCHOOL, teacherUserId: AMANI, period: TERM3, ctx: CTX });

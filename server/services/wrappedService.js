@@ -32,6 +32,7 @@ const { tenantModel } = require('../utils/tenant-model');
 const { resolveCurrentPeriod } = require('../routes/academic-config');
 const { attendanceRate, COUNTING_STATUSES } = require('./student-insights');
 const { dispatchNotification } = require('../utils/notify-dispatch');
+const { nairobiToday, dayString } = require('../utils/school-day');
 
 /* ── Rules ─────────────────────────────────────────────────── */
 // Bronze 25 / Silver 50 / Gold 100 (plan §7) — period-cumulative.
@@ -64,38 +65,110 @@ function _surnameInitial(lastName) {
 
 function _daysLeft(fromStr, toStr) {
   if (!toStr) return null;
-  const end = new Date(`${String(toStr).slice(0, 10)}T00:00:00.000Z`);
-  const today = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+  const end = new Date(`${dayString(toStr)}T00:00:00.000Z`);
+  /* The school's day, not the server's: between 21:00 and midnight UTC
+     the footer would otherwise be a day out. */
+  const today = new Date(`${nairobiToday()}T00:00:00.000Z`);
   const left = Math.ceil((end.getTime() - today.getTime()) / DAY_MS);
   return left > 0 ? left : null;
 }
 
+/* Which term a deck covers when the caller named none.
+
+   Inside a term: that term. Between terms: the term that just ENDED -
+   across EVERY academic year, because a school that has already
+   transitioned to next year still has the just-ended term in the previous
+   one. That is the same term the end-of-term cron announces
+   (utils/wrapped-cron.js findEndedTerm), so opening Wrapped lands on the
+   term the family was told about instead of one that has not started and
+   has no marks. Before the year's first term: the earliest upcoming term.
+
+   Dates are normalised first (utils/school-day.js): terms are stored
+   unvalidated, so a Date object or an ISO datetime can appear, and a raw
+   comparison against a 'YYYY-MM-DD' string would silently be false. */
+function _pickDefaultTerm(terms, today) {
+  if (!Array.isArray(terms) || !terms.length) return null;
+  const rows = terms.map(t => ({ term: t, start: dayString(t?.startDate), end: dayString(t?.endDate) }));
+  const containing = rows
+    .filter(r => r.start && r.end && r.start <= today && r.end >= today)
+    .sort((a, b) => b.start.localeCompare(a.start))[0];
+  if (containing) return containing.term;
+  const ended = rows
+    .filter(r => r.end && r.end < today)
+    .sort((a, b) => b.end.localeCompare(a.end))[0];
+  if (ended) return ended.term;
+  const upcoming = rows
+    .filter(r => r.start && r.start > today)
+    .sort((a, b) => a.start.localeCompare(b.start))[0];
+  return upcoming ? upcoming.term : (terms[terms.length - 1] || null);
+}
+
+/* The same choice across every academic year, for the no-explicit-year
+   case. Returns the year too, because the ended term may belong to the
+   previous academic year. */
+function _pickDefaultPeriod(years, today) {
+  const all = [];
+  for (const y of Array.isArray(years) ? years : []) {
+    if (!y) continue;
+    for (const t of (Array.isArray(y.terms) ? y.terms : [])) {
+      all.push({ year: y, term: t, start: dayString(t?.startDate), end: dayString(t?.endDate) });
+    }
+  }
+  if (!all.length) return { year: null, term: null };
+  const containing = all
+    .filter(r => r.start && r.end && r.start <= today && r.end >= today)
+    .sort((a, b) => b.start.localeCompare(a.start))[0];
+  if (containing) return { year: containing.year, term: containing.term };
+  const ended = all
+    .filter(r => r.end && r.end < today)
+    .sort((a, b) => b.end.localeCompare(a.end))[0];
+  if (ended) return { year: ended.year, term: ended.term };
+  const upcoming = all
+    .filter(r => r.start && r.start > today)
+    .sort((a, b) => a.start.localeCompare(b.start))[0];
+  if (upcoming) return { year: upcoming.year, term: upcoming.term };
+  const last = all[all.length - 1];
+  return { year: last.year, term: last.term };
+}
+
 /* Live-resolve the academic year + term a deck covers. Explicit ids win;
-   otherwise resolveCurrentPeriod (the same single algorithm every picker
-   in the app uses) supplies the default. */
+   otherwise the default is the term the family was told about
+   (_pickDefaultPeriod above). resolveCurrentPeriod is only the last-resort
+   year fallback when no year carries any term. */
 async function _resolvePeriod(ctx, { periodType = 'term', academicYearId = null, termId = null } = {}) {
   const years = await tenantModel('academic_years', ctx).find({}).select('id name startDate endDate terms isCurrent').lean();
+  const today = nairobiToday();
   let year = null;
-  if (academicYearId) year = years.find(y => y.id === academicYearId) || null;
-  /* An explicit year that does not exist is a client error — never
-     silently substitute the current year. */
-  if (academicYearId && !year) {
-    return {
-      error: 'Academic year not found.', periodType: periodType || 'term',
-      academicYearId: null, termId: null, label: 'This term',
-      yearName: '', termName: '', startDate: null, endDate: null,
-    };
+  let term = null;
+
+  if (academicYearId) {
+    year = years.find(y => y.id === academicYearId) || null;
+    /* An explicit year that does not exist is a client error — never
+       silently substitute the current year. */
+    if (!year) {
+      return {
+        error: 'Academic year not found.', periodType: periodType || 'term',
+        academicYearId: null, termId: null, label: 'This term',
+        yearName: '', termName: '', startDate: null, endDate: null,
+      };
+    }
+  } else if (periodType === 'term' && !termId) {
+    /* Nothing named: cover the term the family was told about. This is
+       deliberately NOT resolveCurrentPeriod, which prefers the next term
+       during a between-terms gap - the term with no marks. */
+    const picked = _pickDefaultPeriod(years, today);
+    year = picked.year;
+    term = picked.term;
   }
+
   if (!year) {
     const current = resolveCurrentPeriod(years);
     year = current.year || null;
-    if (!termId && periodType === 'term') termId = current.term?.id ?? null;
   }
   if (!year) {
     return { periodType, academicYearId: null, termId: null, label: 'This period', startDate: null, endDate: null };
   }
   const terms = Array.isArray(year.terms) ? year.terms : [];
-  let term = null;
   if (termId) term = terms.find(t => t.id === termId) || null;
   /* An explicit term that is not in this year is a client error, not a
      reason to compute the whole year under a term label. */
@@ -113,12 +186,7 @@ async function _resolvePeriod(ctx, { periodType = 'term', academicYearId = null,
      silently replaced by the last term of the year - a Term 2 deck was
      built from Term 3's (empty) data. */
   if (!term && periodType === 'term') {
-    /* Same rule resolveCurrentPeriod uses for a term: the one whose dates
-       contain today, else the last. An explicit academicYearId without a
-       termId must not silently mean "the year's last term". */
-    const today = new Date().toISOString().slice(0, 10);
-    term = terms.find(t => t.startDate <= today && t.endDate >= today)
-        || terms[terms.length - 1] || null;
+    term = _pickDefaultTerm(terms, today);
   }
 
   const start = periodType === 'term' ? (term?.startDate || year.startDate) : year.startDate;
@@ -135,8 +203,8 @@ async function _resolvePeriod(ctx, { periodType = 'term', academicYearId = null,
     label,
     yearName,
     termName,
-    startDate: start ? String(start).slice(0, 10) : null,
-    endDate:   end ? String(end).slice(0, 10) : null,
+    startDate: start ? dayString(start) : null,
+    endDate:   end ? dayString(end) : null,
   };
 }
 
@@ -794,6 +862,8 @@ module.exports = {
   notifyWrappedReady,
   pickHero,
   _resolvePeriod,
+  _pickDefaultTerm,
+  _pickDefaultPeriod,
   MERIT_MILESTONES,
   MIN_SUBJECTS_FOR_BEST,
   SNAPSHOT_STALE_MS,
