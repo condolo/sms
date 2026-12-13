@@ -182,7 +182,9 @@ router.get('/dashboard', authMiddleware, PLAN, async (req, res) => {
       authorisedAbsence: attSummary.authorisedAbsence,
     });
     attSummary.total = attRate.denominator;
-    attSummary.percentage = attRate.rate === null ? 0 : Math.round(attRate.rate);
+    /* No marked records is null, not 0% - an unmarked register is not an
+       absence. The client renders null as an em dash. */
+    attSummary.percentage = attRate.rate === null ? null : Math.round(attRate.rate);
 
     // ── Fee balance & clearance ──────────────────────────────
     const feeBalance   = invoices.reduce((acc, inv) => acc + (inv.balance || 0), 0);

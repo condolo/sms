@@ -107,7 +107,19 @@ async function _resolvePeriod(ctx, { periodType = 'term', academicYearId = null,
       startDate: null, endDate: null,
     };
   }
-  else if (periodType === 'term') term = terms[terms.length - 1] || null;
+  /* Only fall back to the year's last term when nothing resolved one.
+     This used to be an `else if` chained to the error branch above, so a
+     term that HAD resolved (the current term, or an explicit termId) was
+     silently replaced by the last term of the year - a Term 2 deck was
+     built from Term 3's (empty) data. */
+  if (!term && periodType === 'term') {
+    /* Same rule resolveCurrentPeriod uses for a term: the one whose dates
+       contain today, else the last. An explicit academicYearId without a
+       termId must not silently mean "the year's last term". */
+    const today = new Date().toISOString().slice(0, 10);
+    term = terms.find(t => t.startDate <= today && t.endDate >= today)
+        || terms[terms.length - 1] || null;
+  }
 
   const start = periodType === 'term' ? (term?.startDate || year.startDate) : year.startDate;
   const end   = periodType === 'term' ? (term?.endDate || year.endDate) : year.endDate;

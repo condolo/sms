@@ -19,7 +19,12 @@ const SQUARE = { w: 540, h: 540 };
 
 function fmtPct(v) {
   if (v == null || v === '') return null;
-  const n = Number(String(v).replace(/[^0-9.]/g, ''));
+  /* Strip everything but digits and dots, then require something left: an
+     em dash or a hyphen used as "no value" must stay null, not become 0
+     (Number('') is 0, which used to print "0%" and a zero-width bar). */
+  const cleaned = String(v).replace(/[^0-9.]/g, '');
+  if (!cleaned || cleaned === '.') return null;
+  const n = Number(cleaned);
   if (!Number.isFinite(n)) return null;
   return Math.max(0, Math.min(100, n));
 }
@@ -164,10 +169,16 @@ function SubjectBars({ subjects, color, max = 3 }) {
 function ReportBody({ card, color, format }) {
   const avg = fmtPct(card.averageScore);
   const count = card.subjectCount ?? Object.keys(card.subjects || {}).length;
-  const top = Object.entries(card.subjects || {})
-    .map(([n, v]) => [n, fmtPct(v)])
-    .filter(([, v]) => v != null)
-    .sort((a, b) => b[1] - a[1])[0];
+  /* The server may already have ranked the top subject (parent portal);
+     otherwise derive it from the same map the bars use. A server value with
+     no usable score falls through rather than printing "Name null%". */
+  const serverTop = card.topSubject ? [card.topSubject.name, fmtPct(card.topSubject.score)] : null;
+  const top = (serverTop && serverTop[1] != null)
+    ? serverTop
+    : Object.entries(card.subjects || {})
+        .map(([n, v]) => [n, fmtPct(v)])
+        .filter(([, v]) => v != null)
+        .sort((a, b) => b[1] - a[1])[0];
 
   return (
     <>
@@ -194,16 +205,25 @@ function ReportBody({ card, color, format }) {
             <p className="text-[8px] font-bold uppercase tracking-[0.1em]" style={{ color }}>Full report in the app</p>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-xl bg-slate-50 px-3 py-2">
-              <p className="text-[15px] font-extrabold leading-none text-slate-800">{count || '—'}</p>
-              <p className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">Subjects</p>
+          {/* A poster never shows a placeholder dash: a tile with no value is
+              simply not drawn, so a card missing subject data still reads as
+              finished instead of broken. */}
+          {(count > 0 || top) && (
+            <div className={`grid gap-2 ${count > 0 && top ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {count > 0 && (
+                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                  <p className="text-[15px] font-extrabold leading-none text-slate-800">{count}</p>
+                  <p className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">Subjects</p>
+                </div>
+              )}
+              {top && (
+                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                  <p className="truncate text-[11px] font-extrabold leading-tight text-slate-800">{`${top[0]} ${top[1]}%`}</p>
+                  <p className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">Top subject</p>
+                </div>
+              )}
             </div>
-            <div className="rounded-xl bg-slate-50 px-3 py-2">
-              <p className="truncate text-[11px] font-extrabold leading-tight text-slate-800">{top ? `${top[0]} ${top[1]}%` : '—'}</p>
-              <p className="mt-1 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">Top subject</p>
-            </div>
-          </div>
+          )}
         </div>
       </div>
       <Footer />

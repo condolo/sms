@@ -199,6 +199,34 @@ function expectCardShape(cards) {
 }
 
 /* ============================================================
+   Period resolution — the term a deck actually covers
+   ============================================================ */
+describe('the period a deck covers', () => {
+  test('an explicit termId is honoured, never replaced by the year\'s last term', async () => {
+    // Regression: the fallback used to be an `else if` chained to the
+    // "term not found" branch, so a term that HAD resolved was overwritten
+    // by the last term of the year. A Term 2 deck was built from Term 3.
+    const period = await wrapped._resolvePeriod(
+      { schoolId: SCHOOL }, { periodType: 'term', academicYearId: 'y26', termId: 't2' },
+    );
+    expect(period.termId).toBe('t2');
+    expect(period.termName).toBe('Term 2');
+    expect(period.label).toContain('Term 2');
+    expect(period.startDate).toBe('2026-05-04');
+    expect(period.endDate).toBe('2026-08-07');
+  });
+
+  test('a deck for Term 2 is built from Term 2\'s snapshot, not Term 3\'s', async () => {
+    const period = await wrapped._resolvePeriod(
+      { schoolId: SCHOOL }, { periodType: 'term', academicYearId: 'y26', termId: 't2' },
+    );
+    const deck = await wrapped.computeStudent({ ctx: { schoolId: SCHOOL }, studentId: 'stu_yr', period });
+    expect(cardsOf(deck, 'cover')[0].value).toContain('Term 2');
+    expect(deck.snapshotsUsed).toBe(1);
+  });
+});
+
+/* ============================================================
    Attendance — marked-only denominator
    ============================================================ */
 describe('attendance is counted from what was actually recorded', () => {

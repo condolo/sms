@@ -952,7 +952,7 @@ export default function ParentDashboard() {
       <div className="space-y-4">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <QuickStat
-            icon={Activity} label="Attendance" value={`${d.attendance?.percentage ?? 0}%`}
+            icon={Activity} label="Attendance" value={d.attendance?.percentage != null ? `${d.attendance.percentage}%` : '—'}
             iconBg="bg-emerald-50" iconColor="text-emerald-600"
             onClick={() => goToPage('attendance')}
           />
@@ -1316,7 +1316,9 @@ export default function ParentDashboard() {
               title: shareTarget.reportLabel ? `${shareTarget.academicYear} · ${shareTarget.reportLabel}` : `${shareTarget.academicYear} · Term ${shareTarget.termNumber}`,
               who: minimiseName(activeChild?.name ?? ''),
               averageScore: shareTarget.averageScore,
-              subjectCount: Object.keys(shareTarget.subjects || {}).length,
+              subjects: shareTarget.subjectScores || {},
+              subjectCount: shareTarget.subjectCount ?? Object.keys(shareTarget.subjectScores || {}).length,
+              topSubject: shareTarget.topSubject || null,
               periodLabel: shareTarget.termName,
             }}
             school={{ name: d?.school?.name, shortName: d?.school?.name, primaryColor: primary, logoUrl: d?.school?.logoUrl || null }}
@@ -1380,7 +1382,7 @@ export default function ParentDashboard() {
       <Card id="section-attendance">
         <CardHeader
           icon={Activity} iconClass="text-emerald-500" title="Attendance"
-          right={<span id="attendance-pct-badge" className={`text-[11px] font-semibold px-2.5 py-[5px] rounded-full ${(d.attendance?.percentage ?? 0) >= 80 ? 'text-emerald-700 bg-emerald-50' : 'text-amber-700 bg-amber-50'}`}>{d.attendance?.percentage ?? 0}% this term</span>}
+          right={<span id="attendance-pct-badge" className={`text-[11px] font-semibold px-2.5 py-[5px] rounded-full ${d.attendance?.percentage == null ? 'text-slate-600 bg-slate-100' : d.attendance.percentage >= 80 ? 'text-emerald-700 bg-emerald-50' : 'text-amber-700 bg-amber-50'}`}>{d.attendance?.percentage != null ? `${d.attendance.percentage}% this term` : 'Not marked yet'}</span>}
         />
         <div className="px-[18px] py-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
           {[
