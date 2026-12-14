@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.10] - 2026-12-14 - fix(audit): bulletproof pass on v5.297.9 - engines floor, restore clobber, CSV symmetry, exchange cookie, committed-suite green
+
+Adversarial re-review of 8ab0e04 (verdict BLOCK, narrow). Core invariants held (patchOf battery, csvCell 60-value battery, OAuth JWT claims/args decoded and probed); the defects were at the edges:
+
+### Fixed
+- **Committed suite green (F1).** v5.297.9 changed csvCell('-2') semantics but left coverage-report.test.js pinning the old prefixed output; two more suites still expected pre-v5.297.8 shapes (unquoted template headers, securityService options without updatePipeline). Expectations aligned in the same commit - the committed tree now passes npm test end to end.
+- **engines floor raised to Node >=22.12.0 (F2).** >=20.19.0 matched mongoose/mongodb, but puppeteer 25 (production dependency, lazy-required by html-to-pdf) declares >=22.12.0. Render NODE_VERSION=22 installs a current 22.x and satisfies it; CI (24) and dev (22.22) already do.
+- **Department restore no longer clobbers stored colour/order (F3).** Re-adding a soft-deleted department merged create-defaults (color #6366F1, order 0) over the stored row when the request omitted them. The restore branch now re-parses with patchOf _v and merges only supplied fields.
+- **CSV round-trip fully symmetric (F4/F5).** A data apostrophe before a formula lead ('=x) now exports as ''=x and parses back to '=x instead of being stripped to =x on re-import. Leading VT/FF/NBSP before a trigger are guarded too. The duplicated comment block above the helper is removed.
+- **POST /exchange cookie honours absoluteExpiry (F6).** Cookie maxAge now mirrors the token claim like every other login site (it silently used the 8h default, which diverges when JWT_ABSOLUTE_TIMEOUT_MS is configured). Legacy tokens without the claim keep the default.
+
+### Tests
+- New auth-microsoft.test.js (session minting with pinned arguments, inactive/auto-provision create no session, session-failure hands out no code, unconfigured). Google assertion now pins createSession arguments. zod-patch guard pins extended (.loose/.catchall/.superRefine/schema .catch/.readonly). Departments restore-preservation case. csv F4/NBSP cases.
+
+---
 ## [v5.297.9] - 2026-12-14 - fix(audit): second reconciliation - zod-4 reviewer findings, csvCell numeric corruption, OAuth sessions, Node 22 floor
 
 The cross-model review of the zod-4 migration (v5.297.6) plus P0 finding #4 (R3#4).

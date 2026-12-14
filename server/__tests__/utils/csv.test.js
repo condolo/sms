@@ -62,3 +62,12 @@ test('negative numbers survive the export -> import round-trip', () => {
   expect(rows[0].phone).toBe('+254712345678');
 });
 
+test('a data apostrophe before a formula lead round-trips (reviewer F4)', () => {
+  expect(csvCell("'=x")).toBe("\"''=x\"");
+  const { rows } = parseCSV('p\n' + csvCell("'=x"));
+  expect(rows[0].p).toBe("'=x");
+});
+
+test('NBSP before a formula trigger is guarded (reviewer F5)', () => {
+  expect(csvCell('\u00A0=1+1').startsWith(`"'`)).toBe(true);
+});

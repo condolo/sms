@@ -65,7 +65,7 @@ describe('SecurityService.recordFail', () => {
     expect(filter).toEqual({ key: 'fail:sch_a:user@example.com' });
     expect(Array.isArray(pipeline)).toBe(true);
     expect(pipeline[0].$set.count.$cond[0]).toHaveProperty('$gte', ['$windowStart', expect.any(Date)]);
-    expect(options).toEqual({ returnDocument: 'after', upsert: true });
+    expect(options).toEqual({ returnDocument: 'after', upsert: true, updatePipeline: true });
   });
 
   test('resets a stale window to count 1', async () => {

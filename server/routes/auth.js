@@ -2720,7 +2720,9 @@ router.post('/exchange', exchangeLimiter, async (req, res) => {
 
     const exchangeAvailableSchools = await _availableSchools(payload);
 
-    _setAuthCookie(res, entry.token);
+    // Mirror the token's absoluteExpiry into the cookie (all other login
+    // sites pass it; legacy tokens without the claim keep the 8h default).
+    _setAuthCookie(res, entry.token, payload.absoluteExpiry);
     return res.json({
       user: safeUser, school, moduleRegistry: MODULE_REGISTRY,
       ...(exchangeAvailableSchools.length ? { availableSchools: exchangeAvailableSchools } : {}),

@@ -223,7 +223,7 @@ describe('GET /api/auth/google/callback', () => {
     expect(loc).toContain(`school=${SCHOOL_SLUG}`);
     expect(loc).toContain('provider=google');
     // R3#4: OAuth sign-in mints a real session like password login
-    expect(SessionService.createSession).toHaveBeenCalled();
+    expect(SessionService.createSession).toHaveBeenCalledWith('usr_t1', SCHOOL_ID, 'teacher', expect.any(String), expect.any(String));
   });
 
   test('email match is case-insensitive', async () => {

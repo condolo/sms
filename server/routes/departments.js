@@ -94,9 +94,13 @@ router.post('/', authMiddleware, rbac('subjects', 'create'), async (req, res) =>
     // the same department back with the new details instead — subjects that
     // pointed at it reconnect, nothing is duplicated.
     if (dup && dup.isActive === false) {
+      /* Restore merges into the EXISTING row: re-parse with _v (patchOf) so
+         create-defaults (color/order from _vCreate) never clobber stored
+         values the request omitted (adversarial review F3). */
+      const { data: patchData } = _v(req.body);
       const restored = await Dept.findOneAndUpdate(
         { id: dup.id, schoolId },
-        { ...data, isActive: true, updatedBy: userId },
+        { ...patchData, isActive: true, updatedBy: userId },
         { new: true },
       ).lean();
       return ok(res, { ...restored, restored: true });

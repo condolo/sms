@@ -100,3 +100,21 @@ describe('patchOf: object-level modifiers throw instead of silently dropping', (
     expect(() => patchOf(z.object({ a: z.string() }))).not.toThrow();
   });
 });
+
+describe('patchOf: remaining object-level modifiers also throw', () => {
+  test('.loose() throws', () => {
+    expect(() => patchOf(z.object({ a: z.string() }).loose())).toThrow(/patchOf/);
+  });
+  test('.catchall() throws', () => {
+    expect(() => patchOf(z.object({ a: z.string() }).catchall(z.string()))).toThrow(/patchOf/);
+  });
+  test('.superRefine() throws', () => {
+    expect(() => patchOf(z.object({ a: z.string() }).superRefine(() => {}))).toThrow(/patchOf/);
+  });
+  test('schema-level .catch() throws', () => {
+    expect(() => patchOf(z.object({ a: z.string() }).catch({ a: 'x' }))).toThrow(/patchOf/);
+  });
+  test('.readonly() throws', () => {
+    expect(() => patchOf(z.object({ a: z.string() }).readonly())).toThrow(/patchOf/);
+  });
+});
