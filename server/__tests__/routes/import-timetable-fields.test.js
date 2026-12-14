@@ -306,9 +306,9 @@ describe('taught together', () => {
     const res = await supertest(buildApp()).get('/api/import-export/export/timetable');
     expect(res.status).toBe(200);
     const lines = res.text.trim().split(/\r?\n/);
-    expect(lines[0]).toMatch(/className,streamName,day,period,subject,teacherName,alsoTeaching,room,type/);
+    expect(lines[0]).toMatch(/"className","streamName","day","period","subject","teacherName","alsoTeaching","room","type"/);
     expect(lines.find(l => l.includes('PE'))).toMatch(/7i \+ 7ii/);
     expect(lines.find(l => l.includes('PE'))).toMatch(/Brian Kamau/);
-    expect(lines.find(l => l.includes('Maths'))).toMatch(/,7i,/);
+    expect(lines.find(l => l.includes('Maths'))).toMatch(/,"7i",/);
   });
 });

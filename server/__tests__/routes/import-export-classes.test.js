@@ -65,7 +65,7 @@ test('export headers use real class fields (sectionKey, year) instead of nonexis
   expect(res.status).toBe(200);
 
   const [headerLine, dataLine] = res.text.replace(/^﻿/, '').trim().split('\n');
-  expect(headerLine).toBe('name,sectionKey,year,capacity,status,createdAt');
+  expect(headerLine).toBe('"name","sectionKey","year","capacity","status","createdAt"');
   expect(dataLine).toContain('Grade 3A');
   expect(dataLine).toContain('primary');   // sectionKey value now actually populated
   expect(dataLine).toContain('Grade 3');   // year value now actually populated
@@ -82,6 +82,6 @@ test('the exported header row now matches the Classes import template header row
   // Every importable column the template defines must appear, in an
   // importer-recognisable form, in what export produces.
   for (const col of tplHeaderLine.split(',')) {
-    expect(exportHeaderLine.split(',')).toContain(col);
+    expect(exportHeaderLine.split(',').map(c => c.replace(/"/g, ''))).toContain(col);
   }
 });

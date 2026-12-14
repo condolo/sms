@@ -107,7 +107,7 @@ describe('GET /api/import-export/export/payroll', () => {
     expect(res.headers['content-disposition']).toContain('msingi_payroll_');
 
     const lines = res.text.trim().split('\n');
-    expect(lines[0]).toBe('staffId,staffName,payPeriod,basicSalary,allowances,deductions,paye,nssf,shif,housingLevy,totalDeductions,grossSalary,netSalary,currency,status,updatedAt');
+    expect(lines[0]).toBe('"staffId","staffName","payPeriod","basicSalary","allowances","deductions","paye","nssf","shif","housingLevy","totalDeductions","grossSalary","netSalary","currency","status","updatedAt"');
     expect(lines).toHaveLength(3); // header + 2 records
     expect(lines.some(l => l.includes('u_staff_1') && l.includes('4000') && l.includes('45675'))).toBe(true);
   });
@@ -119,7 +119,7 @@ describe('GET /api/import-export/export/payroll', () => {
     const row2 = lines.find(l => l.includes('u_staff_2'));
     // paye/nssf/shif/housingLevy columns (positions 7-10) should be empty, not 0
     const cols = row2.split(',');
-    expect(cols.slice(6, 10)).toEqual(['', '', '', '']);
+    expect(cols.slice(6, 10)).toEqual(['""', '""', '""', '""']); // csvCell quotes empty cells
   });
 
   test('an optional ?period filter narrows the export and is reflected in the filename', async () => {

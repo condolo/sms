@@ -561,6 +561,18 @@ router.put('/school', authMiddleware, rbac('settings', 'update'), async (req, re
     SCHOOL_UPDATABLE.forEach(k => {
       if (req.body[k] !== undefined) update[k] = req.body[k];
     });
+
+    /* Branding colours: the same validation platform.js applies on its own
+       school-branding endpoint (audit finding 9) — hex6, or cleared when
+       blank. Without it a typo'd colour reached the login page verbatim. */
+    for (const k of ['primaryColor', 'accentColor']) {
+      if (update[k] === undefined) continue;
+      const color = typeof update[k] === 'string' ? update[k].trim() : '';
+      if (color === '') update[k] = null;
+      else if (!/^#[0-9a-fA-F]{6}$/.test(color)) {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: `${k} must be a hex color like #059669` } });
+      } else update[k] = color;
+    }
     if (!Object.keys(update).length) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'No updatable fields provided.' } });
     }

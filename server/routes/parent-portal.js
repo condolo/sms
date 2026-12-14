@@ -10,6 +10,7 @@
 
 const express            = require('express');
 const { authMiddleware } = require('../middleware/auth');
+const { clientIp } = require('../utils/client-ip');
 const { CURRENCY_SYMBOLS } = require('../middleware/tenant');
 const { planGate }       = require('../middleware/plan');
 /* One alphabet, one hash, one TTL — shared with the office console that
@@ -792,7 +793,7 @@ router.post('/messages', authMiddleware, PLAN, async (req, res) => {
       : null;
     const msg = await createDirectMessage(req, {
       recipientUserIds,
-      subject: subject.trim(),
+      subject: subject.trim().slice(0, 200), // email-subject budget, matching messages.js's POST / cap (audit finding 6)
       body: body.trim(),
       senderName: senderUser?.name || senderUser?.email || 'Parent',
       senderRole: 'parent',
@@ -1771,7 +1772,7 @@ router.post('/threads/:counterpartUserId/messages', authMiddleware, PLAN, async 
     const { schoolId, userId } = req.jwtUser;
     const counterpartUserId = req.params.counterpartUserId;
     const body    = String(req.body?.body || '').trim();
-    const subject = String(req.body?.subject || '').trim() || 'Message from parent';
+    const subject = String(req.body?.subject || '').trim().slice(0, 200) || 'Message from parent'; // cap (audit finding 6)
 
     if (!body) return E.badRequest(res, 'Write a message first.');
     if (body.length > 4000) return E.badRequest(res, 'That message is too long.');
@@ -1895,7 +1896,7 @@ const linkCodeLimiter = require('express-rate-limit')({
   standardHeaders: true,
   legacyHeaders: false,
   skip: () => process.env.NODE_ENV === 'test',
-  keyGenerator: (req) => req.headers['cf-connecting-ip'] || req.ip,
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   message: { success: false, error: { code: 'RATE_LIMIT', message: 'Too many attempts. Please ask the office for a new code.' } },
 });
 

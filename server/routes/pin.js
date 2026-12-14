@@ -19,6 +19,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const rateLimit = require('express-rate-limit');
+const { clientIp } = require('../utils/client-ip');
 
 const { authMiddleware } = require('../middleware/auth');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
@@ -31,6 +32,7 @@ const LOCK_MS = 15 * 60 * 1000;
 const BCRYPT_COST = 10;
 
 const pinLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs: 15 * 60 * 1000,
   // Sized like the login limiter: a school's shared WiFi puts many people
   // behind one IP, and each app open makes two PIN calls. The per-account

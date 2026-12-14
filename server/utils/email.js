@@ -984,14 +984,14 @@ async function sendMessageNotification({ recipientName, recipientEmail, senderNa
     <h2>${icon} ${label}</h2>
     ${bodyHtml}
     <div class="info">
-      <p><strong>Subject:</strong> ${subject}</p>
-      <p><strong>Preview:</strong> ${preview}</p>
-      ${!isDirect ? `<p><strong>From:</strong> ${senderName} · ${schoolName}</p>` : ''}
+      <p><strong>Subject:</strong> ${_escapeHtml(subject)}</p>
+      <p><strong>Preview:</strong> ${_escapeHtml(preview)}</p>
+      ${!isDirect ? `<p><strong>From:</strong> ${_escapeHtml(senderName)} · ${_escapeHtml(schoolName)}</p>` : ''}
     </div>
     <p style="text-align:center">
-      <a href="${url}" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Open ${schoolName} →</a>
+      <a href="${url}" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Open ${_escapeHtml(schoolName)} →</a>
     </p>
-    <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a member of <strong>${schoolName}</strong>. Log in to manage your notification preferences.</p>
+    <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a member of <strong>${_escapeHtml(schoolName)}</strong>. Log in to manage your notification preferences.</p>
   `, schoolName, schoolId);
   return _sendAsSchool(recipientEmail, emailSubject, html, { schoolName, schoolEmail, schoolId });
 }

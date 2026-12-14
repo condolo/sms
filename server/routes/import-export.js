@@ -19,6 +19,7 @@
 const express  = require('express');
 const crypto   = require('crypto');
 const { v4: uuidv4 } = require('uuid');
+const { csvCell } = require('../utils/csv');
 const bcrypt   = require('bcryptjs');
 
 const { authMiddleware }      = require('../middleware/auth');
@@ -75,14 +76,11 @@ const router = express.Router();
  * Convert an array of objects → CSV string.
  */
 function toCSV(headers, rows) {
-  const esc = (v) => {
-    const s = String(v ?? '');
-    return (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r'))
-      ? '"' + s.replace(/"/g, '""') + '"'
-      : s;
-  };
+  /* Shared csvCell (utils/csv.js): formula-guarded, always-quoted —
+     every export writer produces identical cells (audit finding 7). */
+  const esc = csvCell;
   const lines = [
-    headers.join(','),
+    headers.map(esc).join(','),
     ...rows.map(row => headers.map(h => esc(row[h])).join(','))
   ];
   return '﻿' + lines.join('\n'); // BOM for Excel compatibility

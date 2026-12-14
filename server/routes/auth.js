@@ -10,6 +10,9 @@ const { tenantMiddleware, _findSchool, _rejectExpiredDemo } = require('../middle
 const { authMiddleware }   = require('../middleware/auth');
 const rateLimit  = require('express-rate-limit');
 const email      = require('../utils/email');
+const { clientIp } = require('../utils/client-ip');
+const { registerFail: _registerOtpFail, clear: _clearOtpAttempts } = require('../utils/otp-attempts');
+const { escapeRegex } = require('../utils/escape-regex');
 const SessionService       = require('../services/sessionService');
 const { revokeUserTokens, revokeIdentityTokens, getIdentityTokenVersion } = require('../utils/token-version');
 const AuditService         = require('../services/audit');
@@ -403,7 +406,7 @@ const loginIpLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders:   false,
   skip:           () => process.env.NODE_ENV === 'test',
-  keyGenerator:   (req) => req.headers['cf-connecting-ip'] || req.ip,
+  keyGenerator:   clientIp, // shared utils/client-ip.js (audit finding 7)
   message:        { error: 'Too many requests from this network. Please try again in 15 minutes.' },
 });
 
@@ -462,8 +465,7 @@ async function _handleLogin(req, res, { preverifiedUser = null, identity = null,
     }).lean();
 
     if (!user) {
-      const clientIp = req.headers['cf-connecting-ip'] || req.ip;
-      SecurityService.recordFail(req.school.id, loginId, clientIp, req.school).catch(() => {});
+      SecurityService.recordFail(req.school.id, loginId, clientIp(req), req.school).catch(() => {});
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
@@ -509,8 +511,7 @@ async function _handleLogin(req, res, { preverifiedUser = null, identity = null,
         : (user.password?.startsWith('$2') ? await comparePassword(password, user.password) : false); // reject any account that lacks a bcrypt hash
 
     if (!match) {
-      const clientIp = req.headers['cf-connecting-ip'] || req.ip;
-      SecurityService.recordFail(req.school.id, loginId, clientIp, req.school).catch(() => {});
+      SecurityService.recordFail(req.school.id, loginId, clientIp(req), req.school).catch(() => {});
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
@@ -809,11 +810,10 @@ router.post('/login-credentials', loginIpLimiter, async (req, res) => {
     }
 
     if (!matches.length) {
-      const clientIp = req.headers['cf-connecting-ip'] || req.ip;
       /* Record the failure against every candidate school so the normal
          per-account lock still tightens. No school name is known here. */
       for (const candidate of candidates) {
-        SecurityService.recordFail(candidate.schoolId, loginId, clientIp, {}).catch(() => {});
+        SecurityService.recordFail(candidate.schoolId, loginId, clientIp(req), {}).catch(() => {});
       }
       return res.status(401).json({ error: 'Invalid email or password' });
     }
@@ -943,6 +943,7 @@ router.post('/login-credentials', loginIpLimiter, async (req, res) => {
 
 /* POST /api/auth/verify-otp — complete 2FA login */
 const otpLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs: 5 * 60 * 1000,
   max: 10,
   message: { error: 'Too many OTP attempts. Please try again.' },
@@ -966,14 +967,25 @@ router.post('/verify-otp', otpLimiter, tenantMiddleware, async (req, res) => {
     if (!user.mfaOtp || !user.mfaExpiry) {
       return res.status(400).json({ error: 'No pending OTP. Please sign in again.' });
     }
+    // Per-account wrong-code budget (audit finding 14): keyed by user + the
+    // stored hash, so a freshly issued code starts a fresh count.
+    const _otpKey = `${user.id || user._id}:${user.mfaOtp}`;
     if (new Date() > new Date(user.mfaExpiry)) {
+      _clearOtpAttempts(_otpKey);
       await User.updateOne({ _id: user._id }, { $unset: { mfaOtp: 1, mfaExpiry: 1 } });
       return res.status(400).json({ error: 'Code expired. Please sign in again to get a new code.' });
     }
     // Timing-safe comparison against stored hash
     if (!_verifyOTP(otp.trim(), user.mfaOtp)) {
+      const attempt = _registerOtpFail(_otpKey, user.mfaExpiry);
+      if (attempt.exhausted) {
+        _clearOtpAttempts(_otpKey);
+        await User.updateOne({ _id: user._id }, { $unset: { mfaOtp: 1, mfaExpiry: 1 } });
+        return res.status(429).json({ error: 'Too many incorrect codes. Please sign in again to get a new code.' });
+      }
       return res.status(401).json({ error: 'Incorrect code. Please check your email and try again.' });
     }
+    _clearOtpAttempts(_otpKey);
 
     // Compare-and-consume: only the request that atomically clears the live
     // hash may continue. A client timeout/retry can no longer spend the code
@@ -1098,7 +1110,7 @@ const mobileAuthLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: () => process.env.NODE_ENV === 'test',
-  keyGenerator: (req) => req.headers['cf-connecting-ip'] || req.ip,
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   message: { success: false, error: { code: 'RATE_LIMIT', message: 'Too many attempts. Please try again shortly.' } },
 });
 
@@ -1770,6 +1782,7 @@ async function _checkPasswordExpiryAndNotify(user, school) {
    the database.
 */
 const forceChangeLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { error: 'Too many attempts. Please try again later.' },
@@ -1910,7 +1923,7 @@ const forgotPasswordLimiter = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.headers['cf-connecting-ip'] || req.ip || 'unknown',
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests. Please try again shortly.' } },
 });
 
@@ -2350,7 +2363,7 @@ router.get('/google/callback', async (req, res) => {
     const slug = stateData.slug;
     const Schools = _model('schools');
     const school  = slug
-      ? await Schools.findOne({ slug: { $regex: new RegExp(`^${slug}$`, 'i') }, isActive: true }).lean()
+      ? await Schools.findOne({ slug: { $regex: new RegExp(`^${escapeRegex(slug)}$`, 'i') }, isActive: true }).lean()
       : null;
     if (!school) {
       return res.redirect(`${publicUrl}/login?error=school_not_found&hint=${encodeURIComponent('Include your school slug in the login URL')}`);
@@ -2481,7 +2494,7 @@ router.get('/microsoft/callback', async (req, res) => {
 
     const Schools = _model('schools');
     const school  = stateData.slug
-      ? await Schools.findOne({ slug: { $regex: new RegExp(`^${stateData.slug}$`, 'i') }, isActive: true }).lean()
+      ? await Schools.findOne({ slug: { $regex: new RegExp(`^${escapeRegex(stateData.slug)}$`, 'i') }, isActive: true }).lean()
       : null;
     if (!school) return res.redirect(`${publicUrl}/login?error=school_not_found`);
 
@@ -2632,6 +2645,7 @@ router.post('/change-password', authMiddleware, async (req, res) => {
    Returns { token, user, school } — same shape as the login endpoint.
    ══════════════════════════════════════════════════════════════ */
 const exchangeLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs:        5 * 60 * 1000,  // 5 minutes
   max:             10,              // 10 attempts per IP — each OAuth login uses exactly 1
   standardHeaders: true,
@@ -2715,6 +2729,7 @@ router.post('/exchange', exchangeLimiter, async (req, res) => {
    (currently all of them — see _buildTokenPayload).
    ══════════════════════════════════════════════════════════════ */
 const switchSchoolLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs: 5 * 60 * 1000,
   max: 20,
   message: { error: 'Too many school-switch attempts. Please try again in a few minutes.' },
@@ -2900,6 +2915,7 @@ router.post('/switch-school', authMiddleware, switchSchoolLimiter, async (req, r
    one: no exchange code anywhere in this section.
    ══════════════════════════════════════════════════════════════ */
 const orgLoginLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs: 15 * 60 * 1000,
   max: 20,
   standardHeaders: true,
@@ -2977,8 +2993,7 @@ router.post('/org-login', orgLoginLimiter, async (req, res) => {
       : false;
 
     if (!match) {
-      const clientIp = req.headers['cf-connecting-ip'] || req.ip;
-      SecurityService.recordFail(org.id, email, clientIp, org).catch(() => {});
+      SecurityService.recordFail(org.id, email, clientIp(req), org).catch(() => {});
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     SecurityService.clearFail(org.id, email).catch(() => {});
