@@ -3100,6 +3100,8 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
     const teachers = await tenantModel('users', tenantContext(req)).find({ schoolId, role: 'teacher' }).limit(200).lean();
 
     let notified = 0;
+    /* One quota probe per request, however many teachers/schedules there are. */
+    let quotaBlockedProbe = null;
     for (const sched of schedules) {
       const status =
         sched.dateTo < today    ? 'overdue'  :
@@ -3146,8 +3148,11 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
              instead (the in-app notification above already exists for
              the teacher to land on). */
           if (sent === false) {
-            const { _platformQuotaBlocked } = require('../utils/notify-dispatch');
-            if (await _platformQuotaBlocked(schoolId)) {
+            if (!quotaBlockedProbe) {
+              const { _platformQuotaBlocked } = require('../utils/notify-dispatch');
+              quotaBlockedProbe = _platformQuotaBlocked(schoolId);
+            }
+            if (await quotaBlockedProbe) {
               const push = require('../utils/push');
               await push.sendToUsers({
                 schoolId, userIds: [teacher.id],
