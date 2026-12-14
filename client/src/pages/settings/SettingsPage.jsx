@@ -1799,7 +1799,8 @@ function SmtpField({ label, error, className = '', children }) {
 const VIA_LABEL = {
   custom:                  'school SMTP failed',
   platform:                'platform sender failed',
-  'platform-quota':        'daily limit reached — not sent',
+  'platform-quota':        'notification limit reached or disabled — not sent',
+  'platform-global-quota': 'platform-wide daily limit reached or disabled — not sent',
   'platform-quota-error':  'limit check failed — not sent',
   'platform-unconfigured': 'platform sender not set up',
 };
@@ -1983,9 +1984,9 @@ function SmtpCard({ school = {}, onSaved }) {
       setRemoveEcho(blank);
       setF(blank);
       setTestMsg(null);
-      setToast({ ok: true, text: platformDisabled
-        ? 'Custom SMTP removed. The Msingi platform sender is disabled for school email (daily allowance 0) — configure your own SMTP or no school email can be sent.'
-        : `Custom SMTP removed. School email now uses the Msingi platform sender (limited to ${quotaLimit === null ? 'a small number of' : quotaLimit} emails per school per day).` });
+      setToast({ ok: true, text: platformBlocked
+        ? 'Custom SMTP removed. The Msingi platform sender is currently blocking school email for this school (the daily allowance or the shared platform limit is disabled, used up or unreadable) — no school email can be sent until that is resolved; configure your own SMTP to send without it.'
+        : `Custom SMTP removed. School email now uses the Msingi platform sender (limited to ${quotaLimit === null ? 'a small number of' : quotaLimit} notification emails per school per day; account, security and payment emails are not counted).` });
     },
     onError: err => setToast({ ok: false, text: err?.message ?? 'Failed to remove.' }),
   });
@@ -2008,7 +2009,13 @@ function SmtpCard({ school = {}, onSaved }) {
      server did NOT report must never be rendered as a number (F3/F13). */
   const quotaLimit = Number.isFinite(quota?.limit) ? quota.limit : null;
   const quotaKnown = Number.isFinite(quota?.remaining);
+  /* limit 0 is the operator kill switch. It blocks EVERY school email,
+     transactional included, which is why it outranks the exhausted badge. */
   const platformDisabled = quotaLimit === 0;
+  /* The counter itself could not be read (or holds a value that cannot
+     enforce a cap). The sender refuses with platform-quota-error, so the
+     badge must not render a live allowance the next send will contradict. */
+  const quotaUnreadable = !!quota?.unreadable;
   /* Two further platform states the badge and banner must tell apart, because
      the sender behaves differently in each:
      - inconsistent: more than one allowance counter exists for today, so the
@@ -2021,21 +2028,55 @@ function SmtpCard({ school = {}, onSaved }) {
      Both concern the platform path only, so every place they render sits
      behind `usingPlatform` — a school with its own SMTP never sees them. */
   const quotaInconsistent = !!quota?.inconsistent;
-  const quotaExhausted    = !quotaInconsistent && !platformDisabled
+  const quotaExhausted    = !quotaInconsistent && !platformDisabled && !quotaUnreadable
                             && quotaKnown && quota.remaining === 0 && quotaLimit > 0;
   /* The count goes in the exhausted sentence only when the server reported
      one — a remaining of 0 always comes with a `used`, but a hand-built or
      partial payload must never make the panel invent a number. */
   const quotaUsed = Number.isFinite(quota?.used) ? quota.used : null;
-  const exhaustedHeadline = `This school's daily platform-sender allowance is used up`
-    + `${quotaUsed === null ? '' : ` (${quotaUsed} of ${quotaLimit} sent today)`}`
-    + `, so no further school email can be sent through the platform sender today. The allowance resets at midnight UTC.`;
+  /* A limit lowered mid-day can leave `used` ABOVE `limit` ("8 of 3 sent
+     today" is nonsense). Report the two numbers as separate facts. */
+  const exhaustedHeadline = `This school's daily notification allowance is used up`
+    + `${quotaUsed === null ? '' : ` (${quotaUsed} sent today, allowance ${quotaLimit})`}`
+    + `, so no further announcements, reminders, digests or alerts can be sent through the platform sender today. Account, security and payment emails are not counted and still send. The allowance resets at midnight UTC.`;
+  /* The platform-wide safety cap (under the provider's 300/day) is shared
+     by every school, so one school cannot fix it from this card. The badge
+     must not claim a live allowance while the sender is refusing everyone. */
+  const globalLimit = Number(quota?.global?.limit);
+  const globalRemaining = Number.isFinite(quota?.global?.remaining) ? Number(quota.global.remaining) : null;
+  const globalUsed = Number.isFinite(quota?.global?.used) ? Number(quota.global.used) : null;
+  /* The shared bucket has the same three failure states as the school one,
+     and every one of them refuses EVERY send (transactional included), so
+     each must render as blocked — never as a healthy "10 of 10 left".
+       disabled      — PLATFORM_SMTP_GLOBAL_DAILY_LIMIT=0, the kill switch.
+       inconsistent  — more than one shared counter exists today.
+       unreadable    — the shared counter could not be read.
+       exhausted     — a real limit above 0 with no sends left. */
+  const globalDisabled     = !!quota?.global?.disabled;
+  const globalInconsistent = !!quota?.global?.inconsistent;
+  const globalUnreadable   = !!quota?.global?.unreadable;
+  const globalExhausted    = !globalDisabled && !globalInconsistent && !globalUnreadable
+                             && Number.isFinite(globalLimit) && globalLimit > 0 && globalRemaining === 0;
+  const globalBlocked = globalDisabled || globalInconsistent || globalUnreadable || globalExhausted;
+  /* Nothing at all can be sent through the platform sender in these states,
+     so the SCHOOL-exhausted banner (notifications only; transactional still
+     sends) must never appear alongside a badge that says everything is
+     blocked. */
+  const platformBlocked = platformDisabled || quotaInconsistent || quotaUnreadable || globalBlocked;
+  const globalBlockedTitle = globalDisabled
+    ? "Msingi's platform-wide email safety limit is switched off (set to 0), so no school can send through the platform sender. This includes account, security and payment email."
+    : globalInconsistent
+      ? 'The shared platform-wide daily email limit is in an inconsistent state (more than one counter exists for today), so no school can send through the platform sender until the record is repaired. This includes account, security and payment email.'
+      : globalUnreadable
+        ? 'The shared platform-wide daily email limit could not be read, so the platform sender is refusing email for every school until it can be checked. This includes account, security and payment email.'
+        : `Msingi's shared platform-wide daily email safety limit is used up (${globalUsed === null ? 'the daily limit was reached' : `${globalUsed} sent today, limit ${globalLimit}`}), so no school can send through the platform sender until midnight UTC. This includes account, security and payment email.`;
   /* F11: the confirmation has to state the irreversible cost — the saved
      host, port, username and encrypted password are gone and must be
      re-entered by hand — not only which sender school email uses after. */
-  const removeConfirmText = platformDisabled
-    ? 'Remove custom SMTP? This permanently deletes the saved host, port, username, encrypted password and from-address — they cannot be recovered and must be re-entered by hand to set custom SMTP up again. School email is then blocked: the Msingi platform sender is disabled for school email (daily allowance 0).'
-    : `Remove custom SMTP? This permanently deletes the saved host, port, username, encrypted password and from-address — they cannot be recovered and must be re-entered by hand to set custom SMTP up again. School email will then go through the Msingi platform sender (limited to ${quotaLimit === null ? 'a small number of' : quotaLimit} emails per school per day).`;
+  const removeConfirmText = `Remove custom SMTP? This permanently deletes the saved host, port, username, encrypted password and from-address — they cannot be recovered and must be re-entered by hand to set custom SMTP up again. `
+    + (platformBlocked
+      ? 'School email is then blocked until the Msingi platform sender is available again: its daily allowance or the shared platform limit is currently disabled, used up or unreadable.'
+      : `School email will then go through the Msingi platform sender (limited to ${quotaLimit === null ? 'a small number of' : quotaLimit} notification emails per school per day; account, security and payment emails are not counted).`);
 
   // The history behind the badge above: every failed send is logged
   // server-side (deduped per hour), so a repeat failure shows its count
@@ -2067,20 +2108,46 @@ function SmtpCard({ school = {}, onSaved }) {
                failure gets, which reads as a working sender that is merely
                unmeasured (F14). */
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
-              <AlertTriangle size={10} /> Platform sender blocked
+              <AlertTriangle size={10} /> Platform sender blocked · notification record inconsistent
             </span>
           ) : platformDisabled ? (
             /* limit 0 = the platform sender is disabled for school email, so
                the badge says so and still shows the real allowance (F3). */
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
-              <AlertTriangle size={10} /> Platform sender disabled{quotaKnown ? ` · ${quota.remaining} of ${quotaLimit} left today` : ' · allowance unknown today'}
+              <AlertTriangle size={10} /> Platform sender disabled · all school email blocked
+            </span>
+          ) : quotaUnreadable ? (
+            /* The school counter could not be read, so every platform send
+               for this school is refused. The grey "allowance unknown" pill
+               belongs to a school whose sender still works; this one's does
+               not, so it must say blocked. */
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+              <AlertTriangle size={10} /> Platform sender blocked · notification counter unreadable
+            </span>
+          ) : globalBlocked ? (
+            /* The shared bucket is disabled, inconsistent, unreadable or
+               exhausted: every school is blocked, no matter how much of its
+               own notification allowance is left. Saying "8 of 10 left
+               today" here would contradict the refusal the next send gets. */
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+              <AlertTriangle size={10} /> Platform sender blocked · shared daily limit {globalDisabled ? 'switched off' : globalInconsistent ? 'record inconsistent' : globalUnreadable ? 'unreadable' : 'reached'}
+            </span>
+          ) : quotaExhausted ? (
+            /* This school's own notification allowance is used up: every
+               announcement/reminder/digest/alert is refused today (account,
+               security and payment mail still sends). The grey fallback
+               below would render "0 of 10 left today" in the same colours
+               and weight as the healthy "10 of 10" — indistinguishable
+               while sending is blocked. So this state gets its own badge. */
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+              <AlertTriangle size={10} /> Platform sender · notification allowance used up
             </span>
           ) : (
             /* the allowance is shown whenever the limit is a number; when the
                server did not report one it says unknown instead of inventing
-               "8 of 8" (F13). */
+               "10 of 10" (F13). */
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
-              Platform sender{quotaKnown ? ` · ${quota.remaining} of ${quotaLimit} left today` : quotaLimit !== null ? ' · allowance unknown today' : ''}
+              Platform sender{quotaKnown ? ` · ${quota.remaining} of ${quotaLimit} notifications left today` : quotaLimit !== null ? ' · allowance unknown today' : ''}
             </span>
           )
         ) : hasRecentFailure ? (
@@ -2102,8 +2169,8 @@ function SmtpCard({ school = {}, onSaved }) {
         <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
           <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
           <div>
-            <p className="font-medium">The Msingi platform sender is currently refusing all email for this school because its daily allowance record is inconsistent (more than one counter exists for today), so no school email can be sent through it until the record is repaired.</p>
-            <p className="mt-1 text-red-700">Configure custom SMTP in this card and turn it on, or contact support to have the allowance record repaired.</p>
+            <p className="font-medium">The Msingi platform sender is refusing notifications for this school because its daily allowance record is inconsistent (more than one counter exists for today), so no announcements, reminders, digests or alerts can be sent through it until the record is repaired.</p>
+            <p className="mt-1 text-red-700">Account, security and payment emails are not counted against this allowance and still send (they can still be stopped by the shared platform limit). Configure custom SMTP in this card and turn it on, or contact support to have the allowance record repaired.</p>
           </div>
         </div>
       )}
@@ -2113,19 +2180,53 @@ function SmtpCard({ school = {}, onSaved }) {
           <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
           <div>
             <p className="font-medium">The Msingi platform sender is disabled for school email (daily allowance 0), so no school email can be sent until this school has its own SMTP.</p>
-            <p className="mt-1 text-red-700">Configure your own SMTP server in this card and turn it on — nothing else is needed.</p>
+            <p className="mt-1 text-red-700">Configure your own SMTP server in this card and turn it on — nothing else is needed. Account, security and payment email is blocked too while the sender is off.</p>
           </div>
         </div>
       )}
 
       {/* F15: "0 of N left today" on its own named a number and nothing else —
           no consequence, no remedy, and no hint that the cap is removable. */}
-      {usingPlatform && quotaExhausted && (
+      {usingPlatform && quotaUnreadable && !globalBlocked && (
+        <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
+          <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium">This school's daily notification allowance could not be read, so the Msingi platform sender is refusing notifications for this school until the counter can be checked. Account, security and payment emails are not counted against it and still send (they can still be stopped by the shared platform limit).</p>
+            <p className="mt-1 text-red-700">Configure custom SMTP in this card and turn it on, or contact support to have the allowance counter repaired.</p>
+          </div>
+        </div>
+      )}
+
+      {usingPlatform && globalBlocked && !platformDisabled && (
+        <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
+          <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium">{globalBlockedTitle}</p>
+            <p className="mt-1 text-red-700">Configure custom SMTP in this card and turn it on — your school's email then bypasses the shared limit entirely.</p>
+          </div>
+        </div>
+      )}
+
+      {usingPlatform && quotaExhausted && !globalBlocked && (
         <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
           <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
           <div>
             <p className="font-medium">{exhaustedHeadline}</p>
-            <p className="mt-1 text-red-700">Configure custom SMTP in this card and turn it on — that removes the daily cap entirely.</p>
+            <p className="mt-1 text-red-700">Configure custom SMTP in this card and turn it on — that removes both this cap and the shared platform limit for your school.</p>
+          </div>
+        </div>
+      )}
+
+      {/* Upsell hidden in the kill-switch state: the operator deliberately
+          disabled the platform sender, so a "no daily cap" paid offer
+          there reads as a false promise. In every other platform state
+          it is the remedy next to the red banner. */}
+      {usingPlatform && !platformDisabled && (
+        <div className="flex items-start gap-2 text-xs bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 text-indigo-900">
+          <Mail size={14} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium">Need unlimited email? For KES 1,000/month we set up dedicated Cloudflare email sending on your own school domain — no daily cap, and your messages stop going through the shared platform sender.</p>
+            <p className="mt-1">To activate it, email <a href="mailto:sales@msingi.io" className={`font-semibold underline rounded-sm ${SMTP_FOCUS}`}>sales@msingi.io</a> — or configure your own SMTP server below.</p>
           </div>
         </div>
       )}
@@ -2158,10 +2259,14 @@ function SmtpCard({ school = {}, onSaved }) {
             <p className="text-[11px] text-slate-500">
               Custom SMTP is currently off
               {quotaInconsistent
-                ? ' and the Msingi platform sender is refusing all email for this school (its daily allowance record is inconsistent) — no school email is being sent.'
+                ? ' and the Msingi platform sender is refusing notifications for this school (its daily allowance record is inconsistent) — no announcements, reminders, digests or alerts are being sent; account, security and payment emails still send.'
                 : platformDisabled
                 ? ' and the Msingi platform sender is disabled for school email (daily allowance 0) — no school email is being sent.'
-                : ` — mail is sent via the Msingi platform sender, which allows ${quotaLimit === null ? 'only a limited number' : `only ${quotaLimit}`} emails per school per day.`}
+                : quotaUnreadable
+                ? ' and the Msingi platform sender is refusing notifications for this school (its daily allowance could not be read) — no announcements, reminders, digests or alerts are being sent; account, security and payment emails still send.'
+                : globalBlocked
+                ? ' and the Msingi platform sender is refusing all email platform-wide (the shared daily limit is disabled, used up or unreadable) — no school email is being sent.'
+                : ` — mail is sent via the Msingi platform sender, which allows ${quotaLimit === null ? 'only a limited number of' : `only ${quotaLimit}`} notification emails per school per day (account, security and payment emails are not counted against it and still send).`}
             </p>
           )}
           {failureRows.slice(0, 5).map(f => (
@@ -2213,10 +2318,14 @@ function SmtpCard({ school = {}, onSaved }) {
       <p className="text-xs text-slate-500 leading-relaxed">
         {usingPlatform ? (
           quotaInconsistent
-            ? 'Your school has no custom SMTP, and the Msingi platform sender is refusing all email for this school because its daily allowance record is inconsistent — so no school email is being sent through it. '
+            ? 'Your school has no custom SMTP, and the Msingi platform sender is refusing notifications for this school because its daily allowance record is inconsistent — so no announcements, reminders, digests or alerts are being sent through it. Account, security and payment emails still send. '
             : platformDisabled
             ? 'Your school has no custom SMTP and the Msingi platform sender is disabled for school email (daily allowance 0), so no school email is being sent. '
-            : <>Your school has no custom SMTP, so Msingi sends school email from <span className="font-medium text-slate-600">support@msingi.io</span> with your school name as the display name — limited to {quotaLimit === null ? 'a small number of' : quotaLimit} emails per school per UTC day{quotaKnown ? <> ({quota.remaining} left today)</> : ''}. </>
+            : quotaUnreadable
+            ? 'Your school has no custom SMTP, and the Msingi platform sender is refusing notifications for this school because its daily allowance could not be read — so no announcements, reminders, digests or alerts are being sent through it. Account, security and payment emails still send. '
+            : globalBlocked
+            ? 'Your school has no custom SMTP, and the Msingi platform sender is currently refusing all email platform-wide because the shared daily limit is disabled, used up or unreadable — so no school email is being sent through it. '
+            : <>Your school has no custom SMTP, so Msingi sends school email from <span className="font-medium text-slate-600">support@msingi.io</span> with your school name as the display name — limited to {quotaLimit === null ? 'a small number of' : quotaLimit} notification emails per school per UTC day{quotaKnown ? <> ({quota.remaining} left today)</> : ''}. Account, security and payment emails are not counted against it and still send. </>
         ) : (
           'When custom SMTP is on it is the only sender Msingi uses: if it is unreachable the email is not delivered, the failure is listed below, and the platform sender is never used as a fallback. '
         )}
@@ -2247,17 +2356,17 @@ function SmtpCard({ school = {}, onSaved }) {
         <div className="grid grid-cols-2 gap-3">
           <SmtpField label="From name">
             <input value={f.smtpFromName} onChange={e => set('smtpFromName', e.target.value)}
-              className={`${iCls()} ${SMTP_FOCUS}`} placeholder="e.g. Greenwood Academy" />
+              className={`${iCls()} ${SMTP_FOCUS}`} placeholder="Greenwood" />
           </SmtpField>
           <SmtpField label="From email address">
             <input type="email" value={f.smtpFromEmail} onChange={e => set('smtpFromEmail', e.target.value)}
-              className={`${iCls()} ${SMTP_FOCUS}`} placeholder="noreply@yourschool.ke" />
+              className={`${iCls()} ${SMTP_FOCUS}`} placeholder="a@sch.ke" />
           </SmtpField>
         </div>
 
         <SmtpField label="SMTP host">
           <input value={f.smtpHost} onChange={e => set('smtpHost', e.target.value)}
-            className={`${iCls()} ${SMTP_FOCUS}`} placeholder="smtp.gmail.com  or  mail.yourschool.ke" />
+            className={`${iCls()} ${SMTP_FOCUS}`} placeholder="mail.yourschool.ke" />
         </SmtpField>
 
         <div className="grid grid-cols-2 gap-3">
@@ -2278,12 +2387,12 @@ function SmtpCard({ school = {}, onSaved }) {
         <div className="grid grid-cols-2 gap-3">
           <SmtpField label="SMTP username">
             <input value={f.smtpUser} onChange={e => set('smtpUser', e.target.value)}
-              className={`${iCls()} ${SMTP_FOCUS}`} placeholder="your@email.com" autoComplete="off" />
+              className={`${iCls()} ${SMTP_FOCUS}`} placeholder="a@x.com" autoComplete="off" />
           </SmtpField>
           <SmtpField label={school.smtpPassSaved ? 'Password (saved — leave blank to keep)' : 'Password'}>
             <input type="password" value={f.smtpPass}
               onChange={e => set('smtpPass', e.target.value)}
-              className={`${iCls()} ${SMTP_FOCUS}`} placeholder={school.smtpPassSaved ? PASS_PLACEHOLDER : 'SMTP password or App Password'}
+              className={`${iCls()} ${SMTP_FOCUS}`} placeholder={school.smtpPassSaved ? PASS_PLACEHOLDER : 'Password'}
               autoComplete="new-password" />
           </SmtpField>
         </div>
@@ -2294,7 +2403,7 @@ function SmtpCard({ school = {}, onSaved }) {
         <div className="flex items-center gap-2">
           <SmtpField label="Send test email to" className="flex-1 min-w-0">
             <input value={f.sendTo} onChange={e => set('sendTo', e.target.value)}
-              type="email" className={`${iCls()} ${SMTP_FOCUS}`} placeholder={f.smtpUser || 'admin@yourschool.ke'} />
+              type="email" className={`${iCls()} ${SMTP_FOCUS}`} placeholder={f.smtpUser || 'admin@sch.ke'} />
           </SmtpField>
           <div className="pt-5 flex-shrink-0">
             <button

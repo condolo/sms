@@ -130,6 +130,12 @@ async function dispatchNotification({
      ({ studentId, classId, entityId }) stamped on the in-app row. */
   coalesceKey, meta,
 }) {
+  /* The quota probe costs up to four DB reads; a bulk event whose email
+     is refused would otherwise repeat it once per recipient. Memoised per
+     dispatch call (a single lazy promise). */
+  let quotaBlockedProbe = null;
+  const isQuotaBlocked = () => (quotaBlockedProbe ??= _platformQuotaBlocked(schoolId));
+
   for (const r of recipients || []) {
     if (!r?.userId) continue;
     try {
@@ -139,6 +145,7 @@ async function dispatchNotification({
         notif.isEnabled(schoolId, eventKey, 'push'),
       ]);
 
+      let inAppWritten = false;
       if (inAppOn && inAppSubject) {
         await createSystemMessage({
           ctx, schoolId, eventKey, senderId: actorUserId || 'system',
@@ -146,6 +153,7 @@ async function dispatchNotification({
           subject: inAppSubject, body: inAppBody || inAppSubject,
           coalesceKey, meta,
         });
+        inAppWritten = true;
       }
 
       /* Push is its own channel, deliberately independent of inApp and email:
@@ -154,6 +162,7 @@ async function dispatchNotification({
          It fires AFTER the in-app record exists, because the notification is
          only a nudge: whatever the parent taps must already be there.
          Demo tenants are suppressed inside push.sendToUsers, never here. */
+      let pushed = false;
       if (pushOn && inAppSubject) {
         await push.sendToUsers({
           schoolId,
@@ -162,6 +171,7 @@ async function dispatchNotification({
           body:  inAppBody || inAppSubject,
           data:  { type: 'notification', eventKey },
         }).catch(() => {});
+        pushed = true;
       }
 
       if (emailOn && r.email) {
@@ -187,7 +197,32 @@ async function dispatchNotification({
              send's undelivered messages are visible in the server log and
              not only in the failure collection. */
           if (sent === false) {
-            console.error(`[notify-dispatch] ${eventKey} → ${r.email || r.userId}: email NOT delivered`);
+            console.error(`[notify-dispatch] ${eventKey} → ${r.email ? _maskEmail(r.email) : r.userId}: email NOT delivered`);
+
+            /* Quota fallback: when the platform-sender allowance is OUT
+               (the school's 10/day, the shared 250/day, a kill switch, or
+               an unreadable/inconsistent counter), the email was refused
+               by design — that must not mean the notification vanishes.
+               Deliver it on the app instead: write the in-app message if
+               this event had in-app off, and push it if push was off.
+               Scoped to the quota-blocked state only: an ordinary SMTP
+               failure still honours the school's channel settings. */
+            if (await isQuotaBlocked()) {
+              const title = inAppSubject || emailDigestSubject;
+              const body  = inAppBody || emailDigestBody || title;
+              if (title && !inAppWritten) {
+                await createSystemMessage({
+                  ctx, schoolId, eventKey, senderId: actorUserId || 'system',
+                  recipientUserId: r.userId, subject: title, body, meta,
+                }).catch(() => {});
+              }
+              if (title && !pushed) {
+                await push.sendToUsers({
+                  schoolId, userIds: [r.userId], title, body,
+                  data: { type: 'notification', eventKey, quotaFallback: 'true' },
+                }).catch(() => {});
+              }
+            }
           }
         }
       }
@@ -200,4 +235,32 @@ async function dispatchNotification({
   }
 }
 
-module.exports = { dispatchNotification, createSystemMessage, SYSTEM_BODY_CAP };
+
+/* Recipient addresses are PII: keep the domain so an operator can tell
+   which mailbox was used, never the full local part (same policy as
+   server/utils/email.js _maskRecipients). */
+function _maskEmail(addr) {
+  const s = String(addr || '');
+  const at = s.lastIndexOf('@');
+  if (at <= 0) return '***';
+  const local = s.slice(0, at);
+  return `${local.slice(0, Math.min(2, local.length))}***${s.slice(at)}`;
+}
+
+/* True when platform-sender school mail cannot currently be sent at all
+   (allowance exhausted/disabled/unreadable/inconsistent, school or shared).
+   Lazy require: email.js sits in the route layers above this module, and
+   the probe only runs on the already-failed email path. */
+async function _platformQuotaBlocked(schoolId) {
+  try {
+    const { platformQuotaState } = require('./email');
+    const s = await platformQuotaState(schoolId);
+    return s.remaining === 0 || s.unreadable === true || s.inconsistent === true || s.limit === 0
+      || !!s.global?.disabled || !!s.global?.inconsistent || !!s.global?.unreadable
+      || s.global?.remaining === 0;
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { dispatchNotification, createSystemMessage, SYSTEM_BODY_CAP, _platformQuotaBlocked };

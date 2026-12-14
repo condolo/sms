@@ -328,7 +328,7 @@ const INDEXES = [
      (schoolId, day) key is what makes the cap exact: the reservation is a
      conditional atomic increment on this row, and without uniqueness two
      concurrent requests could each create a row and each count from zero,
-     turning an "8 a day" cap into "8 per row".
+     turning a "10 a day" cap into "10 per row".
 
      The second index is a TTL: without it the collection grows one row per
      school per UTC day, forever, with nothing to bound it. 90 days is the

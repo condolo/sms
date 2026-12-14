@@ -42,7 +42,7 @@ jest.mock('../../middleware/rbac', () => ({
 jest.mock('../../middleware/module-gate', () => ({ invalidateModuleConfigCache: jest.fn() }));
 jest.mock('../../utils/email', () => ({
   sendWelcomeCredentials: jest.fn().mockResolvedValue(undefined),
-  platformQuotaState: jest.fn().mockResolvedValue({ day: 'x', limit: 8, used: 0, remaining: 8 }),
+  platformQuotaState: jest.fn().mockResolvedValue({ day: 'x', limit: 10, used: 0, remaining: 10 }),
 }));
 jest.mock('../../utils/provision-identities', () => ({ provisionIdentityForUser: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../../utils/token-version', () => ({

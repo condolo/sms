@@ -1313,7 +1313,7 @@ const SECTIONS = [
       },
       {
         q: 'How do I configure custom SMTP email sending?',
-        a: "By default, system emails come from Msingi's platform address. To send from your own domain (for example noreply@yourschool.ke), go to Settings → School, then the SMTP section. Enter your SMTP details and save. Use the test action to check them. Removing the custom SMTP sends emails from the platform address again.",
+        a: "By default, system emails come from Msingi's platform address, which allows, by default, 10 notification emails per school per UTC day - announcements, reminders, digests and alerts. Account, security and payment emails (sign-in codes, password resets, invoices, receipts and payslips) are not counted against that allowance, though all platform-sender mail counts toward a shared platform-wide safety limit of 250 emails per day. To send without these limits you have two options. Configure your own SMTP server from your own domain (for example noreply@yourschool.ke): go to Settings, the School tab, then the Email & SMTP section, enter the SMTP details and save, and use the test action to check them. Or, for KES 1,000/month, have Msingi set up dedicated Cloudflare email sending on your own domain with no daily cap - email sales@msingi.io. Removing the custom SMTP sends emails from the platform address again.",
       },
       {
         q: 'What is Emergency Online Learning Mode?',

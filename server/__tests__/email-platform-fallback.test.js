@@ -1,6 +1,6 @@
 /* ============================================================
    server/utils/email.js — strict school-SMTP routing + the
-   platform sender's 8-emails/day cap (v5.297.3)
+   platform sender's 10-notification/day cap (v5.309.1)
 
    THE DEFECT THIS PINS
    --------------------
@@ -23,12 +23,16 @@
    1. A school with its own SMTP sends ONLY through its own SMTP. A
       failure is a failure — never a silent retry through the platform.
    2. The platform sender is used ONLY for schools that have no SMTP of
-      their own, and only up to 8 emails per school per day.
+      their own. Its per-school cap covers NON-TRANSACTIONAL mail only
+      (10/day); account, security and payment mail is exempt from that
+      bucket but still counts toward the platform-wide 250/day cap.
    3. Every failure is visible: `via: 'custom'` for the school's own
       SMTP, `via: 'custom-unresolved'` when the school's record could
       not be READ at all (a different problem, with a different remedy),
-      `via: 'platform'` for a platform-path failure, and
-      `via: 'platform-quota'` when the daily cap blocked the send.
+      `via: 'platform'` for a platform-path failure,
+      `via: 'platform-quota'` when the school's notification cap blocked
+      the send, and `via: 'platform-global-quota'` when the shared
+      platform cap did.
 
    nodemailer, the model layer and the encryption helper are all mocked —
    no network, no MongoDB.
@@ -98,8 +102,8 @@ jest.mock('../utils/model', () => ({
         /* The cap fails closed if the one-row-per-school-day invariant is
            broken. mockQuotaDuplicates lets a test simulate a SECOND
            counter for the same school-day — which is what a missing
-           unique index would allow, and which would turn "8 a day" into
-           "8 per counter". */
+           unique index would allow, and which would turn "10 a day" into
+           "10 per counter". */
         countDocuments: jest.fn(async (filter) => {
           const key = keyOf(filter);
           return (mockQuotaRows.has(key) ? 1 : 0) + (mockQuotaDuplicates.get(key) || 0);
@@ -163,7 +167,7 @@ jest.mock('nodemailer', () => ({
   })),
 }));
 
-const { sendLoginOTP, invalidateSmtpCache, _logEmailFailure } = require('../utils/email');
+const { sendLoginOTP, sendMessageNotification, sendFeeInvoiceCreatedAlert, sendInvoiceOverdueAlert, sendInvoiceDueSoonAlert, invalidateSmtpCache, _logEmailFailure } = require('../utils/email');
 
 beforeEach(() => {
   mockSchoolDoc        = null;
@@ -196,6 +200,22 @@ const plainSchool = (id) => ({
 
 const otp = (schoolId, email) => sendLoginOTP({
   name: 'Parent', email, otp: '123456', schoolName: 'Test School', schoolEmail: '', schoolId,
+});
+
+/* The quota bucket is for NON-transactional mail. Using the OTP sender to
+   prove the cap would now be wrong: a school must still be able to let a
+   parent sign in after its 10 announcements are gone. */
+const notify = (schoolId, email, subject = 'School notice') => sendMessageNotification({
+  recipientName: 'Parent',
+  recipientEmail: email,
+  senderName: 'Test School',
+  subject,
+  preview: 'A notice from the school.',
+  schoolName: 'Test School',
+  schoolEmail: '',
+  schoolId,
+  isDirect: false,
+  appUrl: 'https://app.example',
 });
 
 const platformAttempts = () => mockCapturedMails.filter(m => m.config.auth && m.config.auth.user === 'platform@example.com');
@@ -386,7 +406,7 @@ describe('STRICT ROUTING — a school with its own SMTP sends only through it', 
 
     for (let i = 0; i < 12; i += 1) {
       // eslint-disable-next-line no-await-in-loop
-      const ok = await otp('sch_quota_free', `p${i}@quota-free.example`);
+      const ok = await notify('sch_quota_free', `p${i}@quota-free.example`);
       expect(ok).toBe(true);
     }
 
@@ -395,53 +415,119 @@ describe('STRICT ROUTING — a school with its own SMTP sends only through it', 
   });
 });
 
-describe('PLATFORM SENDER — only for schools with no SMTP, capped at 8/day', () => {
+describe('PLATFORM SENDER — only for schools with no SMTP; 10 notifications/day', () => {
   test('a school with no SMTP of its own still sends through the platform sender', async () => {
     invalidateSmtpCache('sch_plain');
     mockSchoolDoc = plainSchool('sch_plain');
 
-    const ok = await otp('sch_plain', 'parent@plain.example');
+    const ok = await notify('sch_plain', 'parent@plain.example');
 
     expect(ok).toBe(true);
     expect(platformAttempts()).toHaveLength(1);
     expect(mockCapturedMails[0].mailOpts.from).toBe('"Test School via Msingi" <platform@example.com>');
   });
 
-  test('the 9th platform email of the day for the same school is blocked', async () => {
+  test('the 11th notification of the day for the same school is blocked', async () => {
     invalidateSmtpCache('sch_cap');
     mockSchoolDoc = plainSchool('sch_cap');
 
-    for (let i = 1; i <= 8; i += 1) {
+    for (let i = 1; i <= 10; i += 1) {
       // eslint-disable-next-line no-await-in-loop
-      const ok = await otp('sch_cap', `p${i}@cap.example`);
+      const ok = await notify('sch_cap', `p${i}@cap.example`);
       expect(ok).toBe(true);
     }
-    expect(platformAttempts()).toHaveLength(8);
+    expect(platformAttempts()).toHaveLength(10);
 
-    const blocked = await otp('sch_cap', 'p9@cap.example');
+    const blocked = await notify('sch_cap', 'p11@cap.example');
 
     expect(blocked).toBe(false);
-    // No 9th attempt was made against the platform sender.
-    expect(platformAttempts()).toHaveLength(8);
+    // No 11th attempt was made against the platform sender.
+    expect(platformAttempts()).toHaveLength(10);
   });
 
-  test('a blocked 9th email is recorded as via:platform-quota', async () => {
+  test('a blocked 11th notification is recorded as via:platform-quota', async () => {
     invalidateSmtpCache('sch_cap2');
     mockSchoolDoc = plainSchool('sch_cap2');
 
-    for (let i = 1; i <= 8; i += 1) {
+    for (let i = 1; i <= 10; i += 1) {
       // eslint-disable-next-line no-await-in-loop
-      await otp('sch_cap2', `p${i}@cap2.example`);
+      await notify('sch_cap2', `p${i}@cap2.example`);
     }
     mockFailureLogs.length = 0;
 
-    await otp('sch_cap2', 'p9@cap2.example');
+    await notify('sch_cap2', 'p11@cap2.example');
 
     const quotaRows = failureVia('platform-quota');
     expect(quotaRows).toHaveLength(1);
     expect(quotaRows[0].filter.scope).toBe('sch_cap2');
     expect(quotaRows[0].update.$set.via).toBe('platform-quota');
-    expect(String(quotaRows[0].filter.error)).toMatch(/8/);
+    expect(String(quotaRows[0].filter.error)).toMatch(/10/);
+    expect(String(quotaRows[0].filter.error)).toMatch(/notification/i);
+  });
+
+  test('transactional mail is NOT counted against the notification allowance', async () => {
+    invalidateSmtpCache('sch_tx');
+    mockSchoolDoc = plainSchool('sch_tx');
+
+    for (let i = 1; i <= 15; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const ok = await otp('sch_tx', `t${i}@tx.example`);
+      expect(ok).toBe(true);
+    }
+
+    const day = new Date().toISOString().slice(0, 10);
+    const row = mockQuotaRows.get(`sch_tx|${day}`);
+    expect(row.count).toBe(0);
+    expect(row.transactional).toBe(15);
+
+    /* It is still platform mail, so the shared safety cap must see it. */
+    expect(mockQuotaRows.get(`__platform__|${day}`).count).toBe(15);
+  });
+
+  test('invoice created/due/overdue alerts are transactional and skip the school bucket', async () => {
+    invalidateSmtpCache('sch_inv');
+    mockSchoolDoc = plainSchool('sch_inv');
+
+    const base = {
+      recipientName: 'Parent', studentName: 'Pupil', invoiceNumber: 'INV-1',
+      currency: 'KES', dueDate: '2026-12-20',
+      schoolName: 'Quota School', schoolEmail: '', schoolId: 'sch_inv', appUrl: 'https://app.example',
+    };
+    expect(await sendFeeInvoiceCreatedAlert({ ...base, recipientEmail: 'c@inv.example', total: 100 })).toBe(true);
+    expect(await sendInvoiceOverdueAlert({ ...base, recipientEmail: 'o@inv.example', balance: 100 })).toBe(true);
+    expect(await sendInvoiceDueSoonAlert({ ...base, recipientEmail: 'd@inv.example', balance: 100, daysRemaining: 3 })).toBe(true);
+
+    const day = new Date().toISOString().slice(0, 10);
+    const row = mockQuotaRows.get(`sch_inv|${day}`);
+    expect(row.count).toBe(0);
+    expect(row.transactional).toBe(3);
+    expect(mockQuotaRows.get(`__platform__|${day}`).count).toBe(3);
+  });
+
+  test('a present-but-unusable schoolId fails closed instead of sending uncapped', async () => {
+    invalidateSmtpCache('');
+    const before = mockCapturedMails.length;
+    const ok = await sendMessageNotification({
+      recipientName: 'Parent', recipientEmail: 'x@bad.example', senderName: 'S',
+      subject: 'Notice', preview: 'A notice.', schoolName: 'Quota School',
+      schoolEmail: '', schoolId: '', isDirect: false, appUrl: 'https://app.example',
+    });
+    expect(ok).toBe(false);
+    expect(mockCapturedMails).toHaveLength(before);
+  });
+
+  test('a school that used its 10 notifications can still send a password reset', async () => {
+    invalidateSmtpCache('sch_mixed');
+    mockSchoolDoc = plainSchool('sch_mixed');
+
+    for (let i = 1; i <= 10; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await notify('sch_mixed', `n${i}@mixed.example`);
+    }
+    expect((await notify('sch_mixed', 'n11@mixed.example'))).toBe(false);
+
+    const ok = await otp('sch_mixed', 'reset@mixed.example');
+    expect(ok).toBe(true);
   });
 
   test('a duplicated quota counter (a missing unique index) fails the cap closed instead of sending', async () => {
@@ -452,12 +538,12 @@ describe('PLATFORM SENDER — only for schools with no SMTP, capped at 8/day', (
        (schoolId, day) prevents this, and ensureIndexes() runs BEFORE
        app.listen() — but index creation is reported and not fatal, so a
        failed build would leave the cap quietly broken: the conditional
-       increment could push EACH counter up to the limit, and "8 a day"
-       would become "8 per counter". The cap must fail CLOSED. */
+       increment could push EACH counter up to the limit, and "10 a day"
+       would become "10 per counter". The cap must fail CLOSED. */
     const day = new Date().toISOString().slice(0, 10);
     mockQuotaDuplicates.set(`sch_dup|${day}`, 1);
 
-    const ok = await otp('sch_dup', 'parent@dup.example');
+    const ok = await notify('sch_dup', 'parent@dup.example');
 
     expect(ok).toBe(false);
     // Nothing was handed to the platform sender.
@@ -475,14 +561,14 @@ describe('PLATFORM SENDER — only for schools with no SMTP, capped at 8/day', (
     invalidateSmtpCache('sch_capB');
     mockSchoolDoc = plainSchool('sch_capA');
 
-    for (let i = 1; i <= 8; i += 1) {
+    for (let i = 1; i <= 10; i += 1) {
       // eslint-disable-next-line no-await-in-loop
-      await otp('sch_capA', `a${i}@capA.example`);
+      await notify('sch_capA', `a${i}@capA.example`);
     }
-    expect((await otp('sch_capA', 'a9@capA.example'))).toBe(false);
+    expect((await notify('sch_capA', 'a11@capA.example'))).toBe(false);
 
     mockSchoolDoc = plainSchool('sch_capB');
-    const ok = await otp('sch_capB', 'b1@capB.example');
+    const ok = await notify('sch_capB', 'b1@capB.example');
     expect(ok).toBe(true);
   });
 
@@ -491,9 +577,9 @@ describe('PLATFORM SENDER — only for schools with no SMTP, capped at 8/day', (
     mockSchoolDoc = plainSchool('sch_day');
 
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    mockQuotaRows.set(`sch_day|${yesterday}`, { id: 'old', schoolId: 'sch_day', day: yesterday, count: 8 });
+    mockQuotaRows.set(`sch_day|${yesterday}`, { id: 'old', schoolId: 'sch_day', day: yesterday, count: 10 });
 
-    const ok = await otp('sch_day', 'today@day.example');
+    const ok = await notify('sch_day', 'today@day.example');
     expect(ok).toBe(true);
     expect(platformAttempts()).toHaveLength(1);
   });
@@ -505,15 +591,15 @@ describe('PLATFORM SENDER — only for schools with no SMTP, capped at 8/day', (
       invalidateSmtpCache('sch_roll');
       mockSchoolDoc = plainSchool('sch_roll');
 
-      for (let i = 1; i <= 8; i += 1) {
+      for (let i = 1; i <= 10; i += 1) {
         // eslint-disable-next-line no-await-in-loop
-        const ok = await otp('sch_roll', `r${i}@roll.example`);
+        const ok = await notify('sch_roll', `r${i}@roll.example`);
         expect(ok).toBe(true);
       }
-      expect((await otp('sch_roll', 'r9@roll.example'))).toBe(false);
+      expect((await notify('sch_roll', 'r11@roll.example'))).toBe(false);
 
       jest.setSystemTime(new Date('2026-12-05T00:00:30.000Z'));
-      const ok = await otp('sch_roll', 'r10@roll.example');
+      const ok = await notify('sch_roll', 'r12@roll.example');
       expect(ok).toBe(true);
     } finally {
       jest.useRealTimers();

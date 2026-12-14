@@ -71,6 +71,16 @@ test('clears sent rows from notification_digests', async () => {
   expect(mockStores.notification_digests._docs()).toHaveLength(0);
 });
 
+test('a quota refusal (send resolves false) keeps that group queued for the next run', async () => {
+  mockSendDigestSummary.mockResolvedValueOnce(false);
+  await runDigestSend();
+
+  expect(mockSendDigestSummary).toHaveBeenCalledTimes(3);
+  const remaining = mockStores.notification_digests._docs();
+  expect(remaining.length).toBe(2); // the first group (d1, d2) was not delivered
+  expect(remaining.every(d => ['d1', 'd2'].includes(d.id))).toBe(true);
+});
+
 test('a failed send leaves that group\'s rows queued, does not affect other groups', async () => {
   mockSendDigestSummary.mockImplementationOnce(() => { throw new Error('smtp down'); });
   await runDigestSend();
