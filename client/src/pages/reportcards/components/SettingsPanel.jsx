@@ -261,7 +261,7 @@ function GeneralSection() {
             placeholder="Principal"
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/30"
           />
-          <p className="text-[11px] text-slate-400 mt-1">Shown under the principal's signature — e.g. "Head of School" instead of "Principal".</p>
+          <p className="text-[11px] text-slate-400 mt-1">The principal's title on every report card, Kindergarten included: the header row, the comment heading and under the signature. E.g. "Head of School" or "Team Leader".</p>
         </div>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">Class teacher's signature label</label>

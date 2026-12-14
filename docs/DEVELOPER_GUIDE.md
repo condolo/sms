@@ -8119,3 +8119,9 @@ Tests: `server/__tests__/routes/past-results.test.js`, `server/__tests__/student
 - The rule is per class, not per student: a subject with definitions but no `indicator_marks` for a student is kept, and shows dashes.
 - Totals are unchanged: such a subject contributed `earned = possible = 0`.
 - Why not one template per class: a new template stamps new band ids, and every existing band-only mark stores `bandId` of the old template's bands, so the label/grade would vanish and the Markbook would refuse re-saves until each band was picked again.
+
+## Kindergarten reports draw the principal signature and school stamp (v5.309.0, 2026-12-14)
+
+`_renderKindergartenHtml` (report-layouts.js) is the main KG renderer: on-screen preview (`/kg/preview-html`), Puppeteer PDF (`/kg/preview-pdf`) and published downloads (dispatched on the snapshot's `layoutKey`). Its remark block only ever printed the name and date; the PDFKit fallback `_renderKindergartenPdf` already drew `images.principalSignature` / `images.schoolStamp`. Now `_computeKgReportSections` adds `signatures.principalSignatureUrl` and `signatures.schoolStampUrl`, resolved the same way as the numeric `_computeReportSections`: snapshot first (POST `/kg/publish` already freezes both), live `schools` profile as the draft fallback. The HTML block draws them on the principal block only. The block renders when there is a comment to show, a name, or a signature, so turning "Show Principal's Comment" off keeps the signature.
+
+The principal's title comes from `academic_config.principalSignatureLabel` (one per school). The KG cover row, comment heading and sign-off already read it. A per-section title or signatory (e.g. a KG Team Leader with their own name and signature) does not exist; it would need a section-level override of label, name and signature URL, frozen on the snapshot like the others.

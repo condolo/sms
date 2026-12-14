@@ -782,6 +782,10 @@ const SECTIONS = [
         a: "A class with a Kindergarten template is marked only with competency indicators, and only for the subjects in its template. Any other subject the class takes is not listed in the Markbook, because it would have no indicators and would never appear on the Kindergarten report card. Scores can't be entered for these classes either. To mark the subject, an administrator adds it to the template in Exams & Assessment → Kindergarten Templates; it then appears in the Markbook with indicator entry.",
       },
       {
+        q: "Why is there no signature or stamp on a Kindergarten report? Can we call the principal something else?",
+        a: "Since v5.309.0 Kindergarten reports show the principal's signature and the school stamp on the principal's sign-off, as other reports do. Upload both once in Report Cards → Settings. To use another title, such as \"Team Leader\" or \"Head of School\", change Settings → General → Principal's signature label. It is used on every report card, Kindergarten included.",
+      },
+      {
         q: "A Kindergarten report lists subjects with no indicators. How do we remove them?",
         a: "Since v5.308.0 they are left off automatically: a Kindergarten report shows a subject only when the child's class has indicators for it in that term and report (Mid-Term or End-Term). Nothing needs changing in the template, and no class needs its own template. Generate the reports again to see it. A subject that has indicators but no marks yet for a child still shows, with dashes, so a missed entry is visible.",
       },

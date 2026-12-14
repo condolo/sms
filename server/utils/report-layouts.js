@@ -2311,19 +2311,25 @@ function _renderKindergartenHtml(s) {
   // Settings concept (who the principal is, their signature) and should
   // keep showing regardless. The block itself shows whenever there's a
   // name to attribute it to.
-  const remarkBlock = (roleLabel, personName, remarkText, signDate, show) => (!show && !personName) ? '' : `
-    <div style="border:1px solid #d8d6d0;border-radius:5px;margin-bottom:12px;overflow:hidden">
+  // signatureUrl / stampUrl (v5.309.0): the principal's signature and the
+  // school stamp, from School Settings — drawn only on the principal's
+  // block, same as every other layout. Before this the KG HTML never
+  // showed them (only the PDFKit fallback did).
+  const remarkBlock = (roleLabel, personName, remarkText, signDate, show, signatureUrl = null, stampUrl = null) => (!show && !personName && !signatureUrl) ? '' : `
+    <div style="position:relative;border:1px solid #d8d6d0;border-radius:5px;margin-bottom:12px;overflow:hidden;page-break-inside:avoid;break-inside:avoid">
+      ${stampUrl ? `<img src="${_esc(stampUrl)}" alt="" style="position:absolute;bottom:8px;right:110px;height:54px;width:54px;object-fit:contain;opacity:0.85" />` : ''}
       ${show ? `
       <div style="background:#1f2d3d;color:#fff;font-weight:600;font-size:10px;text-align:center;padding:7px;text-transform:uppercase">${_esc(roleLabel)}'s General Comment</div>
       <div style="padding:12px 16px;font-size:11px;color:#5b5f68;white-space:pre-line">${_esc(remarkText)}</div>` : ''}
       <div style="display:flex;justify-content:space-between;padding:${show ? '0' : '10px'} 16px 12px;font-size:10px;color:#5b5f68">
-        <span>${_esc(personName || '—')}<br/><span style="font-size:8.5px;color:#9195a0">${_esc(roleLabel)}</span></span>
+        <span>${signatureUrl ? `<img src="${_esc(signatureUrl)}" alt="" style="height:32px;max-width:160px;object-fit:contain;display:block;margin-bottom:2px" />` : ''}${_esc(personName || '—')}<br/><span style="font-size:8.5px;color:#9195a0">${_esc(roleLabel)}</span></span>
         <span style="color:#9195a0">Date: ${_esc(signDate)}</span>
       </div>
     </div>`;
   const remarksHtml =
     remarkBlock(s.signatures.classTeacherLabel, s.cover.classTeacherName, s.comments.classTeacherRemark, s.footer.signDate, s.comments.showClassTeacherRemark) +
-    remarkBlock(s.signatures.principalLabel, s.cover.principalName, s.comments.principalRemark, s.footer.signDate, s.comments.showPrincipalRemark);
+    remarkBlock(s.signatures.principalLabel, s.cover.principalName, s.comments.principalRemark, s.footer.signDate, s.comments.showPrincipalRemark,
+      s.signatures.principalSignatureUrl || null, s.signatures.schoolStampUrl || null);
 
   const footerHtml = `
     <div style="text-align:center;font-size:9px;color:#9195a0;margin-top:14px">

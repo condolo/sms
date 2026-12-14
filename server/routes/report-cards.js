@@ -3181,6 +3181,14 @@ function _computeKgReportSections(snap, config, extra = {}) {
     signatures: {
       classTeacherLabel: config.classTeacherSignatureLabel || 'Class Teacher',
       principalLabel:    config.principalSignatureLabel    || 'Principal',
+      // v5.309.0 — the KG HTML renderer (preview, Puppeteer PDF, portal
+      // download) never drew the principal's signature or the school
+      // stamp; only the PDFKit fallback did. Same source order as the
+      // numeric _computeReportSections: the URL frozen on a published
+      // snapshot first (POST /kg/publish stores both), the live school
+      // profile only for a draft preview that has no snapshot yet.
+      principalSignatureUrl: snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null,
+      schoolStampUrl:         snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null,
     },
     footer: {
       footerNote: config.footerNote || 'This report card is computer-generated.',

@@ -6,6 +6,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.309.0] - 2026-12-14 - fix(report-cards): Kindergarten reports show the principal's signature and the school stamp
+
+### Fixed
+- **Kindergarten reports never showed the principal's signature or the school stamp.** Both are uploaded once in Report Card Settings and already appeared on Primary and Secondary reports. The Kindergarten layout's main renderer (screen preview, Download PDF, and the parent/student portal download) left them out; only the backup PDF engine drew them. They now appear on the principal's sign-off block, as on other reports.
+- Same source order as other reports: a published report uses the signature and stamp saved with it when it was published; a draft preview uses what is in School Settings now. Kindergarten publishing already saved both, so reports published before this update show them too.
+- The signature shows even when "Show Principal's Comment" is off (only the comment text is hidden), matching the existing rule for the name.
+- **The principal's title is editable already:** Settings → General → "Principal's signature label" (e.g. "Team Leader" or "Head of School"). It applies to every report card, Kindergarten included. The hint under that box now says so.
+
+### Files
+- `server/routes/report-cards.js` — `_computeKgReportSections` adds `signatures.principalSignatureUrl` / `schoolStampUrl` (snapshot first, live school profile as fallback).
+- `server/utils/report-layouts.js` — `_renderKindergartenHtml`'s remark block draws the signature above the principal's name and the stamp beside it; the block also keeps itself on one page.
+- `client/src/pages/reportcards/components/SettingsPanel.jsx` — clearer hint under "Principal's signature label".
+- `server/__tests__/report-layouts-kindergarten.test.js` — 7 new tests: published snapshot, draft fallback, snapshot wins over a later profile change, principal block only, signature with comment off, no images when none uploaded, renamed label.
+- Docs: USER_GUIDE, SCHOOL_ADMIN_GUIDE §16, DEVELOPER_GUIDE, in-app Help.
+
+---
+
 ## [v5.308.0] - 2026-12-14 - fix(report-cards): Kindergarten reports leave off subjects the class has no indicators for
 
 ### Fixed
