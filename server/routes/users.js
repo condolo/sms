@@ -20,6 +20,7 @@ const email                = require('../utils/email');
 const AuditService         = require('../services/audit');
 const { provisionIdentityForUser } = require('../utils/provision-identities');
 const { validateAssignableRole } = require('../utils/role-validation');
+const { safeUser: _safeUser }    = require('../utils/safe-user');
 
 const router = express.Router();
 
@@ -325,7 +326,10 @@ router.get('/me', authMiddleware, async (req, res) => {
 
     const uid     = user.id || user._id?.toString();
     const photo   = await Photos.findOne({ userId: uid, schoolId }).lean();
-    const safeUser = { ...user, password: undefined, mfaOtp: undefined, mfaExpiry: undefined };
+    // Security audit 2026-12 (P0-1): the manual spread removed 3 of safe-user.js's
+    // 20 secret fields — pinHash, loginOtp, resetToken and the rest rode out to the
+    // browser. safeUser() is the one contract for what leaves the server.
+    const safeUser = _safeUser(user);
     safeUser.id       = uid;
     safeUser.photoUrl = photo ? `/api/users/${uid}/photo?schoolId=${encodeURIComponent(schoolId)}` : null;
 
@@ -404,7 +408,10 @@ router.put('/me', authMiddleware, async (req, res) => {
     const user    = await User.findOne(_meFilter(userId, schoolId)).lean();
     const uid     = user?.id || user?._id?.toString() || userId;
     const photo   = await Photos.findOne({ userId: uid, schoolId }).lean();
-    const safeUser = { ...user, password: undefined, mfaOtp: undefined, mfaExpiry: undefined };
+    // Security audit 2026-12 (P0-1): the manual spread removed 3 of safe-user.js's
+    // 20 secret fields — pinHash, loginOtp, resetToken and the rest rode out to the
+    // browser. safeUser() is the one contract for what leaves the server.
+    const safeUser = _safeUser(user);
     safeUser.id       = uid;
     safeUser.photoUrl = photo ? `/api/users/${uid}/photo?schoolId=${encodeURIComponent(schoolId)}` : null;
 
