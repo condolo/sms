@@ -6,6 +6,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.9] - 2026-12-14 - fix(audit): second reconciliation - zod-4 reviewer findings, csvCell numeric corruption, OAuth sessions, Node 22 floor
+
+The cross-model review of the zod-4 migration (v5.297.6) plus P0 finding #4 (R3#4).
+
+### Fixed
+- **Node engine floor pinned.** mongoose 9 / mongodb driver 7.9 require Node >=20.19 (nodemailer 10 needs >=20); package.json still claimed >=18, so the server would not boot on a Node 18 host. engines is now >=20.19.0 and render.yaml pins NODE_VERSION=22.
+- **csvCell no longer corrupts negative numbers.** The formula guard prefixed any cell starting with -, so -5 exported as text in every CSV writer. Plain numbers (numeric type or numeric string) export bare; text like -abc is still guarded. Leading whitespace/newline before a trigger (= + - @) is guarded too, and parseCSV undoes the guard with the same shared trim-then-check helper, so round-trips stay symmetric.
+- **patchOf loudens its limits.** Object-level modifiers (.strict/.loose/.passthrough/.catchall/.refine/.transform) used to be silently dropped by the rebuild; patchOf now throws for them (zod 4 .partial() parity), documented in the file header. ZodPrefault fields are unwrapped too (prefault defaults fire on absent keys and would have clobbered PUT merges). Pipe/preprocess fields, ZodCatch and tri-state nullables are documented as intentionally not unwrapped.
+- **POST /api/subjects and POST /api/departments apply schema defaults.** Both shared one _v() built on patchOf, so creation never got sections ['all'] / isCompulsory false / order 0 (subjects) or color #6366F1 / order 0 (departments). POST now runs the full schema; PUT keeps patchOf merge semantics.
+- **OAuth sign-ins mint real sessions (R3#4).** The Google and Microsoft callbacks signed tokens with no sessionId and no absoluteExpiry claim: invisible to listSessions, unkillable by sign-out, bounded only by JWT exp. Both now call SessionService.createSession and carry both claims, exactly like the password-login sites. (Pre-existing gap; it made the P0-2 liveness guarantee vacuous for this login surface.)
+
+### Tests
+- New server/__tests__/utils/zod-patch.test.js: omitted default/prefault keys stay undefined, tri-state preserved, preprocess pipes still run, modifier schemas throw.
+- csv.test.js: negative-number and leading-whitespace guard cases + numeric round-trip. subjects/departments suites: POST-defaults cases. auth-google: asserts createSession is called on the OAuth callback path.
+- Reviewer items classified noise/trade-off with no code change: bell-schedule issues fallback (already safe: issues[0]?.message ?? fallback), uuid version rationale (behaviour verified at runtime), embedded-newline CSV fields (RFC 4180 quoted multiline is correct; line-splitting consumers are the limitation), the rimraf/glob/minimatch overrides (tree resolves deduped under jest; the full-suite run is the evidence).
+
+---
 ## [v5.297.8] - 2026-12-14 - fix(audit): reconciliation slice — reviewer findings F1–F16 on the security-audit branch
 
 The cross-model reviews of the cumulative branch diff (audit fixes 6–14, and P0 slices A–D) turned up sixteen actionable items. All land here.

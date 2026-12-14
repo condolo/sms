@@ -43,3 +43,22 @@ test('csvCell output round-trips through parseCSV (formula guard is undone)', ()
   expect(rows[0].formula).toBe('=1+1');           // stripped
   expect(rows[0].literal).toBe("'Tariq");         // kept: 'T is not a formula trigger
 });
+
+test('negative numbers are data, not formulas (zod-4 reviewer #6)', () => {
+  expect(csvCell(-5)).toBe('"-5"');
+  expect(csvCell(-3.14)).toBe('"-3.14"');
+  expect(csvCell('-5')).toBe('"-5"');
+  expect(csvCell(0)).toBe('"0"');
+});
+
+test('a trigger after leading whitespace/newline is still guarded', () => {
+  expect(csvCell(' =1+1').startsWith(`"'`)).toBe(true);
+  expect(csvCell('\n=1+1').startsWith(`"'`)).toBe(true);
+});
+
+test('negative numbers survive the export -> import round-trip', () => {
+  const { rows } = parseCSV('amt,phone\n' + [csvCell(-5), csvCell('+254712345678')].join(','));
+  expect(rows[0].amt).toBe('-5');
+  expect(rows[0].phone).toBe('+254712345678');
+});
+

@@ -57,6 +57,7 @@ jest.mock('../../utils/provision-identities', () => ({
 }));
 
 /* ── mutable fixture state ────────────────────────────────────── */
+const SessionService = require('../../services/sessionService');
 let mockSchoolDoc;
 let mockUserDocs;
 let mockFetchProfile;
@@ -221,6 +222,8 @@ describe('GET /api/auth/google/callback', () => {
     expect(loc).toContain('/login?code=');
     expect(loc).toContain(`school=${SCHOOL_SLUG}`);
     expect(loc).toContain('provider=google');
+    // R3#4: OAuth sign-in mints a real session like password login
+    expect(SessionService.createSession).toHaveBeenCalled();
   });
 
   test('email match is case-insensitive', async () => {

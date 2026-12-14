@@ -31,6 +31,14 @@ function _v(data) {
   return r.success ? { data: r.data } : { error: r.error.issues.map(i => i.message).join('; ') };
 }
 
+/* POST creates a row, so it runs the FULL schema: .default()s fire
+   (color '#6366F1', order 0). _v (patchOf) strips defaults by design -
+   right for PUT merges, wrong for creation (zod-4 reviewer #3). */
+function _vCreate(data) {
+  const r = DeptSchema.safeParse(data);
+  return r.success ? { data: r.data } : { error: r.error.issues.map(i => i.message).join('; ') };
+}
+
 /* ── GET /api/departments — list all + embedded subject counts ─ */
 router.get('/', authMiddleware, async (req, res) => { // rbac: intentionally open to every authenticated user — reference data
   try {
@@ -75,7 +83,7 @@ router.get('/:id', authMiddleware, async (req, res) => { // rbac: intentionally 
 router.post('/', authMiddleware, rbac('subjects', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _v(req.body);
+    const { data, error } = _vCreate(req.body);
     if (error) return E.badRequest(res, error);
 
     const Dept = tenantModel('departments', tenantContext(req));

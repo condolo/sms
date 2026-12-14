@@ -50,7 +50,7 @@ function parseCSV(text) {
       // "+254...". Strip only when the NEXT character is a formula
       // trigger, so a name genuinely starting with an apostrophe
       // ('Tariq) survives untouched.
-      if (v.startsWith("'") && /^[=+\-@\t\r]/.test(v.slice(1, 2))) v = v.slice(1);
+      if (v.startsWith("'") && _formulaLead(v.slice(1))) v = v.slice(1);
       row[h] = v;
     });
     rows.push(row);
@@ -65,10 +65,26 @@ function parseCSV(text) {
    (RFC 4180). Extracted from coverage-report.js's csvCell — the one
    guarded writer in the security audit 2026-12 (finding 7) — so all
    export writers share one semantics. */
+function _formulaLead(s) {
+  const first = s.replace(/^ +/, '').charAt(0); // spaces only: tab/CR/LF are triggers themselves
+  return first === '=' || first === '+' || first === '-' || first === '@' ||
+    first === '\t' || first === '\r' || first === '\n';
+}
+
+/* One cell, spreadsheet-safe: a cell whose first non-space character is
+   = + - @ (or a control char) is prefixed with ' so a name or topic can
+   never run as a spreadsheet formula, quotes are doubled, and every
+   cell is quoted (RFC 4180). A plain (negative) number is data, not a
+   formula - -5 exports as -5 so spreadsheets sum it, not as the text
+   '-5 (the previous regex prefixed it; zod-4 reviewer #6). Text such
+   as -abc still gets the guard. */
 function csvCell(v) {
   let s = String(v ?? '');
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return `"${s.replace(/"/g, '""')}"`;
+  const isPlainNumber = typeof v === 'number'
+    ? Number.isFinite(v)
+    : /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s.trim());
+  if (!isPlainNumber && _formulaLead(s)) s = "'" + s;
+  return '"' + s.replace(/"/g, '""') + '"';
 }
 
 module.exports = { parseCSV, _parseCSVLine, csvCell };

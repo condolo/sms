@@ -2414,7 +2414,17 @@ router.get('/google/callback', async (req, res) => {
       return res.redirect(`${publicUrl}/login?error=account_inactive`);
     }
 
-    const token = sign(await _buildTokenPayload(user, school.id, school));
+    /* Cross-model review R3#4: an OAuth sign-in is a real login - mint a
+       session row and carry sessionId + absoluteExpiry like every password
+       login, so the token is liveness-checked, bounded by the absolute cap,
+       visible in listSessions and killable by sign-out. Before this the
+       OAuth token carried neither claim and lived to JWT exp. */
+    const _sess = await SessionService.createSession(
+      user.id || String(user._id), school.id, user.primaryRole || user.role,
+      clientIp(req),
+      req.headers['user-agent'] || '',
+    );
+    const token = sign({ ...(await _buildTokenPayload(user, school.id, school)), sessionId: _sess.sessionId, absoluteExpiry: _sess.absoluteExpiry });
     // Issue a short-lived exchange code — JWT never appears in the URL or logs.
     // Named exchangeCode (not `code`) to avoid shadowing the `code` from
     // req.query destructured at the top of this handler (line ~1303) — a
@@ -2532,7 +2542,14 @@ router.get('/microsoft/callback', async (req, res) => {
 
     if (!user.isActive) return res.redirect(`${publicUrl}/login?error=account_inactive`);
 
-    const token = sign(await _buildTokenPayload(user, school.id, school));
+    /* Same R3#4 fix as the Google callback above: a real session row, and
+       sessionId + absoluteExpiry claims on the token. */
+    const _sess = await SessionService.createSession(
+      user.id || String(user._id), school.id, user.primaryRole || user.role,
+      clientIp(req),
+      req.headers['user-agent'] || '',
+    );
+    const token = sign({ ...(await _buildTokenPayload(user, school.id, school)), sessionId: _sess.sessionId, absoluteExpiry: _sess.absoluteExpiry });
     // Same rename as the Google callback above — avoid shadowing the `code`
     // from `req.query` destructured at the top of this handler (TDZ bug).
     const exchangeCode = _issueExchangeCode(token);
