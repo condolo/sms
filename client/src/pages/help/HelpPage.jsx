@@ -840,6 +840,10 @@ const SECTIONS = [
         a: "Students see a per-subject coverage bar on their Student Dashboard showing the percentage of topics covered so far in the term — scoped to their own stream when the subject is taught separately per stream, so a student never sees a sibling stream's progress credited to them.",
       },
       {
+        q: 'How much can I type in a lesson plan box?',
+        a: 'Learning Activities holds up to 5000 characters; Objectives and Assessment 2000; Resources, Remarks, Homework, each differentiation level and each reflection box 1000. A counter under each box shows how many characters you have used and turns red if you go over, so you can shorten the text before saving. Boxes grow as you type, and a long plan prints over more than one page.',
+      },
+      {
         q: 'Can leaders see the syllabus topics and lesson plans teachers have added?',
         a: 'Yes. Admins, deputies and heads of department open Lessons → Overview. Anyone else can be given the same view in Settings → Roles & Permissions → Lessons → Manage All Lesson Plans (View; Edit and Delete let them change or delete other teachers\' plans). Each row is one teacher, class, stream and subject. Click a row to see the topics for it, with coverage. Click "View plans" to see its lesson plans. Both views are read-only for leaders. Topics belong to a class and are shared by the class\'s streams. Filter by department, class, stream, subject or teacher to see just those rows on screen. Export downloads what the filters show (the whole school with none), as PDF or Excel (CSV), with every topic and the date covered if you tick List every topic.',
       },

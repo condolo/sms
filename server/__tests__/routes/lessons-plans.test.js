@@ -453,3 +453,32 @@ describe('GET /api/lessons/plans/:id/pdf', () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe('POST/PUT /api/lessons/plans — Learning Activities holds 5000 characters (v5.312.0)', () => {
+  test('POST accepts exactly 5000 characters of activities', async () => {
+    asTeacherOf();
+    const res = await supertest(buildApp()).post('/api/lessons/plans').send({ ...BASE_BODY, activities: 'a'.repeat(5000) });
+    expect(res.status).toBe(201);
+    expect(res.body.data.activities).toHaveLength(5000);
+  });
+
+  test('POST refuses 5001 characters of activities', async () => {
+    asTeacherOf();
+    const res = await supertest(buildApp()).post('/api/lessons/plans').send({ ...BASE_BODY, activities: 'a'.repeat(5001) });
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(res.body)).toMatch(/activities/);
+  });
+
+  test('PUT accepts 5000 characters of activities', async () => {
+    asTeacherOf();
+    const created = await supertest(buildApp()).post('/api/lessons/plans').send(BASE_BODY);
+    const res = await supertest(buildApp()).put(`/api/lessons/plans/${created.body.data.id}`).send({ activities: 'b'.repeat(5000) });
+    expect(res.status).toBe(200);
+  });
+
+  test('objectives keep their 2000-character limit', async () => {
+    asTeacherOf();
+    const res = await supertest(buildApp()).post('/api/lessons/plans').send({ ...BASE_BODY, objectives: 'o'.repeat(2001) });
+    expect(res.status).toBe(422);
+  });
+});

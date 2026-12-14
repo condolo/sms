@@ -193,7 +193,7 @@ const LessonPlanSchema = z.object({
   topicId:     z.string().min(1),
   subtopicId:  z.string().optional(),
   objectives:  z.string().max(2000).trim().optional().default(''),
-  activities:  z.string().max(2000).trim().optional().default(''),
+  activities:  z.string().max(5000).trim().optional().default(''), // 5000 since v5.312.0 (was 2000)
   resources:   z.string().max(1000).trim().optional().default(''),
   remarks:     z.string().max(1000).trim().optional().default(''),
   differentiation: z.object({
@@ -240,7 +240,7 @@ const LessonPlanUpdateSchema = z.object({
   topicId:     z.string().min(1).optional(),
   subtopicId:  z.string().optional(),
   objectives:  z.string().max(2000).trim().optional(),
-  activities:  z.string().max(2000).trim().optional(),
+  activities:  z.string().max(5000).trim().optional(),
   resources:   z.string().max(1000).trim().optional(),
   remarks:     z.string().max(1000).trim().optional(),
   differentiation: z.object({
@@ -2248,7 +2248,7 @@ const ImportRowSchema = z.object({
   topicTitle:    z.string().max(300).trim().optional().default(''),
   subtopicTitle: z.string().max(300).trim().optional().default(''),
   objectives: z.string().max(2000).trim().optional().default(''),
-  activities: z.string().max(2000).trim().optional().default(''),
+  activities: z.string().max(5000).trim().optional().default(''),
   resources:  z.string().max(1000).trim().optional().default(''),
   remarks:    z.string().max(1000).trim().optional().default(''),
   differentiation: z.object({

@@ -348,6 +348,10 @@ Navigate to **Timetable** to build the weekly schedule.
 
 ---
 
+### Lesson plan boxes and limits (*v5.312.0*)
+
+Learning Activities holds up to **5000 characters**. Objectives and Assessment hold 2000; Resources, Remarks, Homework, each differentiation level and each reflection box hold 1000. Each box grows as you type and can be dragged taller. A counter under it shows how many characters you have used; it turns red if you go over and says by how much, so shorten the text before pressing Save. The printed lesson plan (Print / export) continues onto a second page when a plan is long.
+
 ### Lesson coverage: export and share (*2026-11*)
 
 Admins, deputies and heads of department: **Lessons → Overview**.

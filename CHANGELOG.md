@@ -6,6 +6,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.312.0] - 2026-12-14 - feat(lessons): Learning Activities holds 5000 characters; lesson plan boxes grow and count; the PDF breaks pages
+
+### Changed
+- **Learning Activities now holds 5000 characters** (was 2000). A Year 5 English teacher at Trinitas could not save a plan: "Validation failed: activities — String must contain at most 2000 character(s)". Of the 26 plans saved so far, 6 had activities over 1,500 characters. Applies to new plans, edits, and Word/CSV import. Other limits are unchanged (Objectives and Assessment 2000; Resources, Remarks, Homework, each differentiation level and each reflection box 1000; custom fields 2000).
+- **The lesson plan boxes grow with the text** instead of staying 2–3 lines with a scrollbar, and can be dragged taller. Under each box a counter shows the characters used (for example "1,240 / 5,000"), amber near the limit and red over it, saying by how much. Nothing typed or pasted is cut off.
+
+### Fixed
+- **The lesson plan PDF (Print / export) had no page breaks.** It drew every section one below the other with no check for the bottom of the page, so a long plan kept drawing off the page: a plan with every box full came out as 25 pages with headings and labels missing. Long text now flows onto the next page, a heading never sits alone at the foot of a page, and the three-column rows (differentiation, reflection) move to a new page together. A typical plan is still one page; a plan with every box full is 3 pages.
+
+### Files
+- `server/routes/lessons.js` — `activities` max 5000 in the create, update and import schemas.
+- `server/utils/lesson-plan-pdf.js` — `_room` page check; `_drawField` / `_drawValue` continue from `doc.y` after pdfkit's own wrapping; `_drawColumns` and `_sectionHeader` make room first.
+- `client/src/pages/lessons/LessonsPage.jsx` — `LessonPlanField` grows with its text, has a counter, and takes each field's limit from `LESSON_FIELD_LIMITS` (same numbers as the server).
+- Tests: `routes/lessons-plans.test.js` (5000 accepted on create and edit, 5001 refused, objectives still 2000), new `lesson-plan-pdf-page-breaks.test.js` (full plan: nothing drawn off the page; short plan one page; 5000-character activities two pages).
+- Docs: USER_GUIDE, DEVELOPER_GUIDE, in-app Help.
+
+---
+
 ## [v5.311.0] - 2026-12-14 - feat(report-cards): a larger, easier-to-read front page
 
 ### Changed
