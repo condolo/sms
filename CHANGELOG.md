@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.5] - 2026-12-14 - fix(mpesa): C2B confirmations are idempotent, the IP allowlist fails closed, PUBLIC_URL warns loudly
+
+Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, findings P0-4/P0-5/P0-6).
+
+### Fixed
+- **M-Pesa C2B confirmation had no \`TransID\` idempotency.** Safaricom retries a confirmation (documented behaviour — the same reason the STK path claims its \`checkoutRequestId\` atomically). The handler created \`Transactions\` + \`Payments\` unconditionally on every delivery: a retry made a second Payments row, \`_reconcileInvoice\` re-summed all payments, \`amountPaid\` inflated, the invoice flipped to \`paid\` wrongly, and the ledger double-counted revenue. First delivery now processes; every retry is skipped — a \`findOne\` guard backed by a new **unique partial index** on \`(schoolId, mpesaReceiptNumber)\` for \`type: c2b\` (the E11000 loser skips, exactly like guard 1's \`idempotencyKey\` loser on the STK path).
+- **The callback IP allowlist failed open on \`NODE_ENV\`.** \`NODE_ENV !== 'production'\` — unset, misspelled, or \`'staging'\` — accepted callbacks from **any IP**, so a fabricated \`stkCallback\` could mark an invoice paid with no money moving (the same bug class \`utils/corsOrigin.js\` documents having fixed). Only an explicit non-production value (\`development\`/\`test\`/\`sandbox\`) bypasses now, and \`MPESA_SKIP_IP_CHECK=true\` is documented as the global kill-switch — the rejection warn names both.
+- **\`PUBLIC_URL\` unprovisioned → scheme-less \`CallbackURL\` and Google \`redirect_uri\`.** Daraja accepted payments whose callback never arrived (invoice \`pending\` forever) and Google answered \`redirect_uri_mismatch\`. The module now warns at startup when the var is unset in production; \`render.yaml\` declares it (v5.297.4).
+
+### Tests
+- New \`server/__tests__/routes/mpesa-c2b-idempotency.test.js\` (12 tests): first-delivery / retry / race-loser / unknown-invoice paths; the fail-closed IP matrix (staging, unset, production, published Safaricom IP, skip switch); the PUBLIC_URL startup-warning matrix. Red-first: the retry skip, race skip and two IP tests failed before the fix. Two harness traps pinned down on the way: \`utils/counters.js\` holds a real unconnected Mongoose model whose queries buffer ~10s (stubbed — it is not what these tests exercise), and \`mockRestore()\` clears recorded calls (take the log before restoring).
+
+---
+
 ## [v5.297.4] - 2026-12-14 - fix(backup): the nightly backup refuses to run in plaintext, and the blueprint declares its vars
 
 Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, finding P0-3).
@@ -533,22 +547,3 @@ Screen only: no server, data or permission changes. Comments save through the sa
 ---
 
 ## [v5.279.0] - 2026-11-23 - fix(permissions): what Settings grants is what the system allows
-
-Asked directly: "if a role is assigned all the permissions in Roles & Permissions … they should be able to see everything that module allows. Sometimes you are the admin with full access, but it still says you have no permission."
-
-**Audit, against the live code:**
-- **Settings rows:** a role with every box ticked passed 524 of the 527 server permission checks.
-- **What refused people:** about 20 checks that decided by role name (admin, superadmin, hr, principal …) and ignored Settings, plus screens that hid buttons and tabs the same way.
-- **Admins, specifically:** they were refused mainly by data rules that apply to everyone (subject not on the curriculum, learner not enrolled, locked or published marks, archived year, confirmed payroll) or by deliberate superadmin-only actions.
-
-### Changed: these now follow Settings
-Every role that had a capability by name keeps it. Every other role gets it by ticking the row.
-
-New rows are checked **strictly**:
-- only an explicit tick grants them, never a general module grant;
-- an admin, who holds them by role, can grant them;
-- someone holding only general access to the module cannot pass them on (the grant safeguard treats them as explicit).
-
-| Area | Before | Now also allowed by |
-|---|---|---|
-| HR: Staff tab and HR overview (`/hr/summary`) | admin, superadmin, hr | new row **HR → Staff Tab & HR Overview** |

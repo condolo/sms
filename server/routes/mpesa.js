@@ -22,6 +22,17 @@ const referralService    = require('../services/referralService');
 
 const router = express.Router();
 
+/* Security audit 2026-12 (P0-6): every callback base falls back to
+   PUBLIC_URL — this file's stk callbackUrl and C2B validation/
+   confirmation URLs, and auth.js's Google redirect_uri. Unset in
+   production → scheme-less URLs → Daraja accepts the payment but the
+   callback never arrives (invoice stays pending forever), and Google
+   answers redirect_uri_mismatch. Loud at startup, not at first
+   payment. render.yaml declares the var. */
+if (process.env.NODE_ENV === 'production' && !process.env.PUBLIC_URL) {
+  console.warn('[mpesa] WARNING: PUBLIC_URL is not set in production — M-Pesa CallbackURL and Google redirect_uri will be relative paths. Set PUBLIC_URL to the exact https base of this deployment.');
+}
+
 /* ── Helpers ───────────────────────────────────────────────── */
 function _uid() {
   return Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
@@ -50,7 +61,18 @@ function _isPrincipalOrAdmin(req) {
 
 /* ── Safaricom IP allowlist (production callback security) ──────
    Safaricom publishes their IP ranges; we whitelist them.
-   MPESA_SKIP_IP_CHECK=true disables this (useful in sandbox/dev). */
+
+   Fail closed (security audit 2026-12, P0-5): this used to bypass the
+   check for ANY NODE_ENV !== 'production' — unset, misspelled, or
+   'staging' accepted callbacks from any IP, so a fabricated
+   stkCallback could mark an invoice paid with no money moving. The
+   same bug class utils/corsOrigin.js documents having fixed. Only an
+   EXPLICIT non-production value bypasses now.
+
+   MPESA_SKIP_IP_CHECK=true is the documented global kill-switch:
+   sandbox/dev, where Safaricom's source IPs differ from the published
+   production ranges. */
+const IP_CHECK_BYPASS_ENVS = new Set(['development', 'test', 'sandbox']);
 const SAFARICOM_IPS = new Set([
   '196.201.214.200', '196.201.214.206', '196.201.213.100', '196.201.214.207',
   '196.201.214.208', '196.201.213.169', '196.201.213.170', '196.201.213.171',
@@ -61,13 +83,14 @@ const SAFARICOM_IPS = new Set([
 
 function _assertSafaricomIP(req, res) {
   if (process.env.MPESA_SKIP_IP_CHECK === 'true') return true;
-  if (process.env.NODE_ENV !== 'production') return true;
+  const nodeEnv = process.env.NODE_ENV;
+  if (nodeEnv && IP_CHECK_BYPASS_ENVS.has(nodeEnv)) return true;   // explicit non-prod only
   // Use req.ip — Express resolves this correctly when app.set('trust proxy', 1) is set.
   // DO NOT read x-forwarded-for directly: attackers can prepend a spoofed Safaricom IP
   // and split(',')[0] would match it, bypassing the check entirely.
   const ip = req.ip || '';
   if (SAFARICOM_IPS.has(ip)) return true;
-  console.warn(`[mpesa] Callback rejected — unknown IP: ${ip}`);
+  console.warn(`[mpesa] Callback rejected — unknown IP: ${ip} (NODE_ENV=${nodeEnv || 'unset'}; MPESA_SKIP_IP_CHECK=true bypasses)`);
   res.status(403).json({ ResultCode: 1, ResultDesc: 'Forbidden' });
   return false;
 }
@@ -503,20 +526,49 @@ router.post('/c2b/confirmation', async (req, res) => {
     const now    = new Date().toISOString();
     const amount = Number(TransAmount);
 
-    // Record raw transaction
     const Transactions = tenantModel('mpesa_transactions', { schoolId: school.id });
-    await Transactions.create({
-      id:                _uid(),
-      schoolId:          school.id,
-      type:              'c2b',
-      mpesaReceiptNumber: TransID,
-      phone:             MSISDN,
-      amount,
-      accountRef:        BillRefNumber,
-      status:            'completed',
-      createdAt:         now,
-      updatedAt:         now,
-    });
+
+    /* Security audit 2026-12 (P0-4): Safaricom RETRIES a C2B
+       confirmation — the documented behaviour the STK path already
+       defends against with its atomic checkoutRequestId claim. This
+       handler used to create Transactions + Payments unconditionally
+       on every delivery: a retry made a second Payments row,
+       _reconcileInvoice re-summed all payments, amountPaid inflated,
+       the invoice flipped to 'paid' wrongly, and the ledger
+       double-counted the revenue. First delivery processes; every
+       retry is skipped. */
+    const already = await Transactions.findOne({
+      schoolId: school.id, mpesaReceiptNumber: TransID, type: 'c2b',
+    }).lean().catch(() => null);
+    if (already) {
+      console.log(`[mpesa] C2B ${TransID} already processed — skipping duplicate delivery`);
+      return;
+    }
+
+    try {
+      await Transactions.create({
+        id:                _uid(),
+        schoolId:          school.id,
+        type:              'c2b',
+        mpesaReceiptNumber: TransID,
+        phone:             MSISDN,
+        amount,
+        accountRef:        BillRefNumber,
+        status:            'completed',
+        createdAt:         now,
+        updatedAt:         now,
+      });
+    } catch (recErr) {
+      /* The unique partial index on (schoolId, mpesaReceiptNumber) for
+         type c2b is the race backstop — two deliveries in flight at
+         once: the loser gets a duplicate-key error and skips, exactly
+         like guard 1's idempotencyKey loser on the STK path. */
+      if (recErr?.code === 11000) {
+        console.log(`[mpesa] C2B ${TransID} lost the insert race — duplicate delivery skipped`);
+        return;
+      }
+      throw recErr;
+    }
 
     // Match BillRefNumber to invoice number for auto-reconciliation
     const Invoices = tenantModel('invoices', { schoolId: school.id });

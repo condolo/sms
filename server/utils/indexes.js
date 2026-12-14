@@ -368,6 +368,11 @@ const INDEXES = [
       { key: { idempotencyKey: 1, schoolId: 1 }, name: 'mpesatxn_idem', unique: true, sparse: true },
       // Guard 2's lookup: live prompt for one invoice.
       { key: { schoolId: 1, invoiceId: 1, status: 1, createdAt: -1 }, name: 'mpesatxn_invoice_status' },
+      /* P0-4: C2B TransID idempotency — the race backstop for the
+         confirmation handler's duplicate check (see mpesa.js). Partial
+         to type c2b: STK rows carry MpesaReceiptNumbers, a different
+         id space that must not collide with it. */
+      { key: { schoolId: 1, mpesaReceiptNumber: 1 }, name: 'mpesatxn_c2b_transid', unique: true, partialFilterExpression: { type: 'c2b' } },
     ],
   },
 
