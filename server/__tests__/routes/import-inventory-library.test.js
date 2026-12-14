@@ -211,7 +211,7 @@ describe('GET /api/import-export/export/inventory and /export/library', () => {
     }]);
     const res = await supertest(buildApp()).get('/api/import-export/export/inventory');
     expect(res.status).toBe(200);
-    expect(res.text).toMatch(/itemCode,name,categoryName,quantity,unit,location,status,purchaseDate,origin,supplier,purchaseValue,createdAt/);
+    expect(res.text).toMatch(/"itemCode","name","categoryName","quantity","unit","location","status","purchaseDate","origin","supplier","purchaseValue","createdAt"/);
     expect(res.text).toMatch(/ICT-100.*ABC Traders.*650000/);
     expect(res.text).not.toMatch(/base64/);
   });
@@ -223,7 +223,7 @@ describe('GET /api/import-export/export/inventory and /export/library', () => {
     }]);
     const res = await supertest(buildApp()).get('/api/import-export/export/library');
     expect(res.status).toBe(200);
-    expect(res.text).toMatch(/title,author,isbn,category,publisher,publishYear,copies,location,purchaseDate,origin,supplier,purchaseValue,createdAt/);
+    expect(res.text).toMatch(/"title","author","isbn","category","publisher","publishYear","copies","location","purchaseDate","origin","supplier","purchaseValue","createdAt"/);
     expect(res.text).toMatch(/Atlas.*Text Book Centre.*3500/);
     expect(res.text).not.toMatch(/base64/);
   });

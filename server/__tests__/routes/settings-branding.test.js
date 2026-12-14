@@ -94,6 +94,27 @@ describe('PUT /api/settings/school — branding colours', () => {
     expect(written).toBeNull();
   });
 
+  test('a non-string colour (number, object, bool) is a 400, not a silent clear', async () => {
+    mockSchoolDocs[SCHOOL_A].primaryColor = '#059669';
+    const res = await supertest(buildApp())
+      .put('/api/settings/school')
+      .set('Cookie', authCookie())
+      .send({ primaryColor: 42 });
+    expect(res.status).toBe(400);
+    expect(mockSchoolsUpdateOne).not.toHaveBeenCalled();
+  });
+
+  test('an explicit null accentColor clears it to null', async () => {
+    mockSchoolDocs[SCHOOL_A].accentColor = '#111111';
+    const res = await supertest(buildApp())
+      .put('/api/settings/school')
+      .set('Cookie', authCookie())
+      .send({ accentColor: null });
+    expect(res.status).toBe(200);
+    const written = mockSchoolsUpdateOne.mock.calls.find(([, u]) => 'accentColor' in (u.$set || {}))?.[1].$set.accentColor;
+    expect(written).toBeNull();
+  });
+
   test('colours validate alongside ordinary fields in one request', async () => {
     const res = await supertest(buildApp())
       .put('/api/settings/school')

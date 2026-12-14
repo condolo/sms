@@ -398,8 +398,8 @@ function _passwordAge(user) {
    for the exact same reason, and leaving this one at 100 would have just
    made IT the new bottleneck the moment the outer limiter stopped being
    the tightest.
-   Uses CF-Connecting-IP when behind Cloudflare so the real client IP
-   is used rather than Cloudflare's edge node IP.               ── */
+   Keyed via clientIp() (utils/client-ip.js): req.ip in the current
+   DNS-only deployment; cf-connecting-ip only when CLOUDFLARE_PROXYING=true.               ── */
 const loginIpLimiter = rateLimit({
   windowMs:       15 * 60 * 1000,
   max:            300,
@@ -644,7 +644,7 @@ async function _handleLogin(req, res, { preverifiedUser = null, identity = null,
       ),
       SessionService.createSession(
         _userId, req.school.id, userRole,
-        req.headers['cf-connecting-ip'] || req.ip,
+        clientIp(req),
         req.headers['user-agent'] || '',
       ),
       _buildTokenPayload(user, req.school.id, req.school),
@@ -1007,7 +1007,7 @@ router.post('/verify-otp', otpLimiter, tenantMiddleware, async (req, res) => {
 
     const { sessionId: otpSessionId, absoluteExpiry: otpAbsExpiry } = await SessionService.createSession(
       _otpUserId, user.schoolId, _otpUserRole,
-      req.headers['cf-connecting-ip'] || req.ip,
+      clientIp(req),
       req.headers['user-agent'] || '',
     );
 
@@ -1192,7 +1192,7 @@ async function _issueMobileSession(req, user, school, { deviceId = null, action 
   const [{ sessionId, absoluteExpiry }, tokenPayload] = await Promise.all([
     SessionService.createSession(
       userId, school.id, role,
-      req.headers['cf-connecting-ip'] || req.ip,
+      clientIp(req),
       req.headers['user-agent'] || '',
     ),
     _buildTokenPayload(user, school.id, school),
@@ -1872,7 +1872,7 @@ router.post('/force-change', forceChangeLimiter, tenantMiddleware, async (req, r
 
     const { sessionId: fcSessionId, absoluteExpiry: fcAbsExpiry } = await SessionService.createSession(
       _fcUserId, user.schoolId, _fcUserRole,
-      req.headers['cf-connecting-ip'] || req.ip,
+      clientIp(req),
       req.headers['user-agent'] || '',
     );
 
@@ -2831,7 +2831,7 @@ router.post('/switch-school', authMiddleware, switchSchoolLimiter, async (req, r
 
     const { sessionId, absoluteExpiry } = await SessionService.createSession(
       targetUser.id, targetSchoolId, targetUser.primaryRole || targetUser.role,
-      req.headers['cf-connecting-ip'] || req.ip,
+      clientIp(req),
       req.headers['user-agent'] || '',
     );
 
@@ -3141,7 +3141,7 @@ async function _completeOrgLoginSession(req, res, user, school, identity) {
 
   const { sessionId, absoluteExpiry } = await SessionService.createSession(
     user.id, school.id, userRole,
-    req.headers['cf-connecting-ip'] || req.ip,
+    clientIp(req),
     req.headers['user-agent'] || '',
   );
 

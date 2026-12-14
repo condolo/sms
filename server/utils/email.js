@@ -52,6 +52,13 @@ const _platformTransporter = nodemailer.createTransport({
 
 const PLATFORM_FROM = `"Msingi Platform" <${SMTP_USER}>`;
 
+/* RFC 5322 quoted-pair escaping for display names (reviewer reconciliation
+   F10): a school called Acme "High" School, or one whose name carries a
+   backslash, must not break the From header. */
+function _quotedName(name) {
+  return `"${String(name ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
 /* ── Per-school transporter cache ───────────────────────────
    Key:   schoolId (string)
    Value: { transporter, fromAddress, expiresAt }
@@ -229,7 +236,7 @@ async function _logEmailFailure({ schoolId, subject, to, via, error } = {}) {
  * real cases without needing that UI field built too.
  */
 async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
-  const platformFrom = schoolName ? `"${schoolName} via Msingi" <${SMTP_USER}>` : PLATFORM_FROM;
+  const platformFrom = schoolName ? `${_quotedName(`${schoolName} via Msingi`)} <${SMTP_USER}>` : PLATFORM_FROM;
 
   if (!schoolId) {
     return { transporter: _platformTransporter, from: platformFrom, replyTo: schoolEmail || PLATFORM_EMAIL, isCustom: false };
@@ -297,7 +304,7 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
     const fromEmail = school.smtpFromEmail || school.smtpUser;
     const result    = {
       transporter: t,
-      from:        `"${fromName}" <${fromEmail}>`,
+      from:        `${_quotedName(fromName)} <${fromEmail}>`,
       replyTo:     null,   // when using custom SMTP, From IS the school — no Reply-To needed
       isCustom:    true,
     };
@@ -322,7 +329,7 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
 */
 async function _send(to, subject, html, opts = {}) {
   const t    = opts.transporter ?? _platformTransporter;
-  const from = opts.from ?? (opts.fromName ? `"${opts.fromName}" <${SMTP_USER}>` : PLATFORM_FROM);
+  const from = opts.from ?? (opts.fromName ? `${_quotedName(opts.fromName)} <${SMTP_USER}>` : PLATFORM_FROM);
 
   /* Platform SMTP path: skip entirely if not configured */
   if (!opts.transporter && !SMTP_READY) {

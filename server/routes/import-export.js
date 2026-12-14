@@ -545,11 +545,12 @@ router.get('/template/:type', authMiddleware, async (req, res) => { // rbac: sta
 
   const lines = [
     ...notes,
-    tpl.headers.join(','),
-    ...tpl.examples.map(row => tpl.headers.map(h => {
-      const v = String(row[h] ?? '');
-      return (v.includes(',') || v.includes('"')) ? '"' + v.replace(/"/g, '""') + '"' : v;
-    }).join(','))
+    /* csvCell (audit 2026-12 finding 7): the same spreadsheet-safe writer
+       as every export. A template example starting with = or + must not
+       become a formula when the file is opened, and the quoted headers
+       match the rest of the CSV surface (parseCSV round-trips). */
+    tpl.headers.map(csvCell).join(','),
+    ...tpl.examples.map(row => tpl.headers.map(h => csvCell(row[h])).join(','))
   ];
 
   const csv = '﻿' + lines.join('\n'); // BOM for Excel

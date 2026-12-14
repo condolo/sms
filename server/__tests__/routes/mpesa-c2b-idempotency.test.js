@@ -110,7 +110,8 @@ jest.mock('../../utils/tenant-model', () => ({
     if (collection === 'payments') {
       return {
         create: (doc) => mockPaymentCreate(doc),
-        exists: () => Promise.resolve(null),
+        // F3 recovery checks this: it must reflect the payments store, not a constant null
+      exists: (filter) => Promise.resolve(mockPayments.find(d => mockMatches(d, filter)) || null),
         find:   () => ({ lean: async () => mockPayments }),
       };
     }
@@ -199,6 +200,23 @@ describe('POST /api/mpesa/c2b/confirmation — TransID idempotency (P0-4)', () =
     expect(mockTxnStore.length).toBe(1);
     expect(mockPaymentCreate).toHaveBeenCalledTimes(1);
     expect(mockReconcileUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  test('payment loss: transaction exists but the payment row never landed -> recover it', async () => {
+    // F3: a delivery that inserted the transaction then died before the
+    // Payments row must not be skipped forever - the retry recovers the
+    // missing half instead of leaving a paid invoice unpaid.
+    const app = buildApp();
+    await post(app);
+    await until(() => sawLog(/C2B reconciled/));
+    mockPayments.length = 0;                    // simulate the lost payment row
+
+    const second = await post(app);
+    await until(() => sawLog(/recovering/));
+    expect(second.status).toBe(200);
+    expect(mockTxnStore.length).toBe(1);            // no second transaction
+    expect(mockPaymentCreate).toHaveBeenCalledTimes(2); // first + recovery
+    expect(mockReconcileUpdate).toHaveBeenCalledTimes(2);
   });
 
   test('the insert race loser (E11000 from the unique index) skips without a payment', async () => {

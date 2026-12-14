@@ -14,7 +14,7 @@ beforeAll(async () => {
     { unique: true, name: 'loginfail_key_unique' },
   );
   SecurityService = require('../../services/securityService');
-});
+}, 120000);
 
 afterAll(async () => {
   await mongoose.disconnect();

@@ -66,7 +66,8 @@ async function claimEmailCode(email, accounts, { codeHash, expiresAt, sentAt }) 
   const upsert = () => OtpChallenge.findOneAndUpdate(
     { _id: email },
     pipeline,
-    { upsert: true, returnDocument: 'after' },
+    // mongoose 9 requires the explicit flag when the update is a pipeline array.
+    { upsert: true, returnDocument: 'after', updatePipeline: true },
   ).lean();
   let doc;
   try {

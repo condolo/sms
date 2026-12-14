@@ -795,7 +795,8 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), scopeMi
       'photo', 'photoUrl', 'enrollmentDate',
       'portalAccountActive', 'parentAccountActive',
       'hasPortalAccount', 'hasParentAccount',
-      'medicalNotes', // the web roster's medical badge reads it; studentFor() strips it for non-profile roles
+      'houseId',      // the roster's House column and detail view read it (StudentList.jsx houseName(s.houseId))
+      'medicalNotes', // legacy field; the roster's edit form still reads it. studentFor() strips it for non-profile roles
     ].join(' ');
     const [docs, total] = await Promise.all([
       Students.find(filter)
@@ -1422,10 +1423,15 @@ async function _cascadePortalOnDeactivate(req, studentDocId) {
     const anyStillActive = siblings.some(s => s.status === 'active');
     if (!anyStillActive) {
       await Users.updateOne({ _id: parent._id }, { $set: { isActive: false, updatedAt: new Date().toISOString() } });
-      const pid = parent.id ?? (parent._id ? String(parent._id) : null);
-      if (pid) await revokeUserTokens(pid).catch(err =>
-        console.error('[portal-cascade] parent token revocation failed:', err.message));
     }
+    /* Reviewer reconciliation F11: bump EVERY linked parent, not just the
+       orphaned ones. The student just left the roll; a parent with active
+       siblings keeps their login, but their tokens die anyway so the next
+       request re-resolves portal data instead of riding a JWT issued
+       before the change. Symmetric with the reactivate cascade below. */
+    const pid = parent.id ?? (parent._id ? String(parent._id) : null);
+    if (pid) await revokeUserTokens(pid).catch(err =>
+      console.error('[portal-cascade] parent token revocation failed:', err.message));
   }
 }
 
@@ -1440,8 +1446,11 @@ async function _cascadePortalOnReactivate(req, studentDocId) {
   const studentLogins = await Users
     .find({ schoolId, studentId: studentDocId, role: 'student' })
     .select('id').lean();
+  /* F11: every linked parent is bumped, not just rows deactivated earlier.
+     The updateMany below still only flips isActive:false rows; the token
+     bump covers parents who were never deactivated too. */
   const parentLogins = await Users
-    .find({ schoolId, role: 'parent', studentIds: studentDocId, isActive: false })
+    .find({ schoolId, role: 'parent', studentIds: studentDocId })
     .select('id').lean();
 
   await Users.updateMany(

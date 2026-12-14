@@ -114,7 +114,8 @@ async function recordFail(schoolId, loginId, ip, school = {}) {
     const upsert = () => _model('login_failures').findOneAndUpdate(
       { key },
       pipeline,
-      { returnDocument: 'after', upsert: true },
+      // mongoose 9 requires the explicit flag when the update is a pipeline array.
+      { returnDocument: 'after', upsert: true, updatePipeline: true },
     ).lean();
     let doc;
     try {

@@ -1494,6 +1494,32 @@ async function _dedupeLoginFailures() {
   return duplicates.length;
 }
 
+/* Reviewer reconciliation F2: the C2B unique partial index
+   (schoolId, mpesaReceiptNumber) type:'c2b' is the race backstop for the
+   mpesa.js confirmation handler. Legacy rows can predate it with
+   duplicate receipt numbers, which would make createIndex fail with
+   11000 and leave the guarantee silently absent. Dedupe first, keeping
+   the OLDEST row per key (the delivery the reconciled Payments row
+   references). Same shape as _dedupeLoginFailures above. */
+async function _dedupeC2bReceipts() {
+  const collection = _model('mpesa_transactions').collection;
+  const duplicates = await collection.aggregate([
+    { $match: { type: 'c2b' } },
+    { $sort: { createdAt: 1 } },
+    { $group: {
+      _id: { schoolId: '$schoolId', mpesaReceiptNumber: '$mpesaReceiptNumber' },
+      keep:  { $first: '$_id' },
+      ids:   { $push: '$_id' },
+      count: { $sum: 1 },
+    } },
+    { $match: { count: { $gt: 1 } } },
+  ]).toArray();
+  for (const group of duplicates) {
+    await collection.deleteMany({ _id: { $in: group.ids, $ne: group.keep } });
+  }
+  return duplicates.length;
+}
+
 /**
  * Create all defined indexes.
  * Safe to call on every startup — MongoDB ignores already-existing indexes.
@@ -1512,6 +1538,13 @@ async function ensureIndexes() {
     if (deduped) console.log(`[DB] Deduplicated ${deduped} login failure key(s) before unique-index creation.`);
   } catch (err) {
     results.errors.push({ col: 'login_failures', name: 'dedupe', message: err.message });
+  }
+
+  try {
+    const dedupedC2b = await _dedupeC2bReceipts();
+    if (dedupedC2b) console.log(`[DB] Deduplicated ${dedupedC2b} duplicate C2B receipt row(s) before unique-index creation.`);
+  } catch (err) {
+    results.errors.push({ col: 'mpesa_transactions', name: 'dedupe-c2b', message: err.message });
   }
 
   // Drop superseded indexes first — ignore "index not found" (already migrated)
@@ -1549,6 +1582,12 @@ async function ensureIndexes() {
           // Code 11000 = duplicate key — not relevant here
           if (err.code === 85 || err.code === 86) {
             results.skipped++;  // index exists — no action needed
+          } else if (unique && err.code === 11000) {
+            /* Reviewer reconciliation F2: a unique index that fails on
+               duplicates means the guarantee is NOT in place - say so
+               loudly instead of burying it in the summary warnings. */
+            console.error(`[DB] !! Unique index ${col}.${name} FAILED on duplicate keys: ${err.message}`);
+            results.errors.push({ col, name, message: `${err.message} — unique guarantee NOT in place` });
           } else {
             results.errors.push({ col, name, message: err.message });
           }

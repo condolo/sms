@@ -73,3 +73,17 @@ describe('sendMessageNotification HTML escaping', () => {
     expect((html.match(/Test &quot;School&quot; &amp; Co/g) || []).length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe('From header display-name escaping (reviewer reconciliation F10)', () => {
+  const lastFrom = () => mockSendMail.mock.calls[mockSendMail.mock.calls.length - 1]?.[0]?.from ?? '';
+
+  test('quotes in the school name are escaped in the From header', async () => {
+    await renderMessage();   // schoolName: 'Test "School" & Co'
+    expect(lastFrom()).toContain('Test \\"School\\" & Co via Msingi');
+  });
+
+  test('a backslash in the display name does not swallow the closing quote', async () => {
+    await renderMessage({ schoolName: 'Back\\slash School' });
+    expect(lastFrom()).toContain('Back\\\\slash School via Msingi');
+  });
+});

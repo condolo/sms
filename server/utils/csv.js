@@ -44,7 +44,14 @@ function parseCSV(text) {
     const values = _parseCSVLine(nonEmpty[i]);
     const row    = {};
     headers.forEach((h, idx) => {
-      row[h] = (values[idx] !== undefined ? values[idx] : '').trim();
+      let v = (values[idx] !== undefined ? values[idx] : '').trim();
+      // Undo csvCell's formula-safe apostrophe (audit 2026-12, finding 7
+      // round-trip): cells exported as "'+254..." must re-import as
+      // "+254...". Strip only when the NEXT character is a formula
+      // trigger, so a name genuinely starting with an apostrophe
+      // ('Tariq) survives untouched.
+      if (v.startsWith("'") && /^[=+\-@\t\r]/.test(v.slice(1, 2))) v = v.slice(1);
+      row[h] = v;
     });
     rows.push(row);
   }

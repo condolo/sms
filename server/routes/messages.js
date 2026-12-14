@@ -701,9 +701,16 @@ async function createDirectMessage(req, { recipientUserIds, subject, body, sende
       .lean();
   }
 
+  /* ONE subject cap for every creator (reviewer reconciliation F9):
+     parent-portal trims+caps its own subject at 200 chars and POST /
+     rejects longer ones, but the teacher/student/behaviour routes handed
+     whatever the client sent straight into the messages collection and
+     the notification email. Cap here so every route inherits the budget. */
+  const cappedSubject = typeof subject === 'string' ? subject.trim().slice(0, 200) : subject;
+
   const msg = await Msg.create({
     id: uuidv4(), schoolId, senderId: userId, senderName, senderRole,
-    recipients: recipientUserIds, subject, body, type, isRead: {},
+    recipients: recipientUserIds, subject: cappedSubject, body, type, isRead: {},
     // A saved-group send stays an ordinary direct message to every member;
     // the stamp is only what lets the inbox show the group badge.
     ...(groupId ? { groupId, groupName } : {}),
@@ -731,7 +738,7 @@ async function createDirectMessage(req, { recipientUserIds, subject, body, sende
   for (const u of targets) {
     if (u.id === userId || !u.email || !emailEnabled) continue;
     notifyJobs.push(() => email.sendMessageNotification({
-      recipientName: u.name, recipientEmail: u.email, senderName, subject, preview,
+      recipientName: u.name, recipientEmail: u.email, senderName, subject: cappedSubject, preview,
       schoolName: school?.name, schoolEmail, schoolId, isDirect: true, appUrl: loginUrl,
     }));
   }
@@ -745,7 +752,7 @@ async function createDirectMessage(req, { recipientUserIds, subject, body, sende
     push.sendToUsers({
       schoolId,
       userIds: recipientUserIds.filter(id => id !== userId),
-      title:   subject || 'New message',
+      title:   cappedSubject || 'New message',
       body:    preview,
       data:    { type: 'message', senderId: userId, senderRole: senderRole || 'parent' },
     }).catch(err => console.error('[messages] push error:', err.message));

@@ -80,8 +80,12 @@ test('the exported header row now matches the Classes import template header row
   const exportHeaderLine = exportRes.text.replace(/^﻿/, '').trim().split('\n')[0];
 
   // Every importable column the template defines must appear, in an
-  // importer-recognisable form, in what export produces.
-  for (const col of tplHeaderLine.split(',')) {
-    expect(exportHeaderLine.split(',').map(c => c.replace(/"/g, ''))).toContain(col);
+  // importer-recognisable form, in what export produces. Both writers now
+  // emit csvCell output (audit finding 7), so BOTH sides get dequoted
+  // before comparison - the round-trip is about column identity, not
+  // quoting style.
+  const dequote = s => s.split(',').map(c => c.replace(/"/g, ''));
+  for (const col of dequote(tplHeaderLine)) {
+    expect(dequote(exportHeaderLine)).toContain(col);
   }
 });

@@ -25,12 +25,12 @@ beforeAll(async () => {
     { id: 'cs_fr', schoolId: SCHOOL, classId: 'c9', subjectId: 'french', isCompulsoryForClass: false },
     { id: 'cs_ma', schoolId: SCHOOL, classId: 'c9', subjectId: 'maths',  isCompulsoryForClass: true },
   ]);
-}, 60000);
+}, 120000);
 
 afterAll(async () => {
   await mongoose.disconnect();
   if (mongo) await mongo.stop();
-});
+}, 120000);
 
 const req = () => ({ jwtUser: { schoolId: SCHOOL, userId: 't1', role: 'teacher', roles: ['teacher'] } });
 

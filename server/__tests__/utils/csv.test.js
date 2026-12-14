@@ -3,7 +3,7 @@
    quotes + always quoted. */
 'use strict';
 
-const { csvCell } = require('../../utils/csv');
+const { csvCell, parseCSV } = require('../../utils/csv');
 
 test('a plain cell is quoted verbatim', () => {
   expect(csvCell('Grade 3A')).toBe('"Grade 3A"');
@@ -33,4 +33,13 @@ test('every formula trigger gets the apostrophe prefix', () => {
 test('numbers and ordinary text are untouched by the guard', () => {
   expect(csvCell(4000)).toBe('"4000"');
   expect(csvCell('Amy A')).toBe('"Amy A"');
+});
+
+test('csvCell output round-trips through parseCSV (formula guard is undone)', () => {
+  const line = [csvCell('+254712345678'), csvCell('Amy A'), csvCell('=1+1'), csvCell("'Tariq")].join(',');
+  const { rows } = parseCSV('phone,name,formula,literal\n' + line);
+  expect(rows[0].phone).toBe('+254712345678');   // apostrophe stripped (formula char follows)
+  expect(rows[0].name).toBe('Amy A');
+  expect(rows[0].formula).toBe('=1+1');           // stripped
+  expect(rows[0].literal).toBe("'Tariq");         // kept: 'T is not a formula trigger
 });

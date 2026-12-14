@@ -22,6 +22,11 @@ const referralService    = require('../services/referralService');
 
 const router = express.Router();
 
+/* One predicate for "is this production" (reviewer reconciliation F14):
+   the PUBLIC_URL warning below and the three Daraja env selections are
+   the SAME question asked four times; inline copies drift apart. */
+const isProduction = () => process.env.NODE_ENV === 'production';
+
 /* Security audit 2026-12 (P0-6): every callback base falls back to
    PUBLIC_URL — this file's stk callbackUrl and C2B validation/
    confirmation URLs, and auth.js's Google redirect_uri. Unset in
@@ -29,7 +34,7 @@ const router = express.Router();
    callback never arrives (invoice stays pending forever), and Google
    answers redirect_uri_mismatch. Loud at startup, not at first
    payment. render.yaml declares the var. */
-if (process.env.NODE_ENV === 'production' && !process.env.PUBLIC_URL) {
+if (isProduction() && !process.env.PUBLIC_URL) {
   console.warn('[mpesa] WARNING: PUBLIC_URL is not set in production — M-Pesa CallbackURL and Google redirect_uri will be relative paths. Set PUBLIC_URL to the exact https base of this deployment.');
 }
 
@@ -219,7 +224,7 @@ router.post('/stk-push', authMiddleware, async (req, res) => {
     }
 
     const normalizedPhone = mpesa.normalizePhone(phone);
-    const env             = cfg.env || (process.env.NODE_ENV === 'production' ? 'production' : 'sandbox');
+    const env             = cfg.env || (isProduction() ? 'production' : 'sandbox');
     const base            = cfg.callbackBaseUrl || process.env.PUBLIC_URL || '';
     const callbackUrl     = `${base}/api/mpesa/callback`;
 
@@ -331,7 +336,7 @@ router.get('/status/:checkoutRequestId', authMiddleware, async (req, res) => {
     const cfg     = _getMpesaConfig(school);
     if (!cfg) return res.json({ success: true, data: txn });
 
-    const env = cfg.env || (process.env.NODE_ENV === 'production' ? 'production' : 'sandbox');
+    const env = cfg.env || (isProduction() ? 'production' : 'sandbox');
     let liveStatus = null;
     try {
       liveStatus = await mpesa.stkQuery({
@@ -481,7 +486,7 @@ router.post('/c2b/register', authMiddleware, async (req, res) => {
       return res.status(422).json({ success: false, error: { code: 'MPESA_NOT_CONFIGURED', message: 'M-Pesa not configured.' } });
     }
     const base   = cfg.callbackBaseUrl || process.env.PUBLIC_URL || '';
-    const env    = cfg.env || (process.env.NODE_ENV === 'production' ? 'production' : 'sandbox');
+    const env    = cfg.env || (isProduction() ? 'production' : 'sandbox');
     const result = await mpesa.registerC2BUrls({
       consumerKey:     cfg.consumerKey,
       consumerSecret:  cfg.consumerSecret,
@@ -514,6 +519,7 @@ router.post('/c2b/confirmation', async (req, res) => {
     } = req.body;
 
     if (!TransID) return;
+    const transId = String(TransID);
 
     // Identify school by Paybill short code
     const Schools = _model('schools');
@@ -525,6 +531,10 @@ router.post('/c2b/confirmation', async (req, res) => {
 
     const now    = new Date().toISOString();
     const amount = Number(TransAmount);
+    if (!Number.isFinite(amount)) {
+      console.warn(`[mpesa] C2B: bad TransAmount "${TransAmount}" for ${transId} — skipping`);
+      return;
+    }
 
     const Transactions = tenantModel('mpesa_transactions', { schoolId: school.id });
 
@@ -538,48 +548,65 @@ router.post('/c2b/confirmation', async (req, res) => {
        double-counted the revenue. First delivery processes; every
        retry is skipped. */
     const already = await Transactions.findOne({
-      schoolId: school.id, mpesaReceiptNumber: TransID, type: 'c2b',
+      schoolId: school.id, mpesaReceiptNumber: transId, type: 'c2b',
     }).lean().catch(() => null);
-    if (already) {
-      console.log(`[mpesa] C2B ${TransID} already processed — skipping duplicate delivery`);
-      return;
-    }
 
-    try {
-      await Transactions.create({
-        id:                _uid(),
-        schoolId:          school.id,
-        type:              'c2b',
-        mpesaReceiptNumber: TransID,
-        phone:             MSISDN,
-        amount,
-        accountRef:        BillRefNumber,
-        status:            'completed',
-        createdAt:         now,
-        updatedAt:         now,
-      });
-    } catch (recErr) {
-      /* The unique partial index on (schoolId, mpesaReceiptNumber) for
-         type c2b is the race backstop — two deliveries in flight at
-         once: the loser gets a duplicate-key error and skips, exactly
-         like guard 1's idempotencyKey loser on the STK path. */
-      if (recErr?.code === 11000) {
-        console.log(`[mpesa] C2B ${TransID} lost the insert race — duplicate delivery skipped`);
+    let skipTxnInsert = false;
+    if (already) {
+      const PaidCheck = tenantModel('payments', { schoolId: school.id });
+      const paid = await PaidCheck.exists({ schoolId: school.id, mpesaCode: transId });
+      if (paid) {
+        console.log(`[mpesa] C2B ${transId} already processed — skipping duplicate delivery`);
         return;
       }
-      throw recErr;
+      /* Payment-loss recovery (reviewer reconciliation F3): a previous
+         delivery inserted the transaction then died before the Payments
+         row landed. Skipping forever would leave a paid invoice unpaid;
+         recover the missing half instead — no transaction insert, the
+         payment + reconcile below still run. */
+      console.log(`[mpesa] C2B ${transId} transaction exists but payment is missing — recovering`);
+      skipTxnInsert = true;
+    }
+
+    if (!skipTxnInsert) {
+      try {
+        await Transactions.create({
+          id:                _uid(),
+          schoolId:          school.id,
+          type:              'c2b',
+          mpesaReceiptNumber: transId,
+          phone:             MSISDN,
+          amount,
+          accountRef:        BillRefNumber,
+          status:            'completed',
+          createdAt:         now,
+          updatedAt:         now,
+        });
+      } catch (recErr) {
+        /* The unique partial index on (schoolId, mpesaReceiptNumber) for
+           type c2b is the race backstop — two deliveries in flight at
+           once: the loser gets a duplicate-key error and skips, exactly
+           like guard 1's idempotencyKey loser on the STK path. The
+           keyPattern check keeps an unrelated E11000 (any other index on
+           this collection) from being mistaken for the race. */
+        if (recErr?.code === 11000 && recErr.keyPattern && 'mpesaReceiptNumber' in recErr.keyPattern) {
+          console.log(`[mpesa] C2B ${transId} lost the insert race — duplicate delivery skipped`);
+          return;
+        }
+        throw recErr;
+      }
     }
 
     // Match BillRefNumber to invoice number for auto-reconciliation
     const Invoices = tenantModel('invoices', { schoolId: school.id });
     const invoice  = await Invoices.findOne({ schoolId: school.id, invoiceNumber: BillRefNumber }).lean();
     if (!invoice) {
-      console.log(`[mpesa] C2B ${TransID} received — no matching invoice for ref "${BillRefNumber}"`);
+      console.log(`[mpesa] C2B ${transId} received — no matching invoice for ref "${BillRefNumber}"`);
       return;
     }
 
     const Payments = tenantModel('payments', { schoolId: school.id });
-    let receiptNum = TransID;
+    let receiptNum = transId;
     // Collision guard, same as the STK path above and POST /api/finance/payments.
     try {
       receiptNum = await nextReceiptNumber(
@@ -606,16 +633,16 @@ router.post('/c2b/confirmation', async (req, res) => {
       receiptNumber: receiptNum,
       amount,
       method:        'mpesa',
-      mpesaCode:     TransID,
+      mpesaCode:     transId,
       phone:         MSISDN,
       paidAt:        now,
-      note:          `M-Pesa C2B · ${TransID}`,
+      note:          `M-Pesa C2B · ${transId}`,
       createdAt:     now,
       updatedAt:     now,
     });
 
     await _reconcileInvoice(invoice.id, school.id);
-    console.log(`[mpesa] ✓ C2B reconciled — invoice ${invoice.id} · ${TransID} · KES ${amount}`);
+    console.log(`[mpesa] ✓ C2B reconciled — invoice ${invoice.id} · ${transId} · KES ${amount}`);
   } catch (err) {
     console.error('[mpesa] C2B confirmation processing error:', err);
   }
