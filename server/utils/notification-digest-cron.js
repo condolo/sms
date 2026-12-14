@@ -66,7 +66,7 @@ async function runDigestSend() {
            mail nobody received; the in-app/push copies from dispatch
            time have already reached the user in the meantime. */
         if (sent === false) {
-          console.error('[notification-digest-cron] Digest for ' + recipientEmail + ' not delivered - rows kept for retry');
+          console.error(`[notification-digest-cron] Digest for a recipient in school ${schoolId} not delivered - rows kept for retry`);
           continue;
         }
         sentIds.push(...items.map(it => it.id));

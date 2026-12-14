@@ -130,6 +130,12 @@ async function dispatchNotification({
      ({ studentId, classId, entityId }) stamped on the in-app row. */
   coalesceKey, meta,
 }) {
+  /* The quota probe costs up to four DB reads; a bulk event whose email
+     is refused would otherwise repeat it once per recipient. Memoised per
+     dispatch call (a single lazy promise). */
+  let quotaBlockedProbe = null;
+  const isQuotaBlocked = () => (quotaBlockedProbe ??= _platformQuotaBlocked(schoolId));
+
   for (const r of recipients || []) {
     if (!r?.userId) continue;
     try {
@@ -201,7 +207,7 @@ async function dispatchNotification({
                this event had in-app off, and push it if push was off.
                Scoped to the quota-blocked state only: an ordinary SMTP
                failure still honours the school's channel settings. */
-            if (await _platformQuotaBlocked(schoolId)) {
+            if (await isQuotaBlocked()) {
               const title = inAppSubject || emailDigestSubject;
               const body  = inAppBody || emailDigestBody || title;
               if (title && !inAppWritten) {

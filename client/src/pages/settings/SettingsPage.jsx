@@ -2108,7 +2108,7 @@ function SmtpCard({ school = {}, onSaved }) {
                failure gets, which reads as a working sender that is merely
                unmeasured (F14). */
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
-              <AlertTriangle size={10} /> Platform sender blocked
+              <AlertTriangle size={10} /> Platform sender blocked · notification record inconsistent
             </span>
           ) : platformDisabled ? (
             /* limit 0 = the platform sender is disabled for school email, so
@@ -2122,7 +2122,7 @@ function SmtpCard({ school = {}, onSaved }) {
                belongs to a school whose sender still works; this one's does
                not, so it must say blocked. */
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
-              <AlertTriangle size={10} /> Platform sender blocked · allowance unreadable
+              <AlertTriangle size={10} /> Platform sender blocked · notification counter unreadable
             </span>
           ) : globalBlocked ? (
             /* The shared bucket is disabled, inconsistent, unreadable or
@@ -2169,8 +2169,8 @@ function SmtpCard({ school = {}, onSaved }) {
         <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
           <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
           <div>
-            <p className="font-medium">The Msingi platform sender is currently refusing all email for this school because its daily allowance record is inconsistent (more than one counter exists for today), so no school email can be sent through it until the record is repaired.</p>
-            <p className="mt-1 text-red-700">Configure custom SMTP in this card and turn it on, or contact support to have the allowance record repaired. Account, security and payment email is refused too while this lasts.</p>
+            <p className="font-medium">The Msingi platform sender is refusing notifications for this school because its daily allowance record is inconsistent (more than one counter exists for today), so no announcements, reminders, digests or alerts can be sent through it until the record is repaired.</p>
+            <p className="mt-1 text-red-700">Account, security and payment emails are not counted against this allowance and still send (they can still be stopped by the shared platform limit). Configure custom SMTP in this card and turn it on, or contact support to have the allowance record repaired.</p>
           </div>
         </div>
       )}
@@ -2191,13 +2191,13 @@ function SmtpCard({ school = {}, onSaved }) {
         <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
           <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
           <div>
-            <p className="font-medium">This school's daily notification allowance could not be read, so the Msingi platform sender is refusing email for this school until the counter can be checked. Account, security and payment email is refused too.</p>
+            <p className="font-medium">This school's daily notification allowance could not be read, so the Msingi platform sender is refusing notifications for this school until the counter can be checked. Account, security and payment emails are not counted against it and still send (they can still be stopped by the shared platform limit).</p>
             <p className="mt-1 text-red-700">Configure custom SMTP in this card and turn it on, or contact support to have the allowance counter repaired.</p>
           </div>
         </div>
       )}
 
-      {usingPlatform && globalBlocked && (
+      {usingPlatform && globalBlocked && !platformDisabled && (
         <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
           <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
           <div>
@@ -2259,11 +2259,11 @@ function SmtpCard({ school = {}, onSaved }) {
             <p className="text-[11px] text-slate-500">
               Custom SMTP is currently off
               {quotaInconsistent
-                ? ' and the Msingi platform sender is refusing all email for this school (its daily allowance record is inconsistent) — no school email is being sent.'
+                ? ' and the Msingi platform sender is refusing notifications for this school (its daily allowance record is inconsistent) — no announcements, reminders, digests or alerts are being sent; account, security and payment emails still send.'
                 : platformDisabled
                 ? ' and the Msingi platform sender is disabled for school email (daily allowance 0) — no school email is being sent.'
                 : quotaUnreadable
-                ? ' and the Msingi platform sender is refusing all email for this school (its daily allowance could not be read) — no school email is being sent.'
+                ? ' and the Msingi platform sender is refusing notifications for this school (its daily allowance could not be read) — no announcements, reminders, digests or alerts are being sent; account, security and payment emails still send.'
                 : globalBlocked
                 ? ' and the Msingi platform sender is refusing all email platform-wide (the shared daily limit is disabled, used up or unreadable) — no school email is being sent.'
                 : ` — mail is sent via the Msingi platform sender, which allows ${quotaLimit === null ? 'only a limited number of' : `only ${quotaLimit}`} notification emails per school per day (account, security and payment emails are not counted against it and still send).`}
@@ -2318,11 +2318,11 @@ function SmtpCard({ school = {}, onSaved }) {
       <p className="text-xs text-slate-500 leading-relaxed">
         {usingPlatform ? (
           quotaInconsistent
-            ? 'Your school has no custom SMTP, and the Msingi platform sender is refusing all email for this school because its daily allowance record is inconsistent — so no school email is being sent through it. '
+            ? 'Your school has no custom SMTP, and the Msingi platform sender is refusing notifications for this school because its daily allowance record is inconsistent — so no announcements, reminders, digests or alerts are being sent through it. Account, security and payment emails still send. '
             : platformDisabled
             ? 'Your school has no custom SMTP and the Msingi platform sender is disabled for school email (daily allowance 0), so no school email is being sent. '
             : quotaUnreadable
-            ? 'Your school has no custom SMTP, and the Msingi platform sender is refusing all email for this school because its daily allowance could not be read — so no school email is being sent through it. '
+            ? 'Your school has no custom SMTP, and the Msingi platform sender is refusing notifications for this school because its daily allowance could not be read — so no announcements, reminders, digests or alerts are being sent through it. Account, security and payment emails still send. '
             : globalBlocked
             ? 'Your school has no custom SMTP, and the Msingi platform sender is currently refusing all email platform-wide because the shared daily limit is disabled, used up or unreadable — so no school email is being sent through it. '
             : <>Your school has no custom SMTP, so Msingi sends school email from <span className="font-medium text-slate-600">support@msingi.io</span> with your school name as the display name — limited to {quotaLimit === null ? 'a small number of' : quotaLimit} notification emails per school per UTC day{quotaKnown ? <> ({quota.remaining} left today)</> : ''}. Account, security and payment emails are not counted against it and still send. </>
