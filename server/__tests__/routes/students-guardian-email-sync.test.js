@@ -24,6 +24,14 @@ jest.mock('../../middleware/rbac', () => ({ rbac: () => (_req, _res, next) => ne
 jest.mock('../../middleware/plan', () => ({ planGate: () => (_req, _res, next) => next() }));
 jest.mock('../../middleware/module-gate', () => ({ moduleGate: () => (_req, _res, next) => next() }));
 jest.mock('../../services/audit', () => ({ log: jest.fn() }));
+/* P0-2b: the unlink branch now revokes the old guardian's tokens (the
+   portal reads studentIds from JWT claims, not the DB). */
+jest.mock('../../utils/token-version', () => ({
+  revokeUserTokens:       jest.fn(() => Promise.resolve()),
+  revokeIdentityTokens:   jest.fn(() => Promise.resolve()),
+  getTokenVersion:        jest.fn(() => Promise.resolve(0)),
+  getIdentityTokenVersion: jest.fn(() => Promise.resolve(0)),
+}));
 jest.mock('../../utils/email-queue', () => ({ enqueueBatch: jest.fn(async (jobs) => { for (const j of jobs) await j(); }) }));
 jest.mock('../../utils/email', () => ({ sendLoginEmailChanged: jest.fn(async () => true) }));
 jest.mock('../../utils/model', () => ({
@@ -69,7 +77,8 @@ jest.mock('../../utils/tenant-model', () => ({
 
 const express = require('express');
 const supertest = require('supertest');
-const emailUtil = require('../../utils/email');
+const emailUtil  = require('../../utils/email');
+const tokenVersion = require('../../utils/token-version');
 const router = require('../../routes/students');
 const app = () => { const a = express(); a.use(express.json()); a.use('/api/students', router); return a; };
 
@@ -107,6 +116,10 @@ test('new address already used by another account: login is not moved, and this 
   expect(res.body.data.guardianAccountSync[0]).toMatchObject({ field: 'fatherEmail', status: 'unlinked', from: 'old@mail.test', to: 'new@mail.test' });
   expect(mockUsers[0].studentIds).toEqual([]);
   expect(mockUsers[1].studentIds).toEqual(['stu_other']); // another family's account untouched
+  // P0-2b: the portal reads studentIds/guardianOf from the JWT claims
+  // baked in at login — without a bump this parent keeps seeing the
+  // unlinked child until the token expires.
+  expect(tokenVersion.revokeUserTokens.mock.calls.map(c => c[0])).toContain('u1');
   expect(emailUtil.sendLoginEmailChanged).not.toHaveBeenCalled();
 });
 

@@ -1186,6 +1186,16 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
             target: { type: 'user', id: account.id ?? String(account._id), label: account.name },
             details: { studentId: studentDocId, field: emailField, from: oldEmail, to: newEmail || null, reason: change.reason }, req,
           });
+          // Security audit 2026-12 (P0-2b): the parent portal reads
+          // studentIds/guardianOf from the JWT claims baked in at login,
+          // not from the DB — without a bump this parent keeps seeing the
+          // unlinked child until the token expires. Force a re-login so
+          // the next token carries the corrected set.
+          const unlinkedId = account.id ?? (account._id ? String(account._id) : null);
+          if (unlinkedId) {
+            await revokeUserTokens(unlinkedId).catch(err =>
+              console.error('[guardian-unlink] token revocation failed:', err.message));
+          }
           continue;
         }
         // 'move': the same parent changed address.
@@ -1382,10 +1392,26 @@ async function _cascadePortalOnDeactivate(req, studentDocId) {
   const Users    = tenantModel('users', tenantContext(req));
   const Students = tenantModel('students', tenantContext(req));
 
+  // Security audit 2026-12 (P0-2b): isActive:false alone stops nothing —
+  // authMiddleware never re-reads isActive per request, so every JWT
+  // already issued to a deactivated student (or an orphaned parent)
+  // kept working. Read the affected logins FIRST, then bump their
+  // tokenVersion so those tokens die on the next request;
+  // revokeUserTokens also drops the 5-minute version cache entry.
+  const studentLogins = await Users
+    .find({ schoolId, studentId: studentDocId, role: 'student' })
+    .select('id').lean();
+
   await Users.updateMany(
     { schoolId, studentId: studentDocId, role: 'student' },
     { $set: { isActive: false, updatedAt: new Date().toISOString() } }
   );
+
+  for (const u of studentLogins) {
+    const uid = u.id ?? (u._id ? String(u._id) : null);
+    if (uid) await revokeUserTokens(uid).catch(err =>
+      console.error('[portal-cascade] student token revocation failed:', err.message));
+  }
 
   const parents = await Users.find({ schoolId, role: 'parent', studentIds: studentDocId }).lean();
   for (const parent of parents) {
@@ -1395,6 +1421,9 @@ async function _cascadePortalOnDeactivate(req, studentDocId) {
     const anyStillActive = siblings.some(s => s.status === 'active');
     if (!anyStillActive) {
       await Users.updateOne({ _id: parent._id }, { $set: { isActive: false, updatedAt: new Date().toISOString() } });
+      const pid = parent.id ?? (parent._id ? String(parent._id) : null);
+      if (pid) await revokeUserTokens(pid).catch(err =>
+        console.error('[portal-cascade] parent token revocation failed:', err.message));
     }
   }
 }
@@ -1402,6 +1431,17 @@ async function _cascadePortalOnDeactivate(req, studentDocId) {
 async function _cascadePortalOnReactivate(req, studentDocId) {
   const { schoolId } = req.jwtUser;
   const Users = tenantModel('users', tenantContext(req));
+
+  // P0-2b, symmetric with deactivate: rows deactivated BEFORE the bump
+  // existed still hold working tokens (isActive was never checked per
+  // request). Capture the restored logins first, then bump — the stale
+  // tokens die and a fresh one is issued at the next sign-in.
+  const studentLogins = await Users
+    .find({ schoolId, studentId: studentDocId, role: 'student' })
+    .select('id').lean();
+  const parentLogins = await Users
+    .find({ schoolId, role: 'parent', studentIds: studentDocId, isActive: false })
+    .select('id').lean();
 
   await Users.updateMany(
     { schoolId, studentId: studentDocId, role: 'student' },
@@ -1411,6 +1451,12 @@ async function _cascadePortalOnReactivate(req, studentDocId) {
     { schoolId, role: 'parent', studentIds: studentDocId, isActive: false },
     { $set: { isActive: true, updatedAt: new Date().toISOString() } }
   );
+
+  for (const u of [...studentLogins, ...parentLogins]) {
+    const uid = u.id ?? (u._id ? String(u._id) : null);
+    if (uid) await revokeUserTokens(uid).catch(err =>
+      console.error('[portal-cascade] token revocation failed:', err.message));
+  }
 }
 
 /* ── DELETE /api/students/:id ─ Soft-delete (status=inactive) ─ */

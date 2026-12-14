@@ -111,6 +111,25 @@ async function authMiddleware(req, res, next) {
       }
     }
 
+    // Security audit 2026-12 (P0-2a) — session liveness for EVERY token,
+    // not just impersonations and not just at /ping. A revoked or
+    // user-terminated session's JWT used to keep working on every route
+    // for the rest of its 8-hour absolute window — including the bearer
+    // tokens mobile clients hold in the device keystore, where "sign
+    // out" has no cookie to clear. sessionService.isSessionAlive reads
+    // the exact session row (30s cache, eagerly invalidated by every
+    // terminate/revoke path), so the common cases are immediate and the
+    // cost is one read per session per 30s. Tokens without a sessionId
+    // pass through — same convention as tv/itv/absoluteExpiry above.
+    // Impersonated tokens are skipped: the block above already checks
+    // their row every request, with its own audit log and error code.
+    if (payload.sessionId && !payload.impersonated) {
+      const alive = await SessionService.isSessionAlive(payload.sessionId);
+      if (!alive) {
+        return _unauth(res, 'UNAUTHENTICATED', 'Session has been revoked. Please sign in again.');
+      }
+    }
+
     req.jwtUser = payload;   // { userId, schoolId, role, roles, email, tv, identityId?, itv?, guardianOf? … }
 
     /* Demo tenants expire server-side, not in the UI. Cached for 30s, so a

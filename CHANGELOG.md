@@ -6,6 +6,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.3] - 2026-12-14 - fix(auth): revoked sessions and deactivated portal logins now take effect immediately
+
+Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, finding P0-2).
+
+### Fixed
+- **A revoked or terminated session's JWT kept working for the rest of its 8-hour absolute window.** authMiddleware re-checked session liveness only for *impersonated* tokens; a normal session was checked only at \`/auth/ping\` (client-initiated, infrequent). Bearer tokens mobile clients hold in the device keystore had no cookie to clear, so "sign out" did nothing server-side. \`sessionService.isSessionAlive()\` now checks the exact session row on every authenticated request — 30-second cache per session, eagerly invalidated by every terminate/revoke path (\`terminateSession\`, \`terminateCurrentSession\`, \`revokeAllUserSessions\`, \`revokeImpersonationSession\`), so common cases are immediate and the cost is one read per session per 30s. Missing row fails closed; legacy tokens without a \`sessionId\` pass through (same convention as \`tv\`/\`itv\`/\`absoluteExpiry\`).
+- **Deactivated student and parent portal logins kept working.** \`isActive: false\` was never re-read per request, so the deactivate cascade (PATCH \`/:id/deactivate\`, DELETE \`/:id\`, status change) and the reactivate cascade now also bump \`tokenVersion\` for every account they flip — including parents orphaned by the sibling-aware rule, and legacy rows deactivated before this fix.
+- **An unlinked parent kept seeing the unlinked child.** The parent portal reads \`studentIds\`/\`guardianOf\` from the JWT claims baked in at login, not from the DB, so a guardian whose child was removed by a record correction (\`resolveGuardianEmailChange\`'s unlink) kept seeing that child until the token expired. The unlink branch now bumps \`tokenVersion\`, forcing a re-login with the corrected claim set.
+
+### Tests
+- New \`server/__tests__/middleware/auth-session-liveness.test.js\`: revoked session rejected on the very next request, liveness independent of \`tv\`, fail-closed on a missing row, the 30s cache bounded by eager invalidation, impersonated tokens keep their dedicated \`IMPERSONATION_ENDED\` path, and \`terminateSession\` drops the cached answer. Red-first: 4 of 8 failed before the middleware wiring.
+- \`students-portal-cascade.test.js\` (+2) and \`students-guardian-email-sync.test.js\` (+1 assertion) now pin the token bumps on deactivate, reactivate and guardian unlink. Written red-first.
+- Regression sweep: 11 session/auth suites (129 tests) and 7 students suites (113 tests) green.
+
+---
+
 ## [v5.297.2] - 2026-12-14 - fix(users): /me no longer ships credential fields to the browser
 
 Found by the December 2026 security audit (`docs/SECURITY-AUDIT-2026-12.md`, finding P0-1).
@@ -547,18 +563,3 @@ New rows are checked **strictly**:
 - **Report Cards:** Settings tab.
 - **Growth Profile:** add, delete, verify, recommendations.
 - **Behaviour:** Categories tab, and Houses.
-- **Exams → Past Results:** the tab now uses exactly the server's rule.
-
-Screens read the specific row, never the general module grant: teachers hold Assessment edit by default, and a general check would have shown every teacher the Exams Configuration tab. So a role that has never been re-saved in Settings looks exactly as before.
-
-**Refusal messages** for these actions now say which row to tick.
-
-Still decided by role name: the assessment reminders' all-teachers view (in a file with someone else's uncommitted edits); Google Classroom sync of every teacher's courses; staff birthday lists; the report-card fee-block override.
-
-### Unchanged, by design
-- **Superadmin only:** backups, granting the Admin role, resetting another admin's password, platform consoles.
-- **Admin only:**
-  - choosing who resolves attendance conflicts or acts as behaviour officer;
-  - platform billing;
-  - full data export.
-- **Rules that protect records apply to everyone, admins included:** curriculum, elective enrolment, locks, archived years.
