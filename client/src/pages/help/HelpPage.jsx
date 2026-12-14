@@ -783,7 +783,7 @@ const SECTIONS = [
       },
       {
         q: "A Kindergarten report lists subjects with no indicators. How do we remove them?",
-        a: "A Kindergarten report lists every subject on the class's Kindergarten template. Open Exams & Assessment → Kindergarten Templates, open the template used by that class, remove the subjects that shouldn't print, save, and generate the reports again. This changes every class using that template, and indicators already entered are kept.",
+        a: "Since v5.308.0 they are left off automatically: a Kindergarten report shows a subject only when the child's class has indicators for it in that term and report (Mid-Term or End-Term). Nothing needs changing in the template, and no class needs its own template. Generate the reports again to see it. A subject that has indicators but no marks yet for a child still shows, with dashes, so a missed entry is visible.",
       },
       {
         q: 'Can parents download report cards as a PDF?',

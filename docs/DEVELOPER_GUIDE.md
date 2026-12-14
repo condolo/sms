@@ -8111,3 +8111,11 @@ How the import writes:
 UI: `client/src/pages/exams/components/PastResultsTab.jsx` (Exams → Past Results) and `ClassHistoryCard` in `StudentProfile.jsx`.
 
 Tests: `server/__tests__/routes/past-results.test.js`, `server/__tests__/student-merge.test.js`.
+
+## Kindergarten reports leave off subjects without indicators (v5.308.0, 2026-12-14)
+
+`computeKgReport` (`server/utils/kg-report.js`) builds a report's subjects from `template.subjects`, and indicators from `indicator_definitions` for {classId, termNumber, cycle, academicYearId}. A template subject with no definitions for that class/term/cycle is now filtered out before the per-subject computation, so every caller (`/kg/generate`, `/kg/preview-html`, `/kg/preview-pdf`, `/kg/publish`) drops it. The renderers' "No indicators defined for this subject." branch stays for safety, but this path no longer reaches it.
+
+- The rule is per class, not per student: a subject with definitions but no `indicator_marks` for a student is kept, and shows dashes.
+- Totals are unchanged: such a subject contributed `earned = possible = 0`.
+- Why not one template per class: a new template stamps new band ids, and every existing band-only mark stores `bandId` of the old template's bands, so the label/grade would vanish and the Markbook would refuse re-saves until each band was picked again.

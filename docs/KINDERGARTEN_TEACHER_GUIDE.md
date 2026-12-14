@@ -84,6 +84,8 @@ If the save fails, read the displayed error and keep the current selection. Chec
 
 Kindergarten report cards use a separate indicator-and-band layout. They show the configured indicators and their bands, and may show scores and grades depending on the template's display settings. This is different from the numeric report card's CA/HW/MT/ET breakdown.
 
+A report shows only the subjects your class has indicators for in that term and report (Mid-Term or End-Term). Other subjects on the template are left off. If a subject has indicators but a child has no marks in it yet, it still shows with dashes: check the preview for dashes before the report is published.
+
 The Kindergarten Markbook does not have per-subject comment entry. The report-card draft provides **Class Teacher Remarks** and **Principal / Section Head Remarks**. The class-teacher remark is restricted to the assigned form teacher for that class/stream; the principal/section-head remark requires the appropriate authority. Follow the school's role and assignment rules.
 
 The class-teacher and principal remarks can be up to 2,000 characters each.

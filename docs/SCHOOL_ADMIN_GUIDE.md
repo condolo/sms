@@ -607,6 +607,8 @@ The published report shows, per subject, every indicator with its band and score
 
 **Labelling a Mid-Term vs. End-of-Term report, and publishing both independently *(2026-11)*.** The generator screen has the same **Report Cycle** selector and **report label** field described in §15 — pick the cycle that matches whatever Assessment was selected in the Markbook when the scores were entered, and type a label (e.g. "Mid-Term Report") before generating. Publishing under a different cycle (e.g. "End of Term") creates a second, independently-visible report — it does not replace the first, and parents/students see both, each correctly labelled.
 
+**Only subjects with indicators print *(v5.308.0)*.** One template can serve several Kindergarten classes, each taking only some of its subjects. A report shows a subject only when that child's class has indicators for it in that term and report cycle. There is no need to make a template per class, or to remove subjects from the template. A subject with indicators but no marks yet for a child still shows, with dashes, so a missed entry is visible before publishing.
+
 ### Things worth knowing
 
 - **A class can be moved between the two systems** by changing which template (if any) is assigned to it — but do this only between terms/report cycles, since marks already entered under one model don't convert to the other.

@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.308.0] - 2026-12-14 - fix(report-cards): Kindergarten reports leave off subjects the class has no indicators for
+
+### Fixed
+- **A Kindergarten report printed every subject on its template, including ones the class doesn't take.** One template serves several classes: Trinitas's KG template has 27 subjects and serves Emerald, Ruby and Pearl, which each have indicators in only 6 or 7 of them for Term 1. Each child's report carried about 20 "No indicators defined for this subject" blocks. A subject now appears only when the child's class has indicators for it in that term and report cycle (Mid-Term, End-Term or none).
+- Decided for the **class**, never for each child: a subject with indicators but no marks yet for one child still shows, with dashes, so a missed entry stays visible.
+- No template, indicator, band or mark changes, and no school needs to set anything up. Averages and grades are unchanged, because a subject without indicators already counted for nothing.
+- Applies to the preview, Download PDF and publishing. Reports already published keep what they were published with (none had been published for Kindergarten at Trinitas or Trinity).
+
+### Files
+- `server/utils/kg-report.js` — `computeKgReport` filters template subjects to those with `indicator_definitions` for the class, term and cycle.
+- `server/__tests__/kg-report-indicator-definitions.test.js` — the old "empty subject shows an empty list" test now expects the subject to be left off; new test: of three subjects, the one with no indicators is left off, the one with indicators but no marks for this child stays, and the overall average is unchanged.
+- Docs: USER_GUIDE, SCHOOL_ADMIN_GUIDE §16, KINDERGARTEN_TEACHER_GUIDE (.md and .docx), DEVELOPER_GUIDE, in-app Help.
+
+---
+
 ## [v5.307.1] - 2026-12-10 - fix(ci): two false alarms in the GitHub checks
 
 ### Fixed

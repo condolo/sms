@@ -75,7 +75,17 @@ async function computeKgReport(ctx, schoolId, classId, studentId, termNumber, ac
   for (const d of allDefs) (defsBySubject[d.subjectId] ??= []).push(d);
 
   let overallEarned = 0, overallPossible = 0;
-  const subjects = (template.subjects ?? []).map(subj => {
+  /* A subject this class has no indicators for (this term and report
+     cycle) is left off the report (v5.308.0). One template serves
+     several classes, and each class only takes some of its subjects:
+     Ruby's report used to print 21 "No indicators defined" blocks.
+     Decided per CLASS, from that class's own indicator_definitions —
+     never per child: a subject with indicators but no marks yet for
+     this child still shows, with dashes, so a missed entry is visible.
+     Totals are unaffected: such a subject earns and counts nothing. */
+  const subjects = (template.subjects ?? [])
+    .filter(subj => (defsBySubject[subj.subjectId] ?? []).length > 0)
+    .map(subj => {
     const bands    = effectiveBandsForSubjectId(template, subj.subjectId);
     const bandOnly = isBandOnlySubject(template, subj.subjectId);
     const ceiling  = bandOnly ? maxBandScore(bands) : null; // one constant for the whole subject, not per-indicator

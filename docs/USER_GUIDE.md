@@ -488,6 +488,8 @@ Some classes — typically early-years ones — aren't graded with a single nume
 
 **Only the template's subjects (v5.290.0):** for a class with a Kindergarten template, the Markbook lists only the subjects in that template. A subject the class takes that isn't in the template is not offered at all (before, it opened as a numeric score grid whose marks never reached the Kindergarten report card), and scores can't be entered for these classes. To mark such a subject, the admin adds it to the template in **Exams → Kindergarten Templates**.
 
+**Only subjects with indicators print (v5.308.0):** a Kindergarten report shows a subject only when your class has indicators for it this term (and this Mid-Term or End-Term report). Subjects on the template that your class doesn't take are left off. A subject with indicators but no marks yet for a child still shows, with dashes, so you can see what is missing.
+
 **Adding indicators (2026-10-19):** the indicators themselves aren't pre-written by your admin — you add them, per class/subject/term, in an "Indicators for this term" panel at the top of the Markbook. Type what you actually assessed this term (e.g. "Able to count to 20"), set its maximum score, and add it — it's immediately available to score every student against. You can edit or delete an indicator any time before students have scores against it; once scored, you'll need to remove those scores first. Indicators don't carry over automatically from one term to the next, since what you taught (and so what you're assessing) can genuinely change.
 
 **Entering scores:**
