@@ -470,9 +470,9 @@ If you want emails to come from your own domain — e.g. `noreply@greenwood.ke` 
 5. Enter a test recipient email address and click **Test** — a test message will be sent. Check the inbox to confirm delivery.
 6. Click **Save SMTP** to activate.
 
-> ✅ Msingi always **falls back to the platform sender** if your SMTP server is unreachable, so you will never miss a critical email even during an outage on your mail server.
+> ❗ **Custom SMTP is the school's only sender.** If it is unreachable or misconfigured the email is **not** delivered, and the platform sender is never used as a fallback. The failure is listed on the Email/SMTP card with the specific error and when it last happened, so a mail-server outage cannot stay invisible.
 
-> ℹ️ **If your custom SMTP fails, you'll now see it.** The Email/SMTP card's badge turns red — **"Falling back to platform"** — with the specific error and when it last happened, the moment a real send fails. Before this, a failing custom SMTP looked identical to a working one (both showed a plain green "active" badge) because every failed send still succeeded silently through the platform sender. The badge goes back to green automatically the next time a send through your own server succeeds — click **Send Test Email** below after fixing your host/port/credentials to clear it immediately.
+> ℹ️ **If your custom SMTP fails, you'll see it.** The Email/SMTP card's badge turns red — **"Custom SMTP failed — sends blocked"** — with the specific error and when it last happened, the moment a real send fails. The badge goes back to green automatically the next time a send through your own server succeeds — click **Send Test Email** below after fixing your host/port/credentials to clear it immediately.
 
 ### Using Gmail as your school SMTP
 
@@ -486,6 +486,10 @@ If your school email runs on Google Workspace (Gmail):
 ### Removing custom SMTP
 
 Click **Remove Custom SMTP** at the bottom of the SMTP section to revert to the platform sender. All future emails will go through `support@msingi.io` again.
+
+### The platform sender's daily allowance
+
+A school without custom SMTP sends through the Msingi platform sender. That sender allows **10 notification emails per school per UTC day** — announcements, reminders, digests and alerts. Account, security and payment email (sign-in codes, password resets, welcome credentials, invoices, receipts and payslips) is **not** counted, so a school that used all 10 notifications can still sign users in, reset passwords and send receipts. A shared platform-wide safety limit also applies to **all** platform-sender mail, account, security and payment email included; if it is reached, platform sending pauses until midnight UTC. Platform-sent mail therefore cannot be guaranteed once that shared limit is used up — configuring your own SMTP removes both limits. Configuring your own SMTP in this section removes both limits for your school. Alternatively, for **KES 1,000/month**, Msingi sets up dedicated Cloudflare email sending on your own school domain with no daily cap — email sales@msingi.io to activate it.
 
 ### Troubleshooting
 

@@ -6,6 +6,29 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.313.0] - 2026-12-14 - feat(email): 10 notifications a day per school, transactional mail exempt, and a 250/day platform safety cap
+
+### Added
+- **A platform-wide daily safety cap of 250 for the Msingi platform sender** (`PLATFORM_SMTP_GLOBAL_DAILY_LIMIT`). It counts every platform-sender school email — transactional or not — and is the stop before the provider's own 300/day limit. The counter is the reserved `email_quota` row `schoolId: '__platform__'`; no school can consume the shared account past it.
+- **Transactional mail is exempt from the per-school allowance.** Sign-in codes, password resets and expiries, welcome credentials, password/login/role changes, security alerts, impersonation notices, invoices, receipts, payslips, trial and plan-expiry notices now pass `transactional: true` and no longer spend a school's notification slots. A school that used all 10 notifications can still let parents sign in, reset passwords and receive payment documents. Unclassified sends still count, the safe direction.
+- **Distinct failure labels and Settings states for the shared cap.** Refusals now report `via: 'platform-quota'` (school notifications), `'platform-global-quota'` (shared safety cap) or `'platform-quota-error'` (counter unreadable). The SMTP card shows a separate "shared daily limit reached" badge and banner when every school is blocked, instead of claiming an allowance the sender would refuse.
+
+### Changed
+- **The per-school platform-sender allowance is now 10 notification emails per UTC day** (was 8 emails of any kind). `PLATFORM_SMTP_GLOBAL_DAILY_LIMIT` defaults to 250; both values are still strict integers. A value of 0 (or a negative number) is a kill switch: the per-school 0 blocks all school mail, transactional included, and the global 0 blocks every platform-sender school email.
+- **The per-school kill switch still disables ALL school platform mail, transactional included**, so turning the platform sender off cannot leave a path that still sends.
+- Settings copy, the in-app Help FAQ, the School Admin Guide and the Developer Guide now say "notification emails" and state that account, security and payment mail is not counted.
+- `platformQuotaState()` returns `transactional: { used }` and `global: { limit, used, remaining }` in addition to the school's `limit`/`used`/`remaining`; existing fields are unchanged.
+
+### Files
+- `server/utils/email.js` — two-cap constants and strict parsing, `_reserveBucket`/`_releaseBucket`, transactional branch of `_reservePlatformQuota`, enriched `platformQuotaState`, transactional flags on 14 senders.
+- `client/src/pages/settings/SettingsPage.jsx` — notification wording, shared-cap badge/banner, `platform-global-quota` failure label.
+- `client/src/pages/help/HelpPage.jsx` — SMTP FAQ describes the allowance and the transactional exemption.
+- `server/utils/indexes.js` — quota comment (10/day, one counter per school-day).
+- Tests: `server/__tests__/email-platform-limit-env.test.js` (rewritten: defaults 10/250, kill switches, transactional exemption, global shared cap and slot release), `server/__tests__/email-platform-quota-mongo.test.js` (real MongoDB: concurrency, unique index, shared row, transactional counts), `server/__tests__/email-platform-fallback.test.js`, `email-routing-guards.test.js`, `routes/settings-platform-quota.test.js`, and the Settings route mocks that pinned limit 8.
+- Docs: `.env.example`, `SCHOOL_ADMIN_GUIDE.md`, `DEVELOPER_GUIDE.md`.
+
+---
+
 ## [v5.312.0] - 2026-12-14 - feat(lessons): Learning Activities holds 5000 characters; lesson plan boxes grow and count; the PDF breaks pages
 
 ### Changed

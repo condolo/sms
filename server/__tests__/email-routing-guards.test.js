@@ -258,7 +258,7 @@ describe('G5 - the admin-facing allowance never contradicts what the sender will
 
     const state = await email.platformQuotaState('sch_dup');
 
-    /* The panel used to say "5 of 8 left today" while every send was
+    /* The panel used to say "5 of 10 left today" while every send was
        refused with "the allowance is in an inconsistent state". */
     expect(state.used).toBeNull();
     expect(state.remaining).toBeNull();

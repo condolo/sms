@@ -3128,7 +3128,7 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
 
         // Send email if teacher has email
         if (teacher.email && email.sendAssessmentReminder) {
-          await email.sendAssessmentReminder({
+          const sent = await email.sendAssessmentReminder({
             name:        teacher.name,
             email:       teacher.email,
             assessment:  sched.label,
@@ -3139,7 +3139,23 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
             schoolName:  school?.name || schoolId,
             schoolEmail: school?.systemEmail || '',
             schoolId,
-          }).catch(e => console.error('[assessment/reminders/notify] email failed:', e.message));
+          }).catch(e => { console.error('[assessment/reminders/notify] email failed:', e.message); return false; });
+
+          /* Quota fallback: if the platform-sender allowance is out the
+             email is refused by design — push the reminder on the app
+             instead (the in-app notification above already exists for
+             the teacher to land on). */
+          if (sent === false) {
+            const { _platformQuotaBlocked } = require('../utils/notify-dispatch');
+            if (await _platformQuotaBlocked(schoolId)) {
+              const push = require('../utils/push');
+              await push.sendToUsers({
+                schoolId, userIds: [teacher.id],
+                title: `Assessment Reminder — ${sched.label}`, body: statusMsg,
+                data: { type: 'notification', eventKey: 'assessment_reminder', quotaFallback: 'true' },
+              }).catch(() => {});
+            }
+          }
         }
         notified++;
       }

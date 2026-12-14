@@ -56,11 +56,19 @@ async function runDigestSend() {
       try {
         const { recipientName, recipientEmail } = items[0];
         if (!recipientEmail) continue;
-        await email.sendDigestSummary({
+        const sent = await email.sendDigestSummary({
           recipientName, recipientEmail,
           items: items.map(it => ({ subject: it.subject, body: it.body })),
           schoolName, schoolEmail, schoolId,
         });
+        /* false means not delivered (for example the platform quota is
+           out). Keep the rows queued for the next run instead of deleting
+           mail nobody received; the in-app/push copies from dispatch
+           time have already reached the user in the meantime. */
+        if (sent === false) {
+          console.error('[notification-digest-cron] Digest for ' + recipientEmail + ' not delivered - rows kept for retry');
+          continue;
+        }
         sentIds.push(...items.map(it => it.id));
       } catch (err) {
         console.error(`[notification-digest-cron] Failed to send digest for school ${schoolId}:`, err.message);
