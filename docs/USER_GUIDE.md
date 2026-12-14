@@ -488,6 +488,8 @@ Some classes — typically early-years ones — aren't graded with a single nume
 
 **Only the template's subjects (v5.290.0):** for a class with a Kindergarten template, the Markbook lists only the subjects in that template. A subject the class takes that isn't in the template is not offered at all (before, it opened as a numeric score grid whose marks never reached the Kindergarten report card), and scores can't be entered for these classes. To mark such a subject, the admin adds it to the template in **Exams → Kindergarten Templates**.
 
+**Switching them off (v5.310.0):** Report Cards → Settings → General has *Show Principal's Signature* and *Show School Stamp*, both on by default. Turning one off hides it on every report card without deleting the upload.
+
 **Signature and stamp (v5.309.0):** Kindergarten reports now show the principal's signature and the school stamp on the principal's sign-off, the same as other reports. Both come from Report Card Settings. The principal's title (for example "Team Leader") is set under Settings → General → "Principal's signature label" and is used on every report.
 
 **Only subjects with indicators print (v5.308.0):** a Kindergarten report shows a subject only when your class has indicators for it this term (and this Mid-Term or End-Term report). Subjects on the template that your class doesn't take are left off. A subject with indicators but no marks yet for a child still shows, with dashes, so you can see what is missing.

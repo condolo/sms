@@ -135,6 +135,8 @@ const GENERAL_TOGGLES = [
   { key: 'rankingEnabled',        label: 'Class Ranking',                description: 'Compute and rank students within their class by average score.' },
   { key: 'showRankOnReport',      label: 'Show Rank on Report Card',      description: "Display the student's class rank on their report card (only when ranking is enabled)." },
   { key: 'showStudentPhoto',      label: "Show Student's Photo",         description: "Display the student's profile photo on the report card cover." },
+  { key: 'showPrincipalSignature', label: "Show Principal's Signature",  description: "Draw the uploaded signature (below) on the principal's sign-off. Turning it off keeps the upload." },
+  { key: 'showSchoolStamp',        label: 'Show School Stamp',            description: "Draw the uploaded school stamp (below) beside the principal's sign-off. Turning it off keeps the upload." },
   { key: 'showAttendanceSummary', label: 'Show Attendance Summary',       description: 'Display a Present / Absent / Total Days summary block.' },
   { key: 'showGPA',                label: 'Show GPA',                     description: 'Display a computed GPA alongside the average score.' },
   { key: 'showClassAverage',      label: 'Show Average Score',            description: "Display the student's average score in the summary bar." },
@@ -231,7 +233,7 @@ function GeneralSection() {
         </AnimatePresence>
       </div>
       <h3 className="text-sm font-semibold text-slate-800 mb-1">What appears on the report card</h3>
-      <p className="text-xs text-slate-400 mb-2">These apply to the new layouts (Subject + Comment Together, Subjects First Comments After). The legacy layout is frozen and ignores them.</p>
+      <p className="text-xs text-slate-400 mb-2">These apply to the new layouts (Subject + Comment Together, Subjects First Comments After). The legacy layout is frozen and ignores them. Signature and Stamp apply to every layout, legacy included. Kindergarten reports follow Student's Photo, both remarks, Signature and Stamp; their score, grade and average columns are set on the Kindergarten template.</p>
       <div>
         {GENERAL_TOGGLES.map(t => (
           <ToggleRow

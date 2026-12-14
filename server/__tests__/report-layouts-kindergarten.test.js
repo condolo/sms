@@ -302,3 +302,20 @@ describe('kindergarten HTML — principal signature and school stamp (v5.309.0)'
     expect(html).toContain("Team Leader's General Comment");
   });
 });
+
+
+describe('kindergarten — Show Principal\'s Signature / Show School Stamp switches (v5.310.0)', () => {
+  const SIG = 'https://cdn.example/sig.png', STAMP = 'https://cdn.example/stamp.png';
+  test('turned off, neither is drawn; the name still shows', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections({ principalSignatureUrl: SIG, schoolStampUrl: STAMP }, { showPrincipalSignature: false, showSchoolStamp: false }));
+    expect(html).not.toContain(SIG);
+    expect(html).not.toContain(STAMP);
+    expect(html).toContain('Dr. Kariuki');
+  });
+  test('each switch is independent', () => {
+    const a = LAYOUTS.kindergarten.renderHtml(computeSections({ principalSignatureUrl: SIG, schoolStampUrl: STAMP }, { showSchoolStamp: false }));
+    expect(a).toContain(SIG); expect(a).not.toContain(STAMP);
+    const b = LAYOUTS.kindergarten.renderHtml(computeSections({ principalSignatureUrl: SIG, schoolStampUrl: STAMP }, { showPrincipalSignature: false }));
+    expect(b).not.toContain(SIG); expect(b).toContain(STAMP);
+  });
+});

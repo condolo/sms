@@ -6,6 +6,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.310.0] - 2026-12-14 - feat(report-cards): switch the principal's signature and the school stamp on or off
+
+### Added
+- **Two new switches under Report Cards → Settings → General → "What appears on the report card":** *Show Principal's Signature* and *Show School Stamp*. Before, an uploaded signature or stamp always printed; the only way to stop it was to delete the upload.
+- Both are **on by default**, so nothing changes for any school until someone turns one off. Turning one off keeps the uploaded image; turning it back on shows it again.
+- They apply to **every report layout**: Subject + Comment Together, Subjects First, the legacy layout and Kindergarten; on screen, in Download PDF, in the parent and student portals, and in the backup PDF engine.
+- Like the other switches on that page, they are read when a report is shown, so they also apply to reports already published. The principal's name and date still show when the signature is off.
+
+### Files
+- `server/routes/academic-config.js` — `showPrincipalSignature` / `showSchoolStamp` (default `true`, optional booleans, merged like the other switches).
+- `server/routes/report-cards.js` — `_computeReportSections` and `_computeKgReportSections` leave the signature/stamp URL out when switched off; new `_applySignOffSwitches` does the same for the PDFKit images in `_pdfKitFallback`.
+- `client/src/pages/reportcards/components/SettingsPanel.jsx` — the two switches; the page's note says which switches Kindergarten reports follow.
+- Tests: `report-layouts-subject-paired.test.js` (defaults, each switch alone, draft fallback, marks_then_comments and legacy, PDFKit images) and `report-layouts-kindergarten.test.js` (both off, each alone).
+- Docs: USER_GUIDE, SCHOOL_ADMIN_GUIDE §16, DEVELOPER_GUIDE, in-app Help.
+
+---
+
 ## [v5.309.0] - 2026-12-14 - fix(report-cards): Kindergarten reports show the principal's signature and the school stamp
 
 ### Fixed

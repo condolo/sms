@@ -3005,8 +3005,11 @@ function _computeReportSections(snap, config, attendance, extra = {}) {
       // "Load school signature/stamp URLs for snapshotting" step) so
       // that's the first source; extra.school is the live fallback for an
       // unpublished draft preview, which has no snapshot of its own yet.
-      principalSignatureUrl: snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null,
-      schoolStampUrl:         snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null,
+      // Show Principal's Signature / Show School Stamp (v5.310.0) — read
+      // live at render time like every other "What appears" switch, so
+      // turning one off also hides it on reports already published.
+      principalSignatureUrl: config.showPrincipalSignature !== false ? (snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null) : null,
+      schoolStampUrl:         config.showSchoolStamp        !== false ? (snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null) : null,
     },
     footer: {
       footerNote: config.footerNote || 'This report card is computer-generated.',
@@ -3187,8 +3190,9 @@ function _computeKgReportSections(snap, config, extra = {}) {
       // numeric _computeReportSections: the URL frozen on a published
       // snapshot first (POST /kg/publish stores both), the live school
       // profile only for a draft preview that has no snapshot yet.
-      principalSignatureUrl: snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null,
-      schoolStampUrl:         snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null,
+      // Show Principal's Signature / Show School Stamp (v5.310.0).
+      principalSignatureUrl: config.showPrincipalSignature !== false ? (snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null) : null,
+      schoolStampUrl:         config.showSchoolStamp        !== false ? (snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null) : null,
     },
     footer: {
       footerNote: config.footerNote || 'This report card is computer-generated.',
@@ -3232,12 +3236,24 @@ function _buildPDFPage(doc, snap, config, attendance, isFirstPage, images = {}, 
    hard-fail just because the newer renderer can't launch on this
    particular host. Never called on the success path, so schools where
    Puppeteer works fine pay nothing for this existing. */
+/* Show Principal's Signature / Show School Stamp (v5.310.0) for the
+   PDFKit path — every PDFKit layout reads only images.principalSignature
+   and images.schoolStamp, so clearing them here covers all of them. The
+   HTML path does the same in _computeReportSections /
+   _computeKgReportSections. */
+function _applySignOffSwitches(images, config) {
+  if (config?.showPrincipalSignature === false) images.principalSignature = null;
+  if (config?.showSchoolStamp        === false) images.schoolStamp        = null;
+  return images;
+}
+
 async function _pdfKitFallback(snap, config, attendance, extra, schoolLogoUrl, studentPhotoUrl) {
   const PDFDocument = require('pdfkit');
   const doc     = new PDFDocument({ margin: 40, size: 'A4' });
   const buffers = [];
   doc.on('data', chunk => buffers.push(chunk));
   const images = await _fetchSignatureImages(snap);
+  _applySignOffSwitches(images, config);
   images.studentPhoto = config.showStudentPhoto !== false
     ? await _fetchImageBuf(studentPhotoUrl).catch(() => null)
     : null;
@@ -4227,5 +4243,6 @@ router._lockSubmissionCombos = _lockSubmissionCombos;
 router._publishedCommentsLockFor = _publishedCommentsLockFor;
 router._termNumberWhenNoTermId = _termNumberWhenNoTermId;
 router._autoRelockComments = _autoRelockComments;
+router._applySignOffSwitches = _applySignOffSwitches;
 
 module.exports = router;

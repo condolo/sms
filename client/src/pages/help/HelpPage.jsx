@@ -783,7 +783,7 @@ const SECTIONS = [
       },
       {
         q: "Why is there no signature or stamp on a Kindergarten report? Can we call the principal something else?",
-        a: "Since v5.309.0 Kindergarten reports show the principal's signature and the school stamp on the principal's sign-off, as other reports do. Upload both once in Report Cards → Settings. To use another title, such as \"Team Leader\" or \"Head of School\", change Settings → General → Principal's signature label. It is used on every report card, Kindergarten included.",
+        a: "Since v5.309.0 Kindergarten reports show the principal's signature and the school stamp on the principal's sign-off, as other reports do. Upload both once in Report Cards → Settings. Since v5.310.0 each can be switched off there (Show Principal\'s Signature, Show School Stamp) without deleting the upload. To use another title, such as \"Team Leader\" or \"Head of School\", change Settings → General → Principal's signature label. It is used on every report card, Kindergarten included.",
       },
       {
         q: "A Kindergarten report lists subjects with no indicators. How do we remove them?",
