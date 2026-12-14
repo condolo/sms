@@ -292,6 +292,33 @@ describe('platform sender daily caps — real MongoDB', () => {
     expect(none.global.used).toBeNull();
   }, 60000);
 
+  test('platformQuotaState still reports the shared bucket when the school counter is inconsistent', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const quota = mongoose.connection.collection('email_quota');
+    const spec = quotaIndexSpec();
+    await quota.dropIndex(spec.name).catch(() => {});
+    await quota.insertMany([
+      { id: 'dup-1', schoolId: SCHOOL, day, count: 0 },
+      { id: 'dup-2', schoolId: SCHOOL, day, count: 0 },
+      { id: 'global-x', schoolId: '__platform__', day, count: 40 },
+    ]);
+
+    try {
+      const state = await platformQuotaState(SCHOOL);
+      expect(state.inconsistent).toBe(true);
+      expect(state.used).toBeNull();
+      /* The shared bucket governs transactional mail and must be visible
+         even when the school's notification counter is broken. */
+      expect(state.global.used).toBe(40);
+      expect(state.global.remaining).toBe(GLOBAL_LIMIT - 40);
+    } finally {
+      await quota.deleteMany({});
+      await quota.createIndex(spec.key, {
+        name: spec.name, unique: !!spec.unique, background: true,
+      });
+    }
+  }, 60000);
+
   test('the counter starts fresh on a new UTC day', async () => {
     const day = new Date().toISOString().slice(0, 10);
     await mongoose.connection.collection('email_quota').insertOne({

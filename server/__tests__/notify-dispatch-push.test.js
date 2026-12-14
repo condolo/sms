@@ -48,6 +48,7 @@ jest.mock('../utils/email', () => ({
 
 const { dispatchNotification } = require('../utils/notify-dispatch');
 const push = require('../utils/push');
+const { platformQuotaState } = require('../utils/email');
 
 const SCHOOL = 'school_test_001';
 const ctx = { schoolId: SCHOOL };
@@ -272,6 +273,37 @@ describe('platform quota out — app-push fallback', () => {
 
     expect(mockStores.messages._docs()).toHaveLength(1);
     expect(push.sendToUsers).toHaveBeenCalledTimes(1);
+  });
+
+  test('bulk quota refusal probes the quota once and masks recipient addresses in logs', async () => {
+    mockSchoolDoc = { notificationSettings: { behaviour_incident: { push: false } } };
+    mockQuotaState = { ...mockQuotaState, used: 10, remaining: 0 };
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const sendEmail = jest.fn().mockResolvedValue(false);
+    let logged = '';
+
+    try {
+      await dispatchNotification({
+        ctx, schoolId: SCHOOL, eventKey: 'behaviour_incident', actorUserId: 'system',
+        recipients: [
+          recipient()[0],
+          { userId: 'usr_parent_002', name: 'Parent Two', email: 'p2@x.io' },
+        ],
+        inAppSubject: 'Behaviour record', inAppBody: 'A note was added',
+        sendEmail,
+      });
+      /* Read the calls BEFORE mockRestore(), which clears them. */
+      logged = errorSpy.mock.calls.map(c => String(c[0])).join('\n');
+    } finally {
+      errorSpy.mockRestore();
+    }
+
+    /* One probe for the whole dispatch, not one per recipient. */
+    expect(platformQuotaState).toHaveBeenCalledTimes(1);
+    expect(push.sendToUsers).toHaveBeenCalledTimes(2);
+    expect(logged).not.toContain('p1@x.io');
+    expect(logged).not.toContain('p2@x.io');
+    expect(logged).toMatch(/p1\*\*\*@x\.io/);
   });
 
   test('allowance remaining + email refused for another reason -> settings still honoured, no push', async () => {

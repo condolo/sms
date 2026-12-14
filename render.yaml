@@ -71,6 +71,16 @@ services:
         sync: false          # Set in Render dashboard: the provider password
       - key: PLATFORM_EMAIL
         sync: false          # Set in Render dashboard: email address for admin alerts
+      # Encrypts each school's custom SMTP password at rest (AES-256-GCM).
+      # Generate: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+      # Without it, saving/testing custom SMTP fails.
+      - key: SMTP_ENCRYPTION_KEY
+        sync: false          # Set in Render dashboard (32-byte base64 secret)
+      # Platform-sender daily caps (safe defaults matching the code).
+      - key: PLATFORM_SMTP_DAILY_LIMIT
+        value: "10"
+      - key: PLATFORM_SMTP_GLOBAL_DAILY_LIMIT
+        value: "250"
       # Prospect outreach settings are stored in platform_settings and edited
       # by a platform owner in /platform → Outreach → Outreach settings.
       # Demo tenant lifecycle (self-serve /demo). The template school must

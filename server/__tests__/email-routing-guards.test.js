@@ -82,7 +82,12 @@ jest.mock('../utils/model', () => ({
             then: (res, rej) => Promise.resolve(doc).then(res, rej),
           };
         }),
-        countDocuments: jest.fn(async (filter) => (mockQuotaDuplicates || (mockQuotaRows.has(keyOf(filter)) ? 1 : 0))),
+        countDocuments: jest.fn(async (filter) => {
+          /* Duplicates are a school-bucket condition here; the shared row
+             is counted normally so its state can be reported alongside. */
+          if (filter.schoolId === '__platform__') return mockQuotaRows.has(keyOf(filter)) ? 1 : 0;
+          return mockQuotaDuplicates || (mockQuotaRows.has(keyOf(filter)) ? 1 : 0);
+        }),
       };
     }
     if (col === 'email_failures') {
@@ -263,5 +268,25 @@ describe('G5 - the admin-facing allowance never contradicts what the sender will
     expect(state.used).toBeNull();
     expect(state.remaining).toBeNull();
     expect(state.inconsistent).toBe(true);
+  });
+
+  test('a school counter problem still reports the shared bucket (it governs transactional mail)', async () => {
+    const email = load();
+    const day = new Date().toISOString().slice(0, 10);
+    mockQuotaRows.set(`__platform__|${day}`, { count: 7 });
+    mockQuotaDuplicates = 2; // school bucket only, see the mock above
+
+    const inconsistent = await email.platformQuotaState('sch_dup');
+    expect(inconsistent.inconsistent).toBe(true);
+    expect(inconsistent.global.used).toBe(7);
+    expect(inconsistent.global.remaining).toBe(243);
+
+    /* A corrupt school counter (not a non-negative number) is unreadable,
+       and the shared row must still be reported next to it. */
+    mockQuotaDuplicates = 0;
+    mockQuotaRows.set(`sch_bad|${day}`, { count: 'not-a-number', transactional: 0 });
+    const unreadable = await email.platformQuotaState('sch_bad');
+    expect(unreadable.unreadable).toBe(true);
+    expect(unreadable.global.used).toBe(7);
   });
 });

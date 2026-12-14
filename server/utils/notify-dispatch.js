@@ -197,7 +197,7 @@ async function dispatchNotification({
              send's undelivered messages are visible in the server log and
              not only in the failure collection. */
           if (sent === false) {
-            console.error(`[notify-dispatch] ${eventKey} → ${r.email || r.userId}: email NOT delivered`);
+            console.error(`[notify-dispatch] ${eventKey} → ${r.email ? _maskEmail(r.email) : r.userId}: email NOT delivered`);
 
             /* Quota fallback: when the platform-sender allowance is OUT
                (the school's 10/day, the shared 250/day, a kill switch, or
@@ -235,6 +235,17 @@ async function dispatchNotification({
   }
 }
 
+
+/* Recipient addresses are PII: keep the domain so an operator can tell
+   which mailbox was used, never the full local part (same policy as
+   server/utils/email.js _maskRecipients). */
+function _maskEmail(addr) {
+  const s = String(addr || '');
+  const at = s.lastIndexOf('@');
+  if (at <= 0) return '***';
+  const local = s.slice(0, at);
+  return `${local.slice(0, Math.min(2, local.length))}***${s.slice(at)}`;
+}
 
 /* True when platform-sender school mail cannot currently be sent at all
    (allowance exhausted/disabled/unreadable/inconsistent, school or shared).

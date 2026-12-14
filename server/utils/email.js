@@ -573,6 +573,37 @@ async function _reservePlatformQuota(schoolId, { transactional = false } = {}) {
    school controls). `transactional.used` is informational. `global` is
    the platform-wide safety cap — a school admin cannot act on it, but
    support can see why sends are being refused when it is exhausted. */
+/* Fill the shared-bucket fields of a quota view. Runs for EVERY school
+   state, including a school counter that is inconsistent or unreadable:
+   the school bucket only governs notifications, while the shared bucket
+   is what stops transactional mail — leaving it null in those states hid
+   a shared-cap block behind a school-bucket banner. */
+async function _fillGlobalQuota(Quota, day, globalLimit, global) {
+  if (globalLimit === 0) return; // caller already marked it disabled
+  try {
+    const globalRows = await Quota.countDocuments({ schoolId: GLOBAL_QUOTA_SCOPE, day });
+    if (globalRows > 1) {
+      global.inconsistent = true;
+      global.counters = globalRows;
+      return;
+    }
+    const gdoc = await Quota.findOne({ schoolId: GLOBAL_QUOTA_SCOPE, day }).lean();
+    const rawGlobal = Number(gdoc?.count ?? 0);
+    if (!Number.isFinite(rawGlobal) || rawGlobal < 0) {
+      global.unreadable = true;
+      return;
+    }
+    global.used = rawGlobal;
+    global.remaining = Math.max(0, globalLimit - rawGlobal);
+  } catch (err) {
+    /* Leave the global numbers unknown; the school's own bucket may still
+       be readable and useful, but the client must not claim a live shared
+       allowance. */
+    global.unreadable = true;
+    console.error(`[EMAIL] ⚠️ Could not read the platform-wide quota row: ${err.message}`);
+  }
+}
+
 async function platformQuotaState(schoolId) {
   const day         = _utcDayKey();
   const limit       = PLATFORM_DAILY_LIMIT;
@@ -595,6 +626,7 @@ async function platformQuotaState(schoolId) {
       console.error(
         `[EMAIL] Platform quota for school ${schoolId} on ${day} has ${rows} counters - the daily cap cannot be enforced.`
       );
+      await _fillGlobalQuota(Quota, day, globalLimit, global);
       return {
         day, limit, used: null, remaining: null, inconsistent: true, counters: rows,
         transactional: { used: null }, global,
@@ -612,6 +644,7 @@ async function platformQuotaState(schoolId) {
     const transactionalUsed = Number.isFinite(rawTransactional) && rawTransactional >= 0 ? rawTransactional : null;
 
     if (used === null || transactionalUsed === null) {
+      await _fillGlobalQuota(Quota, day, globalLimit, global);
       return {
         day, limit, used: null, remaining: null, unreadable: true,
         transactional: { used: null }, global,
@@ -623,33 +656,7 @@ async function platformQuotaState(schoolId) {
        duplicated the global cap cannot be enforced, so report that rather
        than a number the sender will contradict. Disabled (limit 0) blocks
        every platform-sender email, so it must not look like "not used". */
-    if (globalLimit === 0) {
-      global.disabled = true;
-      global.remaining = 0;
-    } else {
-      try {
-        const globalRows = await Quota.countDocuments({ schoolId: GLOBAL_QUOTA_SCOPE, day });
-        if (globalRows > 1) {
-          global.inconsistent = true;
-          global.counters = globalRows;
-        } else {
-          const gdoc = await Quota.findOne({ schoolId: GLOBAL_QUOTA_SCOPE, day }).lean();
-          const rawGlobal = Number(gdoc?.count ?? 0);
-          if (!Number.isFinite(rawGlobal) || rawGlobal < 0) {
-            global.unreadable = true;
-          } else {
-            global.used = rawGlobal;
-            global.remaining = Math.max(0, globalLimit - rawGlobal);
-          }
-        }
-      } catch (err) {
-        /* Leave the global numbers unknown; the school's own bucket is
-           still readable and useful, but the client must not claim a live
-           shared allowance. */
-        global.unreadable = true;
-        console.error(`[EMAIL] ⚠️ Could not read the platform-wide quota row: ${err.message}`);
-      }
-    }
+    await _fillGlobalQuota(Quota, day, globalLimit, global);
 
     return {
       day, limit, used, remaining: Math.max(0, limit - used),
