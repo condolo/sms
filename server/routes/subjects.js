@@ -5,6 +5,7 @@
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -35,7 +36,7 @@ const SubjectSchema = z.object({
 });
 
 function _v(data) {
-  const r = SubjectSchema.partial().required({ name: true, code: true, departmentId: true }).safeParse(data);
+  const r = patchOf(SubjectSchema).required({ name: true, code: true, departmentId: true }).safeParse(data);
   return r.success ? { data: r.data } : { error: r.error.issues.map(i => i.message).join('; ') };
 }
 

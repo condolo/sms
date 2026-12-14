@@ -5,6 +5,7 @@
    ============================================================ */
 const express  = require('express');
 const { z }    = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
 
@@ -69,7 +70,7 @@ const TeacherCreateSchema = z.object({
   }).optional(),
 });
 
-const TeacherUpdateSchema = TeacherCreateSchema.partial().omit({ email: true }).extend({
+const TeacherUpdateSchema = patchOf(TeacherCreateSchema).omit({ email: true }).extend({
   email: z.string().email().optional(),
 });
 

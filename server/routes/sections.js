@@ -15,6 +15,7 @@
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -225,7 +226,7 @@ router.put('/:id', authMiddleware, rbac('settings', 'update', 'school'), async (
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(
-      SectionSchema.pick({ name: true, color: true, order: true, sectionHeadId: true }).partial(),
+      patchOf(SectionSchema.pick({ name: true, color: true, order: true, sectionHeadId: true })),
       req.body,
     );
     if (error) return E.validation(res, error);

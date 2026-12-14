@@ -175,11 +175,11 @@ describe('GET /api/assessment/mark-list/export — CSV matches the on-screen vie
     expect(res.headers['content-disposition']).toMatch(/attachment; filename="msingi_mark_list_/);
     const body = res.text.replace(/^﻿/, '');
     const lines = body.split('\r\n');
-    expect(lines[0]).toBe('Student,Admission No,ART,MAT');
-    const stuARow = lines.find(l => l.startsWith('Amy A,'));
-    expect(stuARow).toBe('Amy A,A1,MISSING,80');
-    const stuBRow = lines.find(l => l.startsWith('Bob B,'));
-    expect(stuBRow).toBe('Bob B,B1,,MISSING'); // blank for not-enrolled art, MISSING for compulsory math
+    expect(lines[0]).toBe('"Student","Admission No","ART","MAT"');
+    const stuARow = lines.find(l => l.startsWith('"Amy A"'));
+    expect(stuARow).toBe('"Amy A","A1","MISSING","80"');
+    const stuBRow = lines.find(l => l.startsWith('"Bob B"'));
+    expect(stuBRow).toBe('"Bob B","B1","","MISSING"'); // blank for not-enrolled art, MISSING for compulsory math
   });
 });
 

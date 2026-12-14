@@ -11,6 +11,7 @@
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -828,7 +829,7 @@ async function _notifyGuardians(req, incident) {
 router.put('/incidents/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(IncidentSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(IncidentSchema), req.body);
     if (error) return E.validation(res, error);
     delete data.schoolId; delete data.id;
 
@@ -1155,7 +1156,7 @@ router.post('/appeals', authMiddleware, PLAN, MODGATE, behaviourAccess('create')
 router.put('/appeals/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(AppealSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(AppealSchema), req.body);
     if (error) return E.validation(res, error);
     delete data.schoolId; delete data.id;
 
@@ -1222,7 +1223,7 @@ router.post('/categories', authMiddleware, PLAN, MODGATE, behaviourAccess('creat
 router.put('/categories/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(CategorySchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(CategorySchema), req.body);
     if (error) return E.validation(res, error);
     delete data.schoolId; delete data.id;
     // PUT replaces the whole items array when provided (client sends the

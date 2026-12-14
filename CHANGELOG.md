@@ -6,6 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.6] - 2026-12-14 - fix(deps): audit-fix the dependency tree, migrate to zod 4's patch semantics, and stop the test-mongo cold-start flake
+
+Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, finding P0-1 slice E) — the audit's 18 compatible fixes plus three majors, and the two behavioural regressions the majors surfaced.
+
+### Changed
+- **Dependency audit cleared: server 0 vulnerabilities (prod and full).** \`npm audit fix\` (18 compatible) then the majors: **nodemailer 10.6.7**, **uuid 11.1.1**, **zod 4.6.7**, **mongoose 9.13.4**. uuid is 11, not the advisory's 14: uuid@14's \`dist-node\` is ESM-only and broke jest 29's CJS \`require('uuid')\` — 11.1.1 is the advisory's fix version and keeps CJS. mongoose 9 was the only fix path for the critical mongodb SRV advisory (it bundles mongodb ~7.9). Overrides: \`qs ^6.17.2\` (express pins qs exactly), \`rimraf ^6.1.5\` + \`glob ^15\` + \`minimatch ^11\` (gaxios pins rimraf ^5; rimraf 6's glob chain carries the prod advisory fix). Client: **react-router-dom ^7.18.7** (installed with \`--legacy-peer-deps\` — a pre-existing eslint-plugin-react-hooks@4.6.2 vs eslint 9 peer conflict). Vite/esbuild advisories are moderate, dev-server-only: accepted.
+- **zod 4 changed \`.partial()\` semantics — every PATCH route was silently clobbering untouched fields.** zod 3's \`ZodObject.partial()\` short-circuited absent keys to \`undefined\`, so a field's \`.default()\` never fired on a merge-into-existing update. zod 4's \`.partial()\` (and \`.optional()\` on a defaulted field) **applies the default**: a notes-only \`PUT /behaviour/incidents/:id\` reset the incident's type to \`'demerit'\`, points to \`-0\`, detention to \`false\` and status to \`'open'\`. New \`server/utils/zod-patch.js\` — \`patchOf(schema)\` rebuilds the object with every field default-stripped and optional (exactly zod 3's \`.partial()\` contract; \`.omit\`/\`.pick\`/\`.extend\`/\`.required\` still compose) — and all 26 route files that patched via \`.partial()\` now use it. Nested \`.partial()\` on default-free inline objects (lessons.js's differentiation blocks) are untouched.
+- **\`bell-schedule.js\`: \`.error.errors\` → \`.error.issues\`.** zod 4 removed \`ZodError.errors\` (undefined → the 400 path threw, every bad body surfaced as a 500). The only \`.errors\` use in the server.
+- **\`utils/csv.js\` gains \`csvCell()\`** (audit finding 7, pulled forward because the converted files share it): the formula-guarded, always-quoted cell extracted from coverage-report.js — the audit's one guarded writer. assessment.js and lessons.js's exports switch to it here; the remaining writers land in v5.297.7.
+
+### Fixed
+- **mongodb-memory-server cold-start flake.** mongod 8.2.6 takes ~7.4s warm on this machine and exceeds the 10s default \`launchTimeout\` under load — the chronic "Instance failed to start within 10000ms" behind the baseline's 9 failures. The four real-mongo suites now pass \`{ instance: { launchTimeout: 60000 } }\`.
+- **security-scan violation**: a \`students.js\` comment matched the \`commented-out-auth\` rule (\`//\\s*authMiddleware\`) — reworded; \`node scripts/security-scan.js\` passes.
+
+### Tests
+- \`behaviour-totals-consistency.test.js\`: new preservation pin — a PUT touching only a note leaves type, points, detention and status untouched (red before \`patchOf\`: the \`-0\` incident).
+- \`server/__tests__/utils/csv.test.js\`: csvCell semantics (formula guard, doubled quotes, always quoted).
+- Full-suite evidence at the time of this commit: the mongoose-9 run's 21 failures were all disk exhaustion (C: had ~21MB free) or the MMS cold-start flake — freed to ~1.2GB; no regressions.
+
+---
+
 ## [v5.297.5] - 2026-12-14 - fix(mpesa): C2B confirmations are idempotent, the IP allowlist fails closed, PUBLIC_URL warns loudly
 
 Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, findings P0-4/P0-5/P0-6).

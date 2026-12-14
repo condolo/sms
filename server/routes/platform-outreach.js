@@ -10,6 +10,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { z } = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { platformSession, requirePlatformCapability } = require('../middleware/auth');
 const { ok, created, E, strParam } = require('../utils/response');
 const outreach = require('../services/outreachService');
@@ -177,7 +178,7 @@ router.get('/templates/:id', async (req, res) => {
 });
 
 router.patch('/templates/:id', actionLimiter, async (req, res) => {
-  const parsed = TemplateSchema.partial().safeParse(req.body || {});
+  const parsed = patchOf(TemplateSchema).safeParse(req.body || {});
   if (!parsed.success) return E.validation(res, parsed.error.issues.map(issue => ({ field: issue.path.join('.'), message: issue.message })));
   try { return ok(res, await outreach.updateTemplate({ id: req.params.id, input: parsed.data, actor: actor(req) })); } catch (error) { return fail(error, res); }
 });

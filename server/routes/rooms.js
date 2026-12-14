@@ -16,6 +16,7 @@
 
 const express        = require('express');
 const { z }         = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -158,7 +159,7 @@ router.post('/', authMiddleware, rbac('timetable', 'create', 'rooms'), async (re
 router.put('/:id', authMiddleware, rbac('timetable', 'update', 'rooms'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const result = RoomSchema.partial().safeParse(req.body);
+    const result = patchOf(RoomSchema).safeParse(req.body);
     if (!result.success) return E.validation(res, result.error.issues);
     if (result.data.homeFor) {
       const homeErr = await _checkHomeFor(req, result.data.homeFor, req.params.id);

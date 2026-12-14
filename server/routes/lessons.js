@@ -24,6 +24,8 @@
 
 const express         = require('express');
 const { z }           = require('zod');
+const { patchOf } = require('../utils/zod-patch');
+const { csvCell } = require('../utils/csv');
 const { v4: uuidv4 }  = require('uuid');
 
 const { authMiddleware }  = require('../middleware/auth');
@@ -664,7 +666,7 @@ router.get('/topics/diagnostic', authMiddleware, PLAN, MODGATE, async (req, res)
       }));
 
     if (format === 'csv') {
-      const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const cell = csvCell; // shared utils/csv.js cell (audit finding 7)
       const header = ['Added (Africa/Nairobi)', 'Topic', 'Subject record', 'Subject name saved', 'Class', 'Academic year', 'Subject ID', 'Class ID', 'Created by (name)', 'Created by (user ID)', 'Topic ID'];
       const lines = topics.map(t => [
         t.createdAt ? new Date(t.createdAt).toLocaleString('en-GB', { timeZone: 'Africa/Nairobi' }) : '',
@@ -800,7 +802,7 @@ router.post('/topics', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create'),
 router.put('/topics/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(TopicSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(TopicSchema), req.body);
     if (error) return E.validation(res, error);
 
     const existingForScope = await tenantModel('syllabus_topics', tenantContext(req))

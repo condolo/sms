@@ -37,7 +37,7 @@ const S = 'sch_a';
 
 let mongo;
 beforeAll(async () => {
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
   await mongoose.connect(mongo.getUri(), { dbName: 'guardian_unlink' });
 }, 60000);
 afterAll(async () => { await mongoose.disconnect(); if (mongo) await mongo.stop(); });

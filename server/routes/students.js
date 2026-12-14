@@ -6,6 +6,7 @@
    ============================================================ */
 const express  = require('express');
 const { z }    = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 const bcrypt   = require('bcryptjs');
 
@@ -156,7 +157,7 @@ const StudentCreateSchema = z.object({
   customFields:   z.record(z.unknown()).optional(),
 });
 
-const StudentUpdateSchema = StudentCreateSchema.partial().omit({ status: true }).extend({
+const StudentUpdateSchema = patchOf(StudentCreateSchema).omit({ status: true }).extend({
   status: z.enum(['active', 'inactive', 'suspended', 'graduated', 'transferred', 'withdrawn']).optional(),
 });
 
@@ -786,7 +787,7 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), scopeMi
        arrays, medical notes, import leftovers — for every row. That is the
        difference between ~1 KB and ~10 KB per student on a 1,000-child roll,
        on the exact screen a bursar scrolls on a weak connection. The web
-       console does not send `view`, so its payload is unchanged. */
+       console gets the same projection (audit finding 9); `view=list` remains accepted but changes nothing. */
     const LIST_FIELDS = [
       'id', 'firstName', 'lastName', 'middleName', 'admissionNumber',
       'classId', 'className', 'streamId', 'streamName', 'gender',
@@ -794,13 +795,13 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), scopeMi
       'photo', 'photoUrl', 'enrollmentDate',
       'portalAccountActive', 'parentAccountActive',
       'hasPortalAccount', 'hasParentAccount',
+      'medicalNotes', // the web roster's medical badge reads it; studentFor() strips it for non-profile roles
     ].join(' ');
-    const wantsListView = strParam(req.query.view) === 'list';
     const [docs, total] = await Promise.all([
       Students.find(filter)
         .sort({ lastName: 1, firstName: 1 })
         .skip(skip).limit(limit)
-        .select(wantsListView ? LIST_FIELDS : '-__v')
+        .select(LIST_FIELDS)
         .lean(),
       Students.countDocuments(filter)
     ]);
@@ -1393,7 +1394,7 @@ async function _cascadePortalOnDeactivate(req, studentDocId) {
   const Students = tenantModel('students', tenantContext(req));
 
   // Security audit 2026-12 (P0-2b): isActive:false alone stops nothing —
-  // authMiddleware never re-reads isActive per request, so every JWT
+  // the auth middleware never re-reads isActive per request, so every JWT
   // already issued to a deactivated student (or an orphaned parent)
   // kept working. Read the affected logins FIRST, then bump their
   // tokenVersion so those tokens die on the next request;

@@ -18,6 +18,7 @@
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -100,7 +101,7 @@ router.post('/categories', authMiddleware, PLAN, MODGATE, rbac('inventory', 'cre
 router.put('/categories/:id', authMiddleware, PLAN, MODGATE, rbac('inventory', 'update', 'manage'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(CategorySchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(CategorySchema), req.body);
     if (error) return E.validation(res, error);
 
     const doc = await tenantModel('inventory_categories', tenantContext(req)).findOneAndUpdate(
@@ -220,7 +221,7 @@ router.post('/items', authMiddleware, PLAN, MODGATE, rbac('inventory', 'create',
 router.put('/items/:id', authMiddleware, PLAN, MODGATE, rbac('inventory', 'update', 'manage'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(ItemSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(ItemSchema), req.body);
     if (error) return E.validation(res, error);
 
     // quantity is server-owned once transactions exist — it only ever

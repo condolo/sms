@@ -6,6 +6,7 @@
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware }               = require('../middleware/auth');
@@ -211,7 +212,7 @@ router.post('/invoices', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
 router.put('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(InvoiceCreateSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(InvoiceCreateSchema), req.body);
     if (error) return E.validation(res, error);
 
     // Re-calculate totals if line items / discounts changed
@@ -833,7 +834,7 @@ router.post('/discount-policies', authMiddleware, PLAN, MODGATE, rbac('finance',
 router.put('/discount-policies/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(DiscountPolicySchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(DiscountPolicySchema), req.body);
     if (error) return E.validation(res, error);
     if (data.tiers) {
       const tierErr = _validateTiers(data.tiers);
@@ -942,7 +943,7 @@ router.post('/fee-structures', authMiddleware, PLAN, MODGATE, rbac('finance', 'c
 router.put('/fee-structures/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(FeeStructureSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(FeeStructureSchema), req.body);
     if (error) return E.validation(res, error);
 
     const FeeStructures = tenantModel('fee_structures', tenantContext(req));

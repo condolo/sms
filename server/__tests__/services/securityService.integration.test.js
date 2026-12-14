@@ -7,7 +7,7 @@ let mongo;
 let SecurityService;
 
 beforeAll(async () => {
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
   await mongoose.connect(mongo.getUri(), { dbName: 'auth_lockout_test' });
   await mongoose.connection.collection('login_failures').createIndex(
     { key: 1 },

@@ -11,6 +11,7 @@
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -118,7 +119,7 @@ router.put('/:id', authMiddleware, PLAN, rbac('growth_profile', 'update'), async
     if (!(await _staffOr(req, 'projects', 'update'))) {
       return E.forbidden(res, 'Only teaching staff can edit Growth Profile projects.');
     }
-    const { data, error } = _validate(ProjectSchema.partial().omit({ studentId: true }), req.body);
+    const { data, error } = _validate(patchOf(ProjectSchema).omit({ studentId: true }), req.body);
     if (error) return E.validation(res, error);
 
     delete data.verificationStatus; delete data.verifiedBy; delete data.verifiedAt;

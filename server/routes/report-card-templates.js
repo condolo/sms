@@ -33,6 +33,7 @@
 
 const express        = require('express');
 const { z }          = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -153,7 +154,7 @@ router.put('/:id', authMiddleware, rbac('settings', 'update', 'academics'), asyn
     const existing = await Templates.findOne({ id: req.params.id, schoolId }).lean();
     if (!existing) return E.notFound(res, 'Template not found');
 
-    const parsed = TemplateSchema.partial().safeParse(req.body);
+    const parsed = patchOf(TemplateSchema).safeParse(req.body);
     if (!parsed.success) {
       return E.validation(res, parsed.error.issues.map(i => ({ field: i.path.join('.'), message: i.message })));
     }

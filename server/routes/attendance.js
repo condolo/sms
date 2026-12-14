@@ -5,6 +5,7 @@
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware }  = require('../middleware/auth');
@@ -976,7 +977,7 @@ router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('attendance', 'create')
 router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('attendance', 'update'), scopeMiddleware, async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(AttendanceRecordSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(AttendanceRecordSchema), req.body);
     if (error) return E.validation(res, error);
 
     delete data.schoolId; delete data.id;

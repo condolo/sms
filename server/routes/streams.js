@@ -6,6 +6,7 @@
    ============================================================ */
 const express  = require('express');
 const { z }    = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
 
@@ -307,7 +308,7 @@ router.put('/:id', authMiddleware, PLAN, rbac('classes', 'update'), async (req, 
   try {
     const { schoolId, userId } = req.jwtUser;
     // classId is immutable after creation
-    const { data, error } = _validate(StreamSchema.omit({ classId: true }).partial(), req.body);
+    const { data, error } = _validate(patchOf(StreamSchema.omit({ classId: true })), req.body);
     if (error) return E.validation(res, error);
 
     const clientVersion = data._v;

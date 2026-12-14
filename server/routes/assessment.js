@@ -17,6 +17,8 @@
 const express  = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { z }    = require('zod');
+const { patchOf } = require('../utils/zod-patch');
+const { csvCell } = require('../utils/csv');
 
 const { authMiddleware } = require('../middleware/auth');
 const { moduleGate }     = require('../middleware/module-gate');
@@ -808,7 +810,7 @@ router.put('/grade-scales/:id', authMiddleware, PLAN, MODGATE, rbac('assessment'
     const existing = await Scales.findOne({ id: req.params.id, schoolId }).lean();
     if (!existing) return E.notFound(res, 'Grade scale not found');
 
-    const parsed = GradeScaleSchema.partial().safeParse(req.body);
+    const parsed = patchOf(GradeScaleSchema).safeParse(req.body);
     if (!parsed.success) {
       return _err(res, parsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; '));
     }
@@ -1130,12 +1132,9 @@ router.get('/mark-list', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
  * computation above — never its own, separately-written query — so the
  * downloaded file can't drift from what the screen just showed.
  */
-function _csvEscape(v) {
-  const s = String(v ?? '');
-  return (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r'))
-    ? '"' + s.replace(/"/g, '""') + '"'
-    : s;
-}
+/* Shared csvCell (utils/csv.js) — identical cell semantics to every
+   other export writer (audit finding 7). */
+const _csvEscape = csvCell;
 
 router.get('/mark-list/export', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), scopeMiddleware, async (req, res) => {
   try {

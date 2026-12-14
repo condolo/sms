@@ -51,4 +51,17 @@ function parseCSV(text) {
   return { headers, rows };
 }
 
-module.exports = { parseCSV, _parseCSVLine };
+/* ── CSV writing ─────────────────────────────────────────────
+   One cell, spreadsheet-safe: a cell starting with = + - @ (or
+   tab/CR) is prefixed with ' so a name or topic can never run as a
+   spreadsheet formula, quotes are doubled, and every cell is quoted
+   (RFC 4180). Extracted from coverage-report.js's csvCell — the one
+   guarded writer in the security audit 2026-12 (finding 7) — so all
+   export writers share one semantics. */
+function csvCell(v) {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+module.exports = { parseCSV, _parseCSVLine, csvCell };
