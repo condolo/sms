@@ -134,17 +134,20 @@ describe('_resolveTransporter — Reply-To fallback chain', () => {
     expect(r.error.message).toMatch(/was not found/i);
   });
 
-  test('a cached result is reused, but an explicit per-call schoolEmail still overrides the cached replyTo', async () => {
+  test('a platform decision is NOT cached — a school change is picked up next call, and an explicit schoolEmail still wins', async () => {
     invalidateSmtpCache('sch_6');
-    mockSchoolDoc = { id: 'sch_6', email: 'cached@school.example', systemEmail: null };
+    mockSchoolDoc = { id: 'sch_6', email: 'first@school.example', systemEmail: null };
     const first  = await _resolveTransporter('sch_6', { schoolName: 'Cache Test', schoolEmail: '' });
-    expect(first.replyTo).toBe('cached@school.example');
+    expect(first.replyTo).toBe('first@school.example');
 
-    // Second call within TTL — even if the DB doc changed, the cache wins
-    // unless this call passes its own explicit override.
+    /* Platform decisions are deliberately not cached (see the note in
+       _resolveTransporter): a cached platform result on one worker would
+       outlive a school enabling its own SMTP on another, charging a
+       school that no longer uses the platform sender. So the next call
+       re-reads the school and picks up the changed address. */
     mockSchoolDoc = { id: 'sch_6', email: 'changed@school.example', systemEmail: null };
     const second = await _resolveTransporter('sch_6', { schoolName: 'Cache Test', schoolEmail: '' });
-    expect(second.replyTo).toBe('cached@school.example'); // still the cached value, not re-queried
+    expect(second.replyTo).toBe('changed@school.example');
 
     const overridden = await _resolveTransporter('sch_6', { schoolName: 'Cache Test', schoolEmail: 'override@caller.example' });
     expect(overridden.replyTo).toBe('override@caller.example');
