@@ -2114,7 +2114,7 @@ function SmtpCard({ school = {}, onSaved }) {
             /* limit 0 = the platform sender is disabled for school email, so
                the badge says so and still shows the real allowance (F3). */
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
-              <AlertTriangle size={10} /> Platform sender disabled{quotaKnown ? ` · ${quota.remaining} of ${quotaLimit} notifications left today` : ' · allowance unknown today'}
+              <AlertTriangle size={10} /> Platform sender disabled · all school email blocked
             </span>
           ) : quotaUnreadable ? (
             /* The school counter could not be read, so every platform send
