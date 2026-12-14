@@ -319,3 +319,13 @@ describe('kindergarten — Show Principal\'s Signature / Show School Stamp switc
     expect(b).not.toContain(SIG); expect(b).toContain(STAMP);
   });
 });
+
+
+describe('kindergarten cover is drawn larger (v5.311.0)', () => {
+  test('larger school name, photo and details table', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections());
+    expect(html).toContain('font-size:30px;font-weight:800');
+    expect(html).toContain('width:160px;height:200px');
+    expect(html).toContain('border-collapse:collapse;width:85%;font-size:16px');
+  });
+});

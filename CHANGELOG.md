@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.311.0] - 2026-12-14 - feat(report-cards): a larger, easier-to-read front page
+
+### Changed
+- **The report card's front page was small and bunched in the middle**, filling under half the page. Everything on it is now about one and a half times bigger and fills about three quarters of the page: logo 150 px (was 100), school name 30 px (20), motto and contact lines 14 px (10–11), report title 20 px (14), year/term line 15 px (11), student photo 160 × 200 (110 × 135), and the details table 85% of the page width at 16 px (was 440 px at 12 px).
+- Applies to every report card using this front page: Subject + Comment Together, Subjects First Comments After, and Kindergarten. That includes reports already published, because the front page is drawn when a report is opened; only sizes change, never names, marks or comments. The frozen legacy layout keeps its own front page; no school has a published report on it.
+- Checked by printing to PDF: the front page stays on one page, including with a very long school name, motto, address and email, a long student name and a logo.
+
+### Files
+- `server/utils/report-layouts.js` — `_renderCoverHtml` sizes; `_schoolHeaderHtml(cover, logoHtml, large)` (legacy passes no `large` and is unchanged).
+- Tests: `report-layouts-subject-paired.test.js` (larger cover on both newer layouts, legacy unchanged), `report-layouts-kindergarten.test.js`.
+- Docs: USER_GUIDE, SCHOOL_ADMIN_GUIDE §16, DEVELOPER_GUIDE.
+
+---
+
 ## [v5.310.0] - 2026-12-14 - feat(report-cards): switch the principal's signature and the school stamp on or off
 
 ### Added

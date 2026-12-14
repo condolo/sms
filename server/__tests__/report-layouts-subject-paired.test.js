@@ -699,3 +699,19 @@ describe('Show Principal\'s Signature / Show School Stamp switches (v5.310.0)', 
     expect(fn({ principalSignature: 'a', schoolStamp: 'b' }, { showSchoolStamp: false })).toEqual({ principalSignature: 'a', schoolStamp: null });
   });
 });
+
+describe('cover page is drawn larger (v5.311.0)', () => {
+  test('subject_paired, marks_then_comments and kindergarten use the larger cover; legacy keeps its sizes', () => {
+    const sp = LAYOUTS.subject_paired.renderHtml(computeSections());
+    const mtc = LAYOUTS.marks_then_comments.renderHtml(computeSections());
+    for (const html of [sp, mtc]) {
+      expect(html).toContain('font-size:30px;font-weight:800');           // school name
+      expect(html).toContain('width:160px;height:200px');                 // photo
+      expect(html).toContain('border-collapse:collapse;width:85%;font-size:16px'); // details table
+      expect(html).not.toContain('width:440px');
+    }
+    const legacy = LAYOUTS.legacy_tabular.renderHtml(computeSections());
+    expect(legacy).toContain('font-size:20px;font-weight:800');
+    expect(legacy).not.toContain('font-size:30px;font-weight:800');
+  });
+});
