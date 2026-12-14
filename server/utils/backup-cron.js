@@ -14,7 +14,10 @@
      BACKUP_ENCRYPTION_KEY  — 32-byte AES-256-GCM key, base64-encoded (REQUIRED for KDPA compliance)
                               Generate: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
                               When set:  files are AES-256-GCM encrypted (.ndjson.gz.enc)
-                              When unset: plaintext .ndjson.gz written (not compliant — warns on startup)
+                              When unset: the run is REFUSED (security audit 2026-12, P0-3) —
+                                          plaintext of every tenant's PII is not KDPA §41
+                                          compliant. Escape hatch: BACKUP_ALLOW_PLAINTEXT=true
+                                          (local dev only)
 
    Storage mode (checked in order):
      Cloud (preferred): set BACKUP_S3_BUCKET + BACKUP_S3_REGION + AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY
@@ -99,8 +102,20 @@ async function _runNightlyBackup() {
   const encrypted = encryptReady();
   const cloud     = storageReady();
 
-  if (!encrypted) {
-    console.warn('[backup-cron] WARNING: BACKUP_ENCRYPTION_KEY is not set — backups will be plaintext. Set for KDPA Section 41 compliance.');
+  /* Security audit 2026-12 (P0-3): this used to degrade silently — a
+     console.warn and then plaintext .ndjson.gz of every tenant's full PII
+     (names, DOBs, guardian contacts, medical notes, invoices) to S3 or
+     Render's ephemeral disk. A missing key is a configuration fault, not
+     a mode: the run is REFUSED. BACKUP_ALLOW_PLAINTEXT=true is the
+     deliberate escape hatch for local development. */
+  if (!encrypted && process.env.BACKUP_ALLOW_PLAINTEXT !== 'true') {
+    console.error(
+      '[backup-cron] REFUSING to run — BACKUP_ENCRYPTION_KEY is not set, and plaintext ' +
+      "backups of every tenant's full PII are not KDPA §41 compliant. Generate one: " +
+      'node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'base64\'))"' +
+      ' — or set BACKUP_ALLOW_PLAINTEXT=true for local runs.'
+    );
+    return;
   }
   if (!cloud) {
     console.warn('[backup-cron] WARNING: Cloud storage env vars not set — falling back to local disk. Ephemeral on Render!');

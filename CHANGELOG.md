@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.4] - 2026-12-14 - fix(backup): the nightly backup refuses to run in plaintext, and the blueprint declares its vars
+
+Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, finding P0-3).
+
+### Fixed
+- **\`backup-cron.js\` degraded silently.** No \`BACKUP_ENCRYPTION_KEY\` → a \`console.warn\` and then plaintext \`.ndjson.gz\` of **every tenant's full PII** (names, DOBs, guardian contacts, medical notes, invoices) to S3 or Render's ephemeral disk. \`.env.example\` called the key "REQUIRED for KDPA §41" and the S3 vars "REQUIRED for production" — but the cron treated both as optional. The run is now **refused** when the key is unset; \`BACKUP_ALLOW_PLAINTEXT=true\` is the deliberate escape hatch for local development.
+- **\`render.yaml\` declared none of the vars the code treats as required.** Added: \`BACKUP_ENCRYPTION_KEY\`, \`BACKUP_S3_BUCKET/REGION/ENDPOINT/FORCE_PATH\`, \`AWS_ACCESS_KEY_ID/SECRET\`, \`PUBLIC_URL\` (the M-Pesa CallbackURL + Google redirect_uri base — scheme-less means Daraja takes the money and the callback never arrives), \`TURNSTILE_SECRET_KEY\` + \`VITE_TURNSTILE_SITE_KEY\`, \`GOOGLE_CLIENT_ID/SECRET\`, \`FIREBASE_SERVICE_ACCOUNT_BASE64\`. A blueprint deploy no longer ships silently degraded.
+
+### Tests
+- New \`server/__tests__/backup-cron-refuse.test.js\`: no key → refusal (no file, no log row); \`BACKUP_ALLOW_PLAINTEXT=true\` → plaintext run proceeds; key set → \`.enc\` file + \`encrypted:true\` log. Red-first: the refusal test failed before the fix.
+
+---
+
 ## [v5.297.3] - 2026-12-14 - fix(auth): revoked sessions and deactivated portal logins now take effect immediately
 
 Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, finding P0-2).
@@ -539,27 +552,3 @@ New rows are checked **strictly**:
 | Area | Before | Now also allowed by |
 |---|---|---|
 | HR: Staff tab and HR overview (`/hr/summary`) | admin, superadmin, hr | new row **HR → Staff Tab & HR Overview** |
-| HR: every staff member's documents | admin, superadmin, hr (others saw only their own, though they could edit any) | **Edit** on the existing row **Manage Staff Documents** (View alone still shows only their own: staff files are sensitive) |
-| HR: another staff member's payslip PDF | admin, superadmin, hr | existing row **View Payroll** (which already lists them) |
-| HR: mark paid; edit or delete once confirmed | admin, superadmin | new row **Release Payroll**: Edit to mark paid or edit, Delete to delete |
-| Academic years: add, edit, delete, move to a new year, archive | admin, superadmin | existing row **Settings → Academic setup** (View/Edit/Delete) |
-| School profile | admin, superadmin | existing row **Settings → School** |
-| M-Pesa paybill registration | admin, superadmin | existing row **Finance → Configure M-Pesa Integration** |
-| Principal's remark on report cards | admin, superadmin | new row **Report Cards → Write the Principal's Remark** |
-| Unlock published report-card comments | admin, superadmin | new row **Report Cards → Unlock Published Comments** |
-| Export behaviour incident log | leadership roles | new row **Behaviour → Export Incident Log** |
-| Verify growth-profile records | teaching and leadership roles | existing row **Growth Profile → Verify** (it was in Settings but never checked) |
-| Every teacher's lesson plans | admin, superadmin, principal, head teacher | new row **Lessons → Manage All Lesson Plans**: View to see all, Edit to change or deliver, Delete to delete |
-| Group analytics (all schools in an organisation) | a grant with no row in Settings | new row **Analytics → Group Analytics** |
-| Exam status: in progress, completed, cancelled | teacher, exams officer, admin, superadmin (principals could not) | existing rows **Exams → Create / Edit Exam** (Edit) for in progress or completed; **Delete Exam** (Delete) to cancel |
-| Growth Profile: add, edit, delete records; projects; recommendations | teaching and leadership roles by name (principals could not) | existing rows **Add / Edit / Delete Records**, **Projects**, **Recommendations** |
-| Principal fields in report-card settings | admin, superadmin | new row **Write the Principal's Remark** |
-| Resource categories | leadership roles | existing row **Resources** (Edit) |
-| Delete anyone's growth-profile recommendation | admin, superadmin (or the author) | existing row **Recommendations** (Delete) |
-
-**Screens follow the same rows:**
-- **HR:** Staff tab, and Mark as Paid.
-- **Exams:** Create Exam ("Create / Edit Exam" row), Configuration and Kindergarten Templates ("Lock / Unlock Assessment Schedule" row, since there is no separate configuration row).
-- **Report Cards:** Settings tab.
-- **Growth Profile:** add, delete, verify, recommendations.
-- **Behaviour:** Categories tab, and Houses.
