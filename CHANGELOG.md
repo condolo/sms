@@ -6,6 +6,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.314.15] - 2026-12-15 - fix(ops): tenant-ratchet and policy-coverage regressions from v5.314.14, caught by CI
+
+The first CI run on v5.314.14 failed two gates that the local suite had not: the tenant-enforcement ratchet (+4 direct _model() sites) and the platform policy-coverage test (five "dead" rules). Both were real, and both are fixed structurally here rather than by raising a ceiling or exempting rules.
+
+### Fixed
+- **Tenant ratchet back at its ceiling (35, baseline unchanged)**: the security-stats and backups/latest aggregations were inlined into routes/ops.js, adding four direct _model() calls on tenant collections (login_failures, security_events, sessions, backup_logs) and tripping ADR-0001 section 6. Platform-wide aggregates are platform code, so they now live in the services layer alongside the release engine — server/services/ops/engines/security.js and engines/backups.js — with the routes reduced to gate + call + respond. Payloads are unchanged (the moves are verbatim, including the degraded-null semantics and the shrunk count); the ratchet classifies services-layer platform reads as legitimate and keeps measuring tenant request paths in routes/ only.
+- **POST /api/ops/certs is capability-gated (owner only)**: persisting a release certificate had platformSession but no capability gate, so any authenticated operator — including read-only templates — could write certificate history. It now runs the capability gate with an explicit owner-only POLICY row, matching the five reads' diagnostics.view rows.
+- **Policy coverage now scans the ops router**: platform-policy-coverage.test.js enumerated only platform.js and platform-outreach.js, so the five ops POLICY rows read as dead rules. routes/ops.js is now in the scan (prefix '', because the gate resolves ops patterns against the mount-stripped req.path), which is also what surfaced the ungated POST above. ops-guards.test.js pins the POST's 401-without-session and its owner-only mapping.
+
+---
+
 ## [v5.314.14] - 2026-12-15 - fix(ops): console session isolation, an ops capability gate, 4xx retry policy
 
 A second adversarial pass over v5.314.13 (BLOCK: one high, two medium, three low). The high finding was real: the console avoided the school-session

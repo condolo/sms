@@ -27,6 +27,9 @@ jest.mock('../../middleware/auth', () => ({
 jest.mock('../../services/ops', () => ({
   fullReport: jest.fn(),
   release: { history: jest.fn(), get: jest.fn(), verify: jest.fn() },
+  // The aggregation moved into the engine (routes stay thin); exercise the
+  // real one against the mocked _model above.
+  backups: jest.requireActual('../../services/ops/engines/backups'),
 }));
 
 jest.mock('../../utils/backupStorage', () => ({

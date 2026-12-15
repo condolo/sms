@@ -1,7 +1,7 @@
 /**
  * Operations Engine — single entry point for all platform health checks.
  *
- * Exposes four engines:
+ * Exposes six engines (security/backups below the original four):
  *   health     — infrastructure (DB, uptime, storage, email)
  *   integrity  — data correctness (orphans, missing IDs, duplicates)
  *   compliance — governance (RBAC, tenant isolation, audit, backups)
@@ -17,6 +17,8 @@ const healthEngine    = require('./engines/health');
 const integrityEngine = require('./engines/integrity');
 const complianceEngine = require('./engines/compliance');
 const releaseEngine   = require('./engines/release');
+const securityEngine  = require('./engines/security');
+const backupsEngine   = require('./engines/backups');
 
 /**
  * Run all engines and return a unified platform health report.
@@ -62,4 +64,6 @@ module.exports = {
   integrity:  integrityEngine,
   compliance: complianceEngine,
   release:    releaseEngine,
+  security:   securityEngine,
+  backups:    backupsEngine,
 };

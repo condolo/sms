@@ -58,6 +58,17 @@ describe('ops policy path resolution', () => {
   });
 });
 
+describe('POST /certs (persist a release certificate)', () => {
+  test('answers 401 without platform_token', async () => {
+    const res = await supertest(app).post('/api/ops/certs').send({ certId: 'x', seal: 'y' });
+    expect(res.status).toBe(401);
+  });
+
+  test('requires the owner capability, not merely a session', () => {
+    expect(requiredCapability('POST', '/certs')).toBe('*');
+  });
+});
+
 describe('ops reads require diagnostics.view', () => {
   test.each([
     ['/health'],

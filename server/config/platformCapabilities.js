@@ -254,6 +254,10 @@ const POLICY = [
   { method: 'GET',    pattern: '/backups/latest',                       cap: 'diagnostics.view' },
   { method: 'GET',    pattern: '/certs',                                cap: 'diagnostics.view' },
   { method: 'GET',    pattern: '/certs/:id',                            cap: 'diagnostics.view' },
+  /* Persisting a release certificate is a write, not a read: owner-only.
+     It previously had no gate beyond platformSession, so any authenticated
+     operator (including read-only templates) could persist certificates. */
+  { method: 'POST',   pattern: '/certs',                                cap: '*' },
   { method: 'DELETE', pattern: '/orphans',                              cap: 'schools.delete' },
 
   /* Content & platform settings */

@@ -24,6 +24,13 @@ const { POLICY } = require('../../config/platformCapabilities');
 const PLATFORM_ROUTE_FILES = [
   { file: path.join(__dirname, '../../routes/platform.js'), prefix: '' },
   { file: path.join(__dirname, '../../routes/platform-outreach.js'), prefix: '/outreach' },
+  /* The ops router (/api/ops) shares this POLICY table: requirePlatformCapability
+     resolves it against req.path, which inside the /api/ops mount is the bare
+     route path ('/health', '/certs'), so its patterns carry prefix ''. Scanning
+     it here is what keeps the diagnostics.view rows (and POST /certs) from
+     silently going dead or unpoliced - their absence from this list is exactly
+     how the dead-rule failure shipped in v5.314.14. */
+  { file: path.join(__dirname, '../../routes/ops.js'), prefix: '' },
 ];
 
 /* Routes registered BEFORE router.use(platformSession) — no session, so no
