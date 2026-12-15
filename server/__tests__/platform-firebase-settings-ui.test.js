@@ -2,10 +2,6 @@ const fs = require('fs');
 const path = require('path');
 
 const platformHtml = fs.readFileSync(path.resolve(__dirname, '../../platform.html'), 'utf8');
-const opsConsole = fs.readFileSync(
-  path.resolve(__dirname, '../../client/src/pages/ops/PlatformConsole.jsx'),
-  'utf8',
-);
 
 function section(start, end) {
   const from = platformHtml.indexOf(start);
@@ -35,7 +31,9 @@ describe('Platform Settings Firebase credential editor', () => {
     expect(clear).toContain("firebaseServiceAccountJson: ''");
   });
 
-  test('does not leave the editor misplaced on the separate ops screen', () => {
-    expect(opsConsole).not.toContain('PlatformFirebaseSettings');
+  test('the editor is rendered in exactly one place on the control panel', () => {
+    // The separate /platform/console React screen was retired; the editor
+    // must exist only inside Branding & Settings (not duplicated elsewhere).
+    expect(platformHtml.split('id="ps-firebase-json"').length - 1).toBe(1);
   });
 });

@@ -609,6 +609,12 @@ app.use('/js', express.static(path.join(ROOT_DIR, 'js'), {
    Own rate limiters live inside the router (per IP + per token). */
 app.use('/s', require('./routes/shares').publicRouter);
 
+/* Retired surfaces: the React engineering console duplicated Live Analytics
+   and its remaining sections (health, integrity, compliance, release history,
+   smoke checklist) now live inside /platform#analytics. Old bookmarks for
+   the console and /ops land on that view. */
+app.get(['/platform/console', '/ops'], (_req, res) => res.redirect(302, '/platform#analytics'));
+
 // SPA fallback — serve the appropriate index.html for all non-API routes.
 // Universal wildcard: any new React route works without editing this file.
 app.get('*', (req, res) => {

@@ -47,9 +47,12 @@ async function fullReport({ version } = {}) {
 }
 
 function _deriveVerdict({ health, integrity, compliance }) {
-  const healthDown    = (health.summary?.down    ?? 0) > 0;
-  const intCritical   = (integrity.summary?.critical ?? 0) > 0;
-  const compFailed    = (compliance.summary?.failed  ?? 0) > 0;
+  /* A throwing engine is returned as { error } (fullReport's catch) with no
+     summary. Treat that as a failure, never as zero problems - otherwise a
+     dead health/integrity/compliance engine still derives CERTIFIED. */
+  const healthDown    = (health.summary?.down    ?? 0) > 0 || !!health.error;
+  const intCritical   = (integrity.summary?.critical ?? 0) > 0 || !!integrity.error;
+  const compFailed    = (compliance.summary?.failed  ?? 0) > 0 || !!compliance.error;
 
   if (healthDown || intCritical || compFailed) return 'ATTENTION_REQUIRED';
   const hasWarnings = (health.summary?.degraded ?? 0) > 0
