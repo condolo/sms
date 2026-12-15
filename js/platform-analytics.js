@@ -13,6 +13,11 @@
   var TIMER = null;
   var LOAD_SEQ = 0;
   var PANEL_SEQ = 0;
+  /* Smoke-checklist ticks live here, not in the DOM: the 30s refresh
+     rewrites innerHTML, and an uncontrolled checkbox would silently
+     untick itself mid-release. */
+  var SMOKE_CHECKED = {};
+  function setSmokeCheck(key, on) { SMOKE_CHECKED[key] = !!on; }
 
   var nf = new Intl.NumberFormat('en-KE');
 
@@ -28,6 +33,11 @@
   /* Null means "the counter query failed", not zero - never let a degraded
      payload format as a healthy 0 in this view. */
   function numOrDash(v) { return v === null || v === undefined ? '—' : num(v); }
+  /* Only real objects inside the arrays: one null row must not throw out of
+     view() and blank the whole Live Analytics page. */
+  function rowList(v) {
+    return Array.isArray(v) ? v.filter(function (x) { return x && typeof x === 'object'; }) : [];
+  }
   function pct(v) {
     var n = Number(v);
     if (!Number.isFinite(n)) return '—';
@@ -155,12 +165,13 @@
       '</div>';
   }
 
-  function panel(title, right, body, className) {
+  function panel(title, right, body, className, anchorId) {
     /* A <section> without an accessible name maps to generic, so the panel
        titles were only visual. Unique id per render keeps aria-labelledby
-       valid after every 30 s refresh. */
+       valid after every 30 s refresh. anchorId is the stable deep-link
+       target (/platform#backups, #health ...), separate from that unique id. */
     var id = 'pa-panel-' + (++PANEL_SEQ);
-    return '<section class="pa-cmd-panel ' + (className || '') + '" aria-labelledby="' + id + '">' +
+    return '<section' + (anchorId ? ' id="' + esc(anchorId) + '"' : '') + ' class="pa-cmd-panel ' + (className || '') + '" aria-labelledby="' + id + '">' +
       '<header class="pa-cmd-panel-head"><h3 id="' + id + '">' + title + '</h3><span>' + (right || '') + '</span></header>' +
       body + '</section>';
   }
@@ -170,7 +181,8 @@
   function securityPanel(sec) {
     if (!sec) {
       return panel('Security posture', 'unavailable',
-        '<div class="pa-cmd-empty">Security counters could not be loaded. The rest of this page is unaffected.</div>');
+        '<div class="pa-cmd-empty">Security counters could not be loaded. The rest of this page is unaffected.</div>',
+        '', 'pa-cmd-sec-panel');
     }
     var sd    = sec.degraded === true;
     var lock  = sec.lockouts || {};
@@ -200,7 +212,8 @@
         '<span>' + v(inc.open) + ' open incident' + (Number(inc.open) === 1 ? '' : 's') + '</span>' +
         (top && top.loginId ? '<span title="' + esc(maskId(top.loginId)) + '">Top target ' + esc(maskId(top.loginId)) + ' · ' + num(top.count) + '</span>' : '') +
       '</div>' +
-      (sd ? '<div class="pa-cmd-sec-note">Partial data - a dash means the counter query failed, not zero.</div>' : ''));
+      (sd ? '<div class="pa-cmd-sec-note">Partial data - a dash means the counter query failed, not zero.</div>' : ''),
+      '', 'pa-cmd-sec-panel');
   }
 
   /* Latest nightly backup per school (PR #59). Same status vocabulary as the
@@ -208,7 +221,8 @@
   function backupsPanel(bkp) {
     if (!bkp) {
       return panel('Latest backups', 'unavailable',
-        '<div class="pa-cmd-empty">Backup status could not be loaded. The rest of this page is unaffected.</div>');
+        '<div class="pa-cmd-empty">Backup status could not be loaded. The rest of this page is unaffected.</div>',
+        '', 'pa-cmd-bkp-panel');
     }
     var s = bkp.summary || {};
     var dash = function (n) { return n === null || n === undefined ? '—' : num(n); };
@@ -245,7 +259,227 @@
         '<span><b>' + dash(s.failed) + '</b> failed</span>' +
       '</div>' +
       '<div class="pa-cmd-bkp-list">' + rows + '</div>' +
-      '<div class="pa-cmd-bkp-foot"><span>' + storage + ' storage</span><span>last run ' + ago(s.lastRunAt) + '</span></div>');
+      '<div class="pa-cmd-bkp-foot"><span>' + storage + ' storage</span><span>last run ' + ago(s.lastRunAt) + '</span></div>',
+      '', 'pa-cmd-bkp-panel');
+  }
+
+  /* ── Operational health ──────────────────────────────────────────
+     Folded in from the retired /platform/console: the console's Health,
+     Integrity, Compliance, Release-history and smoke-checklist sections
+     now live here, on the same ops/health + ops/certs reads. Optional
+     fetches like security/backups: a null payload shows an unavailable
+     panel instead of blanking the rest of Live Analytics. */
+  var OPS_VERDICTS = {
+    CERTIFIED:          { tone: 'ok',     label: 'Platform Certified' },
+    WARNINGS:           { tone: 'warn',   label: 'Warnings Present' },
+    ATTENTION_REQUIRED: { tone: 'danger', label: 'Attention Required' },
+  };
+  function statusTone(status) {
+    if (status === 'ok' || status === 'healthy') return 'ok';
+    if (status === 'warn' || status === 'warning' || status === 'skipped') return 'warn';
+    if (status === 'error' || status === 'critical' || status === 'failed' || status === 'blocked') return 'danger';
+    return 'skip';
+  }
+  function checkRow(check) {
+    var status = check.status || 'skipped';
+    var tone = statusTone(status);
+    var right = status === 'ok' ? 'OK'
+      : status === 'skipped' ? 'SKIP'
+      : status === 'error' ? 'ERROR'
+      : Number(check.count) > 0 ? num(check.count) + ' found'
+      : String(status).toUpperCase();
+    var detail = check.detail || check.skippedReason || check.error || '';
+    var samples = (check.samples || []).slice(0, 3).join(', ');
+    return '<div class="pa-cmd-check-row ' + tone + '">' +
+      '<span class="pa-cmd-check-dot" aria-hidden="true"></span>' +
+      '<div class="pa-cmd-check-body">' +
+        '<div class="pa-cmd-check-label">' + esc(check.label || check.id || '') + '</div>' +
+        (detail ? '<div class="pa-cmd-check-detail">' + esc(detail) + '</div>' : '') +
+        (samples ? '<div class="pa-cmd-check-samples">Examples: ' + esc(samples) + '</div>' : '') +
+      '</div>' +
+      '<span class="pa-cmd-check-status ' + tone + '">' + esc(right) + '</span>' +
+      '</div>';
+  }
+  function opsTile(label, value, sub, tone) {
+    return '<div class="pa-cmd-sec-tile ' + (tone || '') + '">' +
+      '<div class="pa-cmd-sec-label">' + esc(label) + '</div>' +
+      '<div class="pa-cmd-sec-value">' + value + '</div>' +
+      '<div class="pa-cmd-sec-sub">' + esc(sub) + '</div>' +
+      '</div>';
+  }
+  function opsVerdictPanel(rep, certs) {
+    if (!rep) {
+      return panel('Operational health', 'unavailable',
+        '<div class="pa-cmd-empty">Platform health checks could not be loaded. The rest of this page is unaffected.</div>',
+        '', 'pa-cmd-health-panel');
+    }
+    var h    = (rep.health && typeof rep.health === 'object') ? rep.health : {};
+    var i    = (rep.integrity && typeof rep.integrity === 'object') ? rep.integrity : {};
+    var comp = (rep.compliance && typeof rep.compliance === 'object') ? rep.compliance : {};
+    var hs = h.summary || {};
+    var isum = i.summary || {};
+    var csum = comp.summary || {};
+    var issues = (Number(isum.critical) || 0) + (Number(isum.warn) || 0);
+    /* fullReport catches a throwing engine as { error } and keeps its own
+       verdict derived from the surviving summaries - which reads CERTIFIED.
+       An engine that did not run is never a pass. */
+    var failed = [h.error ? 'health' : null, i.error ? 'integrity' : null, comp.error ? 'compliance' : null].filter(Boolean);
+    var verdict = String(rep.verdict || '');
+    var vm = failed.length
+      ? { tone: 'danger', label: 'Attention Required' }
+      : (OPS_VERDICTS[verdict] || { tone: 'warn', label: verdict ? verdict.replace(/_/g, ' ').toLowerCase() : 'Unknown' });
+    var healthTone = h.error ? 'danger' : Number(hs.down) > 0 ? 'danger' : Number(hs.degraded) > 0 ? 'warn' : 'ok';
+    var intTone    = i.error ? 'danger' : Number(isum.critical) > 0 ? 'danger' : Number(isum.warn) > 0 ? 'warn' : 'ok';
+    var compTone   = comp.error ? 'danger' : Number(csum.failed) > 0 ? 'danger' : Number(csum.warned) > 0 ? 'warn' : 'ok';
+    var certList = Array.isArray(certs) ? rowList(certs) : null;
+    var certCount = certList ? certList.length : null;
+    var latest = certList && certList[0]
+      ? 'Latest v' + (certList[0].version || '?')
+      : (certList ? 'No history' : 'unavailable');
+    var whenRaw = rep.generatedAt ? new Date(rep.generatedAt).getTime() : NaN;
+    var when = Number.isFinite(whenRaw) ? new Date(whenRaw).toLocaleString() : '—';
+    var healthVal = h.error ? 'ERROR' : esc(String(h.overall || '—').toUpperCase());
+    var healthSub = h.error ? 'engine failed' : num(hs.healthy) + '/' + num(hs.total) + ' checks healthy';
+    var intVal = i.error ? 'ERROR' : issues > 0 ? num(issues) + ' issue' + (issues === 1 ? '' : 's') : 'CLEAN';
+    var intSub = i.error ? 'engine failed' : num(isum.ok) + ' of ' + num(isum.total) + ' rules clean';
+    var compVal = comp.error ? 'ERROR'
+      : (comp.score == null || !Number.isFinite(Number(comp.score)) ? '—' : num(comp.score) + '%');
+    var compSub = comp.error ? 'engine failed'
+      : (csum.passed == null && csum.total == null ? '—' : num(csum.passed) + '/' + num(csum.total) + ' checks passed');
+    return panel('Operational health', esc(vm.label),
+      '<div class="pa-cmd-verdict ' + vm.tone + '">' +
+        '<div>' +
+          '<div class="pa-cmd-verdict-title">' + esc(vm.label) + '</div>' +
+          '<div class="pa-cmd-verdict-meta">' + esc(when) +
+            (rep.durationMs ? ' · ' + num(rep.durationMs) + ' ms' : '') +
+            (rep.version ? ' · v' + esc(rep.version) : '') +
+            (failed.length ? ' · engine failed: ' + esc(failed.join(', ')) : '') + '</div>' +
+        '</div>' +
+        '<span class="pa-cmd-state ' + vm.tone + '">' +
+          esc(failed.length ? 'ENGINE ERROR' : (verdict ? verdict.replace(/_/g, ' ') : '—')) + '</span>' +
+      '</div>' +
+      '<div class="pa-cmd-ops-tiles">' +
+        opsTile('Health', healthVal, healthSub, healthTone) +
+        opsTile('Integrity', intVal, intSub, intTone) +
+        opsTile('Compliance', compVal, compSub, compTone) +
+        opsTile('Releases', certCount == null ? '—' : num(certCount) + ' cert' + (certCount === 1 ? '' : 's'),
+          latest, 'skip') +
+      '</div>',
+      '', 'pa-cmd-health-panel');
+  }
+  function healthChecksPanel(rep) {
+    if (!rep) {
+      return panel('Health checks', 'unavailable', '<div class="pa-cmd-empty">Health checks could not be loaded.</div>',
+        '', 'pa-cmd-health-checks-panel');
+    }
+    var h = (rep.health && typeof rep.health === 'object') ? rep.health : {};
+    var checks = rowList(h.checks);
+    if (h.error && !checks.length) {
+      return panel('Health checks', 'error',
+        '<div class="pa-cmd-sec-note">Health engine failed: ' + esc(String(h.error)) + '</div>',
+        '', 'pa-cmd-health-checks-panel');
+    }
+    var sum = h.summary || {};
+    var rows = checks.map(checkRow).join('');
+    if (!rows) rows = '<div class="pa-cmd-empty">No health checks returned.</div>';
+    return panel('Health checks', num(sum.healthy) + '/' + num(sum.total) + ' healthy', rows, '', 'pa-cmd-health-checks-panel');
+  }
+  function integrityPanel(rep) {
+    if (!rep) {
+      return panel('Integrity rules', 'unavailable', '<div class="pa-cmd-empty">Integrity rules could not be loaded.</div>',
+        '', 'pa-cmd-integrity-panel');
+    }
+    var i = (rep.integrity && typeof rep.integrity === 'object') ? rep.integrity : {};
+    var rules = rowList(i.rules);
+    if (i.error && !rules.length) {
+      return panel('Integrity rules', 'error',
+        '<div class="pa-cmd-sec-note">Integrity engine failed: ' + esc(String(i.error)) + '</div>',
+        '', 'pa-cmd-integrity-panel');
+    }
+    var sum = i.summary || {};
+    var issues = (Number(sum.critical) || 0) + (Number(sum.warn) || 0);
+    var rows = rules.map(function (rule) {
+      return checkRow({
+        label: rule.label, status: rule.status, count: rule.count,
+        samples: rule.samples, detail: rule.skippedReason, error: rule.error,
+      });
+    }).join('');
+    if (!rows) rows = '<div class="pa-cmd-empty">No integrity rules returned.</div>';
+    return panel('Integrity rules', issues > 0 ? num(issues) + ' issue' + (issues === 1 ? '' : 's') : 'clean', rows, '', 'pa-cmd-integrity-panel');
+  }
+  function compliancePanel(rep) {
+    if (!rep) {
+      return panel('Compliance checks', 'unavailable', '<div class="pa-cmd-empty">Compliance checks could not be loaded.</div>',
+        '', 'pa-cmd-compliance-panel');
+    }
+    var c = (rep.compliance && typeof rep.compliance === 'object') ? rep.compliance : {};
+    var checks = rowList(c.checks);
+    if (c.error && !checks.length) {
+      return panel('Compliance checks', 'error',
+        '<div class="pa-cmd-sec-note">Compliance engine failed: ' + esc(String(c.error)) + '</div>',
+        '', 'pa-cmd-compliance-panel');
+    }
+    var rows = checks.map(checkRow).join('');
+    if (!rows) rows = '<div class="pa-cmd-empty">No compliance checks returned.</div>';
+    var scoreText = c.score == null || !Number.isFinite(Number(c.score)) ? '—' : num(c.score) + '%';
+    return panel('Compliance checks', scoreText, rows, '', 'pa-cmd-compliance-panel');
+  }
+  function releasesPanel(certs) {
+    if (certs == null) {
+      return panel('Release history', 'unavailable', '<div class="pa-cmd-empty">Release history could not be loaded.</div>', '', 'pa-cmd-release-panel');
+    }
+    certs = rowList(certs);
+    if (!certs.length) {
+      return panel('Release history', '0 releases',
+        '<div class="pa-cmd-empty">No certificates recorded yet. Run <code>npm run platform:release-cert</code> after each deploy to build release history.</div>',
+        '', 'pa-cmd-release-panel');
+    }
+    var rows = certs.slice(0, 15).map(function (cert) {
+      var v = String(cert.verdict || '');
+      var tone = v === 'CERTIFIED' ? 'ok' : (v === 'ATTENTION_REQUIRED' || v === 'WARNINGS') ? 'warn' : 'danger';
+      var coverage = cert.gates && cert.gates.rbac && cert.gates.rbac.coverage;
+      var commit = cert.commit || {};
+      var certDate = cert.generatedAt && Number.isFinite(new Date(cert.generatedAt).getTime())
+        ? new Date(cert.generatedAt).toLocaleDateString() : null;
+      var meta = [
+        commit.short ? esc(commit.short) : null,
+        coverage != null ? 'RBAC ' + esc(pct(coverage)) : null,
+        cert.changes && cert.changes.hasMigration ? 'migration' : null,
+        certDate ? esc(certDate) : null,
+      ].filter(Boolean).join(' · ');
+      return '<div class="pa-cmd-cert-row">' +
+        '<div class="pa-cmd-cert-top">' +
+          '<span class="pa-cmd-cert-ver">v' + esc(cert.version || '?') + '</span>' +
+          '<span class="pa-cmd-state ' + tone + '">' + esc(v ? v.replace(/_/g, ' ') : '—') + '</span>' +
+        '</div>' +
+        (commit.message ? '<div class="pa-cmd-cert-msg">' + esc(commit.message) + '</div>' : '') +
+        '<div class="pa-cmd-cert-meta">' + meta + '</div>' +
+        '</div>';
+    }).join('');
+    return panel('Release history', num(certs.length) + ' release' + (certs.length === 1 ? '' : 's'), rows, '', 'pa-cmd-release-panel');
+  }
+  var SMOKE_ITEMS = [
+    ['auth', 'Can log in as admin, teacher, parent and student?'],
+    ['shell', 'Dashboard loads with no console errors?'],
+    ['students', 'Students list opens and search returns results?'],
+    ['attend', 'Attendance can be submitted for today?'],
+    ['finance', 'Finance invoice can be created and receipted?'],
+    ['exams', 'Exam marks can be entered and saved?'],
+    ['reports', 'Report card PDF downloads with correct student data?'],
+    ['parent', 'Parent portal shows attendance and results?'],
+    ['student', 'Student portal shows dashboard?'],
+    ['logout', 'Logout clears session and redirects to login?'],
+  ];
+  function smokePanel() {
+    var rows = SMOKE_ITEMS.map(function (it) {
+      return '<label class="pa-cmd-smoke-row">' +
+        '<input type="checkbox" data-smoke="' + esc(it[0]) + '"' + (SMOKE_CHECKED[it[0]] ? ' checked' : '') +
+        ' onchange="setSmokeCheck(\'' + esc(it[0]) + '\', this.checked)">' +
+        '<span>' + esc(it[1]) + '</span></label>';
+    }).join('');
+    return panel('Pre-release smoke checklist', 'staging',
+      '<p class="pa-cmd-hint">Run against staging before every production deployment.</p>' +
+      '<div class="pa-cmd-smoke-list">' + rows + '</div>', '', 'pa-cmd-smoke-panel');
   }
 
   function skeleton() {
@@ -308,9 +542,15 @@
     });
   }
 
-  function fetched(range) {
+  /* /api/ops/health runs the full ops report (integrity aggregations + a
+     synchronous RBAC scan of server/routes). Do not run that every 30 s
+     while the tab is open: fetch on first load / explicit Refresh, reuse
+     the result for 5 minutes, then refresh again. */
+  var OPS_CACHE = { health: null, certs: null, at: 0 };
+  function fetched(range, freshOps) {
     range = range || RANGE;
-    return Promise.all([
+    var loadOps = !!freshOps || !OPS_CACHE.at || (Date.now() - OPS_CACHE.at > 5 * 60 * 1000);
+    var base = Promise.all([
       get('/api/platform/analytics/overview'),
       get('/api/platform/analytics/history?range=' + range),
       get('/api/platform/analytics/system'),
@@ -318,6 +558,28 @@
       optional('/api/ops/security/stats'),
       optional('/api/ops/backups/latest'),
     ]);
+    if (!loadOps) {
+      return base.then(function (d) {
+        d.push(OPS_CACHE.health, OPS_CACHE.certs);
+        return d;
+      });
+    }
+    return Promise.all([
+      base,
+      optional('/api/ops/health'),
+      optional('/api/ops/certs?limit=30'),
+    ]).then(function (all) {
+      var d = all[0];
+      var health = all[1];
+      var certs = all[2];
+      OPS_CACHE = {
+        health: (health && typeof health === 'object') ? health : null,
+        certs: Array.isArray(certs) ? certs : null,
+        at: Date.now(),
+      };
+      d.push(OPS_CACHE.health, OPS_CACHE.certs);
+      return d;
+    });
   }
 
   /* ── Main view ──────────────────────────────────────────── */
@@ -332,6 +594,8 @@
     var errors = d[3] || [];
     var sec = d[4] || null;
     var bkp = d[5] || null;
+    var rep = (d[6] && typeof d[6] === 'object') ? d[6] : null;
+    var certs = Array.isArray(d[7]) ? rowList(d[7]) : null;
     var health = sys.health || o.system || {};
     var tel = sys.telemetry || o.telemetry || {};
     var points = h.points || [];
@@ -400,7 +664,7 @@
         '</div>' +
         '<div class="pa-cmd-actions">' +
           '<div class="pa-cmd-range" role="group" aria-label="Time range">' + rangeBtn('24h', '24h') + rangeBtn('7d', '7d') + rangeBtn('30d', '30d') + '</div>' +
-          '<button class="pa-cmd-btn" onclick="renderAnalytics()" title="Refresh now">↻ Refresh</button>' +
+          '<button class="pa-cmd-btn" onclick="renderAnalytics(true)" title="Refresh now">↻ Refresh</button>' +
         '</div>' +
       '</header>' +
 
@@ -497,6 +761,23 @@
       '<div class="pa-cmd-grid wide">' +
         securityPanel(sec) +
         backupsPanel(bkp) +
+      '</div>' +
+
+      /* Operational health — the engineering data that used to live only
+         on /platform/console. Deep-linkable: #health, #releases, #smoke. */
+      '<div class="pa-cmd-grid">' +
+        opsVerdictPanel(rep, certs) +
+      '</div>' +
+      '<div class="pa-cmd-grid wide">' +
+        healthChecksPanel(rep) +
+        integrityPanel(rep) +
+      '</div>' +
+      '<div class="pa-cmd-grid wide">' +
+        compliancePanel(rep) +
+        releasesPanel(certs) +
+      '</div>' +
+      '<div class="pa-cmd-grid">' +
+        smokePanel() +
       '</div>' +
 
       '<footer class="pa-cmd-foot">' +
@@ -634,7 +915,7 @@
     if (TIMER) { clearInterval(TIMER); TIMER = null; }
   }
 
-  function renderAnalytics() {
+  function renderAnalytics(forceOps) {
     stop();
     var el = document.getElementById('pa-content');
     if (!el) return;
@@ -647,10 +928,11 @@
     var myRange = RANGE;
 
     function load(first) {
-      fetched(myRange).then(function (d) {
+      fetched(myRange, first && forceOps).then(function (d) {
         if (seq !== LOAD_SEQ || window.__platformView !== 'analytics') return;
         el.innerHTML = view(d, myRange);
         hydrateBars(el);
+        if (window._applyPendingAnchor) window._applyPendingAnchor();
         if (first) {
           TIMER = setInterval(function () {
             if (window.__platformView === 'analytics') load(false);
@@ -696,4 +978,5 @@
   window.copyError = copyError;
   window._loadLiveStrip = loadLiveStrip;
   window.stopAnalyticsTimer = stop;
+  window.setSmokeCheck = setSmokeCheck;
 })();

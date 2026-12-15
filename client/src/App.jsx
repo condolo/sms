@@ -89,7 +89,6 @@ const ParentDashboard      = lazy(() => import('@/pages/parent-portal/ParentDash
 const WrappedPage         = lazy(() => import('@/pages/wrapped/WrappedPage.jsx'));
 const TeacherWrappedPage = lazy(() => import('@/pages/wrapped/TeacherWrappedPage.jsx'));
 const GroupDashboard       = lazy(() => import('@/pages/group-portal/GroupDashboard.jsx'));
-const PlatformConsole      = lazy(() => import('@/pages/ops/PlatformConsole.jsx'));
 
 function SuspenseWrapper({ children }) {
   return (
@@ -235,13 +234,6 @@ export const router = createBrowserRouter([
 
   // Group director portal — read-only, merged cross-school analytics only (no AppShell)
   { path: '/group-dashboard', element: <SuspenseWrapper><GroupDashboard /></SuspenseWrapper> },
-
-  // Platform Console — platform-operator session only, no AppShell. It reads
-  // the platform_token session (the same one /platform issues), not a school
-  // RBAC role, and lives at /platform/console so it reads as a sub-surface of
-  // the existing control panel. /ops stays as a redirect for old bookmarks.
-  { path: '/platform/console', element: <SuspenseWrapper><PlatformConsole /></SuspenseWrapper>, errorElement: <RouteErrorBoundary /> },
-  { path: '/ops', element: <Navigate to="/platform/console" replace /> },
 
   // Protected shell — only reachable after authentication
   {

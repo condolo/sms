@@ -142,12 +142,6 @@
       <button class="pa-nav-item" onclick="showView('diagnostics')" id="nav-diagnostics">
         <i class="fas fa-stethoscope"></i> Diagnostics
       </button>
-      <!-- Engineering Console is the React sub-surface (platform_session
-           gated, same cookie as this page). A real anchor, not showView:
-           it is a different app, so it must be a full navigation. -->
-      <a class="pa-nav-item" href="/platform/console" style="text-decoration:none">
-        <i class="fas fa-server"></i> Engineering Console
-      </a>
       <button class="pa-nav-item" onclick="showView('branding')" id="nav-branding">
         <i class="fas fa-paint-brush"></i> Branding & Settings
       </button>
@@ -273,13 +267,18 @@ async function _showApp() {
   _updateClock();
   setInterval(_updateClock, 60000);
   await _loadMe();
-  showView('overview');
+  var target = _hashTarget();
+  if (!_viewAllowed(target.view)) target = { view: 'overview', anchor: null };
+  showView(target.view, { fromHash: true, anchor: target.anchor });
   if (_can('onboarding.view')) {
     api('GET', '/schools/pending').then(list => _updatePendingBadge(list.length)).catch(()=>{});
   }
 }
 
 function _showLogin(message) {
+  /* A 401 from the analytics poll lands here; without stopping the timer it
+     fires again every 30 s and re-blanks the sign-in fields. */
+  window.stopAnalyticsTimer?.();
   _resetLockScreen();
   document.getElementById('lock-screen').style.display = 'flex';
   document.getElementById('app-shell').style.display   = 'none';
@@ -386,7 +385,7 @@ function _applyCapabilityUI() {
 
   // If the current view is no longer permitted, fall back to Overview.
   if (_currentView && _currentView !== 'overview' && gated['nav-' + _currentView] && !_can(gated['nav-' + _currentView])) {
-    showView('overview');
+    showView('overview', { replace: true });
   }
 }
 
@@ -534,7 +533,70 @@ async function apiFetch(url, opts = {}) {
 }
 
 /* ── Navigation ─────────────────────────────────────────── */
-function showView(view) {
+/* ── Deep links: /platform#analytics, #backups, #security, #health … ──
+   The static panel used to be click-only: every reload opened Overview.
+   The hash now names the view (plus an anchor inside Live Analytics), so a
+   link or bookmark opens straight there; switching views keeps the hash in
+   step and the browser Back/Forward buttons revisit views. */
+var _HASH_ALIASES = {
+  analytics:  { view: 'analytics', anchor: null },
+  security:   { view: 'analytics', anchor: 'pa-cmd-sec-panel' },
+  backups:    { view: 'analytics', anchor: 'pa-cmd-bkp-panel' },
+  health:     { view: 'analytics', anchor: 'pa-cmd-health-panel' },
+  integrity:  { view: 'analytics', anchor: 'pa-cmd-integrity-panel' },
+  compliance: { view: 'analytics', anchor: 'pa-cmd-compliance-panel' },
+  releases:   { view: 'analytics', anchor: 'pa-cmd-release-panel' },
+  smoke:      { view: 'analytics', anchor: 'pa-cmd-smoke-panel' },
+};
+var _hashScrollTimer = null;
+var _pendingAnchorId = null;
+
+function _hashTarget() {
+  var raw = String(window.location.hash || '').replace(/^#/, '');
+  try { raw = decodeURIComponent(raw); } catch (e) { /* keep raw */ }
+  raw = raw.trim().toLowerCase();
+  if (_HASH_ALIASES[raw]) return _HASH_ALIASES[raw];
+  if (raw && document.getElementById('nav-' + raw)) return { view: raw, anchor: null };
+  return { view: 'overview', anchor: null };
+}
+
+function _viewAllowed(view) {
+  if (view === 'overview') return true;
+  var nav = document.getElementById('nav-' + view);
+  return !!(nav && nav.style.display !== 'none');
+}
+
+function _tryPendingAnchor() {
+  if (!_pendingAnchorId) return true;
+  var el = document.getElementById(_pendingAnchorId);
+  if (!el) return false;
+  if (_hashScrollTimer) { clearInterval(_hashScrollTimer); _hashScrollTimer = null; }
+  _pendingAnchorId = null;
+  /* Jump, do not animate: a deep link should already be at its panel the
+     moment it opens, not scroll there seconds later. */
+  try { el.scrollIntoView({ behavior: 'auto', block: 'start' }); }
+  catch (e) { el.scrollIntoView(); }
+  return true;
+}
+
+function _scrollToAnchor(id) {
+  if (_hashScrollTimer) { clearInterval(_hashScrollTimer); _hashScrollTimer = null; }
+  _pendingAnchorId = id || null;
+  if (!id) return;
+  if (_tryPendingAnchor()) return;
+  /* Live Analytics renders its panels after the fetches resolve; the render
+     calls window._applyPendingAnchor the instant the HTML lands, and this
+     bounded poll is the fallback for any other async view. */
+  var tries = 0;
+  _hashScrollTimer = setInterval(function () {
+    if (++tries > 120) { clearInterval(_hashScrollTimer); _hashScrollTimer = null; return; }
+    _tryPendingAnchor();
+  }, 150);
+}
+window._applyPendingAnchor = _tryPendingAnchor;
+
+function showView(view, opts) {
+  opts = opts || {};
   _currentView = view;
   window.__platformView = view;
   window.stopAnalyticsTimer?.();
@@ -546,7 +608,32 @@ function showView(view) {
 
   const views = { overview: renderOverview, analytics: renderAnalytics, errorlog: renderErrorLog, mywork: renderMyWork, pending: renderPending, demos: renderDemoRequests, outreach: renderOutreach, tickets: renderTickets, schools: renderSchools, organizations: renderOrganizations, provision: renderProvision, announcements: renderAnnouncements, diagnostics: renderDiagnostics, branding: renderBranding, landing: renderLandingCMS, billing: renderBillingOverview, referrals: renderReferrals, team: renderTeam };
   (views[view] || (() => {}))();
+
+  /* Keep the address bar in step so refresh keeps the operator here. */
+  if (!opts.fromHash) {
+    var want = '#' + view;
+    if (window.location.hash !== want) {
+      var method = opts.replace ? 'replaceState' : 'pushState';
+      try { window.history[method](null, '', want); }
+      catch (e) { window.location.hash = view; }
+    }
+  }
+  if (opts.anchor) _scrollToAnchor(opts.anchor);
+  else _scrollToAnchor(null);
 }
+
+function _applyHashRoute() {
+  var target = _hashTarget();
+  if (!_viewAllowed(target.view)) target = { view: 'overview', anchor: null };
+  if (target.view === _currentView) {
+    if (target.anchor) _scrollToAnchor(target.anchor);
+    else _scrollToAnchor(null);
+    return;
+  }
+  showView(target.view, { fromHash: true, anchor: target.anchor });
+}
+window.addEventListener('hashchange', _applyHashRoute);
+window.addEventListener('popstate', _applyHashRoute);
 
 /* ── OVERVIEW ───────────────────────────────────────────── */
 /* ── DEMO REQUESTS ───────────────────────────────────────── */

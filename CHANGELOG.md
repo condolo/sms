@@ -6,6 +6,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.315.1] - 2026-12-15 - feat(platform): fold the engineering console into Live Analytics; deep links
+
+The React `/platform/console` duplicated the Live Analytics view that `/platform` already renders (same overview, security and backups panels) and split platform health across two surfaces. Its remaining sections — operational verdict, Health checks, Integrity rules, Compliance checks, Release history and the pre-release smoke checklist — now render inside `/platform` → Live Analytics, and the console is retired.
+
+### Added
+- **Operational health inside Live Analytics** (`js/platform-analytics.js`): verdict banner + health/integrity/compliance/release summary tiles, then Health checks, Integrity rules, Compliance checks, Release history (up to 15 certificates) and the pre-release smoke checklist. Fed by optional fetches of `/api/ops/health` and `/api/ops/certs?limit=30` — a failed fetch degrades just that panel, never blanks the rest. All strings are escaped; smoke-checklist ticks survive the 30-second refresh.
+- **No 30-second RBAC scan**: `/api/ops/health` runs the full ops report (integrity aggregations + a synchronous scan of `server/routes`), so Live Analytics fetches it only on first load / Refresh / range switch and reuses the result for 5 minutes instead of re-running it on every 30s poll. A failed engine (`{ error }`) now renders as ERROR / "Attention Required" instead of certified, row lists are shape-guarded so one malformed row cannot blank the view, and a session 401 stops the analytics timer instead of re-blanking the sign-in form every 30s.
+- **Deep links on /platform** (`platform.html`): `/platform#analytics` opens Live Analytics; `#backups`, `#security`, `#health`, `#integrity`, `#compliance`, `#releases` and `#smoke` open Live Analytics and scroll to the named panel; `#<view>` opens any sidebar view. Switching views keeps the hash in step, so refresh stays put and Back/Forward walks visited views. A view hidden by the operator's capabilities falls back to Overview.
+
+### Removed
+- **`/platform/console` (React Engineering Console) and its sidebar link**: its content is fully covered by Live Analytics above. `/platform/console` and `/ops` now answer a 302 redirect to `/platform#analytics` so old bookmarks land on the right view. Deleted `client/src/pages/ops/PlatformConsole.jsx`, `PlatformAnalytics.jsx` and `client/src/api/platform.js`; App routes updated.
+
+### Tests
+- `platform-firebase-settings-ui.test.js`: updated for the retired console screen (asserts the Firebase editor renders in exactly one place on the control panel).
+- `server/services/ops/index.js`: `fullReport` treats an engine that threw (`{ error }`, no summary) as a failure when deriving the verdict — previously one dead engine could still produce `CERTIFIED`.
+
+---
+
 ## [v5.315.0] - 2026-12-15 - feat(report-cards): leadership comments replace the report comment approval chain
 
 ### Changed
