@@ -6,6 +6,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.12] - 2026-12-15 - feat(ops): live security stats on the Platform Console
+
+The Console's security surface was static config checks (rate limiting enabled, helmet, audit service present). It now also shows live counters.
+
+### Added
+- **`GET /api/ops/security/stats`** (platformSession-gated): locked accounts now, tracked failure rows, failed logins 24h/7d, lockouts 24h, active sessions, sessions revoked 24h, audit events 24h with critical/warn split, open platform incidents, and the top 5 targeted accounts and schools (24h). Every source is best-effort - a failing collection degrades that block and sets `degraded: true` instead of failing the panel.
+- **Platform Console "Security Stats" panel** with four stat cards (locked now, failed logins, active sessions, audit events) plus top-targeted lists and the open-incident count.
+
+### Tests
+- `ops-security-stats.test.js`: payload shape + non-zero counters + degraded path when an aggregation throws.
+
+---
 ## [v5.297.11] - 2026-12-15 - fix(audit): PR #59 review reconciliation + platform latest-backups view
 
 Two fresh adversarial reviews of the PR #59 diff (security scope and correctness/deps scope) both returned BLOCK with executed counterexamples. All actionable items are fixed here; trade-offs/noise are dispositioned below.

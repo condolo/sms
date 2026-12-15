@@ -26,6 +26,7 @@ import PlatformAnalytics from './PlatformAnalytics.jsx';
 const fetchHealth = ()  => _get('/ops/health');
 const fetchCerts  = ()  => _get('/ops/certs?limit=30');
 const fetchBackups = () => _get('/ops/backups/latest');
+const fetchSecurityStats = () => _get('/ops/security/stats');
 // No platform-wide audit fetcher here — /api/audit is school-scoped only
 // (see server/routes/audit.js), and this page's own role check below
 // can't distinguish a genuine platform operator from any school's own
@@ -246,6 +247,13 @@ export default function PlatformConsole() {
     staleTime: 60_000,
     retry: 1,
   });
+  const { data: secRes } = useQuery({
+    queryKey: ['ops', 'security-stats'],
+    queryFn:  fetchSecurityStats,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const sec = secRes?.data;
   const backupsData = backupsRes?.data;
   const backups = backupsData?.backups ?? [];
 
@@ -354,6 +362,63 @@ export default function PlatformConsole() {
             <div>
               {(d.compliance?.checks ?? []).map(check => <CheckRow key={check.id} check={check} />)}
             </div>
+          </EngineSection>
+
+          {/* Security Stats (PR #59 follow-up): live counters, not config checks */}
+          <EngineSection
+            icon={Lock}
+            title="Security Stats"
+            badge={sec ? `${sec.lockouts?.lockedNow ?? 0} locked` : '-'}
+            badgeColor={sec && (sec.lockouts?.lockedNow > 0 || sec.incidents?.open > 0) ? 'bg-red-100 text-red-700' : sec?.audit?.critical24h > 0 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}
+          >
+            {!sec ? (
+              <p className="text-sm text-slate-400 italic">Loading security counters…</p>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <GateCard icon={Lock} label="Locked now" value={sec.lockouts?.lockedNow ?? 0} status={sec.lockouts?.lockedNow > 0 ? 'warn' : 'ok'} sub={`${sec.lockouts?.trackedAccounts ?? 0} tracked accounts`} />
+                  <GateCard icon={AlertTriangle} label="Failed logins 24h" value={sec.lockouts?.failed24h ?? 0} status={sec.lockouts?.failed24h > 0 ? 'warn' : 'ok'} sub={`${sec.lockouts?.lockouts24h ?? 0} lockouts · ${sec.lockouts?.failed7d ?? 0} in 7d`} />
+                  <GateCard icon={Server} label="Active sessions" value={sec.sessions?.active ?? 0} status="ok" sub={`${sec.sessions?.revoked24h ?? 0} revoked in 24h`} />
+                  <GateCard icon={FileCheck} label="Audit events 24h" value={sec.audit?.events24h ?? 0} status={sec.audit?.critical24h > 0 ? 'error' : sec.audit?.warn24h > 0 ? 'warn' : 'ok'} sub={`${sec.audit?.critical24h ?? 0} critical · ${sec.audit?.warn24h ?? 0} warn`} />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-2">Top targeted accounts (24h)</p>
+                    {(sec.topTargetedAccounts ?? []).length === 0 ? (
+                      <p className="text-xs text-slate-400 italic">No failed logins in the last 24 hours.</p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {sec.topTargetedAccounts.map(a => (
+                          <li key={a.loginId} className="flex items-center justify-between text-xs">
+                            <span className="text-slate-600 truncate">{a.loginId}</span>
+                            <span className="font-semibold text-red-600">{a.count}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-2">Top targeted schools (24h)</p>
+                    {(sec.topTargetedSchools ?? []).length === 0 ? (
+                      <p className="text-xs text-slate-400 italic">No failed logins in the last 24 hours.</p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {sec.topTargetedSchools.map(s => (
+                          <li key={s.schoolId} className="flex items-center justify-between text-xs">
+                            <span className="text-slate-600 truncate">{s.schoolId}</span>
+                            <span className="font-semibold text-red-600">{s.count}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Open platform incidents: <span className="font-semibold text-slate-600">{sec.incidents?.open ?? 0}</span>
+                  {sec.degraded ? ' · some counters unavailable (degraded)' : ''}
+                </p>
+              </div>
+            )}
           </EngineSection>
 
 {/* Latest Backups (PR #59 follow-up): per-school recency from backup_logs */}

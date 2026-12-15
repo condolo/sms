@@ -1,0 +1,97 @@
+/* GET /api/ops/security/stats - live platform-wide security counters
+   (PR #59 follow-up): locked accounts, failed logins, lockouts, sessions,
+   audit severity split, open incidents, top targeted accounts/schools.
+   Aggregations are mocked; the gate is the shared platformSession stub. */
+'use strict';
+
+const counts = {};
+let mockTopAccounts = [];
+let mockTopSchools = [];
+
+function mockModelFor(collection) {
+  return {
+    countDocuments: async (filter) => {
+      const key = collection + ':' + JSON.stringify(filter);
+      return counts[key] ?? 0;
+    },
+    aggregate: async (pipeline) => {
+      const all = JSON.stringify(pipeline ?? []);
+      if (all.includes('loginId')) return mockTopAccounts;
+      if (all.includes('schoolId')) return mockTopSchools;
+      return [];
+      return [];
+    },
+  };
+}
+
+jest.mock('../../middleware/auth', () => ({
+  platformSession: (_req, _res, next) => next(),
+}));
+
+jest.mock('../../services/ops', () => ({
+  fullReport: jest.fn(),
+  release: { history: jest.fn(), get: jest.fn(), verify: jest.fn() },
+}));
+
+jest.mock('../../utils/backupStorage', () => ({ storageReady: jest.fn(() => false) }));
+
+jest.mock('../../utils/model', () => ({
+  _model: jest.fn((c) => mockModelFor(c)),
+}));
+
+const express   = require('express');
+const supertest = require('supertest');
+const opsRouter = require('../../routes/ops');
+
+function buildApp() {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/ops', opsRouter);
+  return app;
+}
+
+beforeEach(() => {
+  for (const k of Object.keys(counts)) delete counts[k];
+  mockTopAccounts = [{ _id: 'teacher@school.io', count: 12 }];
+  mockTopSchools = [{ _id: 'sch_a', count: 9 }];
+});
+
+describe('GET /api/ops/security/stats', () => {
+  test('returns live counters, severity split and top targets', async () => {
+    const res = await supertest(buildApp()).get('/api/ops/security/stats');
+    expect(res.status).toBe(200);
+    const { data } = res.body;
+
+    expect(data.window.hours).toBe(24);
+    expect(data.lockouts).toMatchObject({ lockedNow: 0, trackedAccounts: 0, failed24h: 0, lockouts24h: 0, failed7d: 0 });
+    expect(data.sessions).toMatchObject({ active: 0, revoked24h: 0 });
+    expect(data.audit).toMatchObject({ events24h: 0, critical24h: 0, warn24h: 0 });
+    expect(data.incidents.open).toBe(0);
+    expect(data.topTargetedAccounts).toEqual([{ loginId: 'teacher@school.io', count: 12 }]);
+    expect(data.topTargetedSchools).toEqual([{ schoolId: 'sch_a', count: 9 }]);
+    expect(data.generatedAt).toBeTruthy();
+  });
+
+  test('surfaces non-zero counters and a degraded flag when a source fails', async () => {
+    // Simulate a failing collection: aggregate throws -> route must still answer.
+    const model = require('../../utils/model');
+    const real = model._model.getMockImplementation();
+    model._model.mockImplementation((c) => {
+      if (c === 'security_events') {
+        return {
+          countDocuments: async () => 7,
+          aggregate: async () => { throw new Error('agg down'); },
+        };
+      }
+      return real(c);
+    });
+
+    const res = await supertest(buildApp()).get('/api/ops/security/stats');
+    expect(res.status).toBe(200);
+    expect(res.body.data.lockouts.failed24h).toBe(7);
+    expect(res.body.data.topTargetedAccounts).toEqual([]);
+    expect(res.body.data.degraded).toBe(true);
+
+    model._model.mockImplementation(real);
+  });
+});

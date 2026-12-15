@@ -4,6 +4,7 @@
 
    Routes:
      GET  /health      — full ops report (health + integrity + compliance)
+     GET  /security/stats - live platform-wide security counters
      GET  /backups/latest - per-school latest nightly backup status
      GET  /certs       — release certificate history (last 30)
      GET  /certs/:id   — single certificate by certId
@@ -59,6 +60,80 @@ router.get('/health', platformSession, async (req, res) => {
    from backup_logs (written by backup-cron every run, incl. failures).
    Status per school: ok | stale (last success >36h ago) | failed (latest
    run failed) | shrunk | never. Filename only - never a local path. */
+
+/* GET /api/ops/security/stats - live platform-wide security counters
+   (PR #59 follow-up). Sources: login_failures (lock state),
+   security_events (failures/lockouts, 24h + 7d), sessions (active /
+   revoked 24h), audit_logs (events + severity split), platform_incidents
+   (open). Aggregations are best-effort: a failing source degrades that
+   block to empty and sets degraded:true instead of failing the panel. */
+router.get('/security/stats', platformSession, async (req, res) => {
+  try {
+    const now      = new Date();
+    const since24h = new Date(now.getTime() - 24 * 3600 * 1000);
+    const since7d  = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+    const iso24h   = since24h.toISOString();
+    const iso7d    = since7d.toISOString();
+
+    const LoginFailures  = _model('login_failures');
+    const SecurityEvents = _model('security_events');
+    const Sessions       = _model('sessions');
+    const AuditLogs      = _model('audit_logs');
+    const Incidents      = _model('platform_incidents');
+
+    const safe = (p, fallback) => Promise.resolve(p).catch(() => fallback);
+    const [
+      lockedNow, trackedAccounts, failed24h, lockouts24h, failed7d,
+      activeSessions, revoked24h, audit24h, auditCritical24h, auditWarn24h,
+      openIncidents, topAccounts, topSchools,
+    ] = await Promise.all([
+      safe(LoginFailures.countDocuments({ lockedUntil: { $gt: now } }), null),
+      safe(LoginFailures.countDocuments({}), null),
+      safe(SecurityEvents.countDocuments({ type: 'LOGIN_FAILURE', timestamp: { $gte: iso24h } }), null),
+      safe(SecurityEvents.countDocuments({ type: 'LOGIN_LOCKOUT', timestamp: { $gte: iso24h } }), null),
+      safe(SecurityEvents.countDocuments({ type: 'LOGIN_FAILURE', timestamp: { $gte: iso7d } }), null),
+      safe(Sessions.countDocuments({ status: 'active', absoluteExpiry: { $gt: now } }), null),
+      safe(Sessions.countDocuments({ status: 'revoked', revokedAt: { $gte: since24h } }), null),
+      safe(AuditLogs.countDocuments({ createdAt: { $gte: iso24h } }), null),
+      safe(AuditLogs.countDocuments({ severity: 'critical', createdAt: { $gte: iso24h } }), null),
+      safe(AuditLogs.countDocuments({ severity: 'warn', createdAt: { $gte: iso24h } }), null),
+      safe(Incidents.countDocuments({ status: 'open' }), null),
+      safe(SecurityEvents.aggregate([
+        { $match: { type: { $in: ['LOGIN_FAILURE', 'LOGIN_LOCKOUT'] }, timestamp: { $gte: iso24h } } },
+        { $group: { _id: '$loginId', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+        { $limit: 5 },
+      ]), null),
+      safe(SecurityEvents.aggregate([
+        { $match: { type: { $in: ['LOGIN_FAILURE', 'LOGIN_LOCKOUT'] }, timestamp: { $gte: iso24h } } },
+        { $group: { _id: '$schoolId', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+        { $limit: 5 },
+      ]), null),
+    ]);
+
+    const degraded = [failed24h, lockouts24h, activeSessions, audit24h, openIncidents, topAccounts, topSchools]
+      .some(v => v === null || v === undefined);
+
+    return res.json({
+      success: true,
+      data: {
+        generatedAt: now.toISOString(),
+        window: { hours: 24 },
+        degraded,
+        lockouts: { lockedNow, trackedAccounts, failed24h, lockouts24h, failed7d },
+        sessions: { active: activeSessions, revoked24h },
+        audit: { events24h: audit24h, critical24h: auditCritical24h, warn24h: auditWarn24h },
+        incidents: { open: openIncidents },
+        topTargetedAccounts: (topAccounts || []).map(r => ({ loginId: r._id, count: r.count })),
+        topTargetedSchools:  (topSchools  || []).map(r => ({ schoolId: r._id, count: r.count })),
+      },
+    });
+  } catch (err) {
+    console.error('[ops/security/stats]', err);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: err.message } });
+  }
+});
 router.get('/backups/latest', platformSession, async (req, res) => {
   try {
     const Logs    = _model('backup_logs');
