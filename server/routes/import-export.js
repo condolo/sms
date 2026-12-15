@@ -19,6 +19,7 @@
 const express  = require('express');
 const crypto   = require('crypto');
 const { v4: uuidv4 } = require('uuid');
+const { csvCell } = require('../utils/csv');
 const bcrypt   = require('bcryptjs');
 
 const { authMiddleware }      = require('../middleware/auth');
@@ -75,14 +76,11 @@ const router = express.Router();
  * Convert an array of objects → CSV string.
  */
 function toCSV(headers, rows) {
-  const esc = (v) => {
-    const s = String(v ?? '');
-    return (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r'))
-      ? '"' + s.replace(/"/g, '""') + '"'
-      : s;
-  };
+  /* Shared csvCell (utils/csv.js): formula-guarded, always-quoted —
+     every export writer produces identical cells (audit finding 7). */
+  const esc = csvCell;
   const lines = [
-    headers.join(','),
+    headers.map(esc).join(','),
     ...rows.map(row => headers.map(h => esc(row[h])).join(','))
   ];
   return '﻿' + lines.join('\n'); // BOM for Excel compatibility
@@ -547,11 +545,12 @@ router.get('/template/:type', authMiddleware, async (req, res) => { // rbac: sta
 
   const lines = [
     ...notes,
-    tpl.headers.join(','),
-    ...tpl.examples.map(row => tpl.headers.map(h => {
-      const v = String(row[h] ?? '');
-      return (v.includes(',') || v.includes('"')) ? '"' + v.replace(/"/g, '""') + '"' : v;
-    }).join(','))
+    /* csvCell (audit 2026-12 finding 7): the same spreadsheet-safe writer
+       as every export. A template example starting with = or + must not
+       become a formula when the file is opened, and the quoted headers
+       match the rest of the CSV surface (parseCSV round-trips). */
+    tpl.headers.map(csvCell).join(','),
+    ...tpl.examples.map(row => tpl.headers.map(h => csvCell(row[h])).join(','))
   ];
 
   const csv = '﻿' + lines.join('\n'); // BOM for Excel

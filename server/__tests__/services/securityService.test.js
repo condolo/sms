@@ -4,6 +4,10 @@ jest.mock('../../utils/email', () => ({
   sendSecurityAlert: jest.fn().mockResolvedValue(true),
 }));
 
+jest.mock('../../utils/platform-alerting', () => ({
+  notifyPlatformSecurity: jest.fn().mockResolvedValue(true),
+}));
+
 jest.mock('../../utils/model', () => ({
   _model: jest.fn((collection) => {
     const state = globalThis.__securityTestState;
@@ -42,6 +46,7 @@ jest.mock('../../utils/model', () => ({
 describe('SecurityService.recordFail', () => {
   let SecurityService;
   let email;
+  let platformAlerting;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -54,6 +59,7 @@ describe('SecurityService.recordFail', () => {
     };
     jest.resetModules();
     email = require('../../utils/email');
+    platformAlerting = require('../../utils/platform-alerting');
     SecurityService = require('../../services/securityService');
   });
 
@@ -65,7 +71,7 @@ describe('SecurityService.recordFail', () => {
     expect(filter).toEqual({ key: 'fail:sch_a:user@example.com' });
     expect(Array.isArray(pipeline)).toBe(true);
     expect(pipeline[0].$set.count.$cond[0]).toHaveProperty('$gte', ['$windowStart', expect.any(Date)]);
-    expect(options).toEqual({ returnDocument: 'after', upsert: true });
+    expect(options).toEqual({ returnDocument: 'after', upsert: true, updatePipeline: true });
   });
 
   test('resets a stale window to count 1', async () => {
@@ -121,5 +127,22 @@ describe('SecurityService.recordFail', () => {
     await new Promise(resolve => setImmediate(resolve));
     expect(email.sendSecurityAlert).toHaveBeenCalledTimes(1);
     expect(email.sendSecurityAlert.mock.calls[0][0]).toMatchObject({ count: 30, schoolId: 'sch_a' });
+    /* The platform team is told about the same lockout, with the tier that
+       was crossed - the inbox is not a second-class view of Live Analytics. */
+    expect(platformAlerting.notifyPlatformSecurity).toHaveBeenCalledWith(
+      expect.objectContaining({ count: 30, schoolId: 'sch_a', tier: expect.objectContaining({ threshold: 30 }) })
+    );
+  });
+
+  test('the platform alert is sent only when a tier is crossed', async () => {
+    globalThis.__securityTestState.nextDoc = {
+      ...globalThis.__securityTestState.nextDoc,
+      count: 6, // tier 5 again, not a crossing
+    };
+
+    await SecurityService.recordFail('sch_a', 'user@example.com', '127.0.0.1');
+
+    await new Promise(resolve => setImmediate(resolve));
+    expect(platformAlerting.notifyPlatformSecurity).not.toHaveBeenCalled();
   });
 });

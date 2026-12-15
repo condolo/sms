@@ -37,9 +37,9 @@ const S = 'sch_a';
 
 let mongo;
 beforeAll(async () => {
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
   await mongoose.connect(mongo.getUri(), { dbName: 'guardian_unlink' });
-}, 60000);
+}, 120000);
 afterAll(async () => { await mongoose.disconnect(); if (mongo) await mongo.stop(); });
 
 const student = (id, extra) => ({ id, schoolId: S, firstName: id, lastName: 'X', status: 'active', _v: 1, ...extra });
@@ -51,7 +51,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   await db().collection('students').deleteMany({});
   await db().collection('users').deleteMany({});
-});
+}, 120000);
 
 test('the reported case: correcting Wayne\'s father email removes Wayne from Gerald and links Johnson', async () => {
   await db().collection('students').insertMany([

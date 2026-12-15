@@ -142,6 +142,25 @@ describe('saving and listing', () => {
     await api().put(`/api/behaviour/incidents/${id}`).send({ type: 'demerit' });
     expect(mockDb.data.behaviour_incidents.find(i => i.id === id).points).toBe(-6);
   });
+  /* zod 4 regression pin (v5.297.6): zod 4's .partial() APPLIES .default()
+     values for absent keys — zod 3's short-circuited them to undefined. On a
+     PUT that merges parsed data into the stored document, that silently
+     clobbered every defaulted field: a notes-only edit reset type to
+     'demerit', points to -0, detention to false and status to 'open'.
+     patchOf() (utils/zod-patch.js) restores the zod 3 semantics. */
+  test('a PUT touching only a note leaves type, points, detention and status untouched', async () => {
+    const r = await api().post('/api/behaviour/incidents').send({ studentId: 's_red1', type: 'merit', points: 5, title: 'Help', detention: true, status: 'escalated' });
+    expect(r.body.data.points).toBe(5);
+    const id = r.body.data.id;
+    const put = await api().put(`/api/behaviour/incidents/${id}`).send({ note: 'followed up' });
+    expect(put.status).toBe(200);
+    const doc = mockDb.data.behaviour_incidents.find(i => i.id === id);
+    expect(doc.type).toBe('merit');
+    expect(doc.points).toBe(5);
+    expect(doc.detention).toBe(true);
+    expect(doc.status).toBe('escalated');
+    expect(doc.note).toBe('followed up');
+  });
   test('incidents saved without a student name show the student\x27s name, not the id', async () => {
     const res = await api().get('/api/behaviour/incidents').query({ studentId: 's_red2' });
     expect(res.body.data[0].studentName).toBe('B R');

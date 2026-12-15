@@ -1,8 +1,290 @@
 # Msingi — Changelog
 
 All notable changes to Msingi (formerly InnoLearn) are documented here.  
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).  
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
+
+---
+
+## [v5.314.15] - 2026-12-15 - fix(ops): tenant-ratchet and policy-coverage regressions from v5.314.14, caught by CI
+
+The first CI run on v5.314.14 failed two gates that the local suite had not: the tenant-enforcement ratchet (+4 direct _model() sites) and the platform policy-coverage test (five "dead" rules). Both were real, and both are fixed structurally here rather than by raising a ceiling or exempting rules.
+
+### Fixed
+- **Tenant ratchet back at its ceiling (35, baseline unchanged)**: the security-stats and backups/latest aggregations were inlined into routes/ops.js, adding four direct _model() calls on tenant collections (login_failures, security_events, sessions, backup_logs) and tripping ADR-0001 section 6. Platform-wide aggregates are platform code, so they now live in the services layer alongside the release engine — server/services/ops/engines/security.js and engines/backups.js — with the routes reduced to gate + call + respond. Payloads are unchanged (the moves are verbatim, including the degraded-null semantics and the shrunk count); the ratchet classifies services-layer platform reads as legitimate and keeps measuring tenant request paths in routes/ only.
+- **POST /api/ops/certs is capability-gated (owner only)**: persisting a release certificate had platformSession but no capability gate, so any authenticated operator — including read-only templates — could write certificate history. It now runs the capability gate with an explicit owner-only POLICY row, matching the five reads' diagnostics.view rows.
+- **CI coverage run repaired (glob/minimatch overrides removed)**: v5.314.14's global npm overrides forced glob ^15 / minimatch ^11 everywhere, but test-exclude (via babel-plugin-istanbul, loaded only under --coverage) does promisify(require('glob')) expecting the pre-11 callback export — every suite failed to start in CI (200 suites) while passing locally without coverage. The overrides were redundant in prod anyway: rimraf ^6 already resolves glob 15 / minimatch 11 there. Global overrides now keep only qs + rimraf; prod audit count is unchanged (8 vulnerabilities, none via glob/minimatch).
+- **Policy coverage now scans the ops router**: platform-policy-coverage.test.js enumerated only platform.js and platform-outreach.js, so the five ops POLICY rows read as dead rules. routes/ops.js is now in the scan (prefix '', because the gate resolves ops patterns against the mount-stripped req.path), which is also what surfaced the ungated POST above. ops-guards.test.js pins the POST's 401-without-session and its owner-only mapping.
+
+---
+
+## [v5.314.14] - 2026-12-15 - fix(ops): console session isolation, an ops capability gate, 4xx retry policy
+
+A second adversarial pass over v5.314.13 (BLOCK: one high, two medium, three low). The high finding was real: the console avoided the school-session
+logout on its `/api/platform/me` probe, then reintroduced it on the next eight
+ops and analytics reads.
+
+### Fixed
+- **A platform 401 no longer logs the operator out of the school app**: the console's ops and analytics reads now use `client/src/api/platform.js`, which never touches `msingi_session` and announces a platform 401 so the console re-probes `/api/platform/me` and shows its own gate. The gate re-checks every 5 minutes and on window focus, so an expired 2-hour platform token closes the console instead of leaving cross-school data on screen.
+- **Ops reads now require `diagnostics.view`**: `/api/ops/health`, `/security/stats`, `/backups/latest` and `/certs` were falling through the legacy "any authenticated operator" GET default, so sales/billing operators could read platform-wide health, per-school backup filenames and the top targeted login IDs. The capability is mapped in `config/platformCapabilities.js` and enforced on the routes.
+- **Query retries respect the 4xx rule again**: the console and analytics queries had `retry: 1` on top of the app-wide "never retry 4xx" policy, which doubled requests into an exhausted 429 window. `/platform/console` also gets the shared `RouteErrorBoundary` so a stale chunk on a cold deep-link reloads instead of showing React Router's default error screen.
+
+### Fixed (alert delivery)
+- **A typo in the alert knobs cannot silence every alert any more**: `SECURITY_ALERT_ACCOUNT_WINDOW_MS` and `SECURITY_ALERT_MAX_PER_HOUR` were `Number(env || default)`, so `'30 minutes'` became `NaN`, `now - at > NaN` was always false, and the first alert for an account suppressed every later one for the life of the process while the map grew without bound — with no log line. Both values are now validated (finite, ≥ 1), fall back to the default and log the rejected value; `.env.example` documents them.
+- **The lockout Subject is clamped**: `loginId` is taken from the request body with only `toLowerCase().trim()`, so a 1 MB identifier (10 MB JSON limit) produced a 1 MB Subject line that every SMTP server rejects — destroying the alert. Subject parts are now sanitised and cut to 120 characters (CR/LF were already neutralised by nodemailer; this is size, not injection).
+- **`ERROR_ALERTS_ENABLED=0` mutes platform alerts too**, matching the boot line that promises no alert email leaves the process; the skip is logged once. Login IDs in alert logs are masked (`u***@example.com`) like every other log line in the change set.
+- **`securityService.integration.test.js` mocks `platform-alerting`**: the real-mongo suite crosses tier 10 with ten concurrent failures and was reaching the real recipient resolver (and, with SMTP credentials exported, a real send).
+
+### Fixed (Live Analytics panels)
+- **A range switch no longer paints the previous range under the new labels**: every render takes a sequence number and captures its range, so a slow `24h` response that lands after a `7d` click is dropped instead of overwriting the view (which read the mutable `RANGE` global and labelled 24h numbers as 7d).
+- **The new 8.5-10 px labels pass contrast**: `.pa-cmd-sec-label`, `.pa-cmd-sec-foot`, `.pa-cmd-bkp-foot`, `.pa-cmd-bkp-meta` and the panel status line (`last 24 h`, `0 of 1 current`) used `--faint` (`#98a2b3`, 2.5:1); they now use `--muted` (`#667085`, 5.0:1). The tile sub-line is where a degraded `—` gets its unit, so this was the wrong place to be illegible.
+- **Keyboard and screen-reader pass (real-browser UI review)**: `.pa-cmd-link`'s focus ring was a 45%-alpha indigo (2.09:1) and now uses the solid token (6.1:1); the nav rail's indigo ring on `#0b1220` was 2.98:1 and is now `#a5b4fc`; the Live Analytics range buttons expose `aria-pressed` inside a labelled `role="group"` and have a hover state (the Error Log's already had both); every `.pa-cmd-panel` is named with `aria-labelledby` its `h3` (a `<section>` without a name maps to generic), and the sidebar `nav` is labelled. School names wrap instead of ellipsis-clipping at touch widths.
+- **The backup panel now adds up**: `shrunk` is shown in the summary (the API emits it and the badge existed, but it was never counted, so the four counts did not sum to `schools`), and rows are ordered never → failed → shrunk → stale → ok instead of newest-first — the old order guaranteed the six visible rows were the healthiest six, hiding every `never` school with 7+ schools.
+- **Deleted schools no longer inflate `N of M current`**: `backup_logs` outlives a school (it is not a tenant wipe), and the route listed those orphan rows as nameless schools. Orphans are now excluded while the school list is readable, and kept as a fallback when that list itself fails.
+- **Panel polish**: the top-target login ID is masked (`j***@school`) to match the Error Log panel's stated policy, singular/plural forms are correct, `pct()` uses the same em dash as `num()`, `ago()` returns `never` for an unparseable timestamp instead of `NaNh ago`, and long school names/filenames wrap below 720 px instead of clipping behind the badge.
+
+### Fixed (Platform Console UI)
+- **A backend outage is now visible instead of silent**: React Query keeps the last successful data when a refetch fails and only sets `isRefetchError`, so the console rendered hours-old figures with live styling and nothing else. A `role="alert"` strip now names the failed sections, shows the time of the last good read and offers Retry; the initial-failure card gained a real Retry, the header button has a pending state, and `main` carries `aria-busy`.
+- **The 11-12 px sub-labels pass contrast**: every `text-slate-400` in Security Stats and Latest Backups (`0 tracked accounts`, `0 critical · 0 warn`, the storage/never lines, empty states) measured 2.56:1 on white; they are now `slate-500` (4.8:1).
+- **Health panels are reachable and announced**: each accordion is an `h3` wrapping a button with `aria-expanded`, `aria-controls` and a name with a real separator (`Security Stats, 0 locked`); the page gains `header`/`main` landmarks, one shared `focus-visible` treatment replaces the 1 px UA ring on every console control, the range buttons expose `aria-pressed` in a labelled group and meet 40 px on phones, the header stacks instead of eating 111 px of a 390 px viewport, and the scrollable tables are named, focusable regions.
+- **Two truths about "online" no longer collide**: the Security Stats tile reads `Sessions (not heartbeat)`, so it cannot be mistaken for Live Analytics' presence count when it shows 3 next to `Active now 0`.
+- **Marketing chrome is off `/platform*`**: the WhatsApp/scroll stack covered smoke-checklist checkboxes and chart cards at 390 px, and the cookie-consent dialog covered the console on first visit; both are suppressed on operator routes. The tab is titled `Platform Console · Msingi` instead of the landing title.
+- **Refresh, disambiguated**: the header button is `Refresh console`, the analytics one `Refresh analytics`, and the header pending state no longer flickers every 30 s from the analytics poll. The backup row no longer prints the same "never" twice.
+
+### Tests
+- `ops-guards.test.js`: mounts the real router and proves `/health`, `/security/stats`, `/backups/latest` and `/certs` answer 401 without `platform_token`; asserts every ops read maps to `diagnostics.view` in POLICY, and pins the `req.path` shape the policy resolves against inside the `/api/ops` mount.
+- `platform-alerting.test.js`: the hourly cap (11th distinct account suppressed, masked warn), a non-numeric window falling back to the default and re-alerting after 31 minutes, and `ERROR_ALERTS_ENABLED=0` muting security alerts.
+- `ops-backups-latest.test.js`: a deleted school's leftover log rows are excluded from the list and the `schools` denominator, and a failing school list keeps them rather than emptying the drawer.
+
+---
+
+## [v5.314.13] - 2026-12-15 - feat(security): email the security + backup alerts; security pulse inside Live Analytics
+
+The audit's alerting hole: a lockout was emailed to the school's own admins
+only, and a refused or failed nightly backup was emailed to nobody - a
+console line was the entire record. Both now reach the platform team's
+inbox, and the same events are visible in the control panel operators
+already use.
+
+### Added
+- **Platform lockout alerts** (`utils/platform-alerting.js` + `email.sendPlatformSecurityAlert`): every tier crossing from 10 failed sign-ins up emails the platform alert recipients. Recipients come from `utils/error-alerts.recipients()` - `PLATFORM_ERROR_ALERT_EMAILS`, else active `platform_operators` plus `PLATFORM_EMAIL`/`SUPPORT_EMAIL`/`SMTP_USER` - so one resolver governs 5xx and security alerts alike. One alert per account per 30 minutes, at most 10/hour per process; tier 1 (5 failures) stays with the school's admins so ordinary mistyping never reaches the platform inbox. The email links straight to Live Analytics.
+- **Backup alerts** (`email.sendPlatformBackupAlert`): one digest per nightly run when the run is refused (no `BACKUP_ENCRYPTION_KEY`), when schools fail (each error listed), or when the run cannot start (BACKUP_DIR, school listing). A red night no longer looks like a quiet one.
+- **Live Analytics - Security posture and Latest backups**: both sections added to the existing "System pulse" view in `js/platform-analytics.js`, using the `pa-cmd-*` card system, fed by `/api/ops/security/stats` and `/api/ops/backups/latest`. They are optional fetches: a failing panel leaves the rest of the page intact, and a degraded payload renders `—`, never a healthy-looking 0.
+- **`/platform/console`** route for the React engineering console; `/ops` now redirects there for old bookmarks. The platform header and sidebar link to it.
+
+### Fixed
+- **Client build peer conflict**: `eslint ^9.3.0` alongside `eslint-plugin-react-hooks ^4.6.2` (which supports eslint 8 at most) made `npm run build` - which runs `npm install` in `client/` - fail with ERESOLVE, blocking the Render build. The plugin is bumped to `^5.2.0`.
+- **Platform-session probe**: the console checks `/api/platform/me` with a raw `fetch` (a 401 there must not trigger the school-session logout path), and all four ops queries are `enabled` only once that probe authenticates.
+
+### Tests
+- `platform-alerting.test.js`: tier gate, recipient resolution, per-account window, second account still alerts, a failed send does not consume the window, an empty recipient list is logged loudly, backup digest payload.
+- `backup-cron-refuse.test.js`: a refusal emails the platform, the plaintext escape hatch and the encrypted run do not, and one failing school produces one digest with its error.
+- `securityService.test.js`: the 30-failure tier crossing notifies the platform with the crossed tier; a same-tier failure does not.
+
+---
+
+## [v5.314.12] - 2026-12-15 - fix(ops): pre-merge review + UI review fixes for the security-stats and backups panels
+
+Pre-merge adversarial review of the merge result (BLOCK, two actionable) and a real-browser UI review of the Platform Console at 1440px and 390px.
+
+### Fixed
+- **`degraded` now covers all 13 counters** (was 7): a single failing query used to return `null` with `degraded:false`, and the panel rendered it as a green `0`. The four stat cards now show `—` and a warn state whenever the payload is degraded.
+- **`audit_logs` counters query `createdAt` with a Date**, not an ISO string (mongoose casts it, but the explicit Date removes the reliance and is now pinned by a test).
+- **Fresh-database index drops no longer alert**: `DROP_INDEXES` treats MongoDB code 26 (NamespaceNotFound) like 27 (IndexNotFound) — a brand-new deployment used to log 8 false "index failed" alerts.
+- **Latest Backups rows wrap on narrow screens** (UI review): at 390px the school name collapsed to `S...`, the filename to `M...`, and the status badge clipped at the right edge. Metadata now moves to its own line below `sm`, names/filenames stay readable, and the panel has no horizontal overflow.
+
+### Tests
+- `ops-security-stats.test.js`: pins the emitted filter types (ISO string for `security_events.timestamp`; Date for `sessions.absoluteExpiry`/`revokedAt`, `login_failures.lockedUntil`, `audit_logs.createdAt`) and a single-failing-counter case asserting `degraded:true` with a `null` value.
+
+---
+## [v5.314.11] - 2026-12-15 - feat(ops): live security stats on the Platform Console
+
+The Console's security surface was static config checks (rate limiting enabled, helmet, audit service present). It now also shows live counters.
+
+### Added
+- **`GET /api/ops/security/stats`** (platformSession-gated): locked accounts now, tracked failure rows, failed logins 24h/7d, lockouts 24h, active sessions, sessions revoked 24h, audit events 24h with critical/warn split, open platform incidents, and the top 5 targeted accounts and schools (24h). Every source is best-effort - a failing collection degrades that block and sets `degraded: true` instead of failing the panel.
+- **Platform Console "Security Stats" panel** with four stat cards (locked now, failed logins, active sessions, audit events) plus top-targeted lists and the open-incident count.
+
+### Tests
+- `ops-security-stats.test.js`: payload shape + non-zero counters + degraded path when an aggregation throws.
+
+---
+## [v5.314.10] - 2026-12-15 - fix(audit): PR #59 review reconciliation + platform latest-backups view
+
+Two fresh adversarial reviews of the PR #59 diff (security scope and correctness/deps scope) both returned BLOCK with executed counterexamples. All actionable items are fixed here; trade-offs/noise are dispositioned below.
+
+### Fixed
+- **C2B payment-loss recovery double-credit race (Review A F1).** Two overlapping redeliveries could both observe txn-exists/payment-missing and both insert a payment. Recovery now atomically claims the transaction row (`findOneAndUpdate` on `paymentClaimed`, 5-minute stale-claim reclaim) before inserting; the claim is released if the delivery does not record the payment. New regression test drives two concurrent recoveries and asserts exactly one payment.
+- **Index failures now alert (Review A F2).** `ensureIndexes()` results are checked at startup and failures routed to errorAlerts - a missing unique index (e.g. the C2B race backstop) is no longer console-only. The C2B dedupe now logs the deleted transaction ids.
+- **POST /auth/exchange re-checks liveness + isActive (Review A F3)**, mirroring authMiddleware (DB error fails closed). Legacy tokens without `sessionId` keep the existing pass-through convention.
+- **Legacy token revocation (Review B F3).** Users docs without an `id` field (only `_id`) are now found by `revokeUserTokens`/`getTokenVersion` via `_id` fallback, so deactivation bumps actually land on those rows.
+- **PUT /users/me 404** when the user row is gone (was a 500 from dereferencing the null safeUser).
+- **Students list projection:** `createdAt` added (Dashboard Recently-Enrolled feed dates rows by it) and `medicalNotes` removed (no list consumer reads it; detail fetch returns the full doc).
+- **CSV parser is quote-aware across lines (Review B F5):** quoted multi-line cells round-trip as one row instead of truncating at the first embedded newline and misaligning later rows.
+- Dead `JWT_EXPIRES_IN` (7d) removed from render.yaml - nothing read it; real lifetime is the hardcoded 8h (Review A F7).
+
+### Added
+- **Latest backups on Platform Console:** `GET /api/ops/backups/latest` (platformSession-gated) returns per-school last run / last success / status (ok, stale >36h, failed, shrunk, never), size, records, encryption and storage mode from `backup_logs`, plus a summary header. PlatformConsole gains a Latest Backups panel. Filenames only - local paths are never exposed.
+
+### Dispositioned without code change
+- `trust proxy: 1` topology assumption (Review A F4): documented deployment constraint - the allowlist/limiter IP resolution is correct for the current single-hop Render topology and wrong only if a second proxy hop is ever added; `CLOUDFLARE_PROXYING` + hop count must change together then.
+- Auth lockout fail-open on DB error (Review A F5, pre-existing): login still requires the correct password, and a DB read error there coincides with broader auth failure; left as-is deliberately.
+- revoke-all cache clear cost (Review A F6, noise) and parent token revocation on sibling-active deactivation (Review B F6, deliberate F11 behaviour): accepted.
+- Invite response hand-deletes (Review B note): verified non-leaking (handler never writes the other secret fields); left as-is.
+
+### Tests
+- mpesa concurrent-recovery case; microsoft exchange deactivated/revoked cases; csv multiline round-trip; ops-backups-latest route suite. Targeted suites + client build green on this commit.
+
+---
+## [v5.314.9] - 2026-12-14 - fix(audit): bulletproof pass on v5.297.9 - engines floor, restore clobber, CSV symmetry, exchange cookie, committed-suite green
+
+Adversarial re-review of 8ab0e04 (verdict BLOCK, narrow). Core invariants held (patchOf battery, csvCell 60-value battery, OAuth JWT claims/args decoded and probed); the defects were at the edges:
+
+### Fixed
+- **Committed suite green (F1).** v5.297.9 changed csvCell('-2') semantics but left coverage-report.test.js pinning the old prefixed output; two more suites still expected pre-v5.297.8 shapes (unquoted template headers, securityService options without updatePipeline). Expectations aligned in the same commit - the committed tree now passes npm test end to end.
+- **engines floor raised to Node >=22.12.0 (F2).** >=20.19.0 matched mongoose/mongodb, but puppeteer 25 (production dependency, lazy-required by html-to-pdf) declares >=22.12.0. Render NODE_VERSION=22 installs a current 22.x and satisfies it; CI (24) and dev (22.22) already do.
+- **Department restore no longer clobbers stored colour/order (F3).** Re-adding a soft-deleted department merged create-defaults (color #6366F1, order 0) over the stored row when the request omitted them. The restore branch now re-parses with patchOf _v and merges only supplied fields.
+- **CSV round-trip fully symmetric (F4/F5).** A data apostrophe before a formula lead ('=x) now exports as ''=x and parses back to '=x instead of being stripped to =x on re-import. Leading VT/FF/NBSP before a trigger are guarded too. The duplicated comment block above the helper is removed.
+- **POST /exchange cookie honours absoluteExpiry (F6).** Cookie maxAge now mirrors the token claim like every other login site (it silently used the 8h default, which diverges when JWT_ABSOLUTE_TIMEOUT_MS is configured). Legacy tokens without the claim keep the default.
+
+### Tests
+- New auth-microsoft.test.js (session minting with pinned arguments, inactive/auto-provision create no session, session-failure hands out no code, unconfigured). Google assertion now pins createSession arguments. zod-patch guard pins extended (.loose/.catchall/.superRefine/schema .catch/.readonly). Departments restore-preservation case. csv F4/NBSP cases.
+
+---
+## [v5.314.8] - 2026-12-14 - fix(audit): second reconciliation - zod-4 reviewer findings, csvCell numeric corruption, OAuth sessions, Node 22 floor
+
+The cross-model review of the zod-4 migration (v5.297.6) plus P0 finding #4 (R3#4).
+
+### Fixed
+- **Node engine floor pinned.** mongoose 9 / mongodb driver 7.9 require Node >=20.19 (nodemailer 10 needs >=20); package.json still claimed >=18, so the server would not boot on a Node 18 host. engines is now >=20.19.0 and render.yaml pins NODE_VERSION=22.
+- **csvCell no longer corrupts negative numbers.** The formula guard prefixed any cell starting with -, so -5 exported as text in every CSV writer. Plain numbers (numeric type or numeric string) export bare; text like -abc is still guarded. Leading whitespace/newline before a trigger (= + - @) is guarded too, and parseCSV undoes the guard with the same shared trim-then-check helper, so round-trips stay symmetric.
+- **patchOf loudens its limits.** Object-level modifiers (.strict/.loose/.passthrough/.catchall/.refine/.transform) used to be silently dropped by the rebuild; patchOf now throws for them (zod 4 .partial() parity), documented in the file header. ZodPrefault fields are unwrapped too (prefault defaults fire on absent keys and would have clobbered PUT merges). Pipe/preprocess fields, ZodCatch and tri-state nullables are documented as intentionally not unwrapped.
+- **POST /api/subjects and POST /api/departments apply schema defaults.** Both shared one _v() built on patchOf, so creation never got sections ['all'] / isCompulsory false / order 0 (subjects) or color #6366F1 / order 0 (departments). POST now runs the full schema; PUT keeps patchOf merge semantics.
+- **OAuth sign-ins mint real sessions (R3#4).** The Google and Microsoft callbacks signed tokens with no sessionId and no absoluteExpiry claim: invisible to listSessions, unkillable by sign-out, bounded only by JWT exp. Both now call SessionService.createSession and carry both claims, exactly like the password-login sites. (Pre-existing gap; it made the P0-2 liveness guarantee vacuous for this login surface.)
+
+### Tests
+- New server/__tests__/utils/zod-patch.test.js: omitted default/prefault keys stay undefined, tri-state preserved, preprocess pipes still run, modifier schemas throw.
+- csv.test.js: negative-number and leading-whitespace guard cases + numeric round-trip. subjects/departments suites: POST-defaults cases. auth-google: asserts createSession is called on the OAuth callback path.
+- Reviewer items classified noise/trade-off with no code change: bell-schedule issues fallback (already safe: issues[0]?.message ?? fallback), uuid version rationale (behaviour verified at runtime), embedded-newline CSV fields (RFC 4180 quoted multiline is correct; line-splitting consumers are the limitation), the rimraf/glob/minimatch overrides (tree resolves deduped under jest; the full-suite run is the evidence).
+
+---
+## [v5.314.7] - 2026-12-14 - fix(audit): reconciliation slice — reviewer findings F1–F16 on the security-audit branch
+
+The cross-model reviews of the cumulative branch diff (audit fixes 6–14, and P0 slices A–D) turned up sixteen actionable items. All land here.
+
+### Changed
+- **`clientIp()` topology flipped — `req.ip` is the default.** The audit's P1-7 prescribed "cf-connecting-ip when CF proxies, else req.ip", but DEVELOPER_GUIDE.md §28.6 records Cloudflare as DNS-only (grey cloud, NOT proxying HTTP): the cf header is absent-or-spoofable and `req.ip` is the trusted hop. `CLOUDFLARE_PROXYING=true` restores cf-first for a future proxied deployment. The six inline `cf-connecting-ip || req.ip` session sites (auth.js ×6, platform.js, error-alerts.js) now use `clientIp()` too, so limiters, sessions and the audit trail agree. The reset-password portal suite opts into the flag it simulates (every request there is a distinct client).
+- **C2B handler hardened.** `String(TransID)` everywhere the receipt is stored/queried; a non-numeric `TransAmount` warns and skips instead of writing `NaN`; the E11000 race catch checks `keyPattern.mpesaReceiptNumber` so an unrelated duplicate-key error can't be mistaken for the race; one `isProduction()` predicate replaces the four inline `NODE_ENV === 'production'` checks (PUBLIC_URL warn + three Daraja env picks).
+- **Payment-loss recovery on C2B retries.** The "already processed" skip used to return unconditionally: a delivery that inserted the transaction then died before the Payments row left a paid invoice unpaid forever. The retry now checks for the Payments row and recovers the missing half (payment + reconcile, no second transaction).
+- **C2B unique index survives legacy duplicates.** `ensureIndexes` dedupes `(schoolId, mpesaReceiptNumber)` type-c2b rows before `createIndex` (keeping the oldest delivery — the row the reconciled Payments references; `_dedupeLoginFailures` shape), and a unique index that still fails on duplicates logs loudly instead of sinking into the summary warnings.
+- **CSV round-trip.** `parseCSV` strips one leading `'` when the next character is a formula trigger, so `'+254…` phones exported by `csvCell` re-import unchanged; a literal `'Tariq` survives untouched. `GET /template/:type` becomes the seventh `csvCell` writer (headers included); the classes round-trip test dequotes both sides.
+- **Message subjects cap once, in `createDirectMessage`.** parent-portal's 200-char trim+cap moves into the shared creator; teacher/student/behaviour routes inherit it instead of each route re-capping (or not) — the message collection, the notification email and the push title all get the budget.
+- **Email From headers escape display names.** `_quotedName()` applies RFC 5322 quoted-pair escaping to schoolName / smtpFromName / fromName — `Acme "High" School` no longer breaks the header.
+- **`safeUser()` on the onboard responses.** The three raw `{ ...user, password: undefined }` spreads (pending-signup response, offline session, offline user) go through the shared field lister — an mfaOtp/loginOtp-class field can never leak from a future user document.
+- **Portal cascades bump every linked parent.** Deactivating a student revokes parents' tokens even when a sibling is still active (their login stays active); reactivating bumps all linked parents, not just previously-deactivated rows. `LIST_FIELDS` gains `houseId` (the roster's House column and detail view read it) and the medicalNotes comment now says what the field is actually for.
+- **Settings branding: non-string colours 400.** `primaryColor: 42` used to fall through the typeof check to a silent clear (200); it is now a 400. Explicit `null` still clears.
+
+### Fixed
+- **mongoose 9 pipeline updates.** `findOneAndUpdate(filter, pipelineArray)` needs `updatePipeline: true` — `securityService.recordFail` and `otpChallengeService` threw "Cannot pass an array to query updates" on every call. The two suites had been dying on the connect error below and never reached their assertions.
+- **mongodb driver 7.9 dynamic-import under jest.** The driver resolves its `os` adapter with `await import('os')`; jest's vm context has no dynamic-import callback, the promise rejected, every MongoClient ended up with EMPTY client metadata, and mongod 8.2 rejected the handshake ("Missing required sub-document 'driver'"). `jest.setup.js` now pins `resolveRuntimeAdapters` to the synchronous builtin — the four real-mongo suites pass in ~14s each instead of failing in ~23s.
+- **CHANGELOG restore.** dc52d58 had cut the file from 8,693 lines / 536 entries to 384 / 34; the full history is spliced back (541 entries), and the v5.297.7 entry that 96584db never wrote is recorded below.
+
+### Tests
+- `client-ip.test.js` rewritten for the env-gated order (5 tests). `csv.test.js` gains the write→parse round-trip. `mpesa-c2b-idempotency` gains the payment-loss recovery case (13 tests). `settings-branding` gains non-string-400 and explicit-null-clears. `email-message-escape` gains From-header quoting cases.
+
+---
+
+## [v5.314.6] - 2026-12-14 - fix(audit): shared csvCell, escaped email HTML, escaped regexes, branding validation, one rate-limit key, verify-otp budget
+
+Findings 6–10 + 14 of the December 2026 audit. (Entry written retroactively — commit 96584db shipped without one.)
+
+### Changed
+- **`csvCell()` is the one cell for all six CSV writers** — formula guard, doubled quotes, always quoted. assessment/lessons exports converted in v5.297.6; the rest here.
+- **`sendMessageNotification` escapes subject/preview/senderName/schoolName** into the school-branded HTML (a parent could phish any staff member from the school's own domain); parent-portal subjects cap at 200 chars.
+- **`escapeRegex()`** at the six `new RegExp(userInput)` sites.
+- **`PUT /api/settings/school`** validates `primaryColor`/`accentColor` (hex6, blank→null) like platform.js already did.
+- **`GET /api/students`** defaults to the LIST_FIELDS register projection (~1 KB/row vs ~10 KB on a 1,000-child roll); `view=list` remains accepted but changes nothing.
+- **`utils/client-ip.js`** unifies every rate-limit key and audit IP; **`utils/otp-attempts.js`** gives `/verify-otp` a 5-wrong-codes-per-challenge budget (exhaustion → `$unset mfaOtp` + 429).
+
+### Tests
+- New `settings-branding`, `client-ip`, `email-message-escape`, `otp-attempts` suites; library `q=[` bracket test; parent-portal subject-cap. `node scripts/security-scan.js` passes.
+
+---
+
+## [v5.314.5] - 2026-12-14 - fix(deps): audit-fix the dependency tree, migrate to zod 4's patch semantics, and stop the test-mongo cold-start flake
+
+Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, finding P0-1 slice E) — the audit's 18 compatible fixes plus three majors, and the two behavioural regressions the majors surfaced.
+
+### Changed
+- **Dependency audit cleared: server 0 vulnerabilities (prod and full).** \`npm audit fix\` (18 compatible) then the majors: **nodemailer 10.6.7**, **uuid 11.1.1**, **zod 4.6.7**, **mongoose 9.13.4**. uuid is 11, not the advisory's 14: uuid@14's \`dist-node\` is ESM-only and broke jest 29's CJS \`require('uuid')\` — 11.1.1 is the advisory's fix version and keeps CJS. mongoose 9 was the only fix path for the critical mongodb SRV advisory (it bundles mongodb ~7.9). Overrides: \`qs ^6.17.2\` (express pins qs exactly), \`rimraf ^6.1.5\` + \`glob ^15\` + \`minimatch ^11\` (gaxios pins rimraf ^5; rimraf 6's glob chain carries the prod advisory fix). Client: **react-router-dom ^7.18.7** (installed with \`--legacy-peer-deps\` — a pre-existing eslint-plugin-react-hooks@4.6.2 vs eslint 9 peer conflict). Vite/esbuild advisories are moderate, dev-server-only: accepted.
+- **zod 4 changed \`.partial()\` semantics — every PATCH route was silently clobbering untouched fields.** zod 3's \`ZodObject.partial()\` short-circuited absent keys to \`undefined\`, so a field's \`.default()\` never fired on a merge-into-existing update. zod 4's \`.partial()\` (and \`.optional()\` on a defaulted field) **applies the default**: a notes-only \`PUT /behaviour/incidents/:id\` reset the incident's type to \`'demerit'\`, points to \`-0\`, detention to \`false\` and status to \`'open'\`. New \`server/utils/zod-patch.js\` — \`patchOf(schema)\` rebuilds the object with every field default-stripped and optional (exactly zod 3's \`.partial()\` contract; \`.omit\`/\`.pick\`/\`.extend\`/\`.required\` still compose) — and all 26 route files that patched via \`.partial()\` now use it. Nested \`.partial()\` on default-free inline objects (lessons.js's differentiation blocks) are untouched.
+- **\`bell-schedule.js\`: \`.error.errors\` → \`.error.issues\`.** zod 4 removed \`ZodError.errors\` (undefined → the 400 path threw, every bad body surfaced as a 500). The only \`.errors\` use in the server.
+- **\`utils/csv.js\` gains \`csvCell()\`** (audit finding 7, pulled forward because the converted files share it): the formula-guarded, always-quoted cell extracted from coverage-report.js — the audit's one guarded writer. assessment.js and lessons.js's exports switch to it here; the remaining writers land in v5.297.7.
+
+### Fixed
+- **mongodb-memory-server cold-start flake.** mongod 8.2.6 takes ~7.4s warm on this machine and exceeds the 10s default \`launchTimeout\` under load — the chronic "Instance failed to start within 10000ms" behind the baseline's 9 failures. The four real-mongo suites now pass \`{ instance: { launchTimeout: 60000 } }\`.
+- **security-scan violation**: a \`students.js\` comment matched the \`commented-out-auth\` rule (\`//\\s*authMiddleware\`) — reworded; \`node scripts/security-scan.js\` passes.
+
+### Tests
+- \`behaviour-totals-consistency.test.js\`: new preservation pin — a PUT touching only a note leaves type, points, detention and status untouched (red before \`patchOf\`: the \`-0\` incident).
+- \`server/__tests__/utils/csv.test.js\`: csvCell semantics (formula guard, doubled quotes, always quoted).
+- Full-suite evidence at the time of this commit: the mongoose-9 run's 21 failures were all disk exhaustion (C: had ~21MB free) or the MMS cold-start flake — freed to ~1.2GB; no regressions.
+
+---
+
+## [v5.314.4] - 2026-12-14 - fix(mpesa): C2B confirmations are idempotent, the IP allowlist fails closed, PUBLIC_URL warns loudly
+
+Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, findings P0-4/P0-5/P0-6).
+
+### Fixed
+- **M-Pesa C2B confirmation had no \`TransID\` idempotency.** Safaricom retries a confirmation (documented behaviour — the same reason the STK path claims its \`checkoutRequestId\` atomically). The handler created \`Transactions\` + \`Payments\` unconditionally on every delivery: a retry made a second Payments row, \`_reconcileInvoice\` re-summed all payments, \`amountPaid\` inflated, the invoice flipped to \`paid\` wrongly, and the ledger double-counted revenue. First delivery now processes; every retry is skipped — a \`findOne\` guard backed by a new **unique partial index** on \`(schoolId, mpesaReceiptNumber)\` for \`type: c2b\` (the E11000 loser skips, exactly like guard 1's \`idempotencyKey\` loser on the STK path).
+- **The callback IP allowlist failed open on \`NODE_ENV\`.** \`NODE_ENV !== 'production'\` — unset, misspelled, or \`'staging'\` — accepted callbacks from **any IP**, so a fabricated \`stkCallback\` could mark an invoice paid with no money moving (the same bug class \`utils/corsOrigin.js\` documents having fixed). Only an explicit non-production value (\`development\`/\`test\`/\`sandbox\`) bypasses now, and \`MPESA_SKIP_IP_CHECK=true\` is documented as the global kill-switch — the rejection warn names both.
+- **\`PUBLIC_URL\` unprovisioned → scheme-less \`CallbackURL\` and Google \`redirect_uri\`.** Daraja accepted payments whose callback never arrived (invoice \`pending\` forever) and Google answered \`redirect_uri_mismatch\`. The module now warns at startup when the var is unset in production; \`render.yaml\` declares it (v5.297.4).
+
+### Tests
+- New \`server/__tests__/routes/mpesa-c2b-idempotency.test.js\` (12 tests): first-delivery / retry / race-loser / unknown-invoice paths; the fail-closed IP matrix (staging, unset, production, published Safaricom IP, skip switch); the PUBLIC_URL startup-warning matrix. Red-first: the retry skip, race skip and two IP tests failed before the fix. Two harness traps pinned down on the way: \`utils/counters.js\` holds a real unconnected Mongoose model whose queries buffer ~10s (stubbed — it is not what these tests exercise), and \`mockRestore()\` clears recorded calls (take the log before restoring).
+
+---
+
+## [v5.314.3] - 2026-12-14 - fix(backup): the nightly backup refuses to run in plaintext, and the blueprint declares its vars
+
+Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, finding P0-3).
+
+### Fixed
+- **\`backup-cron.js\` degraded silently.** No \`BACKUP_ENCRYPTION_KEY\` → a \`console.warn\` and then plaintext \`.ndjson.gz\` of **every tenant's full PII** (names, DOBs, guardian contacts, medical notes, invoices) to S3 or Render's ephemeral disk. \`.env.example\` called the key "REQUIRED for KDPA §41" and the S3 vars "REQUIRED for production" — but the cron treated both as optional. The run is now **refused** when the key is unset; \`BACKUP_ALLOW_PLAINTEXT=true\` is the deliberate escape hatch for local development.
+- **\`render.yaml\` declared none of the vars the code treats as required.** Added: \`BACKUP_ENCRYPTION_KEY\`, \`BACKUP_S3_BUCKET/REGION/ENDPOINT/FORCE_PATH\`, \`AWS_ACCESS_KEY_ID/SECRET\`, \`PUBLIC_URL\` (the M-Pesa CallbackURL + Google redirect_uri base — scheme-less means Daraja takes the money and the callback never arrives), \`TURNSTILE_SECRET_KEY\` + \`VITE_TURNSTILE_SITE_KEY\`, \`GOOGLE_CLIENT_ID/SECRET\`, \`FIREBASE_SERVICE_ACCOUNT_BASE64\`. A blueprint deploy no longer ships silently degraded.
+
+### Tests
+- New \`server/__tests__/backup-cron-refuse.test.js\`: no key → refusal (no file, no log row); \`BACKUP_ALLOW_PLAINTEXT=true\` → plaintext run proceeds; key set → \`.enc\` file + \`encrypted:true\` log. Red-first: the refusal test failed before the fix.
+
+---
+
+## [v5.314.2] - 2026-12-14 - fix(auth): revoked sessions and deactivated portal logins now take effect immediately
+
+Found by the December 2026 security audit (\`docs/SECURITY-AUDIT-2026-12.md\`, finding P0-2).
+
+### Fixed
+- **A revoked or terminated session's JWT kept working for the rest of its 8-hour absolute window.** authMiddleware re-checked session liveness only for *impersonated* tokens; a normal session was checked only at \`/auth/ping\` (client-initiated, infrequent). Bearer tokens mobile clients hold in the device keystore had no cookie to clear, so "sign out" did nothing server-side. \`sessionService.isSessionAlive()\` now checks the exact session row on every authenticated request — 30-second cache per session, eagerly invalidated by every terminate/revoke path (\`terminateSession\`, \`terminateCurrentSession\`, \`revokeAllUserSessions\`, \`revokeImpersonationSession\`), so common cases are immediate and the cost is one read per session per 30s. Missing row fails closed; legacy tokens without a \`sessionId\` pass through (same convention as \`tv\`/\`itv\`/\`absoluteExpiry\`).
+- **Deactivated student and parent portal logins kept working.** \`isActive: false\` was never re-read per request, so the deactivate cascade (PATCH \`/:id/deactivate\`, DELETE \`/:id\`, status change) and the reactivate cascade now also bump \`tokenVersion\` for every account they flip — including parents orphaned by the sibling-aware rule, and legacy rows deactivated before this fix.
+- **An unlinked parent kept seeing the unlinked child.** The parent portal reads \`studentIds\`/\`guardianOf\` from the JWT claims baked in at login, not from the DB, so a guardian whose child was removed by a record correction (\`resolveGuardianEmailChange\`'s unlink) kept seeing that child until the token expired. The unlink branch now bumps \`tokenVersion\`, forcing a re-login with the corrected claim set.
+
+### Tests
+- New \`server/__tests__/middleware/auth-session-liveness.test.js\`: revoked session rejected on the very next request, liveness independent of \`tv\`, fail-closed on a missing row, the 30s cache bounded by eager invalidation, impersonated tokens keep their dedicated \`IMPERSONATION_ENDED\` path, and \`terminateSession\` drops the cached answer. Red-first: 4 of 8 failed before the middleware wiring.
+- \`students-portal-cascade.test.js\` (+2) and \`students-guardian-email-sync.test.js\` (+1 assertion) now pin the token bumps on deactivate, reactivate and guardian unlink. Written red-first.
+- Regression sweep: 11 session/auth suites (129 tests) and 7 students suites (113 tests) green.
+
+---
+
+## [v5.314.1] - 2026-12-14 - fix(users): /me no longer ships credential fields to the browser
+
+Found by the December 2026 security audit (`docs/SECURITY-AUDIT-2026-12.md`, finding P0-1).
+
+### Fixed
+- **`GET/PUT /api/users/me` bypassed `safeUser()`.** Both routes built the response with a manual spread that deleted exactly three of the twenty fields `safe-user.js` lists — so `pinHash` (a 4-digit PIN: instant offline crack), `loginOtp` (SHA-256 of a six-digit code: reversible in under a second), `resetToken`, `tempPassword`, `twoFactorSecret`, `mfaSecret` and the rest rode out to every browser that loaded the profile. `safe-user.js` states the contract: "Every auth response must build its user through `safeUser()`; never spread a raw user document into JSON." Both routes now call it; `id`/`photoUrl` assembly is unchanged.
+- `POST /api/users/invite` was audited alongside and left as-is deliberately: a freshly-created user document carries none of the other secret fields yet, and its `tempPassword` in the response is intentional (the admin UI shows it once).
+
+### Tests
+- New `server/__tests__/routes/users-me-secret-fields.test.js`: asserts the response omits every field in `USER_SECRET_FIELDS` (imported from `safe-user.js`, so a field added there is covered automatically) on both GET and PUT /me, and that the public fields the profile page needs (`id`, `name`, `email`, `photoUrl`) survive. Written red-first: both leak assertions failed on `passwordHash`/`pinHash` before the fix.
 
 ---
 
@@ -467,8 +749,6 @@ Reported 2026-12-04: the platform Error Log showed 500s on `POST /api/auth/login
 - New `auth-force-change-password-type.test.js` and `auth-reset-password-password-type.test.js`: a non-string password → 400 with no bcrypt hash and no write; a valid string still succeeds.
 - New `auth-password-type-all-routes.test.js` (17 tests): non-string `identifier`/`email`, `orgSlug`, and `currentPassword`/`newPassword` on `/login`, `/org-login` and `/change-password` all answer 400 with no bcrypt call and no write; valid controls still succeed. `settings-password-paths.test.js` gains 13 tests — 7 for the password class (deliberately against the real bcrypt library) and 6 for a non-string `name`. `auth-mobile.test.js` gains an OTP test: a numeric `otp` or object `userId` on `/verify-otp` answers 400, never 500.
 - Full server suite: 493 suites / 5,462 tests pass.
-
----
 
 ## [v5.297.1] - 2026-12-02 - fix(auth): reset links from a group portal could not find the school
 

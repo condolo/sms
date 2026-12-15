@@ -20,6 +20,7 @@
 const express            = require('express');
 const { v4: uuidv4 }    = require('uuid');
 const { z }              = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { authMiddleware } = require('../middleware/auth');
 const { moduleGate }     = require('../middleware/module-gate');
 const { rbac }           = require('../middleware/rbac');
@@ -95,7 +96,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async 
 router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(CommentBankSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(CommentBankSchema), req.body);
     if (error) return E.validation(res, error);
     const doc = await tenantModel('comment_banks', tenantContext(req)).findOneAndUpdate(
       { id: req.params.id, schoolId },

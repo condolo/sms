@@ -8,6 +8,7 @@ const express    = require('express');
 const cors       = require('cors');
 const path       = require('path');
 const rateLimit  = require('express-rate-limit');
+const { clientIp } = require('./utils/client-ip');
 const { verify: verifyJwt } = require('./utils/jwt');
 const monitoring = require('./utils/monitoring');
 const telemetry  = require('./utils/telemetry');
@@ -222,7 +223,7 @@ function _rateLimitKey(req) {
       if (payload?.userId) return `user:${payload.userId}`;
     }
   } catch { /* fall through to IP */ }
-  return req.ip;
+  return clientIp(req); // shared utils/client-ip.js (audit finding 7)
 }
 
 // General limiter: 10000 req/15min, per authenticated user (or per IP for
@@ -262,7 +263,7 @@ const apiLimiter = rateLimit({
 // Strict auth limiter: per-IP, blocks brute-force. Raised from 20 —
 // found live, ahead of a real ~100-teacher training session: this has no
 // custom keyGenerator, so it falls back to express-rate-limit's default
-// (plain req.ip), meaning every device on one shared network — a training
+// (now the shared clientIp key), meaning every device on one shared network — a training
 // venue's WiFi, a school office — draws down the SAME 15-minute bucket
 // regardless of how many different real people/accounts are behind it.
 // 20 was sized for one person's own retries, not a room full of distinct
@@ -274,6 +275,7 @@ const apiLimiter = rateLimit({
 // limiter) — raised to match, since it would otherwise become the new,
 // lower binding ceiling the moment this one stopped being the tightest.
 const authLimiter = rateLimit({
+  keyGenerator:     clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs:          15 * 60 * 1000,
   max:               300,
   standardHeaders:   true,
@@ -284,7 +286,7 @@ const authLimiter = rateLimit({
 
 // Platform admin limiter — covers every request under /api/platform/*
 // (Overview, Pending, Schools, Organizations, Diagnostics, Branding — not
-// just login), keyed by raw IP. Found live: 10/15min is far too low for
+// just login), keyed by the shared clientIp key. Found live: 10/15min is far too low for
 // actually USING the console — clicking through a handful of tabs during
 // one normal working session exhausts it in well under a minute, and every
 // subsequent call (including the login POST itself, since it shares this
@@ -300,6 +302,7 @@ const authLimiter = rateLimit({
 // platform access. Real automated abuse looks nothing like normal
 // clicking regardless of the exact number.
 const platformLimiter = rateLimit({
+  keyGenerator:     clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs:        15 * 60 * 1000,
   max:             300,
   standardHeaders: true,
@@ -950,7 +953,16 @@ async function _migrateReportCardDefaults() {
 
 async function start() {
   await connect();        // Connect to MongoDB (no-op if MONGODB_URI not set)
-  await ensureIndexes();  // Idempotent — safe to run on every startup
+  const indexResults = await ensureIndexes();  // Idempotent — safe to run on every startup
+  if (indexResults?.errors?.length) {
+    // A failed unique index removes race backstops (e.g. C2B idempotency):
+    // ensureIndexes already console.errors each failure - also alert (PR59 review F2).
+    console.error(`[startup] ${indexResults.errors.length} index(es) failed to build - see [DB] errors above.`);
+    errorAlerts.notify(
+      { method: 'STARTUP', originalUrl: '/startup/indexes', headers: {}, jwtUser: null },
+      { status: 500, error: new Error(`Index creation failed: ${indexResults.errors.map(e => `${e.col}.${e.name}: ${e.message}`).join('; ')}`) },
+    ).catch(() => {});
+  }
   // Runs every startup (self-healing, not one-time — 2026-10-13): existing
   // bursars/admins keep the explicit finance sub-permissions their general
   // finance rights imply (see utils/finance-permission-backfill.js).

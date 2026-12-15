@@ -16,6 +16,7 @@
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -219,7 +220,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('resources', 'create'), asy
 router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('resources', 'update'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
-    const { data, error } = _validate(ResourceSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(ResourceSchema), req.body);
     if (error) return E.validation(res, error);
     delete data.schoolId; delete data.id;
 

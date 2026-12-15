@@ -37,6 +37,14 @@ jest.mock('../../middleware/rbac', () => ({ rbac: () => (_q, _s, n) => n() }));
 jest.mock('../../middleware/plan', () => ({ planGate: () => (_q, _s, n) => n() }));
 jest.mock('../../middleware/module-gate', () => ({ moduleGate: () => (_q, _s, n) => n() }));
 jest.mock('../../services/audit', () => ({ log: jest.fn() }));
+/* P0-2b: the deactivate/reactivate cascades now revoke outstanding tokens
+   via revokeUserTokens — mocked so the assertions below can count calls. */
+jest.mock('../../utils/token-version', () => ({
+  revokeUserTokens:       jest.fn(() => Promise.resolve()),
+  revokeIdentityTokens:   jest.fn(() => Promise.resolve()),
+  getTokenVersion:        jest.fn(() => Promise.resolve(0)),
+  getIdentityTokenVersion: jest.fn(() => Promise.resolve(0)),
+}));
 
 let mockStudents;
 let mockUsers;
@@ -100,6 +108,7 @@ jest.mock('../../utils/tenant-model', () => ({
 const express   = require('express');
 const supertest = require('supertest');
 const studentsRouter = require('../../routes/students');
+const tokenVersion   = require('../../utils/token-version');
 
 function buildApp() {
   const app = express();
@@ -183,6 +192,40 @@ describe('PATCH /api/students/:id/reactivate — portal-login restore', () => {
     const res = await supertest(buildApp()).patch('/api/students/stu_1/reactivate');
     expect(res.status).toBe(200);
     expect(mockUsers.find(u => u.id === 'usr_parent_1').isActive).toBe(true);
+  });
+});
+
+describe('The cascade also revokes outstanding tokens (P0-2b)', () => {
+  /* isActive:false alone stops nothing — authMiddleware never re-reads
+     isActive per request, so every JWT already issued to a deactivated
+     student or orphaned parent kept working. The cascade must bump
+     tokenVersion for each account it deactivates/reactivates. */
+  test('deactivate bumps tokenVersion for the student login and the orphaned parent login', async () => {
+    mockStudents = [{ id: 'stu_1', _id: 'oid_1', schoolId: SCHOOL_A, firstName: 'Nathaniel', lastName: 'Maina', status: 'active' }];
+    mockUsers = [
+      { id: 'usr_stu_1', _id: 'oid_usr_stu_1', schoolId: SCHOOL_A, studentId: 'stu_1', role: 'student', isActive: true },
+      { id: 'usr_parent_1', _id: 'oid_usr_parent_1', schoolId: SCHOOL_A, role: 'parent', studentIds: ['stu_1'], isActive: true },
+    ];
+
+    const res = await supertest(buildApp()).patch('/api/students/stu_1/deactivate').send({ reason: 'withdrawn' });
+    expect(res.status).toBe(200);
+    const revoked = tokenVersion.revokeUserTokens.mock.calls.map(c => c[0]);
+    expect(revoked).toContain('usr_stu_1');
+    expect(revoked).toContain('usr_parent_1');
+  });
+
+  test('reactivate bumps tokenVersion for restored logins (rows deactivated before this fix still hold working tokens)', async () => {
+    mockStudents = [{ id: 'stu_1', _id: 'oid_1', schoolId: SCHOOL_A, firstName: 'Nathaniel', lastName: 'Maina', status: 'inactive' }];
+    mockUsers = [
+      { id: 'usr_stu_1', _id: 'oid_usr_stu_1', schoolId: SCHOOL_A, studentId: 'stu_1', role: 'student', isActive: false },
+      { id: 'usr_parent_1', _id: 'oid_usr_parent_1', schoolId: SCHOOL_A, role: 'parent', studentIds: ['stu_1'], isActive: false },
+    ];
+
+    const res = await supertest(buildApp()).patch('/api/students/stu_1/reactivate');
+    expect(res.status).toBe(200);
+    const revoked = tokenVersion.revokeUserTokens.mock.calls.map(c => c[0]);
+    expect(revoked).toContain('usr_stu_1');
+    expect(revoked).toContain('usr_parent_1');
   });
 });
 

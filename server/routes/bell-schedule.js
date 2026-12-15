@@ -320,7 +320,7 @@ router.put('/', authMiddleware, planGate('bell_schedule'), rbac('timetable', 'up
   });
   try {
     const parsed = BellBodySchema.safeParse(req.body);
-    if (!parsed.success) return fail(parsed.error.errors[0]?.message ?? 'Invalid bell schedule data');
+    if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Invalid bell schedule data');
     const periodProblem = _periodProblem(parsed.data.periods);
     if (periodProblem) return fail(periodProblem);
 

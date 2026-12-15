@@ -99,6 +99,13 @@ describe('GET /api/parent-portal/message-recipients', () => {
 describe('POST /api/parent-portal/messages', () => {
   const VALID = { childId: CHILD_1, category: 'class_teacher', subject: 'Question about homework', body: 'Hello, I had a question.' };
 
+  test('caps an over-long subject at 200 characters (audit finding 6: email-subject budget)', async () => {
+    const res = await supertest(buildApp()).post('/api/parent-portal/messages').send({ ...VALID, subject: 'x'.repeat(300) });
+    expect(res.status).toBe(201);
+    const arg = mockCreateDirectMessage.mock.calls[mockCreateDirectMessage.mock.calls.length - 1][1];
+    expect(arg.subject).toHaveLength(200);
+  });
+
   test('sends to the server-resolved recipient for a valid category', async () => {
     const res = await supertest(buildApp()).post('/api/parent-portal/messages').send(VALID);
     expect(res.status).toBe(201);

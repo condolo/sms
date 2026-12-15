@@ -11,6 +11,7 @@
 const express            = require('express');
 const { v4: uuidv4 }    = require('uuid');
 const { z }              = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { authMiddleware } = require('../middleware/auth');
 const { moduleGate }     = require('../middleware/module-gate');
 const { rbac }           = require('../middleware/rbac');
@@ -102,7 +103,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('exams', 'create'), async (
 router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(SeriesSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(SeriesSchema), req.body);
     if (error) return E.validation(res, error);
 
     const existing = await tenantModel('exam_series', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();

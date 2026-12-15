@@ -4,6 +4,7 @@
    ============================================================ */
 const express  = require('express');
 const { z }    = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
 
@@ -486,7 +487,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('classes', 'create'), async
 router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('classes', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(ClassSchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(ClassSchema), req.body);
     if (error) return E.validation(res, error);
 
     const clientVersion = data._v;

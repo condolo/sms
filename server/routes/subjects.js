@@ -5,6 +5,7 @@
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -35,7 +36,16 @@ const SubjectSchema = z.object({
 });
 
 function _v(data) {
-  const r = SubjectSchema.partial().required({ name: true, code: true, departmentId: true }).safeParse(data);
+  const r = patchOf(SubjectSchema).required({ name: true, code: true, departmentId: true }).safeParse(data);
+  return r.success ? { data: r.data } : { error: r.error.issues.map(i => i.message).join('; ') };
+}
+
+/* POST creates a row, so it runs the FULL schema: .default()s fire
+   (sections ['all'], isCompulsory false, order 0). _v (patchOf) strips
+   defaults by design - right for PUT merges, wrong for creation
+   (zod-4 reviewer #3). */
+function _vCreate(data) {
+  const r = SubjectSchema.safeParse(data);
   return r.success ? { data: r.data } : { error: r.error.issues.map(i => i.message).join('; ') };
 }
 
@@ -100,7 +110,7 @@ router.get('/:id', authMiddleware, async (req, res) => { // rbac: intentionally 
 router.post('/', authMiddleware, rbac('subjects', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _v(req.body);
+    const { data, error } = _vCreate(req.body);
     if (error) return E.badRequest(res, error);
 
     // Verify department belongs to this school

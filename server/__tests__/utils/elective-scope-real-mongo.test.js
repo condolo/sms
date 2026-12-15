@@ -19,18 +19,18 @@ const SCHOOL = 'sch_real_mongo_test';
 let mongo;
 
 beforeAll(async () => {
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
   await mongoose.connect(mongo.getUri(), { dbName: 'elective_scope_real' });
   await mongoose.connection.collection('class_subjects').insertMany([
     { id: 'cs_fr', schoolId: SCHOOL, classId: 'c9', subjectId: 'french', isCompulsoryForClass: false },
     { id: 'cs_ma', schoolId: SCHOOL, classId: 'c9', subjectId: 'maths',  isCompulsoryForClass: true },
   ]);
-}, 60000);
+}, 120000);
 
 afterAll(async () => {
   await mongoose.disconnect();
   if (mongo) await mongo.stop();
-});
+}, 120000);
 
 const req = () => ({ jwtUser: { schoolId: SCHOOL, userId: 't1', role: 'teacher', roles: ['teacher'] } });
 

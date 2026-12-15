@@ -67,7 +67,9 @@ export default function CookieConsentBanner() {
     };
   }, [visible]);
 
-  if (!visible || modalOpen) return null;
+  // A marketing consent prompt is not console chrome: an operator's first
+  // view of /platform must not be covered by it (UI review, 2026-12).
+  if (!visible || modalOpen || window.location.pathname.startsWith('/platform')) return null;
 
   function choose(value) {
     setCookieConsent(value);

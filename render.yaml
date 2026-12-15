@@ -41,14 +41,14 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: '22'
       - key: PUPPETEER_CACHE_DIR
         value: /opt/render/project/src/.cache/puppeteer
       - key: MONGODB_URI
         sync: false          # Set manually in Render dashboard → Environment
       - key: JWT_SECRET
         generateValue: true  # Render auto-generates a secure value
-      - key: JWT_EXPIRES_IN
-        value: 7d
       - key: PLATFORM_ADMIN_KEY
         generateValue: true  # Legacy single-key platform lock (fallback)
       # Named platform operator (preferred). Create the operator with:
@@ -106,3 +106,43 @@ services:
         sync: false          # Optional — set in Render dashboard to activate Sentry error
                               # tracking (server/utils/monitoring.js). Server behaves exactly
                               # as before if left unset — this is purely additive.
+
+      # ── Security audit 2026-12 (P0-3): vars the code treats as required ──
+      # .env.example called these "REQUIRED for KDPA §41" / "REQUIRED for
+      # production", but the blueprint declared none of them — a blueprint
+      # deploy shipped silently degraded. The backup cron now REFUSES to run
+      # without its key, so a missing key is loud, not quiet.
+      - key: BACKUP_ENCRYPTION_KEY
+        sync: false          # 32-byte AES-256-GCM key, base64-encoded. Generate:
+                             #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+      - key: BACKUP_S3_BUCKET
+        sync: false          # e.g. msingi-backups (S3, Cloudflare R2, B2 or DO Spaces)
+      - key: BACKUP_S3_REGION
+        sync: false          # us-east-1 (S3) / auto (R2) / us-west-002 (B2) …
+      - key: BACKUP_S3_ENDPOINT
+        sync: false          # Optional — R2/B2/MinIO endpoint; leave unset for AWS
+      - key: BACKUP_S3_FORCE_PATH
+        sync: false          # Optional — 'true' for R2 and MinIO
+      - key: AWS_ACCESS_KEY_ID
+        sync: false          # Backup storage credential (S3/R2/B2/DO Spaces)
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: PUBLIC_URL
+        sync: false          # Exact https base for the M-Pesa CallbackURL and the Google
+                             # redirect_uri (mpesa.js, auth.js). Scheme-less or relative →
+                             # Daraja takes the money but the callback never arrives, and
+                             # Google sign-in answers redirect_uri_mismatch. The server
+                             # warns at startup when unset in production.
+      - key: TURNSTILE_SECRET_KEY
+        sync: false          # Server-side captcha verification. Unset → captcha silently
+                             # disabled on every public form.
+      - key: VITE_TURNSTILE_SITE_KEY
+        sync: false          # Build-time only — baked into the client bundle by the
+                             # buildCommand above; must be set for the widget to render.
+      - key: GOOGLE_CLIENT_ID
+        sync: false          # Google sign-in (school + platform OAuth callbacks)
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_BASE64
+        sync: false          # Base64 service-account JSON for FCM push notifications;
+                             # alternative: GOOGLE_APPLICATION_CREDENTIALS file path

@@ -10,6 +10,9 @@ const { tenantMiddleware, _findSchool, _rejectExpiredDemo } = require('../middle
 const { authMiddleware }   = require('../middleware/auth');
 const rateLimit  = require('express-rate-limit');
 const email      = require('../utils/email');
+const { clientIp } = require('../utils/client-ip');
+const { registerFail: _registerOtpFail, clear: _clearOtpAttempts } = require('../utils/otp-attempts');
+const { escapeRegex } = require('../utils/escape-regex');
 const SessionService       = require('../services/sessionService');
 const { revokeUserTokens, revokeIdentityTokens, getIdentityTokenVersion } = require('../utils/token-version');
 const AuditService         = require('../services/audit');
@@ -427,15 +430,15 @@ function _passwordAge(user) {
    for the exact same reason, and leaving this one at 100 would have just
    made IT the new bottleneck the moment the outer limiter stopped being
    the tightest.
-   Uses CF-Connecting-IP when behind Cloudflare so the real client IP
-   is used rather than Cloudflare's edge node IP.               ── */
+   Keyed via clientIp() (utils/client-ip.js): req.ip in the current
+   DNS-only deployment; cf-connecting-ip only when CLOUDFLARE_PROXYING=true.               ── */
 const loginIpLimiter = rateLimit({
   windowMs:       15 * 60 * 1000,
   max:            300,
   standardHeaders: true,
   legacyHeaders:   false,
   skip:           () => process.env.NODE_ENV === 'test',
-  keyGenerator:   (req) => req.headers['cf-connecting-ip'] || req.ip,
+  keyGenerator:   clientIp, // shared utils/client-ip.js (audit finding 7)
   message:        { error: 'Too many requests from this network. Please try again in 15 minutes.' },
 });
 
@@ -503,8 +506,7 @@ async function _handleLogin(req, res, { preverifiedUser = null, identity = null,
     }).lean();
 
     if (!user) {
-      const clientIp = req.headers['cf-connecting-ip'] || req.ip;
-      SecurityService.recordFail(req.school.id, loginId, clientIp, req.school).catch(() => {});
+      SecurityService.recordFail(req.school.id, loginId, clientIp(req), req.school).catch(() => {});
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
@@ -550,8 +552,7 @@ async function _handleLogin(req, res, { preverifiedUser = null, identity = null,
         : (user.password?.startsWith('$2') ? await comparePassword(password, user.password) : false); // reject any account that lacks a bcrypt hash
 
     if (!match) {
-      const clientIp = req.headers['cf-connecting-ip'] || req.ip;
-      SecurityService.recordFail(req.school.id, loginId, clientIp, req.school).catch(() => {});
+      SecurityService.recordFail(req.school.id, loginId, clientIp(req), req.school).catch(() => {});
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
@@ -688,7 +689,7 @@ async function _handleLogin(req, res, { preverifiedUser = null, identity = null,
       ),
       SessionService.createSession(
         _userId, req.school.id, userRole,
-        req.headers['cf-connecting-ip'] || req.ip,
+        clientIp(req),
         req.headers['user-agent'] || '',
       ),
       _buildTokenPayload(user, req.school.id, req.school),
@@ -856,11 +857,10 @@ router.post('/login-credentials', loginIpLimiter, async (req, res) => {
     }
 
     if (!matches.length) {
-      const clientIp = req.headers['cf-connecting-ip'] || req.ip;
       /* Record the failure against every candidate school so the normal
          per-account lock still tightens. No school name is known here. */
       for (const candidate of candidates) {
-        SecurityService.recordFail(candidate.schoolId, loginId, clientIp, {}).catch(() => {});
+        SecurityService.recordFail(candidate.schoolId, loginId, clientIp(req), {}).catch(() => {});
       }
       return res.status(401).json({ error: 'Invalid email or password' });
     }
@@ -990,6 +990,7 @@ router.post('/login-credentials', loginIpLimiter, async (req, res) => {
 
 /* POST /api/auth/verify-otp — complete 2FA login */
 const otpLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs: 5 * 60 * 1000,
   max: 10,
   message: { error: 'Too many OTP attempts. Please try again.' },
@@ -1018,14 +1019,25 @@ router.post('/verify-otp', otpLimiter, tenantMiddleware, async (req, res) => {
     if (!user.mfaOtp || !user.mfaExpiry) {
       return res.status(400).json({ error: 'No pending OTP. Please sign in again.' });
     }
+    // Per-account wrong-code budget (audit finding 14): keyed by user + the
+    // stored hash, so a freshly issued code starts a fresh count.
+    const _otpKey = `${user.id || user._id}:${user.mfaOtp}`;
     if (new Date() > new Date(user.mfaExpiry)) {
+      _clearOtpAttempts(_otpKey);
       await User.updateOne({ _id: user._id }, { $unset: { mfaOtp: 1, mfaExpiry: 1 } });
       return res.status(400).json({ error: 'Code expired. Please sign in again to get a new code.' });
     }
     // Timing-safe comparison against stored hash
     if (!_verifyOTP(otp.trim(), user.mfaOtp)) {
+      const attempt = _registerOtpFail(_otpKey, user.mfaExpiry);
+      if (attempt.exhausted) {
+        _clearOtpAttempts(_otpKey);
+        await User.updateOne({ _id: user._id }, { $unset: { mfaOtp: 1, mfaExpiry: 1 } });
+        return res.status(429).json({ error: 'Too many incorrect codes. Please sign in again to get a new code.' });
+      }
       return res.status(401).json({ error: 'Incorrect code. Please check your email and try again.' });
     }
+    _clearOtpAttempts(_otpKey);
 
     // Compare-and-consume: only the request that atomically clears the live
     // hash may continue. A client timeout/retry can no longer spend the code
@@ -1047,7 +1059,7 @@ router.post('/verify-otp', otpLimiter, tenantMiddleware, async (req, res) => {
 
     const { sessionId: otpSessionId, absoluteExpiry: otpAbsExpiry } = await SessionService.createSession(
       _otpUserId, user.schoolId, _otpUserRole,
-      req.headers['cf-connecting-ip'] || req.ip,
+      clientIp(req),
       req.headers['user-agent'] || '',
     );
 
@@ -1150,7 +1162,7 @@ const mobileAuthLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: () => process.env.NODE_ENV === 'test',
-  keyGenerator: (req) => req.headers['cf-connecting-ip'] || req.ip,
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   message: { success: false, error: { code: 'RATE_LIMIT', message: 'Too many attempts. Please try again shortly.' } },
 });
 
@@ -1232,7 +1244,7 @@ async function _issueMobileSession(req, user, school, { deviceId = null, action 
   const [{ sessionId, absoluteExpiry }, tokenPayload] = await Promise.all([
     SessionService.createSession(
       userId, school.id, role,
-      req.headers['cf-connecting-ip'] || req.ip,
+      clientIp(req),
       req.headers['user-agent'] || '',
     ),
     _buildTokenPayload(user, school.id, school),
@@ -1821,6 +1833,7 @@ async function _checkPasswordExpiryAndNotify(user, school) {
    the database.
 */
 const forceChangeLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { error: 'Too many attempts. Please try again later.' },
@@ -1914,7 +1927,7 @@ router.post('/force-change', forceChangeLimiter, tenantMiddleware, async (req, r
 
     const { sessionId: fcSessionId, absoluteExpiry: fcAbsExpiry } = await SessionService.createSession(
       _fcUserId, user.schoolId, _fcUserRole,
-      req.headers['cf-connecting-ip'] || req.ip,
+      clientIp(req),
       req.headers['user-agent'] || '',
     );
 
@@ -1969,7 +1982,7 @@ const forgotPasswordLimiter = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.headers['cf-connecting-ip'] || req.ip || 'unknown',
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests. Please try again shortly.' } },
 });
 
@@ -2413,7 +2426,7 @@ router.get('/google/callback', async (req, res) => {
     const slug = stateData.slug;
     const Schools = _model('schools');
     const school  = slug
-      ? await Schools.findOne({ slug: { $regex: new RegExp(`^${slug}$`, 'i') }, isActive: true }).lean()
+      ? await Schools.findOne({ slug: { $regex: new RegExp(`^${escapeRegex(slug)}$`, 'i') }, isActive: true }).lean()
       : null;
     if (!school) {
       return res.redirect(`${publicUrl}/login?error=school_not_found&hint=${encodeURIComponent('Include your school slug in the login URL')}`);
@@ -2464,7 +2477,17 @@ router.get('/google/callback', async (req, res) => {
       return res.redirect(`${publicUrl}/login?error=account_inactive`);
     }
 
-    const token = sign(await _buildTokenPayload(user, school.id, school));
+    /* Cross-model review R3#4: an OAuth sign-in is a real login - mint a
+       session row and carry sessionId + absoluteExpiry like every password
+       login, so the token is liveness-checked, bounded by the absolute cap,
+       visible in listSessions and killable by sign-out. Before this the
+       OAuth token carried neither claim and lived to JWT exp. */
+    const _sess = await SessionService.createSession(
+      user.id || String(user._id), school.id, user.primaryRole || user.role,
+      clientIp(req),
+      req.headers['user-agent'] || '',
+    );
+    const token = sign({ ...(await _buildTokenPayload(user, school.id, school)), sessionId: _sess.sessionId, absoluteExpiry: _sess.absoluteExpiry });
     // Issue a short-lived exchange code — JWT never appears in the URL or logs.
     // Named exchangeCode (not `code`) to avoid shadowing the `code` from
     // req.query destructured at the top of this handler (line ~1303) — a
@@ -2544,7 +2567,7 @@ router.get('/microsoft/callback', async (req, res) => {
 
     const Schools = _model('schools');
     const school  = stateData.slug
-      ? await Schools.findOne({ slug: { $regex: new RegExp(`^${stateData.slug}$`, 'i') }, isActive: true }).lean()
+      ? await Schools.findOne({ slug: { $regex: new RegExp(`^${escapeRegex(stateData.slug)}$`, 'i') }, isActive: true }).lean()
       : null;
     if (!school) return res.redirect(`${publicUrl}/login?error=school_not_found`);
 
@@ -2582,7 +2605,14 @@ router.get('/microsoft/callback', async (req, res) => {
 
     if (!user.isActive) return res.redirect(`${publicUrl}/login?error=account_inactive`);
 
-    const token = sign(await _buildTokenPayload(user, school.id, school));
+    /* Same R3#4 fix as the Google callback above: a real session row, and
+       sessionId + absoluteExpiry claims on the token. */
+    const _sess = await SessionService.createSession(
+      user.id || String(user._id), school.id, user.primaryRole || user.role,
+      clientIp(req),
+      req.headers['user-agent'] || '',
+    );
+    const token = sign({ ...(await _buildTokenPayload(user, school.id, school)), sessionId: _sess.sessionId, absoluteExpiry: _sess.absoluteExpiry });
     // Same rename as the Google callback above — avoid shadowing the `code`
     // from `req.query` destructured at the top of this handler (TDZ bug).
     const exchangeCode = _issueExchangeCode(token);
@@ -2700,6 +2730,7 @@ router.post('/change-password', authMiddleware, async (req, res) => {
    Returns { token, user, school } — same shape as the login endpoint.
    ══════════════════════════════════════════════════════════════ */
 const exchangeLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs:        5 * 60 * 1000,  // 5 minutes
   max:             10,              // 10 attempts per IP — each OAuth login uses exactly 1
   standardHeaders: true,
@@ -2732,6 +2763,16 @@ router.post('/exchange', exchangeLimiter, async (req, res) => {
       return res.status(401).json({ error: 'Exchange token invalid' });
     }
 
+    // PR59 re-review F3: mirror authMiddleware - a session revoked (or
+    // impersonation ended) between callback and exchange must not mint a
+    // cookie. DB error fails closed (() => false), like the middleware 401.
+    if (payload.sessionId && !payload.impersonated && typeof SessionService.isSessionAlive === 'function') {
+      const alive = await SessionService.isSessionAlive(payload.sessionId).catch(() => false);
+      if (!alive) {
+        return res.status(401).json({ error: 'Session has been revoked. Please sign in again.' });
+      }
+    }
+
     // Build the full session response — mirrors GET /api/auth/me
     // payload.schoolId comes from a cryptographically verified JWT (verify()
     // above), so it's an equally valid tenant context even without req.jwtUser.
@@ -2748,6 +2789,9 @@ router.post('/exchange', exchangeLimiter, async (req, res) => {
     if (!user || !school) {
       return res.status(404).json({ error: 'User or school not found' });
     }
+    if (user.isActive === false) {
+      return res.status(401).json({ error: 'Account is inactive' });
+    }
 
     const safeUser = _safeUser(user);
     _attachExtraRoleFields(safeUser, payload);
@@ -2757,7 +2801,9 @@ router.post('/exchange', exchangeLimiter, async (req, res) => {
 
     const exchangeAvailableSchools = await _availableSchools(payload);
 
-    _setAuthCookie(res, entry.token);
+    // Mirror the token's absoluteExpiry into the cookie (all other login
+    // sites pass it; legacy tokens without the claim keep the 8h default).
+    _setAuthCookie(res, entry.token, payload.absoluteExpiry);
     return res.json({
       user: safeUser, school, moduleRegistry: MODULE_REGISTRY,
       ...(exchangeAvailableSchools.length ? { availableSchools: exchangeAvailableSchools } : {}),
@@ -2783,6 +2829,7 @@ router.post('/exchange', exchangeLimiter, async (req, res) => {
    (currently all of them — see _buildTokenPayload).
    ══════════════════════════════════════════════════════════════ */
 const switchSchoolLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs: 5 * 60 * 1000,
   max: 20,
   message: { error: 'Too many school-switch attempts. Please try again in a few minutes.' },
@@ -2884,7 +2931,7 @@ router.post('/switch-school', authMiddleware, switchSchoolLimiter, async (req, r
 
     const { sessionId, absoluteExpiry } = await SessionService.createSession(
       targetUser.id, targetSchoolId, targetUser.primaryRole || targetUser.role,
-      req.headers['cf-connecting-ip'] || req.ip,
+      clientIp(req),
       req.headers['user-agent'] || '',
     );
 
@@ -2971,6 +3018,7 @@ router.post('/switch-school', authMiddleware, switchSchoolLimiter, async (req, r
    one: no exchange code anywhere in this section.
    ══════════════════════════════════════════════════════════════ */
 const orgLoginLimiter = rateLimit({
+  keyGenerator: clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs: 15 * 60 * 1000,
   max: 20,
   standardHeaders: true,
@@ -3056,8 +3104,7 @@ router.post('/org-login', orgLoginLimiter, async (req, res) => {
       : false;
 
     if (!match) {
-      const clientIp = req.headers['cf-connecting-ip'] || req.ip;
-      SecurityService.recordFail(org.id, email, clientIp, org).catch(() => {});
+      SecurityService.recordFail(org.id, email, clientIp(req), org).catch(() => {});
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     SecurityService.clearFail(org.id, email).catch(() => {});
@@ -3205,7 +3252,7 @@ async function _completeOrgLoginSession(req, res, user, school, identity) {
 
   const { sessionId, absoluteExpiry } = await SessionService.createSession(
     user.id, school.id, userRole,
-    req.headers['cf-connecting-ip'] || req.ip,
+    clientIp(req),
     req.headers['user-agent'] || '',
   );
 

@@ -10,9 +10,9 @@ const {
 let mongo;
 
 beforeAll(async () => {
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
   await mongoose.connect(mongo.getUri(), { dbName: 'auth_otp_test' });
-});
+}, 120000);
 
 afterAll(async () => {
   await mongoose.disconnect();

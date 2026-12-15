@@ -221,7 +221,7 @@ describe('topic detail', () => {
     const { rows } = await csv(ADMIN, { classId: 'f1', topics: '1' });
     expect(rows.find(r => r[3] === 'ENG')[5]).toBe('\'=HYPERLINK("x")');
     expect(csvCell('+1')).toBe('"\'+1"');
-    expect(csvCell('-2')).toBe('"\'-2"');
+    expect(csvCell('-2')).toBe('"-2"'); // a plain negative number stays numeric, not formula text
     expect(csvCell('@a')).toBe('"\'@a"');
     expect(csvCell('Plain')).toBe('"Plain"');
   });

@@ -308,6 +308,26 @@ const INDEXES = [
     col: 'login_failures',
     indexes: [
       { key: { key: 1 }, name: 'loginfail_key_unique', unique: true },
+      // Platform Console security stats: "locked now" counts.
+      { key: { lockedUntil: 1 }, name: 'loginfail_locked' },
+    ],
+  },
+  {
+    /* Platform Console security stats (v5.297.12): 24h/7d failure and
+       lockout counts filter type + timestamp; without this the counters
+       are a collection scan over up to 90 days of events. */
+    col: 'security_events',
+    indexes: [
+      { key: { type: 1, timestamp: -1 }, name: 'se_type_time' },
+      { key: { schoolId: 1, timestamp: -1 }, name: 'se_school_time' },
+    ],
+  },
+  {
+    /* Platform Console security stats: active sessions and 24h revocations. */
+    col: 'sessions',
+    indexes: [
+      { key: { status: 1, absoluteExpiry: 1 }, name: 'sess_status_expiry' },
+      { key: { status: 1, revokedAt: -1 }, name: 'sess_status_revoked' },
     ],
   },
   {
@@ -402,6 +422,11 @@ const INDEXES = [
       { key: { idempotencyKey: 1, schoolId: 1 }, name: 'mpesatxn_idem', unique: true, sparse: true },
       // Guard 2's lookup: live prompt for one invoice.
       { key: { schoolId: 1, invoiceId: 1, status: 1, createdAt: -1 }, name: 'mpesatxn_invoice_status' },
+      /* P0-4: C2B TransID idempotency — the race backstop for the
+         confirmation handler's duplicate check (see mpesa.js). Partial
+         to type c2b: STK rows carry MpesaReceiptNumbers, a different
+         id space that must not collide with it. */
+      { key: { schoolId: 1, mpesaReceiptNumber: 1 }, name: 'mpesatxn_c2b_transid', unique: true, partialFilterExpression: { type: 'c2b' } },
     ],
   },
 
@@ -1584,6 +1609,34 @@ async function _dedupeLoginFailures() {
   return duplicates.length;
 }
 
+/* Reviewer reconciliation F2: the C2B unique partial index
+   (schoolId, mpesaReceiptNumber) type:'c2b' is the race backstop for the
+   mpesa.js confirmation handler. Legacy rows can predate it with
+   duplicate receipt numbers, which would make createIndex fail with
+   11000 and leave the guarantee silently absent. Dedupe first, keeping
+   the OLDEST row per key (the delivery the reconciled Payments row
+   references). Same shape as _dedupeLoginFailures above. */
+async function _dedupeC2bReceipts() {
+  const collection = _model('mpesa_transactions').collection;
+  const duplicates = await collection.aggregate([
+    { $match: { type: 'c2b' } },
+    { $sort: { createdAt: 1 } },
+    { $group: {
+      _id: { schoolId: '$schoolId', mpesaReceiptNumber: '$mpesaReceiptNumber' },
+      keep:  { $first: '$_id' },
+      ids:   { $push: '$_id' },
+      count: { $sum: 1 },
+    } },
+    { $match: { count: { $gt: 1 } } },
+  ]).toArray();
+  for (const group of duplicates) {
+    const doomed = group.ids.filter(id => String(id) !== String(group.keep));
+    console.log(`[DB] _dedupeC2bReceipts: deleting ${doomed.length} duplicate C2B transaction row(s) for ${JSON.stringify(group._id)}: ${doomed.slice(0, 100).join(', ')}${doomed.length > 100 ? ' ...' : ''}`);
+    await collection.deleteMany({ _id: { $in: group.ids, $ne: group.keep } });
+  }
+  return duplicates.length;
+}
+
 /**
  * Create all defined indexes.
  * Safe to call on every startup — MongoDB ignores already-existing indexes.
@@ -1604,6 +1657,13 @@ async function ensureIndexes() {
     results.errors.push({ col: 'login_failures', name: 'dedupe', message: err.message });
   }
 
+  try {
+    const dedupedC2b = await _dedupeC2bReceipts();
+    if (dedupedC2b) console.log(`[DB] Deduplicated ${dedupedC2b} duplicate C2B receipt row(s) before unique-index creation.`);
+  } catch (err) {
+    results.errors.push({ col: 'mpesa_transactions', name: 'dedupe-c2b', message: err.message });
+  }
+
   // Drop superseded indexes first — ignore "index not found" (already migrated)
   for (const { col, name } of DROP_INDEXES) {
     try {
@@ -1611,7 +1671,9 @@ async function ensureIndexes() {
       console.log(`[DB] Dropped superseded index ${col}.${name}`);
     } catch (err) {
       // 27 = IndexNotFound — already dropped on a previous startup; anything else is logged
-      if (err.code !== 27 && !/index not found/i.test(err.message || '')) {
+      // 26 = NamespaceNotFound (fresh DB), 27 = IndexNotFound (already dropped)
+      // - both mean "nothing to drop"; anything else is logged (PR59 review).
+      if (err.code !== 26 && err.code !== 27 && !/index not found/i.test(err.message || '')) {
         results.errors.push({ col, name: `drop:${name}`, message: err.message });
       }
     }
@@ -1639,6 +1701,12 @@ async function ensureIndexes() {
           // Code 11000 = duplicate key — not relevant here
           if (err.code === 85 || err.code === 86) {
             results.skipped++;  // index exists — no action needed
+          } else if (unique && err.code === 11000) {
+            /* Reviewer reconciliation F2: a unique index that fails on
+               duplicates means the guarantee is NOT in place - say so
+               loudly instead of burying it in the summary warnings. */
+            console.error(`[DB] !! Unique index ${col}.${name} FAILED on duplicate keys: ${err.message}`);
+            results.errors.push({ col, name, message: `${err.message} — unique guarantee NOT in place` });
           } else {
             results.errors.push({ col, name, message: err.message });
           }

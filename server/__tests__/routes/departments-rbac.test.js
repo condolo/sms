@@ -103,3 +103,26 @@ test('GET / is open to a role with no subjects grant', async () => {
   const res = await supertest(buildApp()).get('/api/departments');
   expect(res.status).toBe(200);
 });
+
+test('POST /api/departments applies schema defaults when colour/order omitted (reviewer #3)', async () => {
+  mockDepts = makeFakeCollection([]);
+  const res = await supertest(buildApp()).post('/api/departments').send({ name: 'Languages', code: 'LANG' });
+  expect(res.status).toBe(201);
+  const createdDept = mockDepts.create.mock.calls[0][0];
+  expect(createdDept.color).toBe('#6366F1');
+  expect(createdDept.order).toBe(0);
+});
+
+test('restoring a deleted department preserves stored colour/order when omitted (F3)', async () => {
+  mockDepts = makeFakeCollection([
+    { id: 'dep_old', schoolId: SCHOOL_A, name: 'Old Maths', code: 'MATH', color: '#123456', order: 7, isActive: false },
+  ]);
+  const res = await supertest(buildApp()).post('/api/departments').send({ name: 'Mathematics', code: 'MATH' });
+  expect(res.status).toBe(200);
+  expect(res.body.data.restored).toBe(true);
+  const update = mockDepts.findOneAndUpdate.mock.calls[0][1];
+  expect(update).not.toHaveProperty('color');
+  expect(update).not.toHaveProperty('order');
+  expect(update.isActive).toBe(true);
+  expect(update.name).toBe('Mathematics');
+});

@@ -17,6 +17,7 @@
 
 const express        = require('express');
 const { z }          = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -88,7 +89,7 @@ router.post('/activities', explicitSub('finance', 'activities', 'create'), async
 router.put('/activities/:id', explicitSub('finance', 'activities', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(ActivitySchema.partial(), req.body);
+    const { data, error } = _validate(patchOf(ActivitySchema), req.body);
     if (error) return E.validation(res, error);
 
     const existing = await tenantModel('activities', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();

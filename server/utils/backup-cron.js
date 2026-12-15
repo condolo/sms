@@ -14,7 +14,10 @@
      BACKUP_ENCRYPTION_KEY  — 32-byte AES-256-GCM key, base64-encoded (REQUIRED for KDPA compliance)
                               Generate: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
                               When set:  files are AES-256-GCM encrypted (.ndjson.gz.enc)
-                              When unset: plaintext .ndjson.gz written (not compliant — warns on startup)
+                              When unset: the run is REFUSED (security audit 2026-12, P0-3) —
+                                          plaintext of every tenant's PII is not KDPA §41
+                                          compliant. Escape hatch: BACKUP_ALLOW_PLAINTEXT=true
+                                          (local dev only)
 
    Storage mode (checked in order):
      Cloud (preferred): set BACKUP_S3_BUCKET + BACKUP_S3_REGION + AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY
@@ -39,6 +42,7 @@ const { _model }                                              = require('./model
 const { encryptReady }                                        = require('./backupEncrypt');
 const { FORMAT, writeBackupFile, verifyBackupFile }           = require('./school-backup');
 const { storageReady, uploadBackup, listBackups, deleteBackup } = require('./backupStorage');
+const { notifyPlatformBackup }                                = require('./platform-alerting');
 
 /* ── Configuration ─────────────────────────────────────────── */
 const BACKUP_DIR  = process.env.BACKUP_DIR
@@ -118,8 +122,27 @@ async function _runNightlyBackup() {
   const encrypted = encryptReady();
   const cloud     = storageReady();
 
-  if (!encrypted) {
-    console.warn('[backup-cron] WARNING: BACKUP_ENCRYPTION_KEY is not set — backups will be plaintext. Set for KDPA Section 41 compliance.');
+  /* Security audit 2026-12 (P0-3): this used to degrade silently — a
+     console.warn and then plaintext .ndjson.gz of every tenant's full PII
+     (names, DOBs, guardian contacts, medical notes, invoices) to S3 or
+     Render's ephemeral disk. A missing key is a configuration fault, not
+     a mode: the run is REFUSED. BACKUP_ALLOW_PLAINTEXT=true is the
+     deliberate escape hatch for local development. */
+  if (!encrypted && process.env.BACKUP_ALLOW_PLAINTEXT !== 'true') {
+    console.error(
+      '[backup-cron] REFUSING to run — BACKUP_ENCRYPTION_KEY is not set, and plaintext ' +
+      "backups of every tenant's full PII are not KDPA §41 compliant. Generate one: " +
+      'node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'base64\'))"' +
+      ' — or set BACKUP_ALLOW_PLAINTEXT=true for local runs.'
+    );
+    /* A refused run is a red night, not a quiet one. Email the platform
+       team before returning - the console line alone was invisible. */
+    await notifyPlatformBackup({
+      kind: 'refused',
+      reason: 'BACKUP_ENCRYPTION_KEY is not set. The run was refused rather than writing plaintext tenant data.',
+      storage: cloud ? 'cloud' : 'local',
+    }).catch(err => console.error('[backup-cron] refusal alert failed:', err.message));
+    return;
   }
   if (!cloud) {
     console.warn('[backup-cron] WARNING: Cloud storage env vars not set — falling back to local disk. Ephemeral on Render!');
@@ -133,6 +156,11 @@ async function _runNightlyBackup() {
       fs.mkdirSync(BACKUP_DIR, { recursive: true });
     } catch (err) {
       console.error('[backup-cron] Cannot create BACKUP_DIR:', BACKUP_DIR, err.message);
+      await notifyPlatformBackup({
+        kind: 'error',
+        reason: `Cannot create BACKUP_DIR (${BACKUP_DIR}): ${err.message}`,
+        storage: 'local',
+      }).catch(e => console.error('[backup-cron] setup alert failed:', e.message));
       return;
     }
   }
@@ -146,6 +174,11 @@ async function _runNightlyBackup() {
     schools = await Schools.find(BACKUP_SCHOOL_FILTER).lean();
   } catch (err) {
     console.error('[backup-cron] Failed to list schools:', err.message);
+    await notifyPlatformBackup({
+      kind: 'error',
+      reason: `Cannot list schools: ${err.message}`,
+      storage: cloud ? 'cloud' : 'local',
+    }).catch(e => console.error('[backup-cron] setup alert failed:', e.message));
     return;
   }
 
@@ -155,7 +188,8 @@ async function _runNightlyBackup() {
   }
 
   let succeeded = 0;
-  const failed  = [];
+  const failed   = [];
+  const failures = [];
 
   for (const school of schools) {
     const schoolId = school.id ?? String(school._id);
@@ -195,6 +229,7 @@ async function _runNightlyBackup() {
       console.log(`[backup-cron] ✅ ${school.name || schoolId} — ${total} records, ${Math.round(bytes / 1024)} KB → ${storageRef}`);
     } catch (err) {
       failed.push(schoolId);
+      failures.push({ schoolId, schoolName: school.name || schoolId, error: String(err.message).slice(0, 300) });
       console.error(`[backup-cron] ❌ ${schoolId}: ${err.message}`);
       await Logs.create({ id, schoolId, createdAt: now, createdBy: 'system', label, source: 'cron', failed: true, error: String(err.message).slice(0, 300) }).catch(() => {});
     } finally {
@@ -205,6 +240,18 @@ async function _runNightlyBackup() {
   const summary = `${succeeded}/${schools.length} succeeded` +
     (failed.length ? `; failed: ${failed.join(', ')}` : '');
   console.log(`[backup-cron] Done — ${summary}.`);
+
+  /* One digest per run, not one email per school: the platform team needs
+     to know a night was red, and every failing school's reason. */
+  if (failures.length) {
+    await notifyPlatformBackup({
+      kind: 'failed',
+      succeeded,
+      total: schools.length,
+      failures,
+      storage: cloud ? 'cloud' : 'local',
+    }).catch(err => console.error('[backup-cron] failure alert failed:', err.message));
+  }
 }
 
 /* ── Cron registration ─────────────────────────────────────── */

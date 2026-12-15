@@ -57,6 +57,13 @@ const _platformTransporter = nodemailer.createTransport({
 
 const PLATFORM_FROM = `"Msingi Platform" <${SMTP_USER}>`;
 
+/* RFC 5322 quoted-pair escaping for display names (reviewer reconciliation
+   F10): a school called Acme "High" School, or one whose name carries a
+   backslash, must not break the From header. */
+function _quotedName(name) {
+  return `"${String(name ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
 /* The exact wording of the "this deployment has no platform SMTP
    credentials" failure. It is a CONSTANT because the classifier
    recognises it by its text: when the wording was only in the producer,
@@ -822,7 +829,7 @@ async function _logEmailFailure({ schoolId, subject, to, via, error } = {}) {
  * real cases without needing that UI field built too.
  */
 async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
-  const platformFrom = schoolName ? `"${schoolName} via Msingi" <${SMTP_USER}>` : PLATFORM_FROM;
+  const platformFrom = schoolName ? `${_quotedName(`${schoolName} via Msingi`)} <${SMTP_USER}>` : PLATFORM_FROM;
 
   if (!schoolId) {
     return { transporter: _platformTransporter, from: platformFrom, replyTo: schoolEmail || PLATFORM_EMAIL, isCustom: false };
@@ -950,7 +957,7 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
     const fromEmail = school.smtpFromEmail || school.smtpUser;
     const result    = {
       transporter: t,
-      from:        `"${fromName}" <${fromEmail}>`,
+      from:        `${_quotedName(fromName)} <${fromEmail}>`,
       replyTo:     null,   // when using custom SMTP, From IS the school — no Reply-To needed
       isCustom:    true,
     };
@@ -979,7 +986,7 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
 */
 async function _send(to, subject, html, opts = {}) {
   const t    = opts.transporter ?? _platformTransporter;
-  const from = opts.from ?? (opts.fromName ? `"${opts.fromName}" <${SMTP_USER}>` : PLATFORM_FROM);
+  const from = opts.from ?? (opts.fromName ? `${_quotedName(opts.fromName)} <${SMTP_USER}>` : PLATFORM_FROM);
 
   /* Platform SMTP path: skip entirely if not configured */
   if (!opts.transporter && !SMTP_READY) {
@@ -1209,6 +1216,15 @@ async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoo
    entered strings (already a trusted path); sendContactEnquiry is the
    one function fed directly by an anonymous public visitor, so its own
    fields get escaped before going into the template. */
+/* Header values are attacker-influenced: loginId comes straight from the
+   request body (only lower-cased and trimmed) and the JSON limit is 10 MB.
+   Nodemailer folds CR/LF, but nothing clamps length - a 1 MB identifier
+   produced a 1 MB Subject line, which no SMTP server accepts, so the alert
+   this code exists to deliver was destroyed. */
+function _hdr(value, max = 120) {
+  return String(value ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
+}
+
 function _escapeHtml(str) {
   return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -1677,6 +1693,72 @@ async function sendSecurityAlert({ adminEmail, adminName, schoolName, schoolEmai
   return _sendAsSchool(adminEmail, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
+/* Platform-team lockout alert (security audit 2026-12). Deliberately NOT
+   school-addressed: it is sent through the platform transporter to the
+   platform alert recipients, so a school with no working SMTP cannot
+   swallow the notice. The school's own admins still receive
+   sendSecurityAlert above. */
+async function sendPlatformSecurityAlert({ to, schoolName, schoolId = null, loginId, count, lockLabel = null, ip = null }) {
+  const html = await _wrap(`
+    <h2>Security Alert - account lockout</h2>
+    <p>Repeated failed sign-ins crossed a lockout threshold. The account is locked, and the school's administrators were alerted separately.</p>
+    <div class="info">
+      <p><strong>School:</strong> ${_escapeHtml(schoolName || schoolId || 'unknown')}</p>
+      <p><strong>School ID:</strong> ${_escapeHtml(schoolId || '-')}</p>
+      <p><strong>Account:</strong> ${_escapeHtml(loginId)}</p>
+      <p><strong>Failed attempts:</strong> ${_escapeHtml(count)}</p>
+      ${lockLabel ? `<p><strong>Lockout:</strong> ${_escapeHtml(lockLabel)}</p>` : ''}
+      <p><strong>Source IP:</strong> ${_escapeHtml(ip || 'unknown')}</p>
+    </div>
+    <p style="text-align:center">
+      <a href="${APP_URL}/platform" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Review in Live Analytics</a>
+    </p>
+    <p style="font-size:13px;color:#6b7280">Automated security alert from Msingi. At most one per account per 30 minutes.</p>
+  `);
+  return _send(to, `[Msingi] Lockout - ${_hdr(schoolName || schoolId || 'school')} - ${_hdr(loginId)}`, html);
+}
+
+/* Platform-team backup alert (security audit 2026-12). One digest per
+   nightly run: a refusal (no encryption key) or the schools whose backup
+   failed. The cron used to log these to the console only, so a red night
+   looked exactly like a quiet one from the operator's inbox. */
+async function sendPlatformBackupAlert({ to, kind = 'failed', reason = null, failures = [], succeeded = 0, total = 0, storage = 'local' }) {
+  const refused = kind === 'refused';
+  const list = Array.isArray(failures) ? failures : [];
+  const heading = refused
+    ? 'Backup REFUSED - encryption key not set'
+    : kind === 'error'
+      ? 'Nightly backup could not run'
+      : `Nightly backup failed for ${list.length} school${list.length === 1 ? '' : 's'}`;
+  const rows = list.slice(0, 25).map((f) =>
+    `<p><strong>${_escapeHtml(f.schoolName || f.schoolId || 'school')}</strong>: <code>${_escapeHtml(String(f.error || 'unknown error').slice(0, 300))}</code></p>`
+  ).join('');
+  const html = await _wrap(`
+    <h2>${heading}</h2>
+    <p>${refused
+      ? "The nightly job stopped before writing anything: plaintext backups of every tenant's full PII are not KDPA compliant, so no school was backed up."
+      : kind === 'error'
+        ? 'The nightly job could not complete. No school was backed up in this run.'
+        : 'The nightly job recorded a failure. The affected schools keep their previous backups; the error is below.'}</p>
+    ${reason ? `<div class="info"><p><strong>Reason:</strong> ${_escapeHtml(reason)}</p></div>` : ''}
+    <div class="info">
+      <p><strong>Run:</strong> ${_escapeHtml(`${succeeded}/${total || '?'} schools succeeded`)}</p>
+      <p><strong>Storage:</strong> ${_escapeHtml(storage)}</p>
+    </div>
+    ${rows ? `<p><strong>Failures</strong></p><div class="info">${rows}</div>` : ''}
+    <p style="text-align:center">
+      <a href="${APP_URL}/platform" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Open the control panel</a>
+    </p>
+    <p style="font-size:13px;color:#6b7280">Automated backup alert from Msingi. Sent once per nightly run.</p>
+  `);
+  const subject = refused
+    ? '[Msingi] Backup refused - encryption key not set'
+    : kind === 'error'
+      ? '[Msingi] Backup did not run'
+      : `[Msingi] Backup failed - ${list.length} school${list.length === 1 ? '' : 's'}`;
+  return _send(to, subject, html);
+}
+
 /* 6. Trial expiry reminder (platform → school admin).
    Goes through _sendAsSchool like every other school-addressed mail, so a
    school with working custom SMTP hears about its own trial from its own
@@ -1928,14 +2010,14 @@ async function sendMessageNotification({ recipientName, recipientEmail, senderNa
     <h2>${icon} ${label}</h2>
     ${bodyHtml}
     <div class="info">
-      <p><strong>Subject:</strong> ${subject}</p>
-      <p><strong>Preview:</strong> ${preview}</p>
-      ${!isDirect ? `<p><strong>From:</strong> ${senderName} · ${schoolName}</p>` : ''}
+      <p><strong>Subject:</strong> ${_escapeHtml(subject)}</p>
+      <p><strong>Preview:</strong> ${_escapeHtml(preview)}</p>
+      ${!isDirect ? `<p><strong>From:</strong> ${_escapeHtml(senderName)} · ${_escapeHtml(schoolName)}</p>` : ''}
     </div>
     <p style="text-align:center">
-      <a href="${url}" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Open ${schoolName} →</a>
+      <a href="${url}" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Open ${_escapeHtml(schoolName)} →</a>
     </p>
-    <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a member of <strong>${schoolName}</strong>. Log in to manage your notification preferences.</p>
+    <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a member of <strong>${_escapeHtml(schoolName)}</strong>. Log in to manage your notification preferences.</p>
   `, schoolName, schoolId);
   return _sendAsSchool(recipientEmail, emailSubject, html, { schoolName, schoolEmail, schoolId });
 }
@@ -2782,6 +2864,8 @@ module.exports = {
   sendRejectionEmail,
   sendAdminApprovalAlert,
   sendSecurityAlert,
+  sendPlatformSecurityAlert,
+  sendPlatformBackupAlert,
   sendLoginOTP,
   sendTrialReminder,
   sendWelcomeCredentials,

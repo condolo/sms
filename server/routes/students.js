@@ -6,6 +6,7 @@
    ============================================================ */
 const express  = require('express');
 const { z }    = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 const bcrypt   = require('bcryptjs');
 
@@ -159,7 +160,7 @@ const StudentCreateSchema = z.object({
   customFields:   z.record(z.unknown()).optional(),
 });
 
-const StudentUpdateSchema = StudentCreateSchema.partial().omit({ status: true }).extend({
+const StudentUpdateSchema = patchOf(StudentCreateSchema).omit({ status: true }).extend({
   status: z.enum(['active', 'inactive', 'suspended', 'graduated', 'transferred', 'withdrawn']).optional(),
   /* ── Sharing consent (report sharing, Phase 1) ──────────────────
      Two independent switches, both optional (absent = unchanged):
@@ -807,21 +808,24 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), scopeMi
        arrays, medical notes, import leftovers — for every row. That is the
        difference between ~1 KB and ~10 KB per student on a 1,000-child roll,
        on the exact screen a bursar scrolls on a weak connection. The web
-       console does not send `view`, so its payload is unchanged. */
+       console gets the same projection (audit finding 9); `view=list` remains accepted but changes nothing. */
     const LIST_FIELDS = [
       'id', 'firstName', 'lastName', 'middleName', 'admissionNumber',
       'classId', 'className', 'streamId', 'streamName', 'gender',
       'dateOfBirth', 'status', 'parentName', 'parentEmail', 'parentPhone',
-      'photo', 'photoUrl', 'enrollmentDate',
+      'photo', 'photoUrl', 'enrollmentDate', 'createdAt', // Dashboard Recently-Enrolled feed dates rows by createdAt
       'portalAccountActive', 'parentAccountActive',
       'hasPortalAccount', 'hasParentAccount',
+      'houseId',      // the roster's House column and detail view read it (StudentList.jsx houseName(s.houseId))
+      // medicalNotes intentionally not projected (PR59 review F4): no list
+      // consumer reads it (create form starts from EMPTY; detail fetch
+      // returns the full doc). studentFor() strips it regardless.
     ].join(' ');
-    const wantsListView = strParam(req.query.view) === 'list';
     const [docs, total] = await Promise.all([
       Students.find(filter)
         .sort({ lastName: 1, firstName: 1 })
         .skip(skip).limit(limit)
-        .select(wantsListView ? LIST_FIELDS : '-__v')
+        .select(LIST_FIELDS)
         .lean(),
       Students.countDocuments(filter)
     ]);
@@ -1235,6 +1239,16 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
             target: { type: 'user', id: account.id ?? String(account._id), label: account.name },
             details: { studentId: studentDocId, field: emailField, from: oldEmail, to: newEmail || null, reason: change.reason }, req,
           });
+          // Security audit 2026-12 (P0-2b): the parent portal reads
+          // studentIds/guardianOf from the JWT claims baked in at login,
+          // not from the DB — without a bump this parent keeps seeing the
+          // unlinked child until the token expires. Force a re-login so
+          // the next token carries the corrected set.
+          const unlinkedId = account.id ?? (account._id ? String(account._id) : null);
+          if (unlinkedId) {
+            await revokeUserTokens(unlinkedId).catch(err =>
+              console.error('[guardian-unlink] token revocation failed:', err.message));
+          }
           continue;
         }
         // 'move': the same parent changed address.
@@ -1480,10 +1494,26 @@ async function _cascadePortalOnDeactivate(req, studentDocId) {
   const Users    = tenantModel('users', tenantContext(req));
   const Students = tenantModel('students', tenantContext(req));
 
+  // Security audit 2026-12 (P0-2b): isActive:false alone stops nothing —
+  // the auth middleware never re-reads isActive per request, so every JWT
+  // already issued to a deactivated student (or an orphaned parent)
+  // kept working. Read the affected logins FIRST, then bump their
+  // tokenVersion so those tokens die on the next request;
+  // revokeUserTokens also drops the 5-minute version cache entry.
+  const studentLogins = await Users
+    .find({ schoolId, studentId: studentDocId, role: 'student' })
+    .select('id').lean();
+
   await Users.updateMany(
     { schoolId, studentId: studentDocId, role: 'student' },
     { $set: { isActive: false, updatedAt: new Date().toISOString() } }
   );
+
+  for (const u of studentLogins) {
+    const uid = u.id ?? (u._id ? String(u._id) : null);
+    if (uid) await revokeUserTokens(uid).catch(err =>
+      console.error('[portal-cascade] student token revocation failed:', err.message));
+  }
 
   const parents = await Users.find({ schoolId, role: 'parent', studentIds: studentDocId }).lean();
   for (const parent of parents) {
@@ -1494,12 +1524,34 @@ async function _cascadePortalOnDeactivate(req, studentDocId) {
     if (!anyStillActive) {
       await Users.updateOne({ _id: parent._id }, { $set: { isActive: false, updatedAt: new Date().toISOString() } });
     }
+    /* Reviewer reconciliation F11: bump EVERY linked parent, not just the
+       orphaned ones. The student just left the roll; a parent with active
+       siblings keeps their login, but their tokens die anyway so the next
+       request re-resolves portal data instead of riding a JWT issued
+       before the change. Symmetric with the reactivate cascade below. */
+    const pid = parent.id ?? (parent._id ? String(parent._id) : null);
+    if (pid) await revokeUserTokens(pid).catch(err =>
+      console.error('[portal-cascade] parent token revocation failed:', err.message));
   }
 }
 
 async function _cascadePortalOnReactivate(req, studentDocId) {
   const { schoolId } = req.jwtUser;
   const Users = tenantModel('users', tenantContext(req));
+
+  // P0-2b, symmetric with deactivate: rows deactivated BEFORE the bump
+  // existed still hold working tokens (isActive was never checked per
+  // request). Capture the restored logins first, then bump — the stale
+  // tokens die and a fresh one is issued at the next sign-in.
+  const studentLogins = await Users
+    .find({ schoolId, studentId: studentDocId, role: 'student' })
+    .select('id').lean();
+  /* F11: every linked parent is bumped, not just rows deactivated earlier.
+     The updateMany below still only flips isActive:false rows; the token
+     bump covers parents who were never deactivated too. */
+  const parentLogins = await Users
+    .find({ schoolId, role: 'parent', studentIds: studentDocId })
+    .select('id').lean();
 
   await Users.updateMany(
     { schoolId, studentId: studentDocId, role: 'student' },
@@ -1509,6 +1561,12 @@ async function _cascadePortalOnReactivate(req, studentDocId) {
     { schoolId, role: 'parent', studentIds: studentDocId, isActive: false },
     { $set: { isActive: true, updatedAt: new Date().toISOString() } }
   );
+
+  for (const u of [...studentLogins, ...parentLogins]) {
+    const uid = u.id ?? (u._id ? String(u._id) : null);
+    if (uid) await revokeUserTokens(uid).catch(err =>
+      console.error('[portal-cascade] token revocation failed:', err.message));
+  }
 }
 
 /* ── DELETE /api/students/:id ─ Soft-delete (status=inactive) ─ */

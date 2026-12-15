@@ -25,6 +25,7 @@ const crypto = require('crypto');
 const { _model } = require('./model');
 const email = require('./email');
 const buildInfo = require('./build-info');
+const { clientIp } = require('./client-ip');
 
 const ENABLED = process.env.ERROR_ALERTS_ENABLED !== '0';
 /* Make an env flag that silently disables every 5xx alert visible at boot
@@ -195,7 +196,7 @@ function _sampleOf(req, status, message, error) {
     schoolId: req.jwtUser?.schoolId || req.school?.id || null,
     userId: req.jwtUser?.userId || null,
     role: req.jwtUser?.role || null,
-    ip: req.headers?.['cf-connecting-ip'] || req.ip || null,
+    ip: clientIp(req),
     userAgent: String(req.headers?.['user-agent'] || '').slice(0, 180),
     stack: error?.stack ? String(error.stack).slice(0, 2000) : null,
   };

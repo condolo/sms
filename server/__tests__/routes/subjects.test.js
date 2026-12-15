@@ -110,6 +110,15 @@ describe('POST /api/subjects — code uniqueness scoped to active subjects only'
     expect(mockStores.subjects).toHaveLength(1);
   });
 
+  test('POST applies schema defaults when optional fields are omitted (reviewer #3)', async () => {
+    const res = await supertest(buildApp()).post('/api/subjects').send({ name: 'New Subject', code: 'NEW1', departmentId: 'dep_1' });
+    expect(res.status).toBe(201);
+    const createdSubj = mockStores.subjects.find(s => s.code === 'NEW1');
+    expect(createdSubj.sections).toEqual(['all']);
+    expect(createdSubj.isCompulsory).toBe(false);
+    expect(createdSubj.order).toBe(0);
+  });
+
   test('a duplicate-key error from the database is a 409, not "Internal server error"', async () => {
     mockCreateThrows = true;
     try {
