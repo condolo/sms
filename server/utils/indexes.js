@@ -308,6 +308,26 @@ const INDEXES = [
     col: 'login_failures',
     indexes: [
       { key: { key: 1 }, name: 'loginfail_key_unique', unique: true },
+      // Platform Console security stats: "locked now" counts.
+      { key: { lockedUntil: 1 }, name: 'loginfail_locked' },
+    ],
+  },
+  {
+    /* Platform Console security stats (v5.297.12): 24h/7d failure and
+       lockout counts filter type + timestamp; without this the counters
+       are a collection scan over up to 90 days of events. */
+    col: 'security_events',
+    indexes: [
+      { key: { type: 1, timestamp: -1 }, name: 'se_type_time' },
+      { key: { schoolId: 1, timestamp: -1 }, name: 'se_school_time' },
+    ],
+  },
+  {
+    /* Platform Console security stats: active sessions and 24h revocations. */
+    col: 'sessions',
+    indexes: [
+      { key: { status: 1, absoluteExpiry: 1 }, name: 'sess_status_expiry' },
+      { key: { status: 1, revokedAt: -1 }, name: 'sess_status_revoked' },
     ],
   },
   {

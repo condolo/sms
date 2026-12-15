@@ -56,11 +56,6 @@ router.get('/health', platformSession, async (req, res) => {
    Shows trend: RBAC over time, integrity warnings over time, etc.
    ════════════════════════════════════════════════════════════════ */
 
-/* GET /api/ops/backups/latest - per-school latest nightly backup status
-   from backup_logs (written by backup-cron every run, incl. failures).
-   Status per school: ok | stale (last success >36h ago) | failed (latest
-   run failed) | shrunk | never. Filename only - never a local path. */
-
 /* GET /api/ops/security/stats - live platform-wide security counters
    (PR #59 follow-up). Sources: login_failures (lock state),
    security_events (failures/lockouts, 24h + 7d), sessions (active /
@@ -134,6 +129,10 @@ router.get('/security/stats', platformSession, async (req, res) => {
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: err.message } });
   }
 });
+/* GET /api/ops/backups/latest - per-school latest nightly backup status
+   from backup_logs (written by backup-cron every run, incl. failures).
+   Status per school: ok | stale (last success >36h ago) | failed (latest
+   run failed) | shrunk | never. Filename only - never a local path. */
 router.get('/backups/latest', platformSession, async (req, res) => {
   try {
     const Logs    = _model('backup_logs');
