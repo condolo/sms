@@ -6,6 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.315.0] - 2026-12-15 - feat(report-cards): leadership comments replace the report comment approval chain
+
+### Changed
+- **Report Cards → Settings → Workflow is now "Leadership Comments".** A school can add up to 6 extra comments to every report card, such as "Academic Coordinator" or "Head of Section". It names each one and chooses who writes it: a role, or one person. Admins can write all of them.
+- **Where they are written:** on each student's report card (Report Cards → the class → the student → Comments; Kindergarten: under the remarks), each with its own Save button. Anyone not chosen for a comment sees it read-only.
+- **Where they print:** after the Class Teacher's and Principal's comments, with the writer's name, on every layout (Legacy Tabular, Subject + Comment Together, Subjects First / Comments After, Kindergarten), on screen, print and PDF. A comment left empty is left off.
+- **"Require report-level remarks to be complete" now works.** It used to check only the approval chain, so with no chain it never held anything back, not even a report with no class teacher remark. It now holds back a student's report until the Class Teacher's remark, the Principal's comment (each only if shown on the report) and every leadership comment are written. It now applies to Kindergarten reports too. No school has this switched on today.
+- **Publishing now says who was not published and why.** Before, a student held back by any publish check was only recorded in the publish batch; the screen showed nothing. The Publish area now lists each such student with the reason.
+
+### Removed
+- **The Report Comment Approval Chain** (RC8: PATCH `/draft-comments/:studentId/advance`). It had no screen to write in, and when set up it printed instead of the Class Teacher's and Principal's comments rather than alongside them. Checked in the live database before removing (read-only): no school had ever written a chain comment, no published report contains one, and only the two demo schools had a chain set up. Their saved step carries over as one leadership comment named after its role ("Section Head"), with no data change.
+
+### Files
+- `server/routes/report-cards.js` — slots (`_normalizeCommentSlots`, `_loadCommentSlots`, `_writableSlotIds`, `_leadershipRemarks`, `_parseCommentSlots`), `GET /comment-slots`, `PUT /draft-comments/:studentId/leadership/:slotId`, `GET/PUT /workflow-config` now slot-shaped, `_missingReportRemarks` replaces `_isReportCommentChainComplete`; numeric and KG publish and all previews freeze the slot comments; publish responses add `failedStudents`; GET /draft-comments returns `leadershipComments` to slot writers.
+- `server/utils/report-layouts.js` — every layout prints the slots after the two standard comments (`_leadershipSignOffsHtml`; PDF loops).
+- Client: `LeadershipComments.jsx` (new), `StudentReportCard.jsx`, `KgStudentReportCard.jsx`, `ReportCardsTab.jsx` (save + held-back list), `reportcards/components/SettingsPanel.jsx` (Leadership Comments settings, policy wording), `api/client.js`.
+- Tests: `routes/report-cards-comment-workflow.test.js` rewritten for slots, new `report-leadership-comments.test.js` (all 4 layouts, HTML and PDF), `routes/report-cards-kg.test.js` (slot frozen on publish; require-complete holds back and names the student), `report-cards.test.js`, `report-cards-draft-comments.test.js`.
+- Docs: USER_GUIDE, DEVELOPER_GUIDE, in-app Help.
+
+---
+
 ## [v5.314.15] - 2026-12-15 - fix(ops): tenant-ratchet and policy-coverage regressions from v5.314.14, caught by CI
 
 The first CI run on v5.314.14 failed two gates that the local suite had not: the tenant-enforcement ratchet (+4 direct _model() sites) and the platform policy-coverage test (five "dead" rules). Both were real, and both are fixed structurally here rather than by raising a ceiling or exempting rules.

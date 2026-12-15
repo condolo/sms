@@ -591,6 +591,14 @@ The **Timetable** tab shows all scheduled exams in a calendar view. Export as PD
 
 > **Kindergarten / competency-band classes** use a separate report format (indicator/band/score per subject, no class ranking) and their own Generate & Publish flow — see **"Kindergarten / Competency-Band Classes"** under §8A. Everything below in this section describes the ordinary numeric (CA/HW/MT/ET) report cards.
 
+### Leadership comments on report cards (*v5.315.0*)
+
+A school can add up to 6 extra comments to every report card, for example from an Academic Coordinator or a Head of Section. An admin sets them up in **Report Cards → Settings → Workflow → Leadership Comments**: give each a name and choose who writes it (a role, or one person). Admins can write all of them, and whoever is chosen needs access to Report Cards.
+
+The chosen person writes the comment on each student's report card (Report Cards → the class → the student → **Comments**; on a Kindergarten report, under the remarks) and presses that comment's **Save**. The comment prints after the Class Teacher's and Principal's comments, with the writer's name, on every report layout including Kindergarten. A comment left empty does not print.
+
+If **Require report-level remarks to be complete** is on (Report Cards → Settings → Publication Policy), a student's report is not published until the Class Teacher's remark, the Principal's comment (each only if shown on the report) and every leadership comment are written. The rest of the class still publishes, and the Publish area lists who was held back and what is missing.
+
 ### How Report Cards Are Generated *(updated 2026-10-13)*
 Your school administrator generates report cards at the end of each term. The process:
 

@@ -2881,8 +2881,9 @@ Both `student-portal.js` and `parent-portal.js` now query `report_card_snapshots
 | GET | `/api/report-cards/draft-comments` | report_cards:read | List draft comment docs for a class/term |
 | PUT | `/api/report-cards/draft-comments/:studentId` | report_cards:update | Upsert a student's draft comments (legacy fixed fields) |
 | PUT | `/api/report-cards/draft-comments/:studentId/subject/:subjectId` | grades:create OR report_cards:update | Update one subject comment (RC6-scoped; v5.303.0) |
-| PATCH | `/api/report-cards/draft-comments/:studentId/advance` | report_cards:update | Write + advance a report-level remark chain step (RC8) |
-| GET/PUT | `/api/report-cards/workflow-config` | report_cards:{read,update} | School-configured `report_comment_approval` chain (RC8) |
+| PUT | `/api/report-cards/draft-comments/:studentId/leadership/:slotId` | report_cards:read + Admin or the slot's role/person | Write one leadership comment slot (v5.315.0; replaced the RC8 `PATCH .../advance` chain) |
+| GET | `/api/report-cards/comment-slots` | report_cards:read | The school's leadership comment slots, each with `canWrite` for the caller |
+| GET/PUT | `/api/report-cards/workflow-config` | report_cards:{read,update} | Leadership comment slots (stored as the `report_comment_approval` workflow's steps) |
 | GET/PATCH | `/api/report-cards/publication-policy` | report_cards:{read,update} | Publish gating rules — moderation/comment-completeness (RC9) |
 | GET | `/api/report-cards/:id` | grades:read | Full snapshot detail |
 | PUT | `/api/report-cards/:id/comments` | grades:update | Save teacher/principal comments (post-publish edit, legacy fields) |
@@ -5526,7 +5527,7 @@ Audit found **five** independently hand-maintained staff-role arrays, matching n
 - `HRPage.jsx`'s `BUILT_IN_STAFF_ROLES` (11 entries, missing `principal`, had fake `front_office`)
 - `PayrollSettingsModal.jsx`'s own copy of the same list (identical bugs — same purpose, same drift)
 - `SettingsPage.jsx`'s own `SYSTEM_ROLES` (already had `principal`, but was its own 6th independent copy)
-- `CategoriesTab.jsx` (behaviour-escalation assignees) and `reportcards/SettingsPanel.jsx` (report-comment approval chain) — both **deliberately** narrower, feature-specific subsets (not every system role makes sense as a behaviour-escalation step or a report-approval step); investigated and intentionally left alone.
+- `CategoriesTab.jsx` (behaviour-escalation assignees) and `reportcards/SettingsPanel.jsx` (leadership comment slots, v5.315.0) — both **deliberately** narrower, feature-specific subsets (not every system role makes sense as a behaviour-escalation step or a report-approval step); investigated and intentionally left alone.
 
 Added a single canonical export, `STAFF_ROLE_KEYS`, to the already-shared `client/src/utils/roleLabels.js` (mirrors the server's real assignable staff roles, minus `parent`/`guardian`/`student`/`superadmin`), and rebuilt the two identical-purpose lists from it:
 
@@ -8152,3 +8153,13 @@ The principal's title comes from `academic_config.principalSignatureLabel` (one 
 **App-push fallback when the allowance is out.** A quota refusal must not make a notification vanish. `notify-dispatch.js` already writes the in-app message and pushes independently of email (per-event settings); when an email is refused AND `platformQuotaState()` shows the platform sender blocked (exhausted/disabled/unreadable/inconsistent, school or shared), dispatch additionally writes the in-app message if the event had in-app off and pushes if push was off (`data.quotaFallback: 'true'`). The same fallback covers assessment reminders (`routes/assessment.js`) and human announcements/direct messages (`routes/messages.js`, pushed to recipients the email did not reach, only when the normal push did not already go out). Ordinary SMTP failures do NOT trigger it — channel settings still govern. Push still requires registered devices, and demo tenants stay suppressed inside `push.sendToUsers`. The digest cron also keeps rows queued when `sendDigestSummary` resolves `false` instead of deleting undelivered digests.
 
 Tests: `server/__tests__/email-platform-limit-env.test.js` (defaults, kill switches, transactional exemption, global cap and slot release), `email-platform-quota-mongo.test.js` (real MongoDB concurrency, unique index, shared row), `email-platform-fallback.test.js` (routing and 10/day), `email-routing-guards.test.js`, `routes/settings-platform-quota.test.js`, `notify-dispatch-push.test.js` (quota fallback), `notification-digest-cron.test.js`.
+
+## Leadership comment slots (v5.315.0, 2026-12-14)
+
+Replaced the RC8 report-comment approval chain. Storage is unchanged: `workflow_configs` with `workflowKey: 'report_comment_approval'`, whose `steps` are now independent slots `{ order, id, label, assigneeType, assigneeValue, fallback }` (max 6, may be empty; labels 1–60 chars, unique case-insensitively; ids `slot_<8 hex>` kept across edits). A step saved before v5.315.0 has no id/label and is read as `slot_<order>` named by `resolveAssigneeLabel`.
+
+Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for it. The text lives on the draft as `leadershipComments[slotId] = { text, writtenBy, writtenByName, writtenAt }` (null when cleared), written only through `PUT /draft-comments/:studentId/leadership/:slotId`, which applies the same archive / published-lock / year scope as the other remarks. `GET /draft-comments` adds `leadershipComments` for slot writers who would otherwise only get subject comments (`_withLeadershipComments`).
+
+`_resolveSnapComments(prev, draft, slots)` freezes the written slots, in slot order with the current labels, into `comments.reportRemarks` (`{ slotId, label, remark, writtenByName, writtenAt }`); without slots or a draft it keeps the previous version's. Numeric and KG publish and all four previews pass the slots. `_computeReportSections` / `_computeKgReportSections` map them to `{ label, text, personName }`, and every layout prints them after the Class Teacher and Principal sign-offs (the chain used to replace those).
+
+`require_report_remarks_complete` now uses `_missingReportRemarks(resolvedComments, slots, config)`: Class Teacher remark (if `showClassTeacherRemark !== false`), Principal comment (if `showPrincipalRemark !== false`), every slot. Enforced per student on `/publish` and, new, on `/kg/publish`. Both publish responses add `failedStudents: [{ studentId, name, reason }]`, which ReportCardsTab lists.

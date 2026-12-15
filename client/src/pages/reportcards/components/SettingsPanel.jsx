@@ -9,7 +9,7 @@
      Comments            -> assessment_config.subjectTeacherCommentsEnabled
                              (RC7) + Comment Bank CRUD (moved from
                              ExamsPage's Configuration tab, not duplicated)
-     Workflow             -> report-cards workflow-config (RC8)
+     Workflow             -> report-cards workflow-config (leadership comment slots, v5.315.0)
      Publication Policy   -> report-cards publication-policy (RC9)
      Templates             -> report-card-templates registry (RC11),
                                 including per-SECTION defaults (the
@@ -720,12 +720,16 @@ function CommentBankSection() {
 }
 
 /* ══════════════════════════════════════════════════════════════
-   Workflow — RC8 report-comment approval chain. Structurally the
-   same builder HR uses for its leave-approval chain (same
-   workflow-config.js engine underneath), but report comments have no
-   fixed trailing "final confirmation" step and a minimum of 1 step
-   (report-cards.js's REPORT_COMMENT_MIN_STEPS), not 2.
+   Workflow — Leadership comment slots (v5.315.0). Replaced the RC8
+   "Report Comment Approval Chain", which had no screen to write in and,
+   when set up, printed instead of the Class Teacher / Principal comments.
+   Each slot is an extra comment on the report: a name the school
+   chooses (e.g. "Academic Coordinator") and who writes it (a role or one
+   person; Admin always can). Up to 6, or none. Same storage as the chain
+   (report-cards.js COMMENT_SLOT_*).
    ══════════════════════════════════════════════════════════════ */
+const MAX_COMMENT_SLOTS = 6;
+const SLOT_LABEL_MAX = 60;
 const BUILT_IN_STAFF_ROLES = [
   { key: 'admin',              label: 'Admin' },
   { key: 'deputy_principal',   label: 'Deputy Principal' },
@@ -735,7 +739,7 @@ const BUILT_IN_STAFF_ROLES = [
   { key: 'class_teacher',      label: 'Class Teacher' },
 ];
 
-function emptyStep() { return { assigneeType: 'role', assigneeValue: '' }; }
+function emptySlot() { return { label: '', assigneeType: 'role', assigneeValue: '' }; }
 
 function AssigneePicker({ value, customRoles, teachers, onChange }) {
   const [kind, val] = value.assigneeValue ? [value.assigneeType, value.assigneeValue] : [value.assigneeType, ''];
@@ -774,7 +778,7 @@ function WorkflowSection() {
     queryKey: ['reportCards', 'workflow-config'],
     queryFn:  () => reportCardsApi.workflowConfig.get(),
   });
-  const config = (cfgData?.data?.steps?.length ? cfgData.data : null);
+  const savedSlots = cfgData?.data?.steps ?? [];
 
   const { data: teachersData } = useQuery({ queryKey: ['teachers'], queryFn: () => teachersApi.list({ limit: 100 }) });
   const teachers = teachersData?.data ?? [];
@@ -782,30 +786,37 @@ function WorkflowSection() {
   const { data: customRolesData } = useQuery({ queryKey: ['settings', 'custom-roles'], queryFn: () => settingsApi.customRoles.list() });
   const customRoles = customRolesData?.data ?? (Array.isArray(customRolesData) ? customRolesData : []);
 
-  const [steps, setSteps] = useState(() => (config?.steps?.length ? config.steps.map(s => ({ ...s })) : [emptyStep()]));
+  const [slots, setSlots] = useState([]);
 
   function startEditing() {
-    setSteps(config?.steps?.length ? config.steps.map(s => ({ ...s })) : [emptyStep()]);
+    setSlots(savedSlots.length ? savedSlots.map(s => ({ ...s })) : [emptySlot()]);
     setEditing(true);
   }
-  function updateStep(i, next) { setSteps(s => s.map((st, idx) => idx === i ? next : st)); }
-  function addStep() { setSteps(s => [...s, emptyStep()]); }
-  function removeStep(i) { setSteps(s => s.filter((_, idx) => idx !== i)); }
+  function updateSlot(i, next) { setSlots(s => s.map((st, idx) => idx === i ? next : st)); }
+  function addSlot() { setSlots(s => [...s, emptySlot()]); }
+  function removeSlot(i) { setSlots(s => s.filter((_, idx) => idx !== i)); }
 
   const { mutate: save, isPending: saving } = useMutation({
     mutationFn: () => reportCardsApi.workflowConfig.save({
-      steps: steps.map((s, idx) => ({ order: idx + 1, assigneeType: s.assigneeType, assigneeValue: s.assigneeValue, fallback: s.fallback ?? null })),
-      notifyOnly: [],
+      // id kept so comments already written stay with their slot.
+      steps: slots.map(s => ({ id: s.id, label: s.label.trim(), assigneeType: s.assigneeType, assigneeValue: s.assigneeValue, fallback: s.fallback ?? null })),
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['reportCards', 'workflow-config'] });
+      qc.invalidateQueries({ queryKey: ['reportCards', 'comment-slots'] });
       setEditing(false);
-      setToast({ msg: 'Approval chain saved.', type: 'success' });
+      setToast({ msg: 'Leadership comments saved.', type: 'success' });
     },
-    onError: err => setToast({ msg: err?.message ?? 'Failed to save chain.', type: 'error' }),
+    onError: err => setToast({ msg: err?.message ?? 'Failed to save.', type: 'error' }),
   });
 
-  const incomplete = steps.length < 1 || steps.some(s => !s.assigneeValue);
+  const labels = slots.map(s => s.label.trim().toLowerCase());
+  const incomplete = slots.some(s => !s.label.trim() || !s.assigneeValue)
+    || new Set(labels).size !== labels.length;
+
+  const whoLabel = (s) => s.assigneeType === 'role'
+    ? (BUILT_IN_STAFF_ROLES.find(r => r.key === s.assigneeValue)?.label ?? customRoles.find(r => r.key === s.assigneeValue)?.label ?? s.assigneeValue)
+    : (teachers.find(t => (t.userId ?? t.id ?? t._id) === s.assigneeValue)?.name ?? 'One person');
 
   if (isLoading) return <div className="space-y-3">{[...Array(2)].map((_, i) => <Skeleton key={i} className="h-14" />)}</div>;
   if (isError) return <ErrorCard onRetry={refetch} />;
@@ -819,49 +830,67 @@ function WorkflowSection() {
       </div>
       <div className="flex items-start justify-between gap-4 mb-1">
         <div>
-          <h3 className="text-sm font-semibold text-slate-800 mb-1">Report Comment Approval Chain</h3>
+          <h3 className="text-sm font-semibold text-slate-800 mb-1">Leadership Comments</h3>
           <p className="text-xs text-slate-500 leading-relaxed max-w-xl">
-            When configured, a report card's Class Teacher / Principal remark is instead collected through this
-            sequential chain — each step's assignee writes a remark and hands off to the next, until the chain
-            completes. Schools that leave this unconfigured keep the plain Class Teacher / Principal remark fields.
+            Extra comments on every report card, after the Class Teacher&apos;s and Principal&apos;s — for example
+            an Academic Coordinator or Head of Section. Name each one and choose who writes it: a role, or one
+            person. Admins can write all of them. They write it on each student&apos;s report card (Report Cards →
+            the class → the student → Comments), and it prints on every layout, Kindergarten included. Whoever
+            you choose needs access to Report Cards. Up to {MAX_COMMENT_SLOTS}.
           </p>
         </div>
         {!editing && (
           <button onClick={startEditing}
             className="shrink-0 flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
-            {config ? 'Edit chain' : 'Configure chain'}
+            {savedSlots.length ? 'Edit' : 'Add a comment'}
           </button>
         )}
       </div>
 
       {!editing ? (
-        config ? (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {config.steps.map((s, i) => (
-              <span key={i} className="inline-flex items-center gap-1.5 text-xs font-medium bg-teal-50 text-teal-700 border border-teal-200 rounded-full px-2.5 py-1">
-                <span className="w-4 h-4 rounded-full bg-teal-600 text-white text-[10px] font-bold flex items-center justify-center">{i + 1}</span>
-                {s.assigneeType === 'role'
-                  ? (BUILT_IN_STAFF_ROLES.find(r => r.key === s.assigneeValue)?.label ?? customRoles.find(r => r.key === s.assigneeValue)?.label ?? s.assigneeValue)
-                  : (teachers.find(t => (t.userId ?? t.id ?? t._id) === s.assigneeValue)?.name ?? 'Person')}
-              </span>
+        savedSlots.length ? (
+          <ul className="mt-3 space-y-1.5">
+            {savedSlots.map(s => (
+              <li key={s.id} className="flex items-center gap-2 text-xs">
+                <span className="font-semibold text-slate-800">{s.label}</span>
+                <span className="text-slate-400">— written by</span>
+                <span className="inline-flex items-center rounded-full bg-teal-50 text-teal-700 border border-teal-200 px-2 py-0.5 font-medium">{whoLabel(s)}</span>
+              </li>
             ))}
-          </div>
+          </ul>
         ) : (
-          <p className="text-xs text-slate-400 mt-3">No approval chain configured — reports use the plain Class Teacher / Principal remark fields.</p>
+          <p className="text-xs text-slate-400 mt-3">None — reports show the Class Teacher&apos;s and Principal&apos;s comments only.</p>
         )
       ) : (
         <div className="mt-3 space-y-2">
-          {steps.map((step, i) => (
-            <div key={i} className="flex items-center gap-2 bg-slate-50 rounded-lg p-2.5">
-              <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 text-xs font-bold flex items-center justify-center shrink-0">{i + 1}</span>
-              <AssigneePicker value={step} customRoles={customRoles} teachers={teachers} onChange={next => updateStep(i, next)} />
-              <button onClick={() => removeStep(i)} disabled={steps.length <= 1}
-                className="text-slate-400 hover:text-red-600 p-1 disabled:opacity-30 disabled:cursor-not-allowed shrink-0"><Trash2 size={14} /></button>
+          {slots.map((slot, i) => (
+            <div key={slot.id ?? `new-${i}`} className="flex flex-wrap items-center gap-2 bg-slate-50 rounded-lg p-2.5">
+              <input
+                value={slot.label}
+                onChange={e => updateSlot(i, { ...slot, label: e.target.value })}
+                maxLength={SLOT_LABEL_MAX}
+                placeholder="Name, e.g. Academic Coordinator"
+                className="w-56 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-teal-400/40"
+              />
+              <span className="text-[11px] text-slate-400">written by</span>
+              <AssigneePicker value={slot} customRoles={customRoles} teachers={teachers} onChange={next => updateSlot(i, { ...next, label: slot.label, id: slot.id })} />
+              <button onClick={() => removeSlot(i)} title="Remove"
+                className="text-slate-400 hover:text-red-600 p-1 shrink-0"><Trash2 size={14} /></button>
             </div>
           ))}
-          <button onClick={addStep} className="text-xs font-semibold text-teal-700 hover:underline flex items-center gap-1">
-            <Plus size={12} /> Add step
-          </button>
+          {slots.length < MAX_COMMENT_SLOTS && (
+            <button onClick={addSlot} className="text-xs font-semibold text-teal-700 hover:underline flex items-center gap-1">
+              <Plus size={12} /> Add a comment
+            </button>
+          )}
+          {slots.some(s => s.id) && (
+            <p className="text-[11px] text-slate-500">
+              Removing a comment takes it off reports published from now on. Reports already published keep it.
+            </p>
+          )}
+          {new Set(labels).size !== labels.length && (
+            <p className="text-[11px] text-red-600">Two comments have the same name — give each its own.</p>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <button onClick={() => setEditing(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
               <X size={13} className="inline mr-1" /> Cancel
@@ -869,7 +898,7 @@ function WorkflowSection() {
             <button onClick={() => save()} disabled={incomplete || saving}
               className="flex items-center gap-1.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-medium px-4 py-2 rounded-lg transition">
               {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-              {saving ? 'Saving…' : 'Save chain'}
+              {saving ? 'Saving…' : 'Save'}
             </button>
           </div>
         </div>
@@ -887,7 +916,7 @@ function WorkflowSection() {
    ══════════════════════════════════════════════════════════════ */
 const POLICY_FIELDS = [
   { key: 'require_subject_comments_complete', label: 'Require subject comments to be complete',  description: 'Numeric report cards only. Block publishing until every subject on the report has a teacher comment (only enforced when Subject Teacher Comments is enabled).' },
-  { key: 'require_report_remarks_complete',   label: 'Require report-level remarks to be complete', description: "Numeric report cards only. Block publishing until the Class Teacher's Remark and Principal's Comment (or the approval chain, if configured) are filled in." },
+  { key: 'require_report_remarks_complete',   label: 'Require report-level remarks to be complete', description: "Numeric and Kindergarten report cards. Block publishing a student's report until the Class Teacher's Remark, the Principal's Comment (each only if shown on the report) and every Leadership Comment are written. The rest of the class still publishes; the publish result lists who was held back and what is missing." },
 ];
 
 function PublicationPolicySection() {

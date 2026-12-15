@@ -782,6 +782,10 @@ const SECTIONS = [
         a: "A class with a Kindergarten template is marked only with competency indicators, and only for the subjects in its template. Any other subject the class takes is not listed in the Markbook, because it would have no indicators and would never appear on the Kindergarten report card. Scores can't be entered for these classes either. To mark the subject, an administrator adds it to the template in Exams & Assessment → Kindergarten Templates; it then appears in the Markbook with indicator entry.",
       },
       {
+        q: 'Can someone other than the class teacher and principal comment on report cards, such as an Academic Coordinator?',
+        a: 'Yes. In Report Cards → Settings → Workflow → Leadership Comments, add up to 6 comments: give each a name and choose who writes it (a role or one person; Admins can write all of them). That person writes it on each student\'s report card under Comments and presses Save. It prints after the Class Teacher\'s and Principal\'s comments, with their name, on every layout including Kindergarten. This replaced the old Report Comment Approval Chain.',
+      },
+      {
         q: "Why is there no signature or stamp on a Kindergarten report? Can we call the principal something else?",
         a: "Since v5.309.0 Kindergarten reports show the principal's signature and the school stamp on the principal's sign-off, as other reports do. Upload both once in Report Cards → Settings. Since v5.310.0 each can be switched off there (Show Principal\'s Signature, Show School Stamp) without deleting the upload. To use another title, such as \"Team Leader\" or \"Head of School\", change Settings → General → Principal's signature label. It is used on every report card, Kindergarten included.",
       },

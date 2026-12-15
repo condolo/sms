@@ -151,6 +151,8 @@ jest.mock('../../utils/tenant-model', () => ({
       report_card_snapshots: mockSnapshots, report_card_draft_comments: mockDraftComments,
       publish_batches: mockPublishBatches, report_card_cycle_labels: mockCycleLabels,
       invoices: [], academic_years: [],
+      // v5.315.0: publication policy + leadership comment slots
+      academic_config: global.__mockAcademicConfig || [], workflow_configs: global.__mockWorkflowConfigs || [],
     };
     return mockCollFor(map[collection] ?? []);
   },
@@ -213,6 +215,8 @@ beforeEach(() => {
   mockPublishBatches = [];
   mockCycleLabels = [];
   mockSchool = { id: SCHOOL_A, name: 'Test School', houses: [] };
+  global.__mockAcademicConfig = [];
+  global.__mockWorkflowConfigs = [];
 });
 
 function genBody(overrides = {}) {
@@ -359,5 +363,51 @@ describe('POST /kg/publish', () => {
     const secondEt = mockSnapshots.find(s => s.id !== firstEtId);
     expect(secondEt.version).toBe(2);
     expect(secondEt.supersedesId).toBe(firstEtId);
+  });
+});
+
+describe('POST /kg/publish — leadership comments and "require remarks complete" (v5.315.0)', () => {
+  const SLOT = { order: 1, id: 'slot_coord', label: 'Academic Coordinator', assigneeType: 'role', assigneeValue: 'deputy_principal' };
+  const draft = (extra = {}) => ({ schoolId: SCHOOL_A, studentId: 's1', classId: 'classKG', termNumber: 2, cycle: null, ...extra });
+
+  beforeEach(() => {
+    global.__mockWorkflowConfigs = [{ schoolId: SCHOOL_A, workflowKey: 'report_comment_approval', steps: [SLOT] }];
+  });
+
+  test('a written slot comment is frozen into the published snapshot', async () => {
+    mockDraftComments = [draft({ leadershipComments: { slot_coord: { text: 'Steady progress.', writtenByName: 'Ms Coordinator' } } })];
+    const res = await supertest(buildApp(ADMIN)).post('/api/report-cards/kg/publish').send(genBody());
+    expect(res.status).toBe(201);
+    expect(mockSnapshots[0].comments.reportRemarks).toEqual([
+      expect.objectContaining({ slotId: 'slot_coord', label: 'Academic Coordinator', remark: 'Steady progress.', writtenByName: 'Ms Coordinator' }),
+    ]);
+  });
+
+  test('with the rule on, a report missing remarks is held back — and the response names the student and what is missing', async () => {
+    global.__mockAcademicConfig = [{ schoolId: SCHOOL_A, publicationPolicy: { require_report_remarks_complete: true } }];
+    mockDraftComments = [draft({ classTeacherRemark: 'Lovely term.' })];
+    const res = await supertest(buildApp(ADMIN)).post('/api/report-cards/kg/publish').send(genBody());
+    expect(res.status).toBe(201);
+    expect(mockSnapshots).toHaveLength(0);
+    expect(res.body.data.failed).toBe(1);
+    expect(res.body.data.failedStudents).toEqual([
+      { studentId: 's1', name: 'Amara Osei', reason: 'Report remarks missing: Principal, Academic Coordinator' },
+    ]);
+  });
+
+  test('with the rule on and everything written, it publishes', async () => {
+    global.__mockAcademicConfig = [{ schoolId: SCHOOL_A, publicationPolicy: { require_report_remarks_complete: true } }];
+    mockDraftComments = [draft({ classTeacherRemark: 'Lovely term.', principalRemark: 'Well done.',
+      leadershipComments: { slot_coord: { text: 'Agreed.' } } })];
+    const res = await supertest(buildApp(ADMIN)).post('/api/report-cards/kg/publish').send(genBody());
+    expect(res.status).toBe(201);
+    expect(mockSnapshots).toHaveLength(1);
+    expect(res.body.data.failedStudents).toBeUndefined();
+  });
+
+  test('with the rule off (the default), nothing is held back', async () => {
+    const res = await supertest(buildApp(ADMIN)).post('/api/report-cards/kg/publish').send(genBody());
+    expect(res.status).toBe(201);
+    expect(mockSnapshots).toHaveLength(1);
   });
 });

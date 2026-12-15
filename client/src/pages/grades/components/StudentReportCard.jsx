@@ -32,6 +32,7 @@
 import { Fragment, useState, useCallback, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import { mergeRemarks, remarksDirty } from './remarkForm';
 import RemarkBox from './RemarkBox';
+import LeadershipComments from './LeadershipComments';
 import { Printer, Download, Save, Check, BarChart2, MessageSquare, Award, CheckCircle, Loader2, CalendarCheck, Share2 } from 'lucide-react';
 import SharePreviewModal, { minimiseName } from '@/components/share/SharePreviewModal.jsx';
 import { DEFAULT_CUSTOM_TYPES, _gradeFromScale } from '../constants.js';
@@ -260,7 +261,7 @@ function SectionTab({ active, onClick, icon: Icon, label }) {
 const StudentReportCard = forwardRef(function StudentReportCard({
   student, studentInfo, classId, className, subjectMap,
   customTypes, gradeScale, instanceMarks,
-  draftComment, onSaveComment, onSaveSubjectComment, termNum, school, academicYear,
+  draftComment, onSaveComment, onSaveSubjectComment, onSaveLeadershipComment, termNum, school, academicYear,
   studentDeviations, behaviourSummary, snapshot,
   observationConfig, showRanking,
   attendanceSummary, showAttendance,
@@ -432,7 +433,7 @@ const StudentReportCard = forwardRef(function StudentReportCard({
         ? await reportCardsApi.html(snapshot.id)
         : await reportCardsApi.previewHtml({
             student, studentInfo, classId, className, termNum, academicYear, school,
-            draftComment: comment,
+            draftComment: { ...comment, leadershipComments: draftComment?.leadershipComments ?? {} },
             studentDeviations, behaviourSummary,
             config: { gradeScale, customTypes: types, reportLabel },
           });
@@ -466,7 +467,7 @@ const StudentReportCard = forwardRef(function StudentReportCard({
       } else {
         await reportCardsApi.previewPdf({
           student, studentInfo, classId, className, termNum, academicYear, school,
-          draftComment: comment,
+          draftComment: { ...comment, leadershipComments: draftComment?.leadershipComments ?? {} },
           studentDeviations, behaviourSummary,
           config: { gradeScale, customTypes: types, reportLabel },
         });
@@ -682,6 +683,9 @@ const StudentReportCard = forwardRef(function StudentReportCard({
               <RemarkBox label="Principal / Section Head Remarks" value={comment.principalRemark} onChange={set('principalRemark')} />
             </div>
           </div>
+
+          {/* Leadership comments (v5.315.0) — saved one at a time, each by its own writer */}
+          <LeadershipComments leadershipComments={draftComment?.leadershipComments} onSave={onSaveLeadershipComment} />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <RemarkBox label="Sports & Talent / Co-Curricular" value={comment.sportsAndTalent} onChange={set('sportsAndTalent')} />

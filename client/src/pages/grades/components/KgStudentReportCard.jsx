@@ -10,6 +10,7 @@
 import { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
 import { mergeRemarks, remarksDirty } from './remarkForm';
 import RemarkBox from './RemarkBox';
+import LeadershipComments from './LeadershipComments';
 import { CheckCircle, Printer, Download, Loader2 } from 'lucide-react';
 import { reportCards as reportCardsApi } from '@/api/client.js';
 
@@ -29,7 +30,7 @@ const kgRemarksOf = (d) => ({
 
 const KgStudentReportCard = forwardRef(function KgStudentReportCard({
   student, classId, academicYearId, className, termNum, academicYear,
-  draftComment, onSaveComment, snapshot, cycle,
+  draftComment, onSaveComment, onSaveLeadershipComment, snapshot, cycle,
 }, ref) {
   const display = student.display ?? {};
   const showScore = display.showScore !== false;
@@ -283,6 +284,10 @@ const KgStudentReportCard = forwardRef(function KgStudentReportCard({
         >
           {saved ? 'Saved ✓' : saving ? 'Saving…' : 'Save remarks'}
         </button>
+      </div>
+      {/* Leadership comments (v5.315.0) — each saved on its own */}
+      <div className="px-5 pb-3.5 empty:hidden">
+        <LeadershipComments leadershipComments={draftComment?.leadershipComments} onSave={onSaveLeadershipComment} />
       </div>
     </div>
   );

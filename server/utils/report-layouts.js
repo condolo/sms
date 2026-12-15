@@ -254,6 +254,17 @@ function _remarkSignOffHtml({ roleLabel, personName, remarkText, signatureUrl, s
     </div>`;
 }
 
+/* Leadership comment slots (v5.315.0) — one sign-off block per written
+   slot comment (e.g. "Academic Coordinator"), printed after the Class
+   Teacher's and Principal's. Before v5.315.0 the old approval chain's
+   remarks were printed INSTEAD of those two; now they are added. */
+function _leadershipSignOffsHtml(s) {
+  return (s.comments.reportRemarks || []).map(r => _remarkSignOffHtml({
+    roleLabel: r.label, personName: r.personName, remarkText: r.text,
+    signDate: s.footer.signDate, showRemark: true,
+  })).join('');
+}
+
 /* Assessment-type key — "what do CA/HW/MT/ET mean" — placed right after
    the marks table and before Attendance/Behaviour per direct request.
    Deliberately sourced from s.resultsTable.typeEntries, never a
@@ -525,6 +536,21 @@ function _renderLegacyTabularPdf(doc, s, images, isFirstPage) {
        .text(s.comments.principalRemark, 46, rowY + 9, { width: PAGE_WIDTH - 12 });
     rowY += boxH + 12;
   }
+
+  // Leadership comment slots (v5.315.0) — same box style, after the
+  // Principal's. Each goes to a new page when it would reach the footer.
+  for (const r of (s.comments.reportRemarks || [])) {
+    const boxH = remarkBoxHeight(r.text);
+    if (rowY + 12 + boxH > REMARKS_BOTTOM) { doc.addPage(); rowY = 40; }
+    doc.fillColor(DARK).fontSize(9).font('Helvetica-Bold')
+       .text(`${r.label.toUpperCase()}'S COMMENT${r.personName ? ` — ${r.personName}` : ''}:`, 40, rowY, { width: PAGE_WIDTH });
+    rowY += 12;
+    doc.rect(40, rowY, PAGE_WIDTH, boxH).fill('white').stroke(BORDER);
+    doc.fillColor(DARK).fontSize(9).font('Helvetica')
+       .text(r.text, 46, rowY + 9, { width: PAGE_WIDTH - 12 });
+    rowY += boxH + 12;
+    grew = true;
+  }
   // Grown boxes can reach the footer: the signatures then go on a new page.
   if (grew && rowY + 8 + 40 > REMARKS_BOTTOM) { doc.addPage(); rowY = 72; }
 
@@ -702,18 +728,9 @@ function _renderLegacyTabularHtml(s) {
     <tbody>${subjectCommentRows || `<tr><td colspan="3" style="${tdS};color:#94a3b8;font-style:italic">No subjects on this report.</td></tr>`}</tbody>
   </table>` : '';
 
-  // RC8 — a school using the report_comment_approval chain renders its
-  // configured, variable-length remark list here instead; a school that
-  // never configured it (reportRemarks always []) keeps the original
-  // fixed Class Teacher / Principal two-column layout, byte-for-byte.
-  const reportRemarksSectionHtml = s.comments.reportRemarks.length > 0 ? `
-  <div style="margin-bottom:16px">
-    ${s.comments.reportRemarks.map(r => `
-    <div style="margin-bottom:12px">
-      <p style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#475569;margin:0 0 4px">${_esc(r.label)}</p>
-      <div style="border:1px solid #e2e8f0;border-radius:4px;padding:8px 12px;min-height:50px;font-size:11px;color:#475569">${_esc(r.text)}</div>
-    </div>`).join('')}
-  </div>` : `
+  // Class Teacher / Principal, then the leadership comment slots
+  // (v5.315.0). A school with no slots keeps the two-column layout as it was.
+  const reportRemarksSectionHtml = `
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">
     ${(s.comments.showClassTeacherRemark || s.comments.classTeacherName) ? _remarkSignOffHtml({
       roleLabel: s.signatures.classTeacherLabel, personName: s.comments.classTeacherName,
@@ -726,6 +743,7 @@ function _renderLegacyTabularHtml(s) {
       stampUrl: s.signatures.schoolStampUrl, signDate: s.footer.signDate,
       showRemark: s.comments.showPrincipalRemark,
     }) : ''}
+    ${_leadershipSignOffsHtml(s)}
   </div>`;
 
   const commentsHtml = `
@@ -1412,41 +1430,35 @@ function _renderSubjectPairedPdf(doc, s, images, isFirstPage) {
     rowY = _drawObservationRatingsPdf(doc, s, X, PAGE_WIDTH, rowY) + 10;
   }
 
-  /* SIGN-OFFS — the RC8 report-remark chain if configured (its own
-     flexible N-remark shape doesn't map to a single-signer block, so it
-     keeps its original flow-box presentation, just in the new palette);
-     otherwise the Class Teacher's General Comment and the Principal's
+  /* SIGN-OFFS — the Class Teacher's General Comment and the Principal's
      Comment each render as their own atomic sign-off block — distinct
-     comment types, per the approved design (never silently merged). */
-  if (s.comments.reportRemarks.length > 0) {
-    s.comments.reportRemarks.forEach(r => {
-      const blocks = [{ text: r.text, font: FONTS.sansRegular, fontSize: 9, color: INK }];
-      const h = _measureFlowBox(doc, PAGE_WIDTH, blocks);
-      ensureSpaceAfterResults(12 + h + 6);
-      doc.fillColor(INK_SOFT).font(FONTS.sansSemibold).fontSize(9).text(r.label.toUpperCase() + ':', X, rowY);
-      rowY += 12;
-      _drawFlowBox(doc, X, rowY, PAGE_WIDTH, blocks);
-      rowY += h + 6;
-    });
-  } else {
-    // show* gates ONLY the comment banner + text (showRemark) — the name/
-    // signature row shows whenever there's a name to attribute it to.
-    if (s.comments.showClassTeacherRemark || s.cover.classTeacherName) {
-      ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.classTeacherRemark, s.comments.showClassTeacherRemark));
-      rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
-        roleLabel: s.signatures.classTeacherLabel, personName: s.cover.classTeacherName,
-        remarkText: s.comments.classTeacherRemark, signatureImg: null, stampImg: null,
-        signDate: s.footer.signDate, showRemark: s.comments.showClassTeacherRemark,
-      }) + 10;
-    }
-    if (s.comments.showPrincipalRemark || s.cover.principalName || images.principalSignature) {
-      ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.principalRemark, s.comments.showPrincipalRemark));
-      rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
-        roleLabel: s.signatures.principalLabel, personName: s.cover.principalName,
-        remarkText: s.comments.principalRemark, signatureImg: images.principalSignature || null,
-        stampImg: images.schoolStamp || null, signDate: s.footer.signDate, showRemark: s.comments.showPrincipalRemark,
-      }) + 10;
-    }
+     comment types, per the approved design (never silently merged) —
+     then one block per leadership comment slot (v5.315.0). */
+  // show* gates ONLY the comment banner + text (showRemark) — the name/
+  // signature row shows whenever there's a name to attribute it to.
+  if (s.comments.showClassTeacherRemark || s.cover.classTeacherName) {
+    ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.classTeacherRemark, s.comments.showClassTeacherRemark));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: s.signatures.classTeacherLabel, personName: s.cover.classTeacherName,
+      remarkText: s.comments.classTeacherRemark, signatureImg: null, stampImg: null,
+      signDate: s.footer.signDate, showRemark: s.comments.showClassTeacherRemark,
+    }) + 10;
+  }
+  if (s.comments.showPrincipalRemark || s.cover.principalName || images.principalSignature) {
+    ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.principalRemark, s.comments.showPrincipalRemark));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: s.signatures.principalLabel, personName: s.cover.principalName,
+      remarkText: s.comments.principalRemark, signatureImg: images.principalSignature || null,
+      stampImg: images.schoolStamp || null, signDate: s.footer.signDate, showRemark: s.comments.showPrincipalRemark,
+    }) + 10;
+  }
+  // Leadership comment slots (v5.315.0), after the two above.
+  for (const r of (s.comments.reportRemarks || [])) {
+    ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, r.text, true));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: r.label, personName: r.personName, remarkText: r.text,
+      signatureImg: null, stampImg: null, signDate: s.footer.signDate, showRemark: true,
+    }) + 10;
   }
 
   /* FOOTER — see _drawFooterInPlace: keeping PDFKit's normal bottom margin
@@ -1593,14 +1605,7 @@ function _renderSubjectPairedHtml(s) {
   // to the wrong person's comment. Stacking both signers full-width, one
   // below the other, keeps each one's own signature unambiguously
   // directly under its own comment.
-  const signOffHtml = s.comments.reportRemarks.length > 0 ? `
-  <div style="margin:16px 0;page-break-inside:avoid;break-inside:avoid">
-    ${s.comments.reportRemarks.map(r => `
-    <div style="margin-bottom:12px">
-      <p style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#475569;margin:0 0 4px">${_esc(r.label)}</p>
-      <div style="border:1px solid #e2e8f0;border-radius:4px;padding:8px 12px;min-height:50px;font-size:11px;color:#475569">${_esc(r.text)}</div>
-    </div>`).join('')}
-  </div>` : `
+  const signOffHtml = `
   <div style="display:flex;flex-direction:column;gap:16px;margin:16px 0;page-break-inside:avoid;break-inside:avoid">
     ${(s.comments.showClassTeacherRemark || s.comments.classTeacherName) ? _remarkSignOffHtml({
       roleLabel: s.signatures.classTeacherLabel, personName: s.comments.classTeacherName,
@@ -1613,6 +1618,7 @@ function _renderSubjectPairedHtml(s) {
       stampUrl: s.signatures.schoolStampUrl, signDate: s.footer.signDate,
       showRemark: s.comments.showPrincipalRemark,
     }) : ''}
+    ${_leadershipSignOffsHtml(s)}
   </div>`;
 
   const academicHtml = `
@@ -1862,38 +1868,34 @@ function _renderMarksThenCommentsPdf(doc, s, images, isFirstPage) {
     rowY += 44 + 10;
   }
 
-  /* SIGN-OFFS — RC8 chain if configured, else the Class Teacher's
-     General Comment and the Principal's Comment as their own atomic
-     sign-off blocks, same as subject_paired. */
-  if (s.comments.reportRemarks.length > 0) {
-    s.comments.reportRemarks.forEach(r => {
-      const blocks = [{ text: r.text, font: FONTS.sansRegular, fontSize: 9, color: INK }];
-      const h = _measureFlowBox(doc, PAGE_WIDTH, blocks);
-      ensureCommentsSpace(12 + h + 6);
-      doc.fillColor(INK_SOFT).font(FONTS.sansSemibold).fontSize(9).text(r.label.toUpperCase() + ':', X, rowY);
-      rowY += 12;
-      _drawFlowBox(doc, X, rowY, PAGE_WIDTH, blocks);
-      rowY += h + 6;
-    });
-  } else {
-    // show* gates ONLY the comment banner + text (showRemark) — the name/
-    // signature row shows whenever there's a name to attribute it to.
-    if (s.comments.showClassTeacherRemark || s.cover.classTeacherName) {
-      ensureCommentsSpace(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.classTeacherRemark, s.comments.showClassTeacherRemark));
-      rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
-        roleLabel: s.signatures.classTeacherLabel, personName: s.cover.classTeacherName,
-        remarkText: s.comments.classTeacherRemark, signatureImg: null, stampImg: null,
-        signDate: s.footer.signDate, showRemark: s.comments.showClassTeacherRemark,
-      }) + 10;
-    }
-    if (s.comments.showPrincipalRemark || s.cover.principalName || images.principalSignature) {
-      ensureCommentsSpace(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.principalRemark, s.comments.showPrincipalRemark));
-      rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
-        roleLabel: s.signatures.principalLabel, personName: s.cover.principalName,
-        remarkText: s.comments.principalRemark, signatureImg: images.principalSignature || null,
-        stampImg: images.schoolStamp || null, signDate: s.footer.signDate, showRemark: s.comments.showPrincipalRemark,
-      }) + 10;
-    }
+  /* SIGN-OFFS — the Class Teacher's General Comment and the Principal's
+     Comment as their own atomic sign-off blocks, then the leadership
+     comment slots (v5.315.0), same as subject_paired. */
+  // show* gates ONLY the comment banner + text (showRemark) — the name/
+  // signature row shows whenever there's a name to attribute it to.
+  if (s.comments.showClassTeacherRemark || s.cover.classTeacherName) {
+    ensureCommentsSpace(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.classTeacherRemark, s.comments.showClassTeacherRemark));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: s.signatures.classTeacherLabel, personName: s.cover.classTeacherName,
+      remarkText: s.comments.classTeacherRemark, signatureImg: null, stampImg: null,
+      signDate: s.footer.signDate, showRemark: s.comments.showClassTeacherRemark,
+    }) + 10;
+  }
+  if (s.comments.showPrincipalRemark || s.cover.principalName || images.principalSignature) {
+    ensureCommentsSpace(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.principalRemark, s.comments.showPrincipalRemark));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: s.signatures.principalLabel, personName: s.cover.principalName,
+      remarkText: s.comments.principalRemark, signatureImg: images.principalSignature || null,
+      stampImg: images.schoolStamp || null, signDate: s.footer.signDate, showRemark: s.comments.showPrincipalRemark,
+    }) + 10;
+  }
+  // Leadership comment slots (v5.315.0), after the two above.
+  for (const r of (s.comments.reportRemarks || [])) {
+    ensureCommentsSpace(_measureSignOffPdf(doc, PAGE_WIDTH, r.text, true));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: r.label, personName: r.personName, remarkText: r.text,
+      signatureImg: null, stampImg: null, signDate: s.footer.signDate, showRemark: true,
+    }) + 10;
   }
 
   /* FOOTER — same _drawFooterInPlace fix as the other PDF layouts. */
@@ -1992,14 +1994,7 @@ function _renderMarksThenCommentsHtml(s) {
   // above. A side-by-side 2-column grid let a short column (e.g. no
   // comment shown) sit next to the OTHER signer's comment banner,
   // reading as if it belonged there. Stacked full-width instead.
-  const remarksSectionHtml = s.comments.reportRemarks.length > 0 ? `
-  <div style="margin-bottom:16px">
-    ${s.comments.reportRemarks.map(r => `
-    <div style="margin-bottom:12px">
-      <p style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#475569;margin:0 0 4px">${_esc(r.label)}</p>
-      <div style="border:1px solid #e2e8f0;border-radius:4px;padding:8px 12px;min-height:50px;font-size:11px;color:#475569">${_esc(r.text)}</div>
-    </div>`).join('')}
-  </div>` : `
+  const remarksSectionHtml = `
   <div style="display:flex;flex-direction:column;gap:16px;margin-bottom:16px;page-break-inside:avoid;break-inside:avoid">
     ${(s.comments.showClassTeacherRemark || s.comments.classTeacherName) ? _remarkSignOffHtml({
       roleLabel: s.signatures.classTeacherLabel, personName: s.comments.classTeacherName,
@@ -2012,6 +2007,7 @@ function _renderMarksThenCommentsHtml(s) {
       stampUrl: s.signatures.schoolStampUrl, signDate: s.footer.signDate,
       showRemark: s.comments.showPrincipalRemark,
     }) : ''}
+    ${_leadershipSignOffsHtml(s)}
   </div>`;
 
   const beh = s.behaviour;
@@ -2253,6 +2249,14 @@ function _renderKindergartenPdf(doc, s, images, isFirstPage) {
       stampImg: images.schoolStamp || null, signDate: s.footer.signDate, showRemark: s.comments.showPrincipalRemark,
     }) + 10;
   }
+  // Leadership comment slots (v5.315.0), after the two above.
+  for (const r of (s.comments.reportRemarks || [])) {
+    ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, r.text, true));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: r.label, personName: r.personName, remarkText: r.text,
+      signatureImg: null, stampImg: null, signDate: s.footer.signDate, showRemark: true,
+    }) + 10;
+  }
 
   const footerY = doc.page.height - 56;
   _drawFooterInPlace(doc, () => {
@@ -2341,7 +2345,9 @@ function _renderKindergartenHtml(s) {
   const remarksHtml =
     remarkBlock(s.signatures.classTeacherLabel, s.cover.classTeacherName, s.comments.classTeacherRemark, s.footer.signDate, s.comments.showClassTeacherRemark) +
     remarkBlock(s.signatures.principalLabel, s.cover.principalName, s.comments.principalRemark, s.footer.signDate, s.comments.showPrincipalRemark,
-      s.signatures.principalSignatureUrl || null, s.signatures.schoolStampUrl || null);
+      s.signatures.principalSignatureUrl || null, s.signatures.schoolStampUrl || null) +
+    // Leadership comment slots (v5.315.0), after the two above.
+    (s.comments.reportRemarks || []).map(r => remarkBlock(r.label, r.personName, r.text, s.footer.signDate, true)).join('');
 
   const footerHtml = `
     <div style="text-align:center;font-size:9px;color:#9195a0;margin-top:14px">

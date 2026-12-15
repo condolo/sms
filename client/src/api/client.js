@@ -1579,9 +1579,8 @@ export const reportCards = {
     list:         (params)                     => _get('/report-cards/draft-comments', params),
     upsert:       (studentId, data)            => _put(`/report-cards/draft-comments/${studentId}`, data),
     saveSubject:  (studentId, subjectId, data) => _put(`/report-cards/draft-comments/${studentId}/subject/${subjectId}`, data),
-    // RC8 — advances the school-configured report-comment approval chain
-    // one step (sequential enforcement server-side, mirrors hr.leave.advance).
-    advance:      (studentId, data)            => _patch(`/report-cards/draft-comments/${studentId}/advance`, data),
+    // Leadership comment slots (v5.315.0) — one slot's comment for one student.
+    saveLeadership: (studentId, slotId, data)  => _put(`/report-cards/draft-comments/${studentId}/leadership/${slotId}`, data),
   },
   // RC3 — the HTML adapter's rendered output, replacing
   // StudentReportCard.jsx's old hand-built printCard() string.
@@ -1604,8 +1603,9 @@ export const reportCards = {
   // checked, and never reachable from the UI before this). Raised
   // directly: "can the system allow download per stream or class?"
   bulkPdf: (params, filename) => _downloadPdf('/report-cards/bulk-pdf', filename ?? 'report-cards.pdf', params),
-  // RC8 — report-comment approval chain config (workflow_configs, keyed
-  // 'report_comment_approval'), same generic engine HR's leave chain uses.
+  // Leadership comment slots (v5.315.0; was the RC8 approval chain) —
+  // workflow_configs key 'report_comment_approval', steps = slots.
+  commentSlots: () => _get('/report-cards/comment-slots'),
   workflowConfig: {
     get:  ()     => _get('/report-cards/workflow-config'),
     save: (data) => _put('/report-cards/workflow-config', data),
