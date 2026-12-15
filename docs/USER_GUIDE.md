@@ -291,6 +291,21 @@ Msingi supports four **sections**: KG, Primary, Secondary, and A-Level. Each sec
 - **Edit/Delete**: use the action buttons on each class row.
 - Class capacity and room assignment are optional but recommended.
 
+### Moving a Stream to Its Own Class (*2026-12, v5.307.0*)
+Use this when streams of one class should each be a class, e.g. KG Emerald, KG Ruby and KG Pearl. You need to be an admin, or have **Move a Stream to Its Own Class** in Settings → Roles & Permissions.
+
+1. Do it when no one is marking a register or entering marks.
+2. Open the class and click **Move to its own class** on the stream.
+3. Choose the class to move to (same section), or **A new class…**, then **See what moves**.
+4. Read the list. Choose where each teacher assigned to the whole class will teach. Anything in red must be sorted out first.
+5. Click **Move**. The children go with this year's registers, marks, comments, indicators and report cards. Earlier years stay with the old class.
+6. Ask teachers to refresh their screens.
+
+- **Undo** is at the bottom of the class page. It works until something new is saved in the new class.
+- Each class then has its own indicators: changing one no longer changes the other.
+- A report card published before the move keeps the class name that was printed on it.
+- When the old class has no streams left, you can delete it on the Classes page. Its earlier years are kept.
+
 ### Homeroom Teacher
 Each class can have one homeroom teacher. This teacher sees all class students in the Attendance and Behaviour modules.
 
@@ -309,14 +324,14 @@ Admins can **edit** or **delete** subjects directly from the catalogue. A subjec
 **Where a class's curriculum shows** (Subjects → Curriculum). Adding, removing or changing a subject updates straight away (*v5.297.0*):
 - **Timetable → Subject allocation**: a subject added to a class gets a row needing a teacher; a removed subject's existing assignments are marked "not in this class's curriculum".
 - **Markbook (admins)**: the class's subject list is its curriculum.
-- **Markbook (teachers)**: a teacher sees the subjects they are assigned in Subject allocation, so a new subject appears for them once they are assigned it.
+- **Markbook (teachers)**: a teacher sees the subjects they are assigned in Subject allocation, so a new subject appears for them once they are assigned it. This includes assignments made before the teacher's login was linked to their staff record, and since v5.304.0 those count for saving marks, comments, exams, lesson plans and electives too, not just for showing the subject. The class list shows the teacher's own classes, as the register does, even when the school has given teachers the view-only "View Whole-School Mark List" permission. This applies to every teaching role, including roles a school creates itself (for example Co-Teacher, Intern or Coach): only management (admin, principal, deputy, head of department) and anyone given Edit on "View Whole-School Mark List" see every subject of the class.
 - **Kindergarten classes**: the markbook also lists only subjects in the class's Kindergarten report template.
 
 ### Timetable
 Navigate to **Timetable** to build the weekly schedule.
 - Select a class to view or edit its timetable.
 - Click an empty slot to assign a subject and teacher.
-- A lesson that would put a class, teacher or room in two places at once is refused, with the reason. Imports skip such rows and say why.
+- A lesson that would put a class, teacher or room in two places at once is refused, with the reason. Imports skip such rows and say why. This holds whether the teacher's lessons were saved under their staff record or their login: both count as the same person.
 - **Lessons to place** shows, for each class and subject, how many lessons a week are needed (from teaching assignments), how many are placed, and how many are left.
 - **Days & rules** sets the working days (add Saturday if your school teaches then) and the timetable rules (e.g. most lessons a teacher teaches in a day).
 - In **Teacher View**, **Availability** marks the periods or days a teacher can't teach.
@@ -332,6 +347,10 @@ Navigate to **Timetable** to build the weekly schedule.
 - Full details: [Timetabler Guide](TIMETABLER_GUIDE.md).
 
 ---
+
+### Lesson plan boxes and limits (*v5.312.0*)
+
+Learning Activities holds up to **5000 characters**. Objectives and Assessment hold 2000; Resources, Remarks, Homework, each differentiation level and each reflection box hold 1000. Each box grows as you type and can be dragged taller. A counter under it shows how many characters you have used; it turns red if you go over and says by how much, so shorten the text before pressing Save. The printed lesson plan (Print / export) continues onto a second page when a plan is long.
 
 ### Lesson coverage: export and share (*2026-11*)
 
@@ -407,6 +426,8 @@ A normal score uses the **present** state and is always counted.
 - **Class teachers** can add an overall remark per student
 - **Principals** (admin role) can add a principal's comment per student
 
+The class teacher's and principal's remarks, and Sports & Talent, can be up to **2,000 characters** each; a subject comment can be up to 1,000. The remark box grows as you type and shows how many characters are left. Leave a line between paragraphs and they print that way.
+
 Comments carry forward when a report card is republished — they are not wiped on re-generation.
 
 ### Viewing Progress
@@ -470,6 +491,14 @@ Some classes — typically early-years ones — aren't graded with a single nume
 **How do I know if my class uses this?** You don't need to do anything to switch it on or off — it's entirely based on whether your school's admin has assigned a **Kindergarten Template** to your class (directly, or as the default for your Section, e.g. "Early Years"). If a template is assigned, the Markbook switches to indicator entry automatically the moment you select that class/subject; if not, you'll see the ordinary numeric grid, even for a class literally named "Kindergarten." Ask your admin (Exams → Kindergarten Templates) if you expected indicator entry but are seeing the numeric grid instead.
 
 **Only the template's subjects (v5.290.0):** for a class with a Kindergarten template, the Markbook lists only the subjects in that template. A subject the class takes that isn't in the template is not offered at all (before, it opened as a numeric score grid whose marks never reached the Kindergarten report card), and scores can't be entered for these classes. To mark such a subject, the admin adds it to the template in **Exams → Kindergarten Templates**.
+
+**Larger front page (v5.311.0):** the report card's front page is drawn bigger and easier to read, on Primary, Secondary and Kindergarten reports.
+
+**Switching them off (v5.310.0):** Report Cards → Settings → General has *Show Principal's Signature* and *Show School Stamp*, both on by default. Turning one off hides it on every report card without deleting the upload.
+
+**Signature and stamp (v5.309.0):** Kindergarten reports now show the principal's signature and the school stamp on the principal's sign-off, the same as other reports. Both come from Report Card Settings. The principal's title (for example "Team Leader") is set under Settings → General → "Principal's signature label" and is used on every report.
+
+**Only subjects with indicators print (v5.308.0):** a Kindergarten report shows a subject only when your class has indicators for it this term (and this Mid-Term or End-Term report). Subjects on the template that your class doesn't take are left off. A subject with indicators but no marks yet for a child still shows, with dashes, so you can see what is missing.
 
 **Adding indicators (2026-10-19):** the indicators themselves aren't pre-written by your admin — you add them, per class/subject/term, in an "Indicators for this term" panel at the top of the Markbook. Type what you actually assessed this term (e.g. "Able to count to 20"), set its maximum score, and add it — it's immediately available to score every student against. You can edit or delete an indicator any time before students have scores against it; once scored, you'll need to remove those scores first. Indicators don't carry over automatically from one term to the next, since what you taught (and so what you're assessing) can genuinely change.
 
@@ -547,6 +576,8 @@ Scheduled → In Progress → Completed
 5. If a mark needs correcting after publishing, ask an admin to unlock it from the **Review** tab (a reason is required). The unlock is temporary — it automatically re-locks 24 hours later unless an admin acts again first. After correcting the mark, an admin re-publishes to update the report card.
 
 > **Note**: Subject comments are never blocked by any of this — see §9a below. A teacher can write the comment and enter marks in either order, before or after publishing.
+
+> **Who writes subject comments** *(v5.303.0)*: subject teachers write them in the Markbook, next to the marks. Anyone allowed to enter marks for a subject can write its comment, including roles your school created (such as Co-Teacher, Intern or Coach). On the Report Cards screen these comments are shown read-only, with "Subject teachers enter these in the Markbook", except to management and anyone given Edit on "View Whole-School Mark List", who can still correct them there. The class teacher's remark is still written on the report card.
 
 ### Status History
 Every status change is logged. Open an exam and click **Status History** to see a full audit trail: who changed it, when, and why.
@@ -1000,7 +1031,7 @@ Some actions used to depend on the role's **name** (Admin, HR, Principal and so 
 | Behaviour → Categories tab | Behaviour → **Edit Records** |
 | Edit school houses | Settings → **School** |
 | Growth Profile records, projects, recommendations, verification | Growth Profile → **Add / Edit / Delete Records**, **Projects**, **Recommendations**, **Verify** |
-| Every teacher's lesson plans | Lessons → **Manage All Lesson Plans** *(new)*: View to see, Edit to change, Delete to delete |
+| Every teacher's lesson plans | Lessons → **Manage All Lesson Plans** *(new)*: View to see them and the Lessons Overview, Edit to change, Delete to delete. Before v5.298.0 this row had no effect. |
 | Group analytics (all schools in your organisation) | Analytics → **Group Analytics** *(new)* |
 
 **If you ticked "everything" for a role before v5.279.0,** open it again and tick the rows marked *new*: they didn't exist yet. Users then refresh the page.

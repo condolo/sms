@@ -79,6 +79,27 @@ async function seedDemo() {
       tagline: 'Every child seen, every term',
       type: 'private', country: 'Kenya', city: 'Nairobi',
       plan: 'family', addOns: [], isActive: true, status: 'active',
+      /* The shared template is PERMANENT and is NOT a demo tenant. It is
+         the school every demo tenant is cloned from
+         (services/demoService.js provisionDemo), it carries no expiresAt,
+         and the platform refuses to delete it — so `isDemo` must stay
+         falsy here.
+
+         Setting it true (as this file briefly did) put the template into
+         the demo LIFECYCLE: one operator call to
+         POST /api/platform/schools/sch_demo/extend-demo wrote expiresAt
+         onto it, middleware/tenant.js then answered 403 DEMO_EXPIRED to
+         every demo-school request, and 30 days later sweep()'s purge
+         deleted the entire demo school — irreversible, and nothing
+         refills it. It also removed the template from the nightly backup
+         set (utils/backup-cron.js:129, scripts/check-backups.js:25 both
+         select isDemo: {$ne: true}).
+
+         Suppression of the template's outbound mail is NOT lost: it is
+         matched by its SLUG (utils/demo.js isDemoSchoolDoc), which
+         seed-demo.js writes below and onboard.js/platform.js keep unique
+         and reserved. The flag is what would have made it a tenant. */
+      isDemo: false,
       curriculum: ['cbc', 'cambridge'], sections: ['primary', 'secondary'],
       primaryColor: '#4f46e5', accentColor: '#7c3aed',
       trialEnds, currency: 'KES', currencySymbol: 'KSh',

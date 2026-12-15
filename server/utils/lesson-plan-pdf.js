@@ -133,13 +133,30 @@ const DARK = '#1a1a2e', ACCENT = '#2563eb', LIGHT_GRAY = '#f3f4f6', BORDER = '#d
     returns the y position after it. Height is driven by pdfkit's own
     text-wrapping (heightOfString), not a fixed guess, so long text never
     gets silently clipped. */
+/* Page breaks (v5.312.0). This file used to draw everything at a running
+   y with no page check, so a long plan kept drawing below the page: a
+   fully filled plan came out as 25 pages with headers and labels off the
+   page. Now each block first makes room (_room) and long text flows onto
+   the next page through pdfkit's own wrapping; y continues from doc.y. */
+const TOP = 40;
+const _bottom = (doc) => doc.page.height - 40;
+const MIN_LINES = 36; // label + about three lines must fit before a field starts
+
+/** Start a new page when `need` points don't fit below y. Returns the y to draw at. */
+function _room(doc, y, need) {
+  if (y + need > _bottom(doc)) { doc.addPage(); return TOP; }
+  return y;
+}
+
 function _drawField(doc, x, y, width, label, value) {
+  doc.fontSize(9.5).font('Helvetica');
+  const h = doc.heightOfString(value, { width });
+  y = _room(doc, y, 12 + Math.min(h, MIN_LINES));
   doc.fontSize(8).font('Helvetica-Bold').fillColor(ACCENT).text(label.toUpperCase(), x, y, { width });
   y += 12;
   doc.fontSize(9.5).font('Helvetica').fillColor(INK);
-  const h = doc.heightOfString(value, { width });
-  doc.text(value, x, y, { width });
-  return y + h + 10;
+  doc.text(value, x, y, { width });   // flows onto the next page if long
+  return doc.y + 10;
 }
 
 /** Same field, laid out across N equal columns on one row — used for
@@ -148,6 +165,12 @@ function _drawField(doc, x, y, width, label, value) {
 function _drawColumns(doc, x, y, totalWidth, fields) {
   const gap = 12;
   const colWidth = (totalWidth - gap * (fields.length - 1)) / fields.length;
+  // Columns sit side by side, so the whole row moves to a new page if the
+  // tallest column doesn't fit (each is at most 1000 characters, well
+  // under a page at this width).
+  doc.fontSize(9.5).font('Helvetica');
+  const tallest = Math.max(...fields.map(f => doc.heightOfString(f.value, { width: colWidth })));
+  y = _room(doc, y, 12 + tallest + 10);
   let maxBottom = y;
   fields.forEach((f, i) => {
     const colX = x + i * (colWidth + gap);
@@ -158,6 +181,7 @@ function _drawColumns(doc, x, y, totalWidth, fields) {
 }
 
 function _sectionHeader(doc, x, y, width, text) {
+  y = _room(doc, y, 22 + MIN_LINES); // never leave a header alone at the foot of a page
   doc.rect(x, y, width, 16).fill(LIGHT_GRAY);
   doc.fontSize(8.5).font('Helvetica-Bold').fillColor(DARK).text(text.toUpperCase(), x + 6, y + 4, { width: width - 12 });
   return y + 22;
@@ -169,8 +193,10 @@ function _sectionHeader(doc, x, y, width, text) {
 function _drawValue(doc, x, y, width, value) {
   doc.fontSize(9.5).font('Helvetica').fillColor(INK);
   const h = doc.heightOfString(value, { width });
-  doc.text(value, x, y, { width });
-  return y + h + 10;
+  y = _room(doc, y, Math.min(h, MIN_LINES));
+  doc.fillColor(INK);
+  doc.text(value, x, y, { width });   // flows onto the next page if long
+  return doc.y + 10;
 }
 
 /**
@@ -237,6 +263,7 @@ function _drawLessonPlanPage(doc, s, images = {}) {
   y += 6;
 
   /* FOOTER */
+  y = _room(doc, y, 12);
   doc.fontSize(7.5).font('Helvetica').fillColor(GRAY).text(s.footer, x, y, { width: PAGE_WIDTH });
 }
 

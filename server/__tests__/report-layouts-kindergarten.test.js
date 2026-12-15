@@ -256,3 +256,76 @@ describe('kindergarten — "Show grade column" (kgDisplay.showGrade) also hides 
     expect(texts.some(t => typeof t === 'string' && /Secure\s+A/.test(t))).toBe(false);
   });
 });
+
+describe('kindergarten HTML — principal signature and school stamp (v5.309.0)', () => {
+  const SIG = 'https://cdn.example/sig.png', STAMP = 'https://cdn.example/stamp.png';
+
+  test('a published snapshot draws its frozen signature and stamp', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections({ principalSignatureUrl: SIG, schoolStampUrl: STAMP }));
+    expect(html).toContain(`src="${SIG}"`);
+    expect(html).toContain(`src="${STAMP}"`);
+  });
+
+  test('a draft preview with no snapshot copy falls back to the school profile', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections({ status: 'draft' }, {}, { school: { principalSignatureUrl: SIG, schoolStampUrl: STAMP } }));
+    expect(html).toContain(`src="${SIG}"`);
+    expect(html).toContain(`src="${STAMP}"`);
+  });
+
+  test('the snapshot copy wins over a later change to the school profile', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections({ principalSignatureUrl: SIG }, {}, { school: { principalSignatureUrl: 'https://cdn.example/new.png' } }));
+    expect(html).toContain(`src="${SIG}"`);
+    expect(html).not.toContain('new.png');
+  });
+
+  test('signature and stamp go on the principal block only, once each', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections({ principalSignatureUrl: SIG, schoolStampUrl: STAMP }));
+    expect(html.split(SIG).length - 1).toBe(1);
+    expect(html.split(STAMP).length - 1).toBe(1);
+    expect(html.indexOf(SIG)).toBeGreaterThan(html.indexOf('Mrs. Otieno'));
+  });
+
+  test('the signature still shows when the principal comment is turned off', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections({ principalSignatureUrl: SIG }, { showPrincipalRemark: false }));
+    expect(html).toContain(`src="${SIG}"`);
+    expect(html).not.toContain('A pleasure to have in school.');
+  });
+
+  test('no images when the school has none uploaded', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections());
+    expect(html).not.toMatch(/sig\.png|stamp\.png/);
+  });
+
+  test('a renamed principal label (e.g. Team Leader) is used on the cover and the sign-off', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections({}, { principalSignatureLabel: 'Team Leader' }));
+    expect(html).toContain('Team Leader');
+    expect(html).toContain("Team Leader's General Comment");
+  });
+});
+
+
+describe('kindergarten — Show Principal\'s Signature / Show School Stamp switches (v5.310.0)', () => {
+  const SIG = 'https://cdn.example/sig.png', STAMP = 'https://cdn.example/stamp.png';
+  test('turned off, neither is drawn; the name still shows', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections({ principalSignatureUrl: SIG, schoolStampUrl: STAMP }, { showPrincipalSignature: false, showSchoolStamp: false }));
+    expect(html).not.toContain(SIG);
+    expect(html).not.toContain(STAMP);
+    expect(html).toContain('Dr. Kariuki');
+  });
+  test('each switch is independent', () => {
+    const a = LAYOUTS.kindergarten.renderHtml(computeSections({ principalSignatureUrl: SIG, schoolStampUrl: STAMP }, { showSchoolStamp: false }));
+    expect(a).toContain(SIG); expect(a).not.toContain(STAMP);
+    const b = LAYOUTS.kindergarten.renderHtml(computeSections({ principalSignatureUrl: SIG, schoolStampUrl: STAMP }, { showPrincipalSignature: false }));
+    expect(b).not.toContain(SIG); expect(b).toContain(STAMP);
+  });
+});
+
+
+describe('kindergarten cover is drawn larger (v5.311.0)', () => {
+  test('larger school name, photo and details table', () => {
+    const html = LAYOUTS.kindergarten.renderHtml(computeSections());
+    expect(html).toContain('font-size:30px;font-weight:800');
+    expect(html).toContain('width:160px;height:200px');
+    expect(html).toContain('border-collapse:collapse;width:85%;font-size:16px');
+  });
+});

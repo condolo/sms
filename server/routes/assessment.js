@@ -26,6 +26,7 @@ const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { ok, created, E, parsePagination, paginate } = require('../utils/response');
 const email              = require('../utils/email');
 const { mergeConfig, resolveCurrentPeriod } = require('./academic-config');
@@ -54,6 +55,7 @@ async function _kgClassIds(schoolId, classIds) {
 }
 
 const { studentClassProblems } = require('../utils/mark-students');
+const { movedAway } = require('../utils/stream-class-move');
 
 const router = express.Router();
 const PLAN   = planGate('grades');
@@ -1195,6 +1197,9 @@ router.post('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), a
     const markStudent = await tenantModel('students', tenantContext(req))
       .findOne({ schoolId, id: d.studentId }).select('streamId').lean();
 
+    const gone = await movedAway(tenantContext(req), [d]);
+    if (gone) return _err(res, gone, 409);
+
     // Guard: the student exists here and is (or was) in this class.
     const [studentProblem] = await studentClassProblems(tenantContext(req), schoolId, [{ studentId: d.studentId, classId: d.classId }]);
     if (studentProblem) {
@@ -1385,6 +1390,8 @@ router.post('/marks/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
 
     // Guard: every student exists here and is (or was) in the mark's class.
     // The whole batch is refused, as for the curriculum check, naming the students.
+    const gone = await movedAway(tenantContext(req), marks);
+    if (gone) return _err(res, gone, 409);
     const studentProblems = await studentClassProblems(tenantContext(req), schoolId, [...new Map(marks.map(d => [`${d.studentId}|${d.classId}`, { studentId: d.studentId, classId: d.classId }])).values()]);
     if (studentProblems.length) {
       const missing = studentProblems.filter(p => p.problem === 'not_found').map(p => p.studentId);
@@ -2871,7 +2878,7 @@ router.get('/reminders', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
        carry a mark; it is not a reminder target. */
     let targets = null;
     if (!overseeing) {
-      const own = await Assignments.find({ schoolId, teacherId: userId }).lean();
+      const own = await Assignments.find({ schoolId, teacherId: { $in: await teacherIdForms(userId, schoolId) } }).lean();
       const seen = new Set();
       targets = own.filter((a) => {
         if (!a.classId || !a.subjectId) return false;
@@ -3092,6 +3099,8 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
     const teachers = await tenantModel('users', tenantContext(req)).find({ schoolId, role: 'teacher' }).limit(200).lean();
 
     let notified = 0;
+    /* One quota probe per request, however many teachers/schedules there are. */
+    let quotaBlockedProbe = null;
     for (const sched of schedules) {
       const status =
         sched.dateTo < today    ? 'overdue'  :
@@ -3120,7 +3129,7 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
 
         // Send email if teacher has email
         if (teacher.email && email.sendAssessmentReminder) {
-          await email.sendAssessmentReminder({
+          const sent = await email.sendAssessmentReminder({
             name:        teacher.name,
             email:       teacher.email,
             assessment:  sched.label,
@@ -3131,7 +3140,26 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
             schoolName:  school?.name || schoolId,
             schoolEmail: school?.systemEmail || '',
             schoolId,
-          }).catch(e => console.error('[assessment/reminders/notify] email failed:', e.message));
+          }).catch(e => { console.error('[assessment/reminders/notify] email failed:', e.message); return false; });
+
+          /* Quota fallback: if the platform-sender allowance is out the
+             email is refused by design — push the reminder on the app
+             instead (the in-app notification above already exists for
+             the teacher to land on). */
+          if (sent === false) {
+            if (!quotaBlockedProbe) {
+              const { _platformQuotaBlocked } = require('../utils/notify-dispatch');
+              quotaBlockedProbe = _platformQuotaBlocked(schoolId);
+            }
+            if (await quotaBlockedProbe) {
+              const push = require('../utils/push');
+              await push.sendToUsers({
+                schoolId, userIds: [teacher.id],
+                title: `Assessment Reminder — ${sched.label}`, body: statusMsg,
+                data: { type: 'notification', eventKey: 'assessment_reminder', quotaFallback: 'true' },
+              }).catch(() => {});
+            }
+          }
         }
         notified++;
       }

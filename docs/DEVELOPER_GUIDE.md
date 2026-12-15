@@ -2038,8 +2038,8 @@ sendRejectionEmail({ adminName, adminEmail, schoolName, reason })
 
 The platform operates a two-layer email architecture:
 
-1. **Platform SMTP** — `support@msingi.io` via Zoho Mail (migrated from `innolearnnetwork@gmail.com` in 2026-07). Used for all platform-level emails (registration, approvals, OTP) and as the fallback sender for any school that has not configured custom SMTP.
-2. **Per-school custom SMTP** — each school on the Standard plan or above can configure their own SMTP server (e.g. `noreply@greenwood.ke`). Credentials are encrypted at rest with AES-256-GCM and stored per school. Msingi automatically falls back to platform SMTP if the custom server is unreachable.
+1. **Platform SMTP** — `support@msingi.io` via Zoho Mail (migrated from `innolearnnetwork@gmail.com` in 2026-07). Used for all platform-level emails (registration, approvals, OTP) and for any school that has **not** configured custom SMTP — capped at `PLATFORM_SMTP_DAILY_LIMIT` (default **8**) emails per school per UTC day.
+2. **Per-school custom SMTP** — each school on the Standard plan or above can configure their own SMTP server (e.g. `noreply@greenwood.ke`). Credentials are encrypted at rest with AES-256-GCM and stored per school. **This is the school's only sender.** If the custom server is unreachable, misconfigured, or its password can no longer be decrypted, the message is **not** delivered — it is not silently retried through the platform account (v5.297.3).
 
 ### Environment Variables Required
 
@@ -2093,21 +2093,74 @@ On module load, `email.js` checks `SMTP_USER` and `SMTP_PASS`. If either is miss
 
 ```
 _sendAsSchool(to, subject, html, { schoolId })
+  ├─ Demo sandbox (schoolId present): allow / suppress / unknown — unknown REFUSES
   └─ _resolveTransporter(schoolId)
-       ├─ No schoolId OR SMTP_ENCRYPTION_KEY not set  → platform transporter
-       ├─ School has no smtpPassEnc field             → platform transporter
-       ├─ Cache hit (< 60 min TTL)                    → cached transporter
-       └─ Cache miss → decrypt smtpPassEnc → build nodemailer transporter → cache
-            └─ Custom send fails → retry with platform transporter (fallback)
+       ├─ No schoolId                                   → platform transporter
+       ├─ School settings could not be READ / not found → FAIL (not platform, NOT cached)
+       ├─ School has smtpEnabled falsy                  → platform transporter
+       │    └─ then: reserve 1 of the school's daily platform allowance
+       │         (8/day, durable counter in `email_quota`)
+       ├─ Cache hit (< 60 min TTL)                      → cached transporter
+       └─ Cache miss, smtpEnabled truthy                → build the school's own transporter
+            ├─ config incomplete / key missing / decrypt fails → FAIL (not platform)
+            └─ decrypt smtpPassEnc → build nodemailer transporter → cache
+                 └─ Custom send fails → FAIL (not platform)
 ```
+
+**Strict routing (v5.297.3).** `school.smtpEnabled` is the school's own declaration that it has an SMTP server. Once it is on, mail goes through that server **or nowhere**: an incomplete config, a missing or rotated `SMTP_ENCRYPTION_KEY`, an undecryptable password and a transport error all produce a failed send that is recorded, never a platform backstop. The platform sender is reserved for schools with `smtpEnabled` falsy, and only within their daily allowance.
+
+A school whose settings could **not be read** (a transient database error) is not a school without SMTP of its own — it is a school whose routing is unknown, so the send **fails visibly** and is **not cached**. The old behaviour routed it to the platform account and cached that decision for 60 minutes.
+
+**The demo sandbox fails closed.** `server/utils/demo.js` is the single canonical "is this a demo?" rule (the `isDemo` flag **or** the shared template's slug `demo`; deliberately **not** `id === DEMO_TEMPLATE_SCHOOL_ID`, which is an environment variable). It is a tri-state — `allow` / `suppress` / `unknown` — and a school whose record cannot be read is `unknown`, which **refuses** to send. The same tri-state guards email, push and `POST /school/smtp/test`.
 
 Cache is per-school with a 60-minute TTL. Call `invalidateSmtpCache(schoolId)` after saving or deleting SMTP config to force a fresh transporter on the next send.
 
 **Outcome tracking (v5.249.0).** The custom-SMTP → platform fallback above used to be completely silent — a school could have fully valid-looking config and still have every send quietly going out through the platform account on a bad credential or a `SMTP_ENCRYPTION_KEY` mismatch, with no record anywhere. `_sendAsSchool` now calls `_recordSmtpOutcome(schoolId, { ok, error })` on every attempted custom-SMTP send:
 - **Success** → `$set: { smtpLastSuccessAt }`, `$unset: { smtpLastError, smtpLastErrorAt }` on the `schools` doc.
-- **Failure** → `$set: { smtpLastError, smtpLastErrorAt }`, leaving the overall send to still complete via the platform-fallback retry.
+- **Failure** → `$set: { smtpLastError, smtpLastErrorAt }`. Since v5.297.3 the overall send **fails** — it is no longer completed by a platform-fallback retry.
 
-Writes are throttled per school via a module-level `_smtpOutcomeThrottle` map (`SMTP_OUTCOME_THROTTLE_MS = 5 * 60 * 1000`) — only rate-limiting, not a value cache — so a broken credential failing on every send in a bulk batch doesn't turn into a write storm. `POST /school/smtp` (save) and `DELETE /school/smtp` (remove) both clear `smtpLastError`/`smtpLastErrorAt` (and `smtpLastSuccessAt` on remove) so the Settings UI doesn't show a stale failure after a fresh save. The Settings → School Profile → Email/SMTP card reads these fields directly: `hasRecentFailure = hasSavedConfig && !!school.smtpLastError` swaps the green "Custom SMTP active" badge for a red "Falling back to platform" one with the actual error and timestamp. See `server/__tests__/email-smtp-outcome.test.js`.
+Writes are throttled per school via a module-level `_smtpOutcomeThrottle` map (`SMTP_OUTCOME_THROTTLE_MS = 5 * 60 * 1000`) — only rate-limiting, not a value cache — so a broken credential failing on every send in a bulk batch doesn't turn into a write storm. `POST /school/smtp` (save) and `DELETE /school/smtp` (remove) both clear `smtpLastError`/`smtpLastErrorAt` (and `smtpLastSuccessAt` on remove) so the Settings UI doesn't show a stale failure after a fresh save. The Settings → School Profile → Email/SMTP card reads these fields directly: `hasRecentFailure = !!school.smtpEnabled && !!school.smtpLastError` swaps the green "Custom SMTP active" badge for a red "Custom SMTP failed — sends blocked" one with the actual error and timestamp (v5.297.3 — there is no longer a platform fallback to announce). For a school on the platform sender, the same card shows the remaining daily allowance from `GET /api/settings/school` (`platformQuota`). See `server/__tests__/email-smtp-outcome.test.js` and `server/__tests__/email-platform-fallback.test.js`.
+
+**Platform sender daily cap (v5.297.3).** `_reservePlatformQuota(schoolId)` takes one slot from the school's allowance **before** the send, using a conditional atomic increment (`findOneAndUpdate({schoolId, day, count: {$lt: limit}}, {$inc: {count: 1}})`) on a durable row in the new `email_quota` collection (one row per school per UTC day, unique index on `(schoolId, day)`). The counter is durable rather than in-process so a deploy cannot hand a school a fresh allowance. When the allowance is exhausted the send is refused and recorded in `email_failures` with `via: 'platform-quota'`; if the counter itself cannot be read or written the send is also refused (`via: 'platform-quota-error'`) rather than becoming an unlimited bypass. `PLATFORM_SMTP_DAILY_LIMIT` overrides the default of 8 per deployment. Platform-level mail with no `schoolId` (5xx alerts, registration, outreach) is **not** subject to this cap.
+
+#### The `email_failures` reasons (v5.297.3)
+
+Every refused or failed send writes one row to the `email_failures` collection (fire-and-forget — the row can land a tick after the send returns). The `via` column says **which sender** and **why**, and it is part of the row's dedupe key, so one row's `via` can never flip between senders:
+
+| `via` | what it means | what the operator should do |
+|---|---|---|
+| `custom` | the school's own SMTP failed — **nothing was sent** | fix the host/port/credentials, or the missing/rotated `SMTP_ENCRYPTION_KEY` |
+| `custom-unresolved` | the school's record could not be READ (or does not exist) — routing is **unknown** | retry (a read failure) or correct the `schoolId` (a missing school). Not an SMTP problem |
+| `platform` | a platform-path delivery failure | read the error: a provider block, an auth failure, a rejection |
+| `platform-unconfigured` | the deployment has no `SMTP_USER`/`SMTP_PASS` — the platform sender is not configured | configure the platform SMTP, or let the school use its own |
+| `platform-quota` | the daily allowance is used up — the send was **refused** | give the school its own SMTP; the platform allowance is per school per UTC day |
+| `platform-quota-error` | the counter could not be read or written, or two counters exist for the same school-day | a data-integrity fault; the cap fails closed on purpose |
+| `sandbox-unknown` | the demo status could not be verified, so the send was refused | a transient read failure; the sandbox fails closed |
+
+The reason text says whether anything was delivered. The cap counts **attempts**, including ones the provider rejected — a failed send still consumed a slot, because releasing it would let a failing provider be retried without limit (which is what got the provider account blocked).
+
+#### `PLATFORM_SMTP_DAILY_LIMIT` — exact semantics
+
+This variable is the deployment's only kill switch for the platform sender, so its parsing is deliberately strict. It is **not** `parseInt`: `parseInt('0x10')` is 16, which would silently *double* the allowance.
+
+| value | effective allowance |
+|---|---|
+| unset | 8 (the default) |
+| `'0'` | 0 — the platform sender is **not** used for school email at all |
+| `'-1'` (any negative) | 0 — a negative value is a disable request, not a request for the default |
+| `'0x10'`, `'8.5'`, `'8abc'`, `''` | 8 — anything that is not a plain integer falls back to the default |
+
+Platform-level mail with no `schoolId` (5xx alerts, registration, prospect outreach) is **not** subject to the cap.
+
+#### Demo-expiry enforcement (v5.297.3)
+
+`middleware/auth.js` refuses a request whose demo state cannot be verified: it answers **503 `DEMO_STATE_UNAVAILABLE`** (retryable) rather than 403, because "your demo ended" would be a lie when the answer is "we could not tell". A genuinely expired demo is refused with 403 `DEMO_EXPIRED`.
+
+The gate only runs for a token that carries a demo claim, so every token-minting path must mint one. `_buildTokenPayload(user, schoolId, school)` takes the school document; when it cannot be resolved the payload carries `demoUnverified: true`, and the middleware treats `payload.demo || payload.demoUnverified` as requiring the state lookup. `middleware/tenant.js` uses `demo.isExpired(doc)`, which refuses the shared template.
+
+#### The Settings panel and the platform allowance
+
+`GET /api/settings/school` returns `platformQuota` (`day`, `limit`, `used`, `remaining`, and `inconsistent` when duplicate counters exist). When the counter cannot be read, `used` and `remaining` are `null` — the panel must say the allowance is **unknown** rather than inventing a number. `smtpEnabled` is the school's own declaration that it has an SMTP server; the platform sender is used only for schools whose `smtpEnabled` is falsy.
 
 ### Exported Functions (13 total)
 
@@ -2827,7 +2880,7 @@ Both `student-portal.js` and `parent-portal.js` now query `report_card_snapshots
 | GET | `/api/report-cards/bulk-pdf` | grades:read | Class-wide merged PDF (registered ahead of `/:id`, see RC-fix note below) |
 | GET | `/api/report-cards/draft-comments` | report_cards:read | List draft comment docs for a class/term |
 | PUT | `/api/report-cards/draft-comments/:studentId` | report_cards:update | Upsert a student's draft comments (legacy fixed fields) |
-| PUT | `/api/report-cards/draft-comments/:studentId/subject/:subjectId` | report_cards:update | Update one subject comment (RC6-scoped) |
+| PUT | `/api/report-cards/draft-comments/:studentId/subject/:subjectId` | grades:create OR report_cards:update | Update one subject comment (RC6-scoped; v5.303.0) |
 | PATCH | `/api/report-cards/draft-comments/:studentId/advance` | report_cards:update | Write + advance a report-level remark chain step (RC8) |
 | GET/PUT | `/api/report-cards/workflow-config` | report_cards:{read,update} | School-configured `report_comment_approval` chain (RC8) |
 | GET/PATCH | `/api/report-cards/publication-policy` | report_cards:{read,update} | Publish gating rules — moderation/comment-completeness (RC9) |
@@ -2853,7 +2906,9 @@ A separate, small registry router (`server/routes/report-card-templates.js`, mou
 
 **School identity/contact fields (RCE3b):** `cover.schoolAddress`/`schoolPhone`/`schoolEmail`/`schoolWebsite` are resolved live at render time from the `schools` collection (same non-frozen posture as `logoUrl`/`tagline` — a school updating its address is fine to show on a re-render of an old report, unlike scored content). `_schoolContactLine()` in `report-layouts.js` joins whichever of the four are present; both new cover renderers show it under the tagline, omitted entirely when the school has none configured.
 
-**Dynamic PDF text boxes (RCE3b):** `_measureFlowBox`/`_drawFlowBox` in `report-layouts.js` size every remark/comment box in `subject_paired`'s PDF renderer from the actual text via `doc.heightOfString()`, called *before* `ensureSpace()` so pagination decisions use the real height too — closing a real bug where every box in the original PDF adapter (and still, deliberately, in `legacy_tabular`) was a hardcoded height independent of pdfkit's `.text()` call, which wraps but never clips, so long text simply printed past the box's bottom edge. `legacy_tabular` is NOT retrofitted with this — it must stay byte-for-byte frozen for pre-engine snapshots; `marks_then_comments` (RCE4) is built with `_measureFlowBox`/`_drawFlowBox` from the start.
+**Dynamic PDF text boxes (RCE3b):** `_measureFlowBox`/`_drawFlowBox` in `report-layouts.js` size every remark/comment box in `subject_paired`'s PDF renderer from the actual text via `doc.heightOfString()`, called *before* `ensureSpace()` so pagination decisions use the real height too — closing a real bug where every box in the original PDF adapter (and still, deliberately, in `legacy_tabular`) was a hardcoded height independent of pdfkit's `.text()` call, which wraps but never clips, so long text simply printed past the box's bottom edge. `legacy_tabular` is NOT retrofitted with this — it must stay byte-for-byte frozen for pre-engine snapshots (one exception since v5.306.0: a class teacher or principal remark longer than two lines grows its own box; shorter ones are unchanged, pinned by `report-cards-ir.test.js`); `marks_then_comments` (RCE4) is built with `_measureFlowBox`/`_drawFlowBox` from the start.
+
+**Remark length (v5.306.0):** `classTeacherRemark`, `principalRemark` and `sportsAndTalent` allow 2000 characters; subject comments allow 1000. The limit is `REMARK_MAX` in `server/routes/report-cards.js` and in `client/src/pages/grades/components/remarkForm.js` (a test compares them). It must not go above `sanitisePdfStr`'s own 2000 default, or the PDF silently loses the end. Both report cards use `RemarkBox.jsx`, which grows with the text. HTML remarks use `white-space:pre-line` so paragraphs print.
 
 **Subject teacher names + `_loadRenderExtras` (RCE3c):** `_computeReportSections`'s `comments.subjectComments[i].teacherName` is resolved from the `teaching_assignments` collection (`{schoolId, classId, subjectId}` — same collection `server/utils/subject-scope.js` already checks for write access, first match wins if more than one exists), live at render time (presentation, not scored content). `subject_paired`'s comment label uses it (`"Collins Ndolo:"`) instead of a generic `"Teacher Comment:"`, falling back to `"Subject Teacher:"` when no assignment is known. `server/routes/report-cards.js`'s `_loadRenderExtras(req, schoolId, snap)` is the single resolver for every "presentation, not scored" extra (`school`, `behaviour`, `deviations`, `subjectTeacherCommentsEnabled`, `subjectTeacherNames`) for **one** snapshot — used by both `GET /:id/pdf` and `GET /:id/html`. This closes a real pre-existing gap: `GET /:id/pdf` never loaded any of these before RCE3c (only `GET /:id/html` did), invisible while `legacy_tabular`'s PDF renderer ignored them all, but a real bug once `subject_paired` started reading them (a downloaded PDF would show subject comments even when a school had disabled them). `GET /bulk-pdf` resolves the same three class-wide fields (`school`/`subjectTeacherNames`/`subjectTeacherCommentsEnabled`) **once for the whole batch**, after the zero-match 404 check, not per student — `behaviour`/`deviations` stay unresolved there (genuinely per-student, a documented scope boundary for the bulk-export path, not an oversight). **Since v5.282.1** the name is chosen by the student's stream: see "After a move" under Subject allocation and `utils/subject-teacher-names.js`.
 
@@ -2975,7 +3030,9 @@ To access old versions: `GET /api/report-cards?history=1&classId=&termId=`
 
 ### PDF Generation
 
-Uses **PDFKit** (no Puppeteer, no headless browser) — runs synchronously, ~50ms per card.
+**Download PDF** prints the same HTML as **Print**, through `server/utils/html-to-pdf.js` (`htmlToPdfBufferOrFallback`). Launch order since v5.297.4: system Puppeteer, then `puppeteer-core` with `@sparticuz/chromium`, then the older PDFKit renderer. `PDF_RENDERER=pdfkit` skips Chromium. One browser is shared and closes after 5 idle minutes; nothing awaits that timer, so it must never throw (v5.307.1, `html-to-pdf-idle-close.test.js`).
+
+The PDFKit renderer runs synchronously, ~50ms per card.
 
 **DRAFT watermark**: any snapshot where `status !== 'published'` OR `superseded === true` gets a diagonal watermark at 6% opacity — "DRAFT" or "SUPERSEDED".
 
@@ -4428,6 +4485,13 @@ Fixed with an inline comment per rule (matching the file's own existing `finance
 ### Verified
 Full Jest suite (223 suites / 2201 tests) and production client build both pass. Settings page (the heaviest user of the touched icon-import list) live-checked in the browser post-edit — renders fully, no console errors referencing any removed identifier.
 
+### Follow-up, December 2026 audit (v5.301.0) — code only, no database change
+- **Removed:** `components/landing/FeeRegisterMockup.jsx`, `GradientHeroBG.jsx`, `ReportGovernanceMockup.jsx`. Their imports were dropped by the July homepage redesign (7aadb82); nothing has imported them since (no barrel files or `import.meta.glob` in `client/src`).
+- **`EmptyState` is now one shared component.** Hostel, Library and Transport each had an identical local `EmptyState({ icon: Icon, message })`; they now import `@/components/ui/EmptyState.jsx`, whose markup was changed to theirs (nothing else imported the old emoji/title version). Pass a lucide-react **component** as `icon`, not an element. `ErrorState` in the same file is unchanged.
+- **Five comments no longer name `timetable_slots` as the live store** (`timetable.js` substitution header and cover-teacher lookup, `CoverTab.jsx` ×2, `TimetablePage.jsx`). The live collection is `timetable`; see the `timetable` vs `timetable_slots` section above.
+- **Kept on purpose — `components/landing/SocialLinks.jsx`.** It looks dead (nothing imports it), but it is the missing half of a feature: the platform console saves `socialLinks` (`platform.html`, `PUT` in `platform.js`) and the public settings response returns them, yet `PublicFooter.jsx` never renders them. Wire it into the footer or remove the console fields — a decision, not a deletion.
+- **Still flagged — `PlatformQATab.jsx` + `qa-health.js`.** Not removed: besides the unmounted `GET /health`, `qa-health.js` holds the identity-cutover readiness checks (`_checkDanglingIdentityFK`, `_checkPasswordHashMismatch`, `_identityMigrationStatus`, `_checkOrgSchoolSlugCollisions`) that `identity-cutover.js` and ADR-0003/0007 tell the operator to consult (as `GET /api/qa/health`) before setting `IDENTITY_CUTOVER_ENABLED`. Because the route was never mounted, that documented gate cannot be reached over HTTP today.
+
 ---
 
 ## 44. Attendance — School-Wide Report + the "Excused" Status Contract Bug (v5.112.0)
@@ -5686,6 +5750,7 @@ Raised directly: the GitHub Action kept failing after every push. Rather than as
 - **`attendanceConflictAccess(action)`** (3 routes) — same shape, `attendance.js`'s equivalent for its conflict-resolution routes.
 - **`hasExplicitSubGrant(...)` called inline, unwrapped** (1 route: `attendance.js`'s `GET /absentee-officer-config`) — the real primitive both wrappers above call internally, but here invoked directly inside the handler body instead of through a named middleware wrapper. This is the SAME mechanism `rbac()` itself is built on, just reached for by hand where a check doesn't fit `rbac()`'s coarse module+action shape (here, a distinct `'absentees'` sub-key). Recognizing the primitive itself, not just wrappers around it, was the fix for this one — several other places in the codebase call it the same unwrapped way.
 - **`_hasBulkImportGrant(req)`** (2 routes: `lessons.js`'s `/plans/import/preview` and `/plans/import/commit`) — a local one-line wrapper (`return hasExplicitSubGrant(req, 'lessons', 'import', 'create')`, plus a floor-role bypass) called inline in the handler body. Its own definition contains `hasExplicitSubGrant(`, but that string isn't in the scanner's 4-line context window at the CALL site — only the wrapper's own name is — so it needed its own explicit allowlist entry.
+- **`_canWriteSubjectComments`** (added v5.307.1, 1 route: `report-cards.js`'s subject comment save) — passes on `grades:create` or `report_cards:update`, refuses otherwise.
 
 None of these 28 routes were ever actually open to unauthorized access.
 
@@ -6826,6 +6891,24 @@ Raised directly: an exam officer had to open the Markbook one subject at a time 
 
 **RBAC**: new `reports__mark_list_school_wide` sub-grant (`moduleRegistry.js` + `SettingsPage.jsx` mirror), same `hasExplicitSubGrant` pattern Assessment Analytics uses. Checked against the narrow `ASSESSMENT_FLOOR_ROLES` floor (`resolveAssessmentScope` itself uses), deliberately not the generic `ScopeEngine.isUnrestricted` — a `'school'`-level role for most other modules (exams_officer, admissions_officer, finance, hr, timetabler, discipline_committee) gets `req.scope===null` generically, which would silently grant the whole-school view with no explicit permission.
 
+**Markbook class picker and this grant (v5.300.0):** `resolveAssessmentScope` returns unrestricted for the grant's `read` action (0580f48). `resolveAssessmentClassPickerScope` (classes.js `GET /?assessmentScope=true`) narrows that back to the caller's own teaching assignments when they hold `read` without `update` and have assignments, so a school that ticks the view box for the teacher role does not hand every teacher every class in the Markbook picker. Floor roles, the `update` action, and a view-only caller with no assignments still get every class. Roster/stream scope is unchanged.
+
+**Markbook subject list follows the server's write rule (v5.302.0):** `MarkbookTab` used to narrow subjects (and its stream list) to the caller's own assignments only when `role === 'teacher'`, so custom teaching roles (Co-Teacher, Intern, Coach) got the whole class curriculum while `canWriteSubject` refused every subject that wasn't theirs. It now calls `GET /api/teaching-assignments?classId=X&mine=true`, which (a) returns only the caller's own rows whatever their role — without `mine`, the route still self-scopes only plain teachers and other roles get every row, which other screens rely on — and (b) returns `pagination.writesAnySubject` from `subject-scope.js` `canWriteAnySubject(req)`, the exact bypass `canWriteSubject` applies first (`MANAGEMENT_ROLES` across role + roles, or strict `reports__mark_list_school_wide` `update`). The screen offers every curriculum subject only when that is `true`, and shows no subjects until the answer arrives. `mine` wins over `?teacherId`. Test: `teaching-assignments-mine.test.js`. Not changed: timetable-only grants (`_timetableGrants`) still don't add a subject to the picker, as before.
+
+**Subject comments go with the marks right (v5.303.0):** `PUT /report-cards/draft-comments/:studentId/subject/:subjectId` is gated by `_canWriteSubjectComments` in `report-cards.js`, which tries the ordinary `rbac('grades','create')` gate and then `rbac('report_cards','update')`, passing if either allows (each gate's refusal is caught on a probe `res` so the next gets its turn; a role with neither gets one 403). It is built from the two `rbac()` gates, not `hasPermission`, so it uses exactly the same permission logic as every other route. Per-subject/stream scoping (`canWriteSubject` / `canTeachElective`) runs after it, unchanged. The report-level route `PUT /draft-comments/:studentId` keeps `rbac('report_cards','update')`. Client: `StudentReportCard`'s `SubjectCommentField` takes `readOnly`; `ReportCardsTab` passes `canEditSubjectComments` from `GET /teaching-assignments?mine=true` → `pagination.writesAnySubject` (read-only until it answers); the Markbook's `GridComment` is `disabled` unless `can('grades','create') || can('report_cards','update')`. Test: `subject-comment-permission.test.js`.
+
+**Rule: never match `teaching_assignments.teacherId` against the caller's login id alone (v5.304.0).** A row made before the teacher's login was linked is keyed by `teachers.id`, and the lazy re-key paths (`timetable.js` GET /my, `settings.js` invite-with-staffId) only run when `teachers.userId` was still unset, so such rows persist. Any lookup of "the caller's own assignments" must use `teacher-id-forms.js` `teacherIdForms(userId, schoolId)` → `teacherId: { $in: forms }`. As of v5.304.0 every such lookup does: `subject-scope.js` (`canWriteSubject`, `unassignedPairs`, `_timetableGrants`), `elective-scope.js`, `teaching-scope.js`, `comment-scope.js`, `exams.js` POST, `mark-submissions.js` whole-class check, `behaviour.js` subject list, `assessment.js` reminder targets, `lessons.js` `_teacherAssignments`/`_importAssignments`, plus the earlier attendance scope and `GET /teaching-assignments` list. Test: `staff-id-assignment-writes.test.js` (its fake store honours `$in`; the older `subject-scope.test.js` mocks ignore the filter and could not catch this).
+
+**Moving a stream to its own class (v5.307.0).** `POST /api/streams/:id/move-to-class/preview` (reads only), `POST /api/streams/:id/move-to-class` (`{ targetClassId | newClassName, choices, token }`), `GET /api/streams/moves`, `POST /api/streams/moves/:moveId/undo`. Floor admin/superadmin, else `hasExplicitSubGrant('classes','move_stream','update')`.
+- `utils/stream-move-registry.js` places EVERY collection in one list: rows per student, rows per stream, class settings, class lists, name labels, special cases, history, files, or no link. **Adding a collection: add it there** (`stream-move-registry.test.js` fails otherwise). Anything not handled is searched as raw BSON for the class's and stream's ids before each move; a hit blocks the move.
+- `utils/stream-class-plan.js` builds the whole change as data (`ops`: updates with before and after, inserts, deletes, list additions) and writes nothing. `token` is a fingerprint of those ops; the move is refused when it differs from the previewed one.
+- `utils/stream-class-move.js` saves the ops as a restore copy (`stream_moves`, `stream_move_items`), then in one snapshot transaction re-plans, applies with the before-values in each filter, reads back (`checkMoved`) and commits. No transactions (standalone MongoDB) means no move. Undo replays the copy and refuses if a moved record differs or anything new was filed in the new class.
+- The stream keeps its `id`; a duplicate stream in the target class is absorbed and DELETED, because `students.js` counts inactive streams when it resolves a class with one stream.
+- `mark_submissions` are unique per class and subject whatever stream they name, so they split by which marks they cover. A moved `report_card_snapshots` row keeps its printed `className` and is re-sealed with `utils/report-hash.js` only if its old seal was valid.
+- **Any new route that files a row by `classId` + `studentId` from the client should call `movedAway()`**, as the register, mark and indicator mark routes do: a screen opened before the move still holds the old class.
+
+**Timetable clash checks use one key per teacher (v5.305.0).** A lesson's `teacherId` / `coTeacherIds` may hold the staff record's id or the login id. `utils/teacher-keys.js` gives `keyMapFromTeachers` / `loadTeacherKeyOf(ctx, schoolId)` (any form → `teachers.id`, unknown ids unchanged) and `expandTeacherIds(ctx, schoolId, ids)` (all forms the school's records link, for a DB query). Used by `timetable-conflicts.js` `checkConflicts` (teacher query via `expandTeacherIds`) and `batchConflicts(slots, electiveInfo, keyOf)` (keyOf optional; without it raw ids, as before), and in `timetable.js` by `GET /conflicts` (groups by key, one entry per person per lesson) and `_overlapWarnings`. Same rule as `timetable-generator/prepare.js`'s own `tk()`. Any new code comparing lesson teacher ids must go through one of these. Tests: `timetable-teacher-id-clashes.test.js`, `routes/timetable-conflicts-teacher-ids.test.js`.
+
 Caught before shipping: `taughtPairs()` returns `null` to mean "management — sees everything" (its own `MANAGEMENT_ROLES`, which includes `hod`, a role outside `ASSESSMENT_FLOOR_ROLES`) — naively coercing that `null` into an empty pairs list would show `hod` zero subjects instead of all of them.
 
 ## 127. MarkList CSV Export; `isPublished` Sync Gap With Report Cards Closed (v5.197.0)
@@ -7597,6 +7680,7 @@ Any hit that contains an `<input>`, `<textarea>`, `<select>` or contenteditable 
 - `scopeMiddleware._teacherIdForms(userId, schoolId)` returns every id provably belonging to that login: the userId, the user doc's `id` and `String(_id)`, and the `teachers.id` of the staff record linked to it — or unlinked with the same email. A staff record linked to a *different* login is never included. Lookup failure → `[userId]` (fail closed).
 - `_loadAssigned()` uses `teacherId: { $in: forms }`. Every module on `scopeMiddleware` / `resolve*Scope` benefits.
 - **Rule:** any new code that looks up a person's `teaching_assignments` by `teacherId` must go through `_loadAssigned()` / `_teacherIdForms()`, never `teacherId: req.jwtUser.userId` directly. Existing direct matches elsewhere (teacher-portal, elective checks, some exams/lessons paths) still use the exact form and are candidates for the same treatment.
+- `GET /api/teaching-assignments` (v5.299.0): a plain teacher's own list uses `teacherId: { $in: teacherIdForms(login) }` (from `utils/teacher-id-forms.js`); `?teacherId=` matches both `userId` and `id` of that staff record. The Markbook's teacher subject picker (`ExamsPage.jsx`, `taApi.list({ classId })`) is built from this list, so a row keyed by `teachers.id` used to be missing there while scope and Subject allocation showed it.
 
 **Attendance class scope is now grantable from Settings.** `resolveAttendanceScope` returns `null` (unrestricted) when the caller holds `attendance__all_classes` with `read` or `create` via `hasExplicitSubGrant` (strict, no coarse fallback). The sub is listed in `moduleRegistry.js` and mirrored in `SettingsPage.jsx`'s `ALL_MODULES`; its role defaults are `N` everywhere the other strict attendance subs (`report`/`absentees`/`conflicts`) are `N`. Test files that `jest.mock('../../middleware/rbac')` and exercise `resolveAttendanceScope` must stub `hasExplicitSubGrant` too, or the call throws and the route 500s.
 
@@ -7911,6 +7995,20 @@ A class that resolves to an `rc_templates` doc (`resolveRcTemplate`: explicit `c
 
 Not changed: existing numeric marks in template classes are kept (one school had 20 from before its template covered those subjects); imports (`import-export.js`) are not guarded. Tests: `server/__tests__/routes/assessment-kg-class-refuses-scores.test.js`.
 
+### Lesson plans: one API, and "Manage All Lesson Plans" is enforced (v5.298.0, 2026-12-05)
+
+Lesson plans live in `lesson_plans` and are served only by `routes/lessons.js` under `/api/lessons/plans`. The old `routes/lesson-plans.js` (`/api/lesson-plans`, ids `lp_…`) was a second, ungated write path that no screen used; it was removed. Do not add another route over `lesson_plans`.
+
+Who may act on another teacher's plan (`lessons.js`):
+
+| Action | By role | By Settings row `lessons__plans_all` (strict, `hasExplicitSubGrant`) |
+|---|---|---|
+| List / open / PDF any plan; Overview (`GET /summary`) | `isHodOrAdmin` | View, Edit or Delete ticked |
+| Change another teacher's plan (`PUT /plans/:id`) | `isAdmin` | Edit |
+| Delete another teacher's plan (`DELETE /plans/:id`) | `isAdmin` | Delete |
+
+`_plansAllGrant(req)` resolves the three actions once per request and degrades to "no grant" on any error, never a 500. The client reads `permissions.lessons__plans_all` directly (not `can()`, which falls back to the coarse grant) to show the Overview tab. Tests: `server/__tests__/routes/lessons-plans-all-grant.test.js`.
+
 ### Curriculum writes refresh every curriculum view (v5.297.0, 2026-12-01)
 
 A class curriculum is `class_subjects` (`routes/class-subjects.js`). Client screens that read it, and their query keys:
@@ -7952,7 +8050,7 @@ To find accounts linked to a child whose record does not list their email (left 
 
 ### "Forgot password" email: the export that was missing (v5.293.2, 2026-11-30)
 
-`POST /auth/forgot-password` (school pages and the group portal) saves a one-hour ticket on the user (`pwdTicketHash`, `pwdTicketPurpose: 'reset'`, `pwdTicketExpiresAt`), emails the link with `email.sendPasswordReset` through the school's own SMTP (platform SMTP only as fallback), then writes `auth.forgot_password_requested` to `audit_logs`. The reply is always the same generic message, success or not.
+`POST /auth/forgot-password` (school pages and the group portal) saves a one-hour ticket on the user (`pwdTicketHash`, `pwdTicketPurpose: 'reset'`, `pwdTicketExpiresAt`), emails the link with `email.sendPasswordReset` through the school's own SMTP (strict since v5.297.3 — the platform sender is not a fallback; it is used only for schools with no SMTP of their own, within their daily allowance), then writes `auth.forgot_password_requested` to `audit_logs`. The reply is always the same generic message, success or not.
 
 From 2026-10-29 to v5.293.2, `sendPasswordReset` was not in `utils/email.js`'s `module.exports`, so the call threw after the ticket was saved and no email or audit entry followed. A user with a `pwdTicketPurpose: 'reset'` but no matching audit entry in that window is one of those failed requests.
 
@@ -8013,3 +8111,44 @@ How the import writes:
 UI: `client/src/pages/exams/components/PastResultsTab.jsx` (Exams → Past Results) and `ClassHistoryCard` in `StudentProfile.jsx`.
 
 Tests: `server/__tests__/routes/past-results.test.js`, `server/__tests__/student-merge.test.js`.
+
+## Kindergarten reports leave off subjects without indicators (v5.308.0, 2026-12-14)
+
+`computeKgReport` (`server/utils/kg-report.js`) builds a report's subjects from `template.subjects`, and indicators from `indicator_definitions` for {classId, termNumber, cycle, academicYearId}. A template subject with no definitions for that class/term/cycle is now filtered out before the per-subject computation, so every caller (`/kg/generate`, `/kg/preview-html`, `/kg/preview-pdf`, `/kg/publish`) drops it. The renderers' "No indicators defined for this subject." branch stays for safety, but this path no longer reaches it.
+
+- The rule is per class, not per student: a subject with definitions but no `indicator_marks` for a student is kept, and shows dashes.
+- Totals are unchanged: such a subject contributed `earned = possible = 0`.
+- Why not one template per class: a new template stamps new band ids, and every existing band-only mark stores `bandId` of the old template's bands, so the label/grade would vanish and the Markbook would refuse re-saves until each band was picked again.
+
+## Kindergarten reports draw the principal signature and school stamp (v5.309.0, 2026-12-14)
+
+`_renderKindergartenHtml` (report-layouts.js) is the main KG renderer: on-screen preview (`/kg/preview-html`), Puppeteer PDF (`/kg/preview-pdf`) and published downloads (dispatched on the snapshot's `layoutKey`). Its remark block only ever printed the name and date; the PDFKit fallback `_renderKindergartenPdf` already drew `images.principalSignature` / `images.schoolStamp`. Now `_computeKgReportSections` adds `signatures.principalSignatureUrl` and `signatures.schoolStampUrl`, resolved the same way as the numeric `_computeReportSections`: snapshot first (POST `/kg/publish` already freezes both), live `schools` profile as the draft fallback. The HTML block draws them on the principal block only. The block renders when there is a comment to show, a name, or a signature, so turning "Show Principal's Comment" off keeps the signature.
+
+The principal's title comes from `academic_config.principalSignatureLabel` (one per school). The KG cover row, comment heading and sign-off already read it. A per-section title or signatory (e.g. a KG Team Leader with their own name and signature) does not exist; it would need a section-level override of label, name and signature URL, frozen on the snapshot like the others.
+
+## Show Principal's Signature / Show School Stamp switches (v5.310.0, 2026-12-14)
+
+`academic_config.showPrincipalSignature` and `showSchoolStamp` (default `true`, merged in `mergeConfig`). They gate the images at the two places every renderer gets them from, so no layout needs its own check: `signatures.principalSignatureUrl` / `schoolStampUrl` in `_computeReportSections` and `_computeKgReportSections` (HTML: all four layouts, preview, Puppeteer PDF, portal downloads), and `_applySignOffSwitches(images, config)` in `_pdfKitFallback` (PDFKit: `images.principalSignature` / `images.schoolStamp`). Read live at render, like `showPrincipalRemark` and the rest, so they apply to published snapshots too; the frozen URLs on the snapshot are untouched. The sign-off block still renders for a name or a comment.
+
+## Larger report card cover (v5.311.0, 2026-12-14)
+
+`_renderCoverHtml` (shared by subject_paired, marks_then_comments and kindergarten) is about 1.5x larger: logo 150px, school name 30px, contacts 14px, title badge 20px, photo 160x200, details table 85% wide at 16px, 30px gaps, `page-break-inside:avoid`. `_schoolHeaderHtml` gained a `large` flag so `_renderLegacyTabularHtml`'s cover (frozen; no live snapshots use it) keeps the old sizes. The container is still `min-height:260mm`; verified by headless Edge print-to-PDF that the cover alone is one page with a worst-case school name, tagline, address, email and website, and that a full report has the same page count as before. The PDFKit fallback's compact `_drawCoverPdf` is unchanged. The cover renders live, so published reports pick this up.
+
+## Lesson plan limits, growing boxes and PDF page breaks (v5.312.0, 2026-12-14)
+
+`activities` is `max(5000)` in `LessonPlanSchema`, the update schema and the import row schema in `lessons.js`; every other field keeps its limit. The client mirrors the numbers in `LESSON_FIELD_LIMITS` (LessonsPage.jsx) for the counter only: the server stays the authority and nothing is truncated client-side. `LessonPlanField` sizes its textarea to `scrollHeight` on every change (capped at 28rem, then scrolls; `resize-y`).
+
+`lesson-plan-pdf.js` previously had no page handling: `_drawField` returned `y + heightOfString`, so once text passed the bottom margin pdfkit flowed it onto a new page but the running y kept growing past the page height, and every later header, label and rect was drawn off-page (a full plan: 25 pages). Now `_room(doc, y, need)` adds a page when `need` does not fit, fields and values continue from `doc.y` after pdfkit's wrapping, `_sectionHeader` reserves its own height plus three lines, and `_drawColumns` reserves the tallest column. `lesson-plan-pdf-page-breaks.test.js` spies on `text`/`rect` to assert nothing is drawn outside the page.
+
+## Tiered platform-sender quotas: 10 notifications per school, 250 platform-wide (v5.313.0, 2026-12-14)
+
+`server/utils/email.js` now enforces two durable allowances whenever a school has no SMTP of its own:
+
+- **Per school, per UTC day — `PLATFORM_SMTP_DAILY_LIMIT` (default 10), non-transactional only.** A notification takes one slot from the school bucket and one from the global bucket. Transactional senders (`sendLoginOTP`, `sendPasswordReset`, `sendWelcomeCredentials`, `sendPasswordExpirySoon`, `sendPasswordChanged`, `sendLoginEmailChanged`, `sendRoleChanged`, `sendSecurityAlert`, `sendImpersonationNotice`, `sendInvoiceEmail`, `sendFeePaymentReceivedAlert`, `sendFeeInvoiceCreatedAlert`, `sendInvoiceOverdueAlert`, `sendInvoiceDueSoonAlert`, `sendPayrollStatusEmail`, `sendTrialReminder`, `sendPlanExpiryReminder`) pass `transactional: true` and skip the school bucket. Unclassified sends default to counted, the conservative direction.
+- **Platform-wide — `PLATFORM_SMTP_GLOBAL_DAILY_LIMIT` (default 250), every kind.** Reserved row `schoolId: '__platform__'`. Transactional mail consumes this but not the school bucket; if it refuses a notification, the school slot already taken is released. Setting it to 0 (or a negative value) blocks every platform-sender school email, transactional included.
+
+`_reserveBucket()` keeps one conditional atomic increment per bucket (`findOneAndUpdate({ count: { $lt: limit } }, { $inc: { count: 1 } })`) so concurrent sends cannot exceed the cap. Because index creation at boot is reported rather than fatal, the sender also VERIFIES the `emailquota_school_day` unique index (cached 10 minutes when healthy, 1 minute when not) and refuses with `platform-quota-error` when it is absent, and it still fails closed when more than one counter exists for a bucket. Limits above 100000 (or non-safe integers) fall back to the default instead of silently removing the cap. `_sendAsSchool()` also fails closed on a present-but-unusable `schoolId` (empty string or non-string), which previously skipped both the demo sandbox and the quota. Platform routing decisions are no longer cached, so a school that enables its own SMTP on another worker is never charged the platform allowances. `platformQuotaState()` now returns `{ day, limit, used, remaining, transactional: { used }, global: { limit, used, remaining } }`, with `global.disabled`, `global.inconsistent` or `global.unreadable` set when the shared bucket cannot grant a send, and it reports the shared bucket even when the school counter is inconsistent or unreadable (those states refuse notifications only; transactional mail still uses the shared bucket). The Settings SMTP card renders the notification allowance and a distinct badge/banner for each refusal state (exhausted, disabled, inconsistent, unreadable - school and shared), and maps `platform-global-quota` in its failure labels. `render.yaml` declares `PLATFORM_SMTP_DAILY_LIMIT=10`, `PLATFORM_SMTP_GLOBAL_DAILY_LIMIT=250` and `SMTP_ENCRYPTION_KEY` (secret, set in the Render dashboard; required to save/test custom SMTP).
+
+**App-push fallback when the allowance is out.** A quota refusal must not make a notification vanish. `notify-dispatch.js` already writes the in-app message and pushes independently of email (per-event settings); when an email is refused AND `platformQuotaState()` shows the platform sender blocked (exhausted/disabled/unreadable/inconsistent, school or shared), dispatch additionally writes the in-app message if the event had in-app off and pushes if push was off (`data.quotaFallback: 'true'`). The same fallback covers assessment reminders (`routes/assessment.js`) and human announcements/direct messages (`routes/messages.js`, pushed to recipients the email did not reach, only when the normal push did not already go out). Ordinary SMTP failures do NOT trigger it — channel settings still govern. Push still requires registered devices, and demo tenants stay suppressed inside `push.sendToUsers`. The digest cron also keeps rows queued when `sendDigestSummary` resolves `false` instead of deleting undelivered digests.
+
+Tests: `server/__tests__/email-platform-limit-env.test.js` (defaults, kill switches, transactional exemption, global cap and slot release), `email-platform-quota-mongo.test.js` (real MongoDB concurrency, unique index, shared row), `email-platform-fallback.test.js` (routing and 10/day), `email-routing-guards.test.js`, `routes/settings-platform-quota.test.js`, `notify-dispatch-push.test.js` (quota fallback), `notification-digest-cron.test.js`.

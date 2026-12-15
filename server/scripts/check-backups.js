@@ -9,6 +9,12 @@
 try { require('dotenv').config(); } catch (_) { /* optional */ }
 const mongoose = require('mongoose');
 const { EXCLUDED, backupCollections, schoolFilter } = require('../utils/school-backup');
+/* Which schools belong in the nightly backup set — the ONE declaration, in
+   utils/backup-cron.js, shared with the cron itself. This script used to
+   re-type the same filter inline, and a second hand-written copy is how the
+   cron and this audit quietly start reporting different things. Requiring
+   the constant does not change which schools are audited. */
+const { BACKUP_SCHOOL_FILTER } = require('../utils/backup-cron');
 const { encryptReady } = require('../utils/backupEncrypt');
 const { storageReady } = require('../utils/backupStorage');
 
@@ -22,7 +28,7 @@ async function main() {
   console.log(`Days kept:      ${process.env.BACKUP_KEEP_DAYS || '7 (default)'}\n`);
 
   const cols = await backupCollections(db);
-  const schools = await db.collection('schools').find({ status: { $nin: ['pending', 'rejected'] }, isDemo: { $ne: true }, demoRequestId: { $exists: false } }).toArray();
+  const schools = await db.collection('schools').find(BACKUP_SCHOOL_FILTER).toArray();
   for (const school of schools) {
     const schoolId = school.id ?? String(school._id);
     const log = (await db.collection('backup_logs').find({ schoolId, source: 'cron' }).sort({ createdAt: -1 }).limit(1).toArray())[0];

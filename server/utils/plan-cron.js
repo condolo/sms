@@ -28,10 +28,22 @@ function _fmt(date) {
 
 async function runPlanReminders() {
   const Schools = _model('schools');
-  const schools = await Schools.find({
-    isDemo: { $ne: true },
-    planExpiresAt: { $ne: null },
-  }).lean();
+  /* Demo tenants stay in this loop — deliberately.
+
+     A `$nor: [{ slug: 'demo' }]` was added here (on top of a pre-existing
+     `isDemo: { $ne: true }`) and is now gone. The filter did not stop a
+     demo tenant's plan-expiry MAIL; it stopped the school from being
+     processed at all, so for it planNoticeSent_<days>,
+     planExpiredNotifiedAt, planRestrictedAt and the plan.expired /
+     plan.restricted audit rows were never written — the same shape of
+     defect that weekly-snapshot-cron.js had.
+
+     The only mail this cron sends is email.sendPlanExpiryReminder, and it
+     passes `schoolId: school.id` straight through to _sendAsSchool
+     (utils/email.js), which resolves the demo sandbox with that schoolId
+     and suppresses the send. Verified by the regression test in
+     __tests__/plan-cron-demo.test.js. */
+  const schools = await Schools.find({ planExpiresAt: { $ne: null } }).lean();
 
   const stats = { reminded: 0, expiredNotices: 0, restricted: 0 };
 

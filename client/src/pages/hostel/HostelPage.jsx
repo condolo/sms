@@ -8,17 +8,11 @@ import { hostel as hostelApi } from '@/api/client.js';
 import { KpiCard } from '@/components/ui/KpiCard.jsx';
 import useAuthStore from '@/store/auth.js';
 import { useToast } from '@/hooks/useToast.jsx';
+import { EmptyState } from '@/components/ui/EmptyState.jsx';
 
 /* KpiCard — shared themed component (see @/components/ui/KpiCard.jsx) */
 
-function EmptyState({ icon: Icon, message }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-16 text-slate-400">
-      <Icon size={40} className="mb-3 opacity-40" />
-      <p className="text-sm">{message}</p>
-    </div>
-  );
-}
+/* EmptyState — shared component (see @/components/ui/EmptyState.jsx) */
 
 /* ── Hostel form modal ────────────────────────────────────── */
 function HostelModal({ hostel, onClose, onSave }) {

@@ -128,12 +128,20 @@ const SECTIONS = [
         a: 'Sections group classes by school division (e.g. "Primary" contains Years 1–6; "Secondary" contains Forms 1–4). They are optional but help with reporting and permission scoping for Section Heads.',
       },
       {
+        q: 'How do I turn a stream into its own class?',
+        a: 'Open the class and click "Move to its own class" on the stream. Choose the class to move to (in the same section) or name a new one, then "See what moves". Check the list, choose where each whole-class teacher will teach, and confirm. The children move with this year\'s registers, marks, comments, indicators and report cards; earlier years stay with the old class. Do it when no one is marking, then ask teachers to refresh. You can undo it from the bottom of the class page until something new is saved in the new class. Admins can do this; anyone else needs "Move a Stream to Its Own Class" in Settings → Roles & Permissions.',
+      },
+      {
+        q: 'A class shows a message that I am not assigned to it. Why?',
+        a: 'You can open the class, but its students are shown only to staff assigned to it. Ask a school admin to assign you if you teach there.',
+      },
+      {
         q: 'Can I delete a class that has students?',
         a: 'No. A class with active streams cannot be deleted, and a stream with active students cannot be deleted. Move or deactivate students first, then remove the stream, then the class.',
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Classes\n• Create Class\n• Edit Class\n• Delete Class\n• Export Classes (CSV)\n• Import Classes (CSV)\n• Manage Sections & Streams\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Classes\n• Create Class\n• Edit Class\n• Delete Class\n• Export Classes (CSV)\n• Import Classes (CSV)\n• Manage Sections & Streams\n• Move a Stream to Its Own Class (admins, until ticked for someone else)\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },
@@ -155,7 +163,7 @@ const SECTIONS = [
       },
       {
         q: 'I changed a class\'s curriculum. Where does it show?',
-        a: 'Straight away in Timetable → Subject allocation (an added subject gets a row needing a teacher) and in the admin markbook\'s subject list. Teachers see a subject in their markbook once they are assigned it in Subject allocation. For Kindergarten classes, the markbook also lists only the subjects in the class\'s Kindergarten report template.',
+        a: 'Straight away in Timetable → Subject allocation (an added subject gets a row needing a teacher) and in the admin markbook\'s subject list. Teachers see a subject in their markbook once they are assigned it in Subject allocation, including assignments made before their login was linked, and they can save marks and comments for those too. The markbook\'s class list shows a teacher\'s own classes, as the register does. This holds for every teaching role, including ones your school created (such as Co-Teacher or Intern); only management, and anyone given Edit on "View Whole-School Mark List", see every subject. For Kindergarten classes, the markbook also lists only the subjects in the class\'s Kindergarten report template.',
       },
       {
         q: 'What is a compulsory subject?',
@@ -409,7 +417,7 @@ const SECTIONS = [
     articles: [
       {
         q: 'How do I build a class timetable?',
-        a: 'Go to Timetable → select a class. If that class has streams, select a stream too — each stream runs its own timetable, so you build one stream at a time (a whole-class entry like Assembly can still be added by leaving the stream as "Whole class"). Click any empty cell in the grid → choose subject, teacher, and room → Save. Repeat for each period across the week.',
+        a: 'Go to Timetable → select a class. If that class has streams, select a stream too — each stream runs its own timetable, so you build one stream at a time (a whole-class entry like Assembly can still be added by leaving the stream as "Whole class"). Click any empty cell in the grid → choose subject, teacher, and room → Save. Repeat for each period across the week. A lesson that would put the teacher, class or room in two places at once is refused, whether the other lessons of that teacher were saved under their staff record or their login.',
       },
       {
         q: 'In Bell Schedules, how do I mark a row as a break or lunch?',
@@ -774,8 +782,12 @@ const SECTIONS = [
         a: "A class with a Kindergarten template is marked only with competency indicators, and only for the subjects in its template. Any other subject the class takes is not listed in the Markbook, because it would have no indicators and would never appear on the Kindergarten report card. Scores can't be entered for these classes either. To mark the subject, an administrator adds it to the template in Exams & Assessment → Kindergarten Templates; it then appears in the Markbook with indicator entry.",
       },
       {
+        q: "Why is there no signature or stamp on a Kindergarten report? Can we call the principal something else?",
+        a: "Since v5.309.0 Kindergarten reports show the principal's signature and the school stamp on the principal's sign-off, as other reports do. Upload both once in Report Cards → Settings. Since v5.310.0 each can be switched off there (Show Principal\'s Signature, Show School Stamp) without deleting the upload. To use another title, such as \"Team Leader\" or \"Head of School\", change Settings → General → Principal's signature label. It is used on every report card, Kindergarten included.",
+      },
+      {
         q: "A Kindergarten report lists subjects with no indicators. How do we remove them?",
-        a: "A Kindergarten report lists every subject on the class's Kindergarten template. Open Exams & Assessment → Kindergarten Templates, open the template used by that class, remove the subjects that shouldn't print, save, and generate the reports again. This changes every class using that template, and indicators already entered are kept.",
+        a: "Since v5.308.0 they are left off automatically: a Kindergarten report shows a subject only when the child's class has indicators for it in that term and report (Mid-Term or End-Term). Nothing needs changing in the template, and no class needs its own template. Generate the reports again to see it. A subject that has indicators but no marks yet for a child still shows, with dashes, so a missed entry is visible.",
       },
       {
         q: 'Can parents download report cards as a PDF?',
@@ -786,8 +798,12 @@ const SECTIONS = [
         a: "The Markbook has one comment box per learner, subject and term. When a report card is published, the comments in it are kept in that report.\n• To keep both reports visible to parents, publish each with its own Report Cycle (Mid-Term, then End-Term). Publishing Whole Term twice in a term replaces the first one.\n• After a Whole Term report is published, comments in the Markbook open with the marks: if the assessment takes comments and its marks can be entered, the comment can be too. To correct a comment in a published report, unlock those marks (Exams & Assessment → Review) and its comments open with them. If a comment can't be saved, the reason shows under its box.\n• The box still shows the Mid-Term comment until the teacher types over it, so replace it before publishing End-Term.\n• To change a Mid-Term comment after End-Term has started, use Report Cards with Mid-Term picked as the Report Cycle.\n• In a new academic year the box is empty. Pick an earlier year to see its comments.",
       },
       {
+        q: 'How long can a report card comment be?',
+        a: 'Class teacher and principal remarks, and Sports & Talent, can be up to 2,000 characters each, in every class including kindergarten. A subject comment can be up to 1,000. The remark box grows as you type and shows how many characters are left. Leave a line between paragraphs and they print that way.',
+      },
+      {
         q: "Teachers can't save subject comments. What do we tick?",
-        a: 'In Settings → Roles & Permissions, open the Teacher role, tick Edit on Report Card Settings → Manage Draft Comments, and Save. Teachers can then write subject comments only for the classes and subjects they teach, in the Markbook. The same tick also lets them read other report comments and write the class teacher\'s remark. It does not let them change the approval workflow, the publication policy or the report label: each of those needs its own row.',
+        a: 'Anyone allowed to enter marks can write subject comments, in the Markbook, for the classes and subjects they teach. If their role cannot enter marks either, open it in Settings → Roles & Permissions and tick the right to enter marks; the teacher may need to sign out and back in afterwards. Edit on Report Card Settings → Manage Draft Comments also still works, and is what lets a role write the class teacher\'s remark. On the Report Cards screen subject comments are read-only, except for management and anyone given Edit on "View Whole-School Mark List".',
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
@@ -824,8 +840,12 @@ const SECTIONS = [
         a: "Students see a per-subject coverage bar on their Student Dashboard showing the percentage of topics covered so far in the term — scoped to their own stream when the subject is taught separately per stream, so a student never sees a sibling stream's progress credited to them.",
       },
       {
+        q: 'How much can I type in a lesson plan box?',
+        a: 'Learning Activities holds up to 5000 characters; Objectives and Assessment 2000; Resources, Remarks, Homework, each differentiation level and each reflection box 1000. A counter under each box shows how many characters you have used and turns red if you go over, so you can shorten the text before saving. Boxes grow as you type, and a long plan prints over more than one page.',
+      },
+      {
         q: 'Can leaders see the syllabus topics and lesson plans teachers have added?',
-        a: 'Yes. Admins, deputies and heads of department open Lessons → Overview. Each row is one teacher, class, stream and subject. Click a row to see the topics for it, with coverage. Click "View plans" to see its lesson plans. Both views are read-only for leaders. Topics belong to a class and are shared by the class\'s streams. Filter by department, class, stream, subject or teacher to see just those rows on screen. Export downloads what the filters show (the whole school with none), as PDF or Excel (CSV), with every topic and the date covered if you tick List every topic.',
+        a: 'Yes. Admins, deputies and heads of department open Lessons → Overview. Anyone else can be given the same view in Settings → Roles & Permissions → Lessons → Manage All Lesson Plans (View; Edit and Delete let them change or delete other teachers\' plans). Each row is one teacher, class, stream and subject. Click a row to see the topics for it, with coverage. Click "View plans" to see its lesson plans. Both views are read-only for leaders. Topics belong to a class and are shared by the class\'s streams. Filter by department, class, stream, subject or teacher to see just those rows on screen. Export downloads what the filters show (the whole school with none), as PDF or Excel (CSV), with every topic and the date covered if you tick List every topic.',
       },
       {
         q: 'Do teachers only see their assigned classes in Lessons?',
@@ -1293,7 +1313,7 @@ const SECTIONS = [
       },
       {
         q: 'How do I configure custom SMTP email sending?',
-        a: "By default, system emails come from Msingi's platform address. To send from your own domain (for example noreply@yourschool.ke), go to Settings → School, then the SMTP section. Enter your SMTP details and save. Use the test action to check them. Removing the custom SMTP sends emails from the platform address again.",
+        a: "By default, system emails come from Msingi's platform address, which allows, by default, 10 notification emails per school per UTC day - announcements, reminders, digests and alerts. Account, security and payment emails (sign-in codes, password resets, invoices, receipts and payslips) are not counted against that allowance, though all platform-sender mail counts toward a shared platform-wide safety limit of 250 emails per day. To send without these limits you have two options. Configure your own SMTP server from your own domain (for example noreply@yourschool.ke): go to Settings, the School tab, then the Email & SMTP section, enter the SMTP details and save, and use the test action to check them. Or, for KES 1,000/month, have Msingi set up dedicated Cloudflare email sending on your own domain with no daily cap - email sales@msingi.io. Removing the custom SMTP sends emails from the platform address again.",
       },
       {
         q: 'What is Emergency Online Learning Mode?',

@@ -34,6 +34,7 @@ const { moduleGate }     = require('../middleware/module-gate');
 const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { ok, created, E } = require('../utils/response');
 const AuditService = require('../services/audit');
 const { getWorkflowConfig, resolveStep } = require('../utils/workflow-config');
@@ -315,7 +316,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async 
       }
     } else if (!data.streamId && !isManagement(req)) {
       const wholeClass = await tenantModel('teaching_assignments', tenantContext(req)).findOne({
-        schoolId, teacherId: userId, classId: data.classId, subjectId: data.subjectId,
+        schoolId, teacherId: { $in: await teacherIdForms(userId, schoolId) }, classId: data.classId, subjectId: data.subjectId,
         $or: [{ streamId: null }, { streamId: { $exists: false } }],
       }).select('id').lean();
       if (!wholeClass) return E.forbidden(res, 'Submit marks per stream — choose the stream you teach.');

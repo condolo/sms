@@ -22,6 +22,7 @@
 const { tenantModel } = require('./tenant-model');
 const { loadElectiveInfo, canShareSlot } = require('./elective-groups');
 const { audiencesOverlap, lessonStreams, lessonTeacherIds, teacherLessonClause } = require('./lesson-audience');
+const { expandTeacherIds } = require('./teacher-keys');
 
 /** True if two HH:MM ranges overlap (touching ends do not overlap). */
 function timesOverlap(start1, end1, start2, end2) {
@@ -81,7 +82,9 @@ async function checkConflicts(schoolId, data, exclude = null) {
 
   // 2. Teacher — every teacher of this lesson (co-teachers too), against every
   //    lesson any of them teaches, as main teacher or co-teacher (v5.270.0).
-  const teachers = lessonTeacherIds(data);
+  // Every id form of each teacher (staff record and login, v5.305.0): a
+  // lesson stored under the other form is the same person.
+  const teachers = await expandTeacherIds({ schoolId }, schoolId, lessonTeacherIds(data));
   if (teachers.length) {
     const teacherSlots = (await Timetable.find({ ...base, ...teacherLessonClause(teachers) }).lean()).filter(keep);
     for (const s of teacherSlots) {
@@ -122,7 +125,10 @@ async function checkConflicts(schoolId, data, exclude = null) {
  * Clashes between lessons inside one batch (before any of them is saved).
  * Same three rules as checkConflicts. Returns [{ index, otherIndex, message }].
  */
-function batchConflicts(slots, electiveInfo = null) {
+function batchConflicts(slots, electiveInfo = null, keyOf = null) {
+  // keyOf (utils/teacher-keys.js) maps a staff id and a login id of the
+  // same person to one key; without it ids are compared as stored.
+  const tKeys = (s) => lessonTeacherIds(s).map(id => (keyOf ? keyOf(id) : id));
   const out = [];
   for (let i = 0; i < slots.length; i++) {
     for (let j = 0; j < i; j++) {
@@ -132,8 +138,8 @@ function batchConflicts(slots, electiveInfo = null) {
       if (a.classId === b.classId && String(a.period) === String(b.period) && _sameAudience(a, b)
         && !(electiveInfo && canShareSlot(electiveInfo, a.classId, a.subjectId, b.subjectId))) why = 'the same class';
       else if (_overlaps(a, b)) {
-        const tb = lessonTeacherIds(b);
-        if (lessonTeacherIds(a).some(t => tb.includes(t))) why = 'the same teacher';
+        const tb = tKeys(b);
+        if (tKeys(a).some(t => tb.includes(t))) why = 'the same teacher';
         else if (_roomKey(a) && _roomKey(a) === _roomKey(b)) why = 'the same room';
       }
       if (why) out.push({ index: i, otherIndex: j, message: `${a.day} period ${a.period}: ${why} is in two lessons in this batch.` });

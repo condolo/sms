@@ -230,38 +230,7 @@ async function _nextReportId(schoolId, termNumber, academicYear) {
    that way. The numeric branch's field list/order is byte-for-byte
    identical to before this branch was added — changing it would
    silently invalidate every already-published numeric report's hash. */
-function _hashSnapshot(snap) {
-  const payload = snap.layoutKey === 'kindergarten'
-    ? JSON.stringify({
-        studentId:     snap.studentId,
-        studentName:   snap.studentName,
-        admissionNo:   snap.admissionNo,
-        classId:       snap.classId,
-        termNumber:    snap.termNumber,
-        academicYear:  snap.academicYear,
-        kgSubjects:    snap.kgSubjects,
-        overallAvgPct: snap.overallAvgPct,
-        overallGrade:  snap.overallGrade,
-        overallBandOnly:  snap.overallBandOnly,
-        overallBandLabel: snap.overallBandLabel,
-        publishedAt:   snap.publishedAt,
-      })
-    : JSON.stringify({
-        studentId:   snap.studentId,
-        studentName: snap.studentName,
-        admissionNo: snap.admissionNo,
-        classId:     snap.classId,
-        termNumber:  snap.termNumber,
-        academicYear: snap.academicYear,
-        subjects:    snap.subjects,
-        totalScore:  snap.totalScore,
-        averageScore: snap.averageScore,
-        gpa:         snap.gpa,
-        rankings:    snap.rankings,
-        publishedAt: snap.publishedAt,
-      });
-  return crypto.createHash('sha256').update(payload).digest('hex');
-}
+const { hashSnapshot: _hashSnapshot } = require('../utils/report-hash');
 
 /* ── School-timezone-aware timestamp for the report footer's "Generated:"
    line. Reported directly: "is there somewhere in the system to
@@ -480,15 +449,20 @@ const PublishSchema = z.object({
   keepTeacherNames: z.boolean().default(false),
 });
 
+// Longest class teacher, principal or sports remark (v5.306.0, was 1000):
+// kindergarten has no subject comments, so teachers write one long remark.
+// Keep in step with REMARK_MAX in client .../grades/components/remarkForm.js,
+// and no higher than sanitisePdfStr's own 2000 cut-off, or a PDF loses the end.
+const REMARK_MAX = 2000;
+
 const CommentSchema = z.object({
   // Reported directly: "my 85-word comment won't fit, only 73 words
   // accepted" — 500 characters was roughly 70-85 words depending on word
-  // length, noticeably tighter than the 1000-character room given to the
-  // class teacher's and principal's remarks for no principled reason.
-  // Matched to the same 1000 every other report-card comment field uses.
+  // length. Raised to 1000, and kept there while remarks allow REMARK_MAX:
+  // one report can carry ten or more subject comments.
   subjectComments:    z.record(z.string().max(1000)).optional(),
-  classTeacherRemark: z.string().max(1000).optional(),
-  principalRemark:    z.string().max(1000).optional(),
+  classTeacherRemark: z.string().max(REMARK_MAX).optional(),
+  principalRemark:    z.string().max(REMARK_MAX).optional(),
 });
 
 // Platform audit (2026-10-18): this schema existed above but was only ever
@@ -496,7 +470,7 @@ const CommentSchema = z.object({
 // calls, PUT /draft-comments/:studentId below, had NO length validation on
 // any of these fields at all, so a client-side cap (if one even existed)
 // was the only thing stopping an unbounded write. Caps match the client's
-// own StudentReportCard.jsx/KgStudentReportCard.jsx Field usage: 1000 for
+// own StudentReportCard.jsx/KgStudentReportCard.jsx usage: REMARK_MAX for
 // the same remark fields as CommentSchema above, 200 for a name, 100 for
 // the free-text closing/next-term date strings (Field renders them as
 // plain text inputs, not date pickers).
@@ -505,10 +479,10 @@ const DraftCommentBodySchema = z.object({
   cycle:              z.string().max(50).trim().optional(),
   academicYearId:     z.string().max(100).nullable().optional(),
   classTeacherName:   z.string().max(200).optional(),
-  classTeacherRemark: z.string().max(1000).optional(),
-  sportsAndTalent:    z.string().max(1000).optional(),
+  classTeacherRemark: z.string().max(REMARK_MAX).optional(),
+  sportsAndTalent:    z.string().max(REMARK_MAX).optional(),
   principalName:      z.string().max(200).optional(),
-  principalRemark:    z.string().max(1000).optional(),
+  principalRemark:    z.string().max(REMARK_MAX).optional(),
   closingDate:        z.string().max(100).optional(),
   nextTermBegin:      z.string().max(100).optional(),
   // Left unvalidated here on purpose — the route's own manual check further
@@ -3031,8 +3005,11 @@ function _computeReportSections(snap, config, attendance, extra = {}) {
       // "Load school signature/stamp URLs for snapshotting" step) so
       // that's the first source; extra.school is the live fallback for an
       // unpublished draft preview, which has no snapshot of its own yet.
-      principalSignatureUrl: snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null,
-      schoolStampUrl:         snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null,
+      // Show Principal's Signature / Show School Stamp (v5.310.0) — read
+      // live at render time like every other "What appears" switch, so
+      // turning one off also hides it on reports already published.
+      principalSignatureUrl: config.showPrincipalSignature !== false ? (snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null) : null,
+      schoolStampUrl:         config.showSchoolStamp        !== false ? (snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null) : null,
     },
     footer: {
       footerNote: config.footerNote || 'This report card is computer-generated.',
@@ -3207,6 +3184,15 @@ function _computeKgReportSections(snap, config, extra = {}) {
     signatures: {
       classTeacherLabel: config.classTeacherSignatureLabel || 'Class Teacher',
       principalLabel:    config.principalSignatureLabel    || 'Principal',
+      // v5.309.0 — the KG HTML renderer (preview, Puppeteer PDF, portal
+      // download) never drew the principal's signature or the school
+      // stamp; only the PDFKit fallback did. Same source order as the
+      // numeric _computeReportSections: the URL frozen on a published
+      // snapshot first (POST /kg/publish stores both), the live school
+      // profile only for a draft preview that has no snapshot yet.
+      // Show Principal's Signature / Show School Stamp (v5.310.0).
+      principalSignatureUrl: config.showPrincipalSignature !== false ? (snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null) : null,
+      schoolStampUrl:         config.showSchoolStamp        !== false ? (snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null) : null,
     },
     footer: {
       footerNote: config.footerNote || 'This report card is computer-generated.',
@@ -3250,12 +3236,24 @@ function _buildPDFPage(doc, snap, config, attendance, isFirstPage, images = {}, 
    hard-fail just because the newer renderer can't launch on this
    particular host. Never called on the success path, so schools where
    Puppeteer works fine pay nothing for this existing. */
+/* Show Principal's Signature / Show School Stamp (v5.310.0) for the
+   PDFKit path — every PDFKit layout reads only images.principalSignature
+   and images.schoolStamp, so clearing them here covers all of them. The
+   HTML path does the same in _computeReportSections /
+   _computeKgReportSections. */
+function _applySignOffSwitches(images, config) {
+  if (config?.showPrincipalSignature === false) images.principalSignature = null;
+  if (config?.showSchoolStamp        === false) images.schoolStamp        = null;
+  return images;
+}
+
 async function _pdfKitFallback(snap, config, attendance, extra, schoolLogoUrl, studentPhotoUrl) {
   const PDFDocument = require('pdfkit');
   const doc     = new PDFDocument({ margin: 40, size: 'A4' });
   const buffers = [];
   doc.on('data', chunk => buffers.push(chunk));
   const images = await _fetchSignatureImages(snap);
+  _applySignOffSwitches(images, config);
   images.studentPhoto = config.showStudentPhoto !== false
     ? await _fetchImageBuf(studentPhotoUrl).catch(() => null)
     : null;
@@ -4005,8 +4003,35 @@ router.put('/draft-comments/:studentId', authMiddleware, PLAN, MODGATE, rbac('re
   }
 });
 
+/* A subject comment goes with the marks (agreed with the school owner,
+   2026-12): whoever may enter marks — grades:create, the same right
+   POST /assessment/marks checks — may write the comment for a subject they
+   teach. report_cards:update still works too, so no role that could save
+   comments before loses that. Live case (Trinitas, 2026-12): the Co-Teacher,
+   Intern and Coach roles had grades:create but report_cards read-only, so
+   they could enter marks yet every comment was refused. Which subject and
+   stream is still decided below by canWriteSubject / canTeachElective. */
+const _subjectCommentGates = [rbac('grades', 'create'), rbac('report_cards', 'update')];
+function _canWriteSubjectComments(req, res, next) {
+  let i = 0;
+  const tryGate = () => {
+    const gate = _subjectCommentGates[i++];
+    if (!gate) return E.forbidden(res, 'Your role cannot save subject comments. It needs permission to enter marks.');
+    // Each gate is the ordinary rbac() middleware: it calls next() when
+    // allowed, or answers through res when not — caught here so the next
+    // gate gets its turn instead of the refusal reaching the client.
+    let settled = false;
+    const probe = {
+      status() { return probe; },
+      json() { if (!settled) { settled = true; tryGate(); } return probe; },
+    };
+    gate(req, probe, () => { if (!settled) { settled = true; next(); } });
+  };
+  tryGate();
+}
+
 // PUT /draft-comments/:studentId/subject/:subjectId — update one subject comment only (teacher-safe merge)
-router.put('/draft-comments/:studentId/subject/:subjectId', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'update'), async (req, res) => {
+router.put('/draft-comments/:studentId/subject/:subjectId', authMiddleware, PLAN, MODGATE, _canWriteSubjectComments, async (req, res) => {
   try {
     const { schoolId, userId: updatedBy } = req.jwtUser;
     const { studentId, subjectId } = req.params;
@@ -4218,5 +4243,6 @@ router._lockSubmissionCombos = _lockSubmissionCombos;
 router._publishedCommentsLockFor = _publishedCommentsLockFor;
 router._termNumberWhenNoTermId = _termNumberWhenNoTermId;
 router._autoRelockComments = _autoRelockComments;
+router._applySignOffSwitches = _applySignOffSwitches;
 
 module.exports = router;

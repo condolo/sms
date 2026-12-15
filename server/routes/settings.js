@@ -25,6 +25,7 @@ const { parsePagination, strParam } = require('../utils/response');
 const { escapeRegex } = require('../utils/escape-regex');
 const { revokeUserTokens, revokeIdentityTokens } = require('../utils/token-version');
 const emailUtil             = require('../utils/email');
+const demo                  = require('../utils/demo');
 const schoolAssetCache      = require('../utils/school-asset-cache');
 const { encrypt, smtpEncryptReady } = require('../utils/smtpEncrypt');
 const { DEFAULTS: NOTIF_DEFAULTS, EVENT_REGISTRY, GROUPS: NOTIF_GROUPS } = require('../utils/notif-settings');
@@ -333,6 +334,11 @@ router.put('/', authMiddleware, async (req, res) => { // rbac: self-scoped to th
       if (!currentPassword) {
         return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Current password is required.' } });
       }
+      // typeof first: a non-string password reaches bcrypt.compare/hash,
+      // which rejects non-strings — a client-input 500, not a server fault.
+      if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Both passwords must be text.' } });
+      }
       if (newPassword.length < 8) {
         return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'New password must be at least 8 characters.' } });
       }
@@ -398,6 +404,11 @@ router.put('/', authMiddleware, async (req, res) => { // rbac: self-scoped to th
 
     /* ── Name update ── */
     if (name !== undefined) {
+      // typeof first: a non-string name has no .trim() and used to throw
+      // straight into the catch — a client-input 500 on this route.
+      if (typeof name !== 'string') {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Name must be text.' } });
+      }
       if (!name.trim()) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Name cannot be empty.' } });
       await Users.updateOne({ id: req.jwtUser.userId }, { $set: { name: name.trim(), updatedAt: new Date().toISOString() } });
       return res.json({ success: true, message: 'Name updated.' });
@@ -455,6 +466,18 @@ router.get('/school', authMiddleware, async (req, res) => { // rbac: inline admi
     const { _id, __v, smtpPassEnc, ...safe } = school;
     // Expose a safe boolean so the UI knows a password is saved without seeing it
     safe.smtpPassSaved = !!smtpPassEnc;
+    /* How much of the platform sender's daily allowance this school has
+       left (v5.297.3). A school without its own SMTP sends through the
+       platform account, capped per day — the admin needs to see the
+       counter, not discover it from a silently undelivered message.
+       This is an ENRICHMENT of the settings payload: it must never be
+       able to break the page, so it is read in its own try/catch. */
+    try {
+      safe.platformQuota = await emailUtil.platformQuotaState(req.jwtUser.schoolId);
+    } catch (err) {
+      console.error('[settings] GET /school platformQuota error:', err.message);
+      safe.platformQuota = null;
+    }
     res.json({ success: true, data: safe });
   } catch (err) {
     console.error('[settings] GET /school error:', err);
@@ -1715,7 +1738,19 @@ router.get('/notifications', authMiddleware, rbac('settings', 'read', 'notificat
     const saved   = school?.notificationSettings ?? {};
     const merged  = {};
     for (const [key, def] of Object.entries(NOTIF_DEFAULTS)) {
-      merged[key] = { frequency: 'immediate', ...def, ...(saved[key] ?? {}) };
+      const mergedEvt = { frequency: 'immediate', ...def, ...(saved[key] ?? {}) };
+      // Normalise every DECLARED channel to a boolean. The Settings
+      // toggle reads `evCfg[ch] ?? false`, so a saved null / '' / 0 /
+      // 'false' (only false-of-false is meaningful to isEnabled) would
+      // show as OFF in the UI while dispatch still fires it. Using
+      // `!== false` — the same rule isEnabled() applies — makes the
+      // toggle and the dispatcher agree, and keeps a legacy corrupt
+      // value from silently promising the school it disabled a channel.
+      const registryEntry = EVENT_REGISTRY[key];
+      for (const ch of Object.keys(registryEntry?.channels ?? {})) {
+        mergedEvt[ch] = mergedEvt[ch] !== false;
+      }
+      merged[key] = mergedEvt;
     }
 
     // registry/groups travel with every response so the client renders the
@@ -1738,15 +1773,27 @@ router.put('/notifications', authMiddleware, rbac('settings', 'update', 'notific
       return res.status(400).json({ error: 'Invalid notification settings payload' });
     }
 
-    // Validate: only known event keys, only boolean channel values
-    // Always-on events are never stored (always true at runtime)
+    // Validate: only known event keys, only boolean channel values.
+    // Two guards that look alike but are not:
+    //   • `key in EVENT_REGISTRY` would be true for 'constructor',
+    //     'toString' and '__proto__' — those are Object.prototype
+    //     members, not events. hasOwnProperty.call keeps a POSTed
+    //     prototype key out of the school's saved document.
+    //   • a channel must be one the event actually DECLARES. push is
+    //     a first-class settable channel, but only for events with a
+    //     real delivery path; a push value posted for an event that
+    //     has no push key is dropped, so it can never resurface in
+    //     the UI or in isEnabled()'s lookups as a phantom setting.
+    // Always-on events are never stored (always true at runtime).
     const sanitised = {};
     for (const [key, channels] of Object.entries(updates)) {
-      if (!EVENT_REGISTRY[key]) continue;          // unknown event → skip
+      if (!Object.prototype.hasOwnProperty.call(EVENT_REGISTRY, key)) continue;  // unknown/proto → skip
+      const registryChannels = EVENT_REGISTRY[key].channels ?? {};
       if (EVENT_REGISTRY[key].alwaysOn) continue;  // always-on → not stored
       if (typeof channels !== 'object' || channels === null) continue;
       const cleanChannels = {};
-      for (const ch of ['email', 'inApp']) {
+      for (const ch of ['email', 'inApp', 'push']) {
+        if (!Object.prototype.hasOwnProperty.call(registryChannels, ch)) continue;  // undeclared → skip
         if (typeof channels[ch] === 'boolean') {
           cleanChannels[ch] = channels[ch];
         }
@@ -1898,6 +1945,29 @@ router.post('/school/smtp/test', authMiddleware, rbac('settings', 'update', 'sch
     return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'smtpHost and smtpUser are required.' } });
   }
 
+  /* Demo tenants never send real mail — not even a "does my SMTP work"
+     test. This route builds its OWN nodemailer transporter from
+     caller-supplied values and calls sendMail directly, so it never
+     passes through _sendAsSchool: the demo sandbox, the platform
+     sender's daily cap and the email-failure log are ALL bypassed. The
+     demo tenant's logins are published
+     (admin@demo.msingi.io / Demo2025!) and its admin holds
+     settings:FULL, so without this guard the route was an open relay to
+     any address an operator cared to type.
+
+     demoSandboxAllows() fails CLOSED: a school whose document cannot be
+     read is also refused rather than sent to. */
+  if (!(await demo.demoSandboxAllows(schoolId))) {
+    console.warn(`[settings] SMTP test refused for demo tenant ${schoolId}`);
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: 'DEMO_SANDBOX',
+        message: 'Sending a test email is disabled for the demo school. Demo tenants use fictional data and are never allowed to send real mail.',
+      },
+    });
+  }
+
   let pass = smtpPass;
   if (keepPassword === true || smtpPass === PASS_PLACEHOLDER) {
     // Client is using the masked placeholder — load the real password from DB
@@ -1945,6 +2015,28 @@ router.post('/school/smtp/test', authMiddleware, rbac('settings', 'update', 'sch
              <p><strong>Host:</strong> ${smtpHost} &nbsp; <strong>Port:</strong> ${smtpPort} &nbsp; <strong>User:</strong> ${smtpUser}</p>
              <p>All school emails will be sent from this address going forward.</p>`,
     });
+
+    /* The test email PROVES the school's SMTP works, so the recorded
+       failure is stale and must go. It used to survive a successful
+       test: only a real send through _sendAsSchool cleared it, so the
+       admin was told "sends are BLOCKED" forever even after the
+       credentials were fixed — and the panel pointed at this button as
+       the remedy. The badge and the banner now reflect the truth. */
+    try {
+      await _model('schools').updateOne(
+        { id: schoolId },
+        {
+          $set:   { smtpLastSuccessAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+          $unset: { smtpLastError: 1, smtpLastErrorAt: 1 },
+        },
+      );
+    } catch (err) {
+      /* The test email WAS delivered. A failed bookkeeping write must not
+         turn a successful test into a 500 — the badge is refreshed on
+         the next read. */
+      console.error('[settings] SMTP test succeeded but the outcome could not be recorded:', err.message);
+    }
+
     return res.json({ success: true, message: `Test email sent to ${to}. Check your inbox.` });
   } catch (err) {
     const msg = err.message || 'Unknown SMTP error';
@@ -2007,9 +2099,19 @@ router.post('/school/smtp/retry', authMiddleware, rbac('settings', 'update', 'sc
 
 /* GET /api/settings/school/smtp/failures — this school's recent email
    failures, newest first. The Settings SMTP panel renders these under the
-   "Falling back to platform" banner so an admin sees WHAT failed and WHEN,
+   "Custom SMTP failed" banner so an admin sees WHAT failed and WHEN,
    not just that something did. `smtpLastError` on GET /school already
-   carries the latest error; this is the history behind it. */
+   carries the latest error; this is the history behind it.
+
+   `via` says which sender was involved (v5.297.3):
+     custom              — the school's own SMTP failed. Nothing was sent
+                          through the platform account.
+     platform            — the school has no SMTP of its own, so the
+                          platform sender was used and it failed.
+     platform-quota      — the platform sender's daily allowance for this
+                          school was used up; the message was not sent.
+     platform-quota-error— the allowance could not be checked, so the
+                          message was not sent (fail closed, loudly). */
 router.get('/school/smtp/failures', authMiddleware, rbac('settings', 'read', 'school'), async (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit, 10) || 20, 100);

@@ -25,7 +25,7 @@
 const crypto = require('crypto');
 const { _model } = require('./model');
 const { getFirebaseAdmin } = require('./firebase');
-const { isDemoSchool } = require('./demo');
+const { demoSandboxVerdict, DEMO_SANDBOX } = require('./demo');
 
 const COLLECTION = 'mobile_devices';
 
@@ -47,8 +47,10 @@ async function registerDevice({ userId, schoolId, token, platform = 'android', a
   if (!userId || !schoolId || !token) return null;
   const Devices = _model(COLLECTION);
   const now = new Date().toISOString();
-  const existing = await Devices.findOne({ token }).lean();
 
+  // A token belongs to a device, not an account: the same phone signing in as
+  // a different user must MOVE ownership, never end up notified for both.
+  const existing = await Devices.findOne({ token }).lean();
   if (existing) {
     await Devices.updateOne({ id: existing.id }, { $set: {
       userId, schoolId, platform, appVersion: appVersion || existing.appVersion || null,
@@ -59,10 +61,29 @@ async function registerDevice({ userId, schoolId, token, platform = 'android', a
   }
 
   const id = `dev_${crypto.randomUUID()}`;
-  await Devices.create({
-    id, userId, schoolId, token, platform, appVersion, deviceName,
-    lastSeenAt: now, createdAt: now, updatedAt: now,
-  });
+  try {
+    await Devices.create({
+      id, userId, schoolId, token, platform, appVersion, deviceName,
+      lastSeenAt: now, createdAt: now, updatedAt: now,
+    });
+  } catch (err) {
+    // A stale unique index on token (from an older schema) can race between
+    // the findOne above and the insert. Recover the row it points at instead
+    // of surfacing a 500; do not touch any other row for this user, so a
+    // second device is never silently deregistered.
+    if (err && err.code === 11000) {
+      const retry = await Devices.findOne({ token }).lean();
+      if (retry) {
+        await Devices.updateOne({ id: retry.id }, { $set: {
+          userId, schoolId, platform, appVersion: appVersion || retry.appVersion || null,
+          deviceName: deviceName || retry.deviceName || null,
+          lastSeenAt: now, updatedAt: now,
+        } });
+        return retry.id;
+      }
+    }
+    throw err;
+  }
   return id;
 }
 
@@ -130,9 +151,23 @@ async function sendToTokens({ tokens, title, body, data }) {
 async function sendToUsers({ schoolId, userIds, title, body, data }) {
   if (!schoolId) return { sent: 0, failed: 0, invalidTokens: [], skipped: 'no_school' };
 
-  if (await isDemoSchool(schoolId).catch(() => false)) {
-    console.warn(`[push] demo tenant ${schoolId}: "${title}" suppressed.`);
-    return { sent: 0, failed: 0, invalidTokens: [], skipped: 'demo_tenant' };
+  /* The sandbox fails CLOSED. It used to be
+     `isDemoSchool(schoolId).catch(() => false)` - a school whose record
+     could not be read was treated as "not a demo" and got its push
+     notifications anyway. The email path was fixed for exactly this
+     reason; push is the other outbound channel, so it gets the same
+     treatment: only a CONFIRMED ordinary school may be pushed to. */
+  const verdict = await demoSandboxVerdict(schoolId);
+  if (verdict !== DEMO_SANDBOX.ALLOW) {
+    console.warn(
+      verdict === DEMO_SANDBOX.SUPPRESS
+        ? `[push] demo tenant ${schoolId}: "${title}" suppressed.`
+        : `[push] ${schoolId}: "${title}" REFUSED - the demo status could not be verified (the school's record could not be read), so nothing was sent.`,
+    );
+    return {
+      sent: 0, failed: 0, invalidTokens: [],
+      skipped: verdict === DEMO_SANDBOX.SUPPRESS ? 'demo_tenant' : 'sandbox_unknown',
+    };
   }
 
   const tokens = await tokensForUsers({ schoolId, userIds });

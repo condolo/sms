@@ -15,6 +15,7 @@
 'use strict';
 
 const { tenantModel, tenantContext } = require('./tenant-model');
+const { teacherIdForms } = require('./teacher-id-forms');
 const { isManagement } = require('./subject-scope');
 
 /**
@@ -26,7 +27,7 @@ async function taughtPairs(req) {
   if (isManagement(req)) return null;
   const { schoolId, userId } = req.jwtUser;
   const rows = await tenantModel('teaching_assignments', tenantContext(req))
-    .find({ schoolId, teacherId: userId }).select('classId subjectId streamId').lean();
+    .find({ schoolId, teacherId: { $in: await teacherIdForms(userId, schoolId) } }).select('classId subjectId streamId').lean();
   if (rows.length === 0) return [];
 
   const classIds = [...new Set(rows.map(r => r.classId))];

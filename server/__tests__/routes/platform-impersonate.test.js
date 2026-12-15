@@ -157,6 +157,11 @@ describe('POST /api/platform/schools/:id/impersonate', () => {
     expect(mockBuildTokenPayload).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'usr_admin1' }),
       'sch_trinitas',
+      /* The school doc is PASSED (not omitted). Without it the token gets
+         no demo claim, and the auth middleware's demo-expiry gate - which
+         only runs for tokens that carry the claim - never runs for the
+         impersonated session. */
+      expect.objectContaining({ id: 'sch_trinitas' }),
     );
   });
 

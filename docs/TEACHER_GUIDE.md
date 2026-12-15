@@ -200,12 +200,12 @@ Many schools set homework (HW) and continuous assessment (CA) more than once a t
 
 ### Subject-teacher comment
 
-1. You need **Report Cards: Update** as well as the relevant subject/class assignment. The standard Teacher role has Report Cards read access only; ask the administrator to grant the required access if comments are part of your duties. In the Markbook, select the right class, student roster, subject, term, and assessment window.
+1. If you can enter marks for a subject, you can write its comments; no Report Cards permission is needed. In the Markbook, select the right class, student roster, subject, term, and assessment window.
 2. If the **Comment** column is available, enter the comment for the student and use that row's **Save** action.
 3. Wait for the saved confirmation. Mark saving and comment saving are separate actions; saving marks does not automatically save the comment.
 4. Reopen the same class/subject/term view to confirm the comment is still displayed.
 
-The school may disable the comment column for an assessment window, and your subject assignment/permissions determine which students you can update. The saved subject comment is for that student, subject, and term; it is not a separate comment for each assessment instance. If the column is absent or saving is rejected, ask the administrator to check the schedule's comment setting, your subject/stream assignment, and your Report Cards permission. If an old comment appears when starting the same term number in a new academic year, do not overwrite it until the administrator confirms the correct record; current draft comments are not yet keyed by academic year. **After the report card is published, its comments are locked along with its marks.** Only an authorized administrator can unlock a published comment, with a recorded reason; it is automatically re-locked after the correction window. Finish and verify your comment before publication.
+The school may disable the comment column for an assessment window, and your subject assignment/permissions determine which students you can update. The saved subject comment is for that student, subject, and term; it is not a separate comment for each assessment instance. If the column is absent or saving is rejected, ask the administrator to check the schedule's comment setting, your subject/stream assignment, and your permission to enter marks. Comments belong to one academic year, so the box starts empty in a new year. A comment can be up to 1,000 characters. **After the report card is published, its comments are locked along with its marks.** Only an authorized administrator can unlock a published comment, with a recorded reason; it is automatically re-locked after the correction window. Finish and verify your comment before publication.
 
 ### Class/form-teacher remark and observation ratings
 
@@ -213,7 +213,7 @@ If you are the assigned form teacher and have **Report Cards: Update** access:
 
 1. Open **Report Cards** and choose the correct class and term.
 2. Open the student's report-card/comment editor.
-3. Complete the class-teacher remark and any observation ratings enabled by the school.
+3. Complete the class-teacher remark (up to 2,000 characters) and any observation ratings enabled by the school.
 4. Save and wait for a success message. If the system rejects the save, record the message and ask the administrator to confirm your form-teacher assignment for that stream.
 
 Report-card publishing is a separate, higher-impact step and may be restricted to administrators or staff with a specific permission. Teachers should not assume that saving marks or comments publishes a report card. The administrator checks the preview and publishes the official report for the class/term.

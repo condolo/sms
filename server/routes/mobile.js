@@ -57,7 +57,10 @@ router.post('/devices', authMiddleware, async (req, res) => {
     return res.json({ success: true, data: { id } });
   } catch (err) {
     console.error('[mobile POST /devices]', err);
-    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not register this device.' } });
+    return res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Could not register this device.' },
+    });
   }
 });
 

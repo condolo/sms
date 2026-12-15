@@ -70,7 +70,7 @@ async function createBillingSnapshot(schoolId, { academicYear, term, tier, trigg
      changing the program later never rewrites a price already quoted. */
   const School = platformModel('schools');
   const school = await School.findOne({ id: schoolId })
-    .select('id name referralPartnerId referralCode')
+    .select('id name slug isDemo referralPartnerId referralCode')
     .lean();
   const priorSnapshots = await Snapshots.countDocuments({ schoolId });
   const referralDiscount = await referralService.firstInvoiceDiscount({

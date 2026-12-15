@@ -28,7 +28,6 @@ const MODULE_ALIASES = {
   'report-card-templates': 'report_cards',
   'weekly-snapshots': 'weekly_snapshot',
   'weekly-snapshot': 'weekly_snapshot',
-  'lesson-plans': 'lessons',
   'teaching-assignments': 'teachers',
   'class-subjects': 'subjects',
   'student-subjects': 'subjects',

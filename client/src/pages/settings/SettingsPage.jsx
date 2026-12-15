@@ -3,7 +3,7 @@
    /platform-audit: lucide icons, invite slide-over, currency +
    timezone fields, houses config, no old components, no alert()
    ============================================================ */
-import { useState, useRef, useMemo } from 'react';
+import { useState, useRef, useMemo, useId, isValidElement, cloneElement } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -21,6 +21,7 @@ import {
   PlusCircle, ChevronRight, AlertCircle, Archive,
   MonitorPlay, WifiOff, ClipboardList,
   Megaphone, Copy, ExternalLink, GraduationCap, Search,
+  Minus,
 } from 'lucide-react';
 import { sections as sectionsApi, teachers as teachersApi } from '@/api/client.js';
 import { settings as settingsApi } from '@/api/client.js';
@@ -1708,10 +1709,14 @@ function SchoolTab() {
       )}
 
       {/* ── Email & SMTP — its own tab and its own save, separate from the
-             school-profile form. The card has separate Save/Test buttons. ── */}
-      {schoolTab === 'email' && (
+             school-profile form. The card has separate Save/Test buttons.
+             It stays MOUNTED across the sibling sub-tabs (hidden, not
+             unmounted) so a half-typed host or password is never silently
+             discarded by clicking another sub-tab (F2) — the same reason
+             the school profile form state lives in this component. ── */}
+      <div className={schoolTab === 'email' ? undefined : 'hidden'}>
         <SmtpCard school={school} onSaved={() => qc.invalidateQueries({ queryKey: ['settings','school'] })} />
-      )}
+      </div>
 
       {/* ── Sticky Save Bar (school profile tabs only — SMTP saves itself) ── */}
       {schoolTab !== 'email' && (
@@ -1748,6 +1753,71 @@ function SchoolTab() {
    ──────────────────────────────────────────────────────────────── */
 const PASS_PLACEHOLDER = '••••••••';
 
+/* ── Unsaved SMTP draft, kept across an unmount ──────────────────
+   The card is hidden (not unmounted) across the School sub-tabs
+   (~1717), so a sub-tab switch never cost an edit. The TOP-level
+   Settings tabs are conditionally rendered (~5580), so leaving the
+   School tab DID unmount SchoolTab — and with it every half-typed
+   field, silently: no warning, no way back. This module-level Map
+   holds the last form value per school id for the lifetime of the
+   page session, so the draft survives a tab switch.
+   Deliberately in memory only: a typed SMTP password must never be
+   written to sessionStorage/localStorage. A page reload still loses
+   the draft (it is unsaved work); a tab switch must not. */
+const SMTP_DRAFTS = new Map();
+
+/* ── This card's field row ──────────────────────────────────────
+   The shared FField renders its <label> with no htmlFor and puts no id on
+   the control, so a screen reader announces "edit text, blank" for every
+   field in Settings (WCAG 1.3.1 / 4.1.2). Repairing that in the shared
+   primitive would reach 13 fields on 7 other pages whose first child is not
+   even a labelable control (a <div> or a PinInput component) and would hand
+   them an orphan htmlFor, so the association lives here, in the card that
+   needs it. Identical markup and classes to FField — plus the className
+   passthrough FField used to drop. */
+function SmtpField({ label, error, className = '', children }) {
+  const fieldId = useId();
+  return (
+    <div className={`space-y-1.5 ${className}`}>
+      <label htmlFor={fieldId} className="block text-xs font-medium text-slate-600">{label}</label>
+      {isValidElement(children) ? cloneElement(children, { id: fieldId }) : children}
+      {error && <p className="text-[11px] text-red-500">{error}</p>}
+    </div>
+  );
+}
+
+/* Which sender each logged failure came from (v5.297.3). The `via` value
+   is written by server/utils/email.js — it is the difference between
+   "your own SMTP failed (nothing was sent)" and "the platform sender
+   was used because you have no SMTP" and "today's platform allowance
+   was used up (nothing was sent)".
+   Every row in that list is a FAILURE, so each pill names the sender AND
+   what happened, and they all share one failure treatment (F4). The two
+   quota cases keep distinct wording — "the cap blocked it" (platform-quota)
+   must never read the same as "the cap could not be checked"
+   (platform-quota-error). */
+const VIA_LABEL = {
+  custom:                  'school SMTP failed',
+  platform:                'platform sender failed',
+  'platform-quota':        'notification limit reached or disabled — not sent',
+  'platform-global-quota': 'platform-wide daily limit reached or disabled — not sent',
+  'platform-quota-error':  'limit check failed — not sent',
+  'platform-unconfigured': 'platform sender not set up',
+};
+/* One failure treatment for every `via`: red-700 on red-50 measures
+   5.93:1 at 10px against its own background. */
+const VIA_PILL = 'text-red-700 bg-red-50';
+
+/* One visible focus indicator for every control in this card (F10, WCAG
+   2.4.7). iCls() neutralises the native outline into a 10%-alpha ring —
+   about 1.06:1 against the white card — and the card's buttons carry no
+   ring at all, so every control here pins its own 2px slate-900 outline.
+   The `!` on the colour is deliberate: it has to win over iCls()'s
+   `focus:outline-none` (outline: 2px solid transparent) whatever order the
+   two utilities happen to be emitted in, otherwise the ring stays
+   transparent. */
+const SMTP_FOCUS = 'focus-visible:outline-2 focus-visible:[outline-style:solid] focus-visible:!outline-slate-900 focus-visible:outline-offset-2';
+
 function SmtpCard({ school = {}, onSaved }) {
   const qc = useQueryClient();
   const PORTS = [
@@ -1757,21 +1827,60 @@ function SmtpCard({ school = {}, onSaved }) {
     { value: 2525, label: '2525 — Alternative' },
   ];
 
-  const init = () => ({
-    smtpEnabled:   school.smtpEnabled   ?? false,
-    smtpHost:      school.smtpHost      ?? '',
-    smtpPort:      school.smtpPort      ?? 587,
-    smtpSecure:    school.smtpSecure    ?? false,
-    smtpUser:      school.smtpUser      ?? '',
-    smtpPass:      school.smtpPassSaved ? PASS_PLACEHOLDER : '',
-    smtpFromName:  school.smtpFromName  ?? school.name ?? '',
-    smtpFromEmail: school.smtpFromEmail ?? '',
-    sendTo:        '',
-  });
+  const init = () => {
+    const saved = {
+      smtpEnabled:   school.smtpEnabled   ?? false,
+      smtpHost:      school.smtpHost      ?? '',
+      smtpPort:      school.smtpPort      ?? 587,
+      smtpSecure:    school.smtpSecure    ?? false,
+      smtpUser:      school.smtpUser      ?? '',
+      smtpPass:      school.smtpPassSaved ? PASS_PLACEHOLDER : '',
+      smtpFromName:  school.smtpFromName  ?? school.name ?? '',
+      smtpFromEmail: school.smtpFromEmail ?? '',
+      sendTo:        '',
+    };
+    /* A cached draft only belongs to the school it was typed for, so it is
+       keyed by school.id and restored on top of that school's saved values
+       (never the other way round — the unsaved edit wins over the server). */
+    const draft = school.id == null ? undefined : SMTP_DRAFTS.get(school.id);
+    return draft ? { ...saved, ...draft } : saved;
+  };
 
   const [f,        setF]        = useState(init);
   const [toast,    setToast]    = useState(null);
   const [testMsg,  setTestMsg]  = useState(null);  // { ok, text }
+  /* The form object a successful removal left behind — see the dirty check
+     below, which uses it to stay quiet while `school` still describes the
+     credentials that were just deleted. */
+  const [removeEcho, setRemoveEcho] = useState(null);
+  /* The toggle is a <button>, so its accessible name comes from
+     aria-labelledby rather than a <label for> (F9). */
+  const toggleLabelId = useId();
+
+  /* Unsaved edits must never disappear silently (F2): the card now stays
+     mounted across the sibling sub-tabs, and this row tells the admin the
+     edit is still live instead of letting it look saved. */
+  const dirty = useMemo(() => {
+    /* Right after a removal the form is deliberately blank while `school`
+       still describes what was deleted (the refetch has not landed), so the
+       comparison below would invent an edit that needs saving. It only stays
+       suppressed while the form is still untouched — the first keystroke
+       makes a new object and the row arms again. */
+    if (removeEcho !== null && f === removeEcho) return false;
+    const saved = {
+      smtpEnabled:   school.smtpEnabled   ?? false,
+      smtpHost:      school.smtpHost      ?? '',
+      smtpPort:      school.smtpPort      ?? 587,
+      smtpSecure:    school.smtpSecure    ?? false,
+      smtpUser:      school.smtpUser      ?? '',
+      smtpPass:      school.smtpPassSaved ? PASS_PLACEHOLDER : '',
+      smtpFromName:  school.smtpFromName  ?? school.name ?? '',
+      smtpFromEmail: school.smtpFromEmail ?? '',
+    };
+    return Object.keys(saved).some(k => f[k] !== saved[k]);
+  }, [f, removeEcho, school.id, school.name, school.smtpEnabled, school.smtpHost, school.smtpPort,
+      school.smtpSecure, school.smtpUser, school.smtpPassSaved, school.smtpFromName,
+      school.smtpFromEmail]);
 
   /* Re-sync when school data reloads */
   const prevSchoolId = useRef(school.id);
@@ -1782,6 +1891,24 @@ function SmtpCard({ school = {}, onSaved }) {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [school.id, school.smtpEnabled, school.smtpPassSaved]);
+
+  /* Every change refreshes this school's cache entry — the value that has to
+     survive the unmount is the LAST one typed, not the one the card happened
+     to mount with. */
+  const skipDraftWrite = useRef(false);
+  useEffect(() => {
+    if (school.id == null) return;
+    /* A reset the card makes on its own (a successful save, a successful
+       remove) must not be written straight back, or a cleared entry would
+       reappear behind it. Those handlers raise this flag; the effect
+       consumes it and writes nothing. */
+    if (skipDraftWrite.current) { skipDraftWrite.current = false; return; }
+    /* Only an UNSAVED edit is a draft worth keeping. Caching the saved
+       values on mount would leave a stale entry that later overrides
+       newer server values (another admin's save) on remount. */
+    if (dirty) SMTP_DRAFTS.set(school.id, f);
+    else SMTP_DRAFTS.delete(school.id);
+  }, [f, school.id, dirty]);
 
   function set(k, v) { setF(p => ({ ...p, [k]: v })); }
 
@@ -1798,6 +1925,10 @@ function SmtpCard({ school = {}, onSaved }) {
     }),
     onSuccess: () => {
       onSaved?.();
+      /* The saved values ARE the form now, so this school's cached draft is
+         stale the moment the save lands — drop it, or a later tab switch
+         would restore an edit the server already has. */
+      SMTP_DRAFTS.delete(school.id);
       setToast({ ok: true, text: 'SMTP settings saved.' });
     },
     onError: err => setToast({ ok: false, text: err?.message ?? 'Failed to save.' }),
@@ -1824,12 +1955,38 @@ function SmtpCard({ school = {}, onSaved }) {
     onError:   err => setTestMsg({ ok: false, text: err?.message ?? 'Retry failed.' }),
   });
 
+  /* What the form must show the instant a removal succeeds. NOT init(): that
+     reads the STALE `school` prop, so the host/user/password that were just
+     deleted would be re-rendered as a live draft (dirty warning, Test
+     enabled) — and the resync effect above only fires on school.id, so it
+     would not correct itself once the refetch landed either. */
+  const blankAfterRemove = () => ({
+    smtpEnabled:   false,
+    smtpHost:      '',
+    smtpPort:      587,
+    smtpSecure:    false,
+    smtpUser:      '',
+    smtpPass:      '',
+    smtpFromName:  school.name ?? '',
+    smtpFromEmail: '',
+    sendTo:        '',
+  });
+
   const { mutate: remove, isPending: removing } = useMutation({
     mutationFn: () => settingsApi.school.smtp.remove(),
     onSuccess: () => {
       onSaved?.();
-      setF(init());
-      setToast({ ok: true, text: 'Custom SMTP removed. Emails will use the Msingi platform.' });
+      /* The credentials are gone, so nothing about them may survive — not on
+         screen and not in this school's cache entry. */
+      const blank = blankAfterRemove();
+      skipDraftWrite.current = true;
+      SMTP_DRAFTS.delete(school.id);
+      setRemoveEcho(blank);
+      setF(blank);
+      setTestMsg(null);
+      setToast({ ok: true, text: platformBlocked
+        ? 'Custom SMTP removed. The Msingi platform sender is currently blocking school email for this school (the daily allowance or the shared platform limit is disabled, used up or unreadable) — no school email can be sent until that is resolved; configure your own SMTP to send without it.'
+        : `Custom SMTP removed. School email now uses the Msingi platform sender (limited to ${quotaLimit === null ? 'a small number of' : quotaLimit} notification emails per school per day; account, security and payment emails are not counted).` });
     },
     onError: err => setToast({ ok: false, text: err?.message ?? 'Failed to remove.' }),
   });
@@ -1837,10 +1994,89 @@ function SmtpCard({ school = {}, onSaved }) {
   const hasSavedConfig   = !!(school.smtpHost && school.smtpUser && school.smtpPassSaved);
   // A saved config only means a password exists — it says nothing about
   // whether sends are actually leaving through it. smtpLastError is set
-  // the moment a real send fails and only clears on either a fresh save
-  // or a real send succeeding, so its presence means every email since
-  // that failure has been silently falling back to the platform sender.
-  const hasRecentFailure = hasSavedConfig && !!school.smtpEnabled && !!school.smtpLastError;
+  // the moment a real send fails and only clears on a fresh save or a
+  // successful send, so its presence means nothing has been delivered
+  // since (there is no platform fallback for a school with its own SMTP).
+  const hasRecentFailure = !!school.smtpEnabled && !!school.smtpLastError;
+  // The platform sender is only for schools with NO SMTP of their own, and
+  // it is capped per school per day (v5.297.3).
+  const usingPlatform    = !school.smtpEnabled;
+  const quota            = school.platformQuota || null;
+  /* platformQuotaState() returns { limit, used: null, remaining: null } when
+     its read fails, and { limit } is always a number — 0 included. A limit
+     of 0 is the deployment's kill switch for the platform sender: the badge
+     must not then claim a working sender, and a remaining allowance the
+     server did NOT report must never be rendered as a number (F3/F13). */
+  const quotaLimit = Number.isFinite(quota?.limit) ? quota.limit : null;
+  const quotaKnown = Number.isFinite(quota?.remaining);
+  /* limit 0 is the operator kill switch. It blocks EVERY school email,
+     transactional included, which is why it outranks the exhausted badge. */
+  const platformDisabled = quotaLimit === 0;
+  /* The counter itself could not be read (or holds a value that cannot
+     enforce a cap). The sender refuses with platform-quota-error, so the
+     badge must not render a live allowance the next send will contradict. */
+  const quotaUnreadable = !!quota?.unreadable;
+  /* Two further platform states the badge and banner must tell apart, because
+     the sender behaves differently in each:
+     - inconsistent: more than one allowance counter exists for today, so the
+       server REFUSES every platform send for this school. `remaining` is null
+       in that state (the number cannot be trusted), which is why it used to
+       render as the same grey "allowance unknown today" badge as a transient
+       read failure — indistinguishable, though nothing at all can be sent.
+     - exhausted: the allowance is a real number and it is 0 with a live limit
+       above it, so today's sends are simply used up (resets at midnight UTC).
+     Both concern the platform path only, so every place they render sits
+     behind `usingPlatform` — a school with its own SMTP never sees them. */
+  const quotaInconsistent = !!quota?.inconsistent;
+  const quotaExhausted    = !quotaInconsistent && !platformDisabled && !quotaUnreadable
+                            && quotaKnown && quota.remaining === 0 && quotaLimit > 0;
+  /* The count goes in the exhausted sentence only when the server reported
+     one — a remaining of 0 always comes with a `used`, but a hand-built or
+     partial payload must never make the panel invent a number. */
+  const quotaUsed = Number.isFinite(quota?.used) ? quota.used : null;
+  /* A limit lowered mid-day can leave `used` ABOVE `limit` ("8 of 3 sent
+     today" is nonsense). Report the two numbers as separate facts. */
+  const exhaustedHeadline = `This school's daily notification allowance is used up`
+    + `${quotaUsed === null ? '' : ` (${quotaUsed} sent today, allowance ${quotaLimit})`}`
+    + `, so no further announcements, reminders, digests or alerts can be sent through the platform sender today. Account, security and payment emails are not counted and still send. The allowance resets at midnight UTC.`;
+  /* The platform-wide safety cap (under the provider's 300/day) is shared
+     by every school, so one school cannot fix it from this card. The badge
+     must not claim a live allowance while the sender is refusing everyone. */
+  const globalLimit = Number(quota?.global?.limit);
+  const globalRemaining = Number.isFinite(quota?.global?.remaining) ? Number(quota.global.remaining) : null;
+  const globalUsed = Number.isFinite(quota?.global?.used) ? Number(quota.global.used) : null;
+  /* The shared bucket has the same three failure states as the school one,
+     and every one of them refuses EVERY send (transactional included), so
+     each must render as blocked — never as a healthy "10 of 10 left".
+       disabled      — PLATFORM_SMTP_GLOBAL_DAILY_LIMIT=0, the kill switch.
+       inconsistent  — more than one shared counter exists today.
+       unreadable    — the shared counter could not be read.
+       exhausted     — a real limit above 0 with no sends left. */
+  const globalDisabled     = !!quota?.global?.disabled;
+  const globalInconsistent = !!quota?.global?.inconsistent;
+  const globalUnreadable   = !!quota?.global?.unreadable;
+  const globalExhausted    = !globalDisabled && !globalInconsistent && !globalUnreadable
+                             && Number.isFinite(globalLimit) && globalLimit > 0 && globalRemaining === 0;
+  const globalBlocked = globalDisabled || globalInconsistent || globalUnreadable || globalExhausted;
+  /* Nothing at all can be sent through the platform sender in these states,
+     so the SCHOOL-exhausted banner (notifications only; transactional still
+     sends) must never appear alongside a badge that says everything is
+     blocked. */
+  const platformBlocked = platformDisabled || quotaInconsistent || quotaUnreadable || globalBlocked;
+  const globalBlockedTitle = globalDisabled
+    ? "Msingi's platform-wide email safety limit is switched off (set to 0), so no school can send through the platform sender. This includes account, security and payment email."
+    : globalInconsistent
+      ? 'The shared platform-wide daily email limit is in an inconsistent state (more than one counter exists for today), so no school can send through the platform sender until the record is repaired. This includes account, security and payment email.'
+      : globalUnreadable
+        ? 'The shared platform-wide daily email limit could not be read, so the platform sender is refusing email for every school until it can be checked. This includes account, security and payment email.'
+        : `Msingi's shared platform-wide daily email safety limit is used up (${globalUsed === null ? 'the daily limit was reached' : `${globalUsed} sent today, limit ${globalLimit}`}), so no school can send through the platform sender until midnight UTC. This includes account, security and payment email.`;
+  /* F11: the confirmation has to state the irreversible cost — the saved
+     host, port, username and encrypted password are gone and must be
+     re-entered by hand — not only which sender school email uses after. */
+  const removeConfirmText = `Remove custom SMTP? This permanently deletes the saved host, port, username, encrypted password and from-address — they cannot be recovered and must be re-entered by hand to set custom SMTP up again. `
+    + (platformBlocked
+      ? 'School email is then blocked until the Msingi platform sender is available again: its daily allowance or the shared platform limit is currently disabled, used up or unreadable.'
+      : `School email will then go through the Msingi platform sender (limited to ${quotaLimit === null ? 'a small number of' : quotaLimit} notification emails per school per day; account, security and payment emails are not counted).`);
 
   // The history behind the badge above: every failed send is logged
   // server-side (deduped per hour), so a repeat failure shows its count
@@ -1855,39 +2091,162 @@ function SmtpCard({ school = {}, onSaved }) {
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-        <div className="flex items-center gap-2">
-          <Mail size={14} className="text-slate-400" />
-          <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Email & Custom SMTP</h3>
+      {/* Header (F8): the badge must never squeeze the section title into
+          three lines at 320px. The title keeps its nowrap single line and the
+          badge — which may wrap internally, or onto its own line below —
+          is what gives way. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pb-2 border-b border-slate-100">
+        <div className="flex items-center gap-2 min-w-0">
+          <Mail size={14} className="text-slate-400 flex-shrink-0" />
+          <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">Email & Custom SMTP</h3>
         </div>
-        {hasSavedConfig && (
-          !school.smtpEnabled ? (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded-full px-2 py-0.5">
-              Platform sender
+        {usingPlatform ? (
+          quotaInconsistent ? (
+            /* The allowance record is inconsistent: every platform send for
+               this school is refused, so the badge must say "blocked" — not
+               the grey "allowance unknown today" that a transient read
+               failure gets, which reads as a working sender that is merely
+               unmeasured (F14). */
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+              <AlertTriangle size={10} /> Platform sender blocked · notification record inconsistent
             </span>
-          ) : hasRecentFailure ? (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5">
-              <AlertTriangle size={10} /> Falling back to platform
+          ) : platformDisabled ? (
+            /* limit 0 = the platform sender is disabled for school email, so
+               the badge says so and still shows the real allowance (F3). */
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+              <AlertTriangle size={10} /> Platform sender disabled · all school email blocked
+            </span>
+          ) : quotaUnreadable ? (
+            /* The school counter could not be read, so every platform send
+               for this school is refused. The grey "allowance unknown" pill
+               belongs to a school whose sender still works; this one's does
+               not, so it must say blocked. */
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+              <AlertTriangle size={10} /> Platform sender blocked · notification counter unreadable
+            </span>
+          ) : globalBlocked ? (
+            /* The shared bucket is disabled, inconsistent, unreadable or
+               exhausted: every school is blocked, no matter how much of its
+               own notification allowance is left. Saying "8 of 10 left
+               today" here would contradict the refusal the next send gets. */
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+              <AlertTriangle size={10} /> Platform sender blocked · shared daily limit {globalDisabled ? 'switched off' : globalInconsistent ? 'record inconsistent' : globalUnreadable ? 'unreadable' : 'reached'}
+            </span>
+          ) : quotaExhausted ? (
+            /* This school's own notification allowance is used up: every
+               announcement/reminder/digest/alert is refused today (account,
+               security and payment mail still sends). The grey fallback
+               below would render "0 of 10 left today" in the same colours
+               and weight as the healthy "10 of 10" — indistinguishable
+               while sending is blocked. So this state gets its own badge. */
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+              <AlertTriangle size={10} /> Platform sender · notification allowance used up
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
-              <CheckCircle2 size={10} /> Custom SMTP active
+            /* the allowance is shown whenever the limit is a number; when the
+               server did not report one it says unknown instead of inventing
+               "10 of 10" (F13). */
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+              Platform sender{quotaKnown ? ` · ${quota.remaining} of ${quotaLimit} notifications left today` : quotaLimit !== null ? ' · allowance unknown today' : ''}
             </span>
           )
+        ) : hasRecentFailure ? (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+            <AlertTriangle size={10} /> Custom SMTP failed — sends blocked
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5 flex-shrink-0 max-w-full">
+            <CheckCircle2 size={10} /> Custom SMTP active
+          </span>
         )}
       </div>
+
+      {/* The consequence of a blocked/disabled/exhausted platform sender, in
+          plain words — without these the badge above is the only mention
+          (F3/F14/F15). Same markup and classes as each other, so the card's
+          layout at 320px is unchanged. */}
+      {usingPlatform && quotaInconsistent && (
+        <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
+          <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium">The Msingi platform sender is refusing notifications for this school because its daily allowance record is inconsistent (more than one counter exists for today), so no announcements, reminders, digests or alerts can be sent through it until the record is repaired.</p>
+            <p className="mt-1 text-red-700">Account, security and payment emails are not counted against this allowance and still send (they can still be stopped by the shared platform limit). Configure custom SMTP in this card and turn it on, or contact support to have the allowance record repaired.</p>
+          </div>
+        </div>
+      )}
+
+      {usingPlatform && platformDisabled && (
+        <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
+          <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium">The Msingi platform sender is disabled for school email (daily allowance 0), so no school email can be sent until this school has its own SMTP.</p>
+            <p className="mt-1 text-red-700">Configure your own SMTP server in this card and turn it on — nothing else is needed. Account, security and payment email is blocked too while the sender is off.</p>
+          </div>
+        </div>
+      )}
+
+      {/* F15: "0 of N left today" on its own named a number and nothing else —
+          no consequence, no remedy, and no hint that the cap is removable. */}
+      {usingPlatform && quotaUnreadable && !globalBlocked && (
+        <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
+          <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium">This school's daily notification allowance could not be read, so the Msingi platform sender is refusing notifications for this school until the counter can be checked. Account, security and payment emails are not counted against it and still send (they can still be stopped by the shared platform limit).</p>
+            <p className="mt-1 text-red-700">Configure custom SMTP in this card and turn it on, or contact support to have the allowance counter repaired.</p>
+          </div>
+        </div>
+      )}
+
+      {usingPlatform && globalBlocked && !platformDisabled && (
+        <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
+          <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium">{globalBlockedTitle}</p>
+            <p className="mt-1 text-red-700">Configure custom SMTP in this card and turn it on — your school's email then bypasses the shared limit entirely.</p>
+          </div>
+        </div>
+      )}
+
+      {usingPlatform && quotaExhausted && !globalBlocked && (
+        <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
+          <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium">{exhaustedHeadline}</p>
+            <p className="mt-1 text-red-700">Configure custom SMTP in this card and turn it on — that removes both this cap and the shared platform limit for your school.</p>
+          </div>
+        </div>
+      )}
+
+      {/* Upsell hidden in the kill-switch state: the operator deliberately
+          disabled the platform sender, so a "no daily cap" paid offer
+          there reads as a false promise. In every other platform state
+          it is the remedy next to the red banner. */}
+      {usingPlatform && !platformDisabled && (
+        <div className="flex items-start gap-2 text-xs bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 text-indigo-900">
+          <Mail size={14} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium">Need unlimited email? For KES 1,000/month we set up dedicated Cloudflare email sending on your own school domain — no daily cap, and your messages stop going through the shared platform sender.</p>
+            <p className="mt-1">To activate it, email <a href="mailto:sales@msingi.io" className={`font-semibold underline rounded-sm ${SMTP_FOCUS}`}>sales@msingi.io</a> — or configure your own SMTP server below.</p>
+          </div>
+        </div>
+      )}
 
       {hasRecentFailure && (
         <div className="flex items-start gap-2 text-xs bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-red-700">
           <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
           <div>
-            <p className="font-medium">Your custom SMTP failed on its last attempted send — emails have been going out via the Msingi platform instead, not your own address.</p>
-            <p className="mt-0.5 text-red-600">
+            <p className="font-medium">Your custom SMTP failed on its last attempted send. Msingi does not send through the platform sender when you have your own SMTP — so this message was not delivered.</p>
+            <p className="mt-0.5 text-red-700">
               {school.smtpLastError}
               {school.smtpLastErrorAt ? ` · ${new Date(school.smtpLastErrorAt).toLocaleString()}` : ''}
             </p>
-            <p className="mt-1 text-red-600">Use "Send Test Email" below after checking your host/port/credentials — it will clear once a real send succeeds.</p>
+            {/* F12: name the button as it is actually labelled ("Test"), and
+                do not promise an outcome the client cannot deliver — a
+                successful Test does NOT clear this banner (only a fresh save
+                or a real send through the school's SMTP does), so the copy
+                must not claim it does. text-red-700 rather than red-600:
+                4.41:1 became 5.93:1 on this banner's own red-50 (F7). */}
+            <p className="mt-1 text-red-700">Check the host/port/credentials above, then save — saving clears this banner. "Test" below sends a test email to check the connection; the banner also clears once a real school email goes out through your custom SMTP.</p>
           </div>
         </div>
       )}
@@ -1898,22 +2257,40 @@ function SmtpCard({ school = {}, onSaved }) {
           <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Recent email failures · last 30 days</p>
           {!school.smtpEnabled && (
             <p className="text-[11px] text-slate-500">
-              Custom SMTP is currently off — these entries are historical. Mail is being sent via the Msingi platform sender.
+              Custom SMTP is currently off
+              {quotaInconsistent
+                ? ' and the Msingi platform sender is refusing notifications for this school (its daily allowance record is inconsistent) — no announcements, reminders, digests or alerts are being sent; account, security and payment emails still send.'
+                : platformDisabled
+                ? ' and the Msingi platform sender is disabled for school email (daily allowance 0) — no school email is being sent.'
+                : quotaUnreadable
+                ? ' and the Msingi platform sender is refusing notifications for this school (its daily allowance could not be read) — no announcements, reminders, digests or alerts are being sent; account, security and payment emails still send.'
+                : globalBlocked
+                ? ' and the Msingi platform sender is refusing all email platform-wide (the shared daily limit is disabled, used up or unreadable) — no school email is being sent.'
+                : ` — mail is sent via the Msingi platform sender, which allows ${quotaLimit === null ? 'only a limited number of' : `only ${quotaLimit}`} notification emails per school per day (account, security and payment emails are not counted against it and still send).`}
             </p>
           )}
           {failureRows.slice(0, 5).map(f => (
             <div key={f.id} className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 space-y-0.5">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="font-medium text-slate-700 truncate">{f.subject || '(no subject)'}</span>
+                {/* F5: the repeat count is the most useful number in the row
+                    and was rendering at 3.86:1 (10px, slate-500 on slate-200).
+                    slate-700 on slate-200 measures 8.4:1. */}
                 {f.count > 1 && (
-                  <span className="flex-shrink-0 text-[10px] font-semibold text-slate-500 bg-slate-200 rounded-full px-1.5 py-0.5">{f.count}×</span>
+                  <span className="flex-shrink-0 text-[10px] font-semibold text-slate-700 bg-slate-200 rounded-full px-1.5 py-0.5">{f.count}×</span>
                 )}
-                <span className={`flex-shrink-0 text-[10px] font-medium rounded-full px-1.5 py-0.5 ${f.via === 'custom' ? 'text-violet-700 bg-violet-100' : 'text-slate-500 bg-slate-200'}`}>
-                  {f.via === 'custom' ? 'school SMTP' : f.via === 'platform' ? 'platform sender' : f.via}
+                {/* F4: one failure treatment for every `via` — a pill that means
+                    "this send FAILED through the platform account" must not look
+                    like a benign informational label. */}
+                <span className={`flex-shrink-0 text-[10px] font-medium rounded-full px-1.5 py-0.5 ${VIA_PILL}`}>
+                  {VIA_LABEL[f.via] || f.via}
                 </span>
               </div>
-              <p className="text-red-600 truncate" title={f.error}>{f.error}</p>
-              <p className="text-slate-400">{f.lastAt ? new Date(f.lastAt).toLocaleString() : ''}</p>
+              {/* F6: the timestamp is the whole "when did this break" signal
+                  and was 2.45:1 (slate-400 on slate-50). red-700/slate-600 on
+                  slate-50 measure 6.18:1 / 7.24:1. */}
+              <p className="text-red-700 truncate" title={f.error}>{f.error}</p>
+              <p className="text-slate-600">{f.lastAt ? new Date(f.lastAt).toLocaleString() : ''}</p>
             </div>
           ))}
         </div>
@@ -1927,90 +2304,113 @@ function SmtpCard({ school = {}, onSaved }) {
           >
             {toast.ok ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
             {toast.text}
-            <button type="button" onClick={() => setToast(null)} className="ml-auto opacity-60 hover:opacity-100"><X size={11} /></button>
+            <button type="button" onClick={() => setToast(null)} aria-label="Dismiss" title="Dismiss" className={`ml-auto opacity-60 hover:opacity-100 ${SMTP_FOCUS}`}><X size={11} /></button>
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Description */}
-      <p className="text-xs text-slate-400 leading-relaxed">
-        By default, Msingi sends all school emails from <span className="font-medium text-slate-600">support@msingi.io</span> with your school name as the display name.
+      {/* Description — states the truth for THIS school's state. When the
+          platform sender is disabled it must not promise a working one, and
+          it never suggests the platform sender is used once a school has its
+          own SMTP. slate-500 not slate-400: 2.56:1 on white was not
+          readable at 12px. */}
+      <p className="text-xs text-slate-500 leading-relaxed">
+        {usingPlatform ? (
+          quotaInconsistent
+            ? 'Your school has no custom SMTP, and the Msingi platform sender is refusing notifications for this school because its daily allowance record is inconsistent — so no announcements, reminders, digests or alerts are being sent through it. Account, security and payment emails still send. '
+            : platformDisabled
+            ? 'Your school has no custom SMTP and the Msingi platform sender is disabled for school email (daily allowance 0), so no school email is being sent. '
+            : quotaUnreadable
+            ? 'Your school has no custom SMTP, and the Msingi platform sender is refusing notifications for this school because its daily allowance could not be read — so no announcements, reminders, digests or alerts are being sent through it. Account, security and payment emails still send. '
+            : globalBlocked
+            ? 'Your school has no custom SMTP, and the Msingi platform sender is currently refusing all email platform-wide because the shared daily limit is disabled, used up or unreadable — so no school email is being sent through it. '
+            : <>Your school has no custom SMTP, so Msingi sends school email from <span className="font-medium text-slate-600">support@msingi.io</span> with your school name as the display name — limited to {quotaLimit === null ? 'a small number of' : quotaLimit} notification emails per school per UTC day{quotaKnown ? <> ({quota.remaining} left today)</> : ''}. Account, security and payment emails are not counted against it and still send. </>
+        ) : (
+          'When custom SMTP is on it is the only sender Msingi uses: if it is unreachable the email is not delivered, the failure is listed below, and the platform sender is never used as a fallback. '
+        )}
         Configure your own SMTP server to send from <span className="font-medium text-slate-600">noreply@yourschool.ke</span> or any address you control.
-        Msingi always falls back to the platform sender if your SMTP is unreachable.
       </p>
 
-      {/* Enable toggle */}
+      {/* Enable toggle (F9): role="switch" + aria-checked expose the on/off
+          state to assistive tech, and aria-labelledby gives it the visible
+          label text as its accessible name — the state used to be conveyed
+          by colour and knob position only. The <label> wrapper is kept so a
+          pointer user can still hit the text to toggle. */}
       <label className="flex items-center gap-3 cursor-pointer select-none">
         <button
           type="button"
+          role="switch"
+          aria-checked={f.smtpEnabled}
+          aria-labelledby={toggleLabelId}
           onClick={() => set('smtpEnabled', !f.smtpEnabled)}
-          className={`relative w-9 h-5 rounded-full transition-colors ${f.smtpEnabled ? 'bg-violet-600' : 'bg-slate-200'}`}
+          className={`relative w-9 h-5 rounded-full transition-colors ${f.smtpEnabled ? 'bg-violet-600' : 'bg-slate-200'} ${SMTP_FOCUS}`}
         >
-          <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${f.smtpEnabled ? 'translate-x-4' : ''}`} />
+          <span aria-hidden="true" className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${f.smtpEnabled ? 'translate-x-4' : ''}`} />
         </button>
-        <span className="text-sm font-medium text-slate-700">Use custom SMTP for school emails</span>
+        <span id={toggleLabelId} className="text-sm font-medium text-slate-700">Use custom SMTP for school emails</span>
       </label>
 
       {/* Config fields — always visible so admin can pre-fill before enabling */}
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
-          <FField label="From name">
+          <SmtpField label="From name">
             <input value={f.smtpFromName} onChange={e => set('smtpFromName', e.target.value)}
-              className={iCls()} placeholder="e.g. Greenwood Academy" />
-          </FField>
-          <FField label="From email address">
+              className={`${iCls()} ${SMTP_FOCUS}`} placeholder="Greenwood" />
+          </SmtpField>
+          <SmtpField label="From email address">
             <input type="email" value={f.smtpFromEmail} onChange={e => set('smtpFromEmail', e.target.value)}
-              className={iCls()} placeholder="noreply@yourschool.ke" />
-          </FField>
+              className={`${iCls()} ${SMTP_FOCUS}`} placeholder="a@sch.ke" />
+          </SmtpField>
         </div>
 
-        <FField label="SMTP host">
+        <SmtpField label="SMTP host">
           <input value={f.smtpHost} onChange={e => set('smtpHost', e.target.value)}
-            className={iCls()} placeholder="smtp.gmail.com  or  mail.yourschool.ke" />
-        </FField>
+            className={`${iCls()} ${SMTP_FOCUS}`} placeholder="mail.yourschool.ke" />
+        </SmtpField>
 
         <div className="grid grid-cols-2 gap-3">
-          <FField label="Port">
-            <select value={f.smtpPort} onChange={e => set('smtpPort', Number(e.target.value))} className={iCls()}>
+          <SmtpField label="Port">
+            <select value={f.smtpPort} onChange={e => set('smtpPort', Number(e.target.value))} className={`${iCls()} ${SMTP_FOCUS}`}>
               {PORTS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
             </select>
-          </FField>
-          <FField label="Security">
+          </SmtpField>
+          <SmtpField label="Security">
             <select value={f.smtpSecure ? 'ssl' : 'starttls'}
-              onChange={e => set('smtpSecure', e.target.value === 'ssl')} className={iCls()}>
+              onChange={e => set('smtpSecure', e.target.value === 'ssl')} className={`${iCls()} ${SMTP_FOCUS}`}>
               <option value="starttls">STARTTLS (port 587)</option>
               <option value="ssl">SSL/TLS (port 465)</option>
             </select>
-          </FField>
+          </SmtpField>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <FField label="SMTP username">
+          <SmtpField label="SMTP username">
             <input value={f.smtpUser} onChange={e => set('smtpUser', e.target.value)}
-              className={iCls()} placeholder="your@email.com" autoComplete="off" />
-          </FField>
-          <FField label={school.smtpPassSaved ? 'Password (saved — leave blank to keep)' : 'Password'}>
+              className={`${iCls()} ${SMTP_FOCUS}`} placeholder="a@x.com" autoComplete="off" />
+          </SmtpField>
+          <SmtpField label={school.smtpPassSaved ? 'Password (saved — leave blank to keep)' : 'Password'}>
             <input type="password" value={f.smtpPass}
               onChange={e => set('smtpPass', e.target.value)}
-              className={iCls()} placeholder={school.smtpPassSaved ? PASS_PLACEHOLDER : 'SMTP password or App Password'}
+              className={`${iCls()} ${SMTP_FOCUS}`} placeholder={school.smtpPassSaved ? PASS_PLACEHOLDER : 'Password'}
               autoComplete="new-password" />
-          </FField>
+          </SmtpField>
         </div>
       </div>
 
       {/* Test connection */}
       <div className="pt-1 border-t border-slate-100 space-y-2">
         <div className="flex items-center gap-2">
-          <FField label="Send test email to" className="flex-1 min-w-0">
+          <SmtpField label="Send test email to" className="flex-1 min-w-0">
             <input value={f.sendTo} onChange={e => set('sendTo', e.target.value)}
-              type="email" className={iCls()} placeholder={f.smtpUser || 'admin@yourschool.ke'} />
-          </FField>
-          <div className="pt-5">
+              type="email" className={`${iCls()} ${SMTP_FOCUS}`} placeholder={f.smtpUser || 'admin@sch.ke'} />
+          </SmtpField>
+          <div className="pt-5 flex-shrink-0">
             <button
               type="button"
               onClick={() => { setTestMsg(null); testConn(); }}
               disabled={testing || !f.smtpHost || !f.smtpUser}
-              className="flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 transition"
+              className={`flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 transition whitespace-nowrap ${SMTP_FOCUS}`}
             >
               {testing ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
               {testing ? 'Testing…' : 'Test'}
@@ -2028,13 +2428,23 @@ function SmtpCard({ school = {}, onSaved }) {
         </AnimatePresence>
       </div>
 
-      {/* Actions */}
-      <div className="flex items-center gap-2 pt-1">
+      {/* Actions (F1): the row used to be a single non-wrapping line, and even at
+          its old widths — Save (185px) + Retry (79px) + Remove (97px) +
+          2×8px — it overflowed a 230px column at 320px, pushing "Remove"
+          past the card's right edge and past the viewport with no way to
+          scroll to it. Naming the second button for what it does
+          ("Re-check connection", ~170px — still narrower than Save's 185px)
+          makes that worse, so the row wraps, and whitespace-nowrap keeps any
+          one button from being squeezed below its label. */}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        {dirty && (
+          <p className="w-full text-[11px] font-medium text-amber-700">Unsaved changes — use "Save SMTP settings" to apply them.</p>
+        )}
         <button
           type="button"
           onClick={() => save()}
           disabled={saving}
-          className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-4 py-2 rounded-lg transition"
+          className={`flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-4 py-2 rounded-lg transition whitespace-nowrap ${SMTP_FOCUS}`}
         >
           {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
           {saving ? 'Saving…' : 'Save SMTP settings'}
@@ -2046,16 +2456,20 @@ function SmtpCard({ school = {}, onSaved }) {
               onClick={() => { setTestMsg(null); retryConn(); }}
               disabled={retrying}
               title="Clear the cached SMTP connection so the next email re-checks your configuration"
-              className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-800 px-3 py-2 rounded-lg hover:bg-slate-50 transition"
+              className={`flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-800 px-3 py-2 rounded-lg hover:bg-slate-50 transition whitespace-nowrap ${SMTP_FOCUS}`}
             >
               {retrying ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-              {retrying ? 'Clearing…' : 'Retry now'}
+              {retrying ? 'Re-checking…' : 'Re-check connection'}
             </button>
+            {/* F11: the confirmation has to state the irreversible cost — the
+                stored host/port/user/encrypted password are gone and must be
+                re-entered by hand — not only which sender school email uses
+                afterwards. */}
             <button
               type="button"
-              onClick={() => { if (window.confirm('Remove custom SMTP? Emails will revert to the Msingi platform sender.')) remove(); }}
+              onClick={() => { if (window.confirm(removeConfirmText)) remove(); }}
               disabled={removing}
-              className="flex items-center gap-1.5 text-sm font-medium text-red-600 hover:text-red-700 px-3 py-2 rounded-lg hover:bg-red-50 transition"
+              className={`flex items-center gap-1.5 text-sm font-medium text-red-600 hover:text-red-700 px-3 py-2 rounded-lg hover:bg-red-50 transition whitespace-nowrap ${SMTP_FOCUS}`}
             >
               {removing ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
               Remove
@@ -3023,6 +3437,7 @@ const PERM_MODULES = [
     { key: 'export',  label: 'Export Classes (CSV)' },
     { key: 'import',  label: 'Import Classes (CSV)' },
     { key: 'section', label: 'Manage Sections & Streams' },
+    { key: 'move_stream', label: 'Move a Stream to Its Own Class' },
   ]},
   { key: 'attendance', label: 'Attendance', subs: [
     { key: 'view',   label: 'View Register' },
@@ -3585,6 +4000,8 @@ function _makeDefaultPerms(modules = PERM_MODULES) {
       // Strict (v5.285.0): what parents see of a clinic visit is admin's until ticked.
       if (key === 'medical__settings' && !['superadmin','admin'].includes(role)) cell = N;
       if (key === 'medical__profile' && role === 'admissions_officer') cell = E;
+      // Strict (v5.307.0): moves a whole stream's records at once (routes/streams.js).
+      if (key === 'classes__move_stream' && !['superadmin','admin'].includes(role)) cell = N;
       const mask = FINANCE_SUB_MASK[key];
       perms.byRole[role][key] = mask
         ? { v: cell.v && mask.v, e: cell.e && mask.e, d: cell.d && mask.d }
@@ -4760,7 +5177,10 @@ const GROUP_ICONS = {
 };
 
 /* registry: { [key]: {label,desc,group,audience,channels,alwaysOn,implemented} }
-   → [{ key, ...fields, channels: ['email','inApp'] }] */
+   → [{ key, ...fields, channels: ['email', ...declared] }]
+   `channels` here is the list of channels the event declares, which
+   for events with a push delivery path is ['email','inApp','push'].
+   A channel that is absent renders as a dimmed placeholder. */
 function _eventsFromRegistry(registry) {
   return Object.entries(registry || {}).map(([key, ev]) => ({
     key,
@@ -4778,26 +5198,85 @@ const AUDIENCE_PILL = {
 const CHANNEL_META = {
   email: { label: 'Email', Icon: Mail },
   inApp: { label: 'In-App', Icon: Bell },
+  push:  { label: 'Push',  Icon: Smartphone },
 };
 
 /* ── Toggle switch primitive ─────────────────────────────── */
-function Toggle({ checked, onChange, disabled = false }) {
+/* The switch is only ever named by its caller (aria-label), because
+   the icon+text next to it is a separate element screen readers
+   cannot unambiguously associate with the control. The label is
+   derived from "event label — channel label", which reads correctly
+   in a switch-list traversal. */
+function Toggle({ checked, onChange, disabled = false, label }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
+      title={label}
       disabled={disabled}
       onClick={() => !disabled && onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-emerald-500
-        ${disabled ? 'opacity-40 cursor-not-allowed' :  'cursor-pointer'}
-        ${checked ? 'bg-emerald-600' : 'bg-slate-300'}`}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-emerald-700
+        ${disabled
+          ? 'cursor-not-allowed bg-slate-200 ring-1 ring-slate-500'
+          : 'cursor-pointer ' + (checked ? 'bg-emerald-600' : 'bg-slate-300')}`}
     >
-      <span
-        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-200
-          ${checked ? 'translate-x-[18px]' : 'translate-x-0.5'}`}
-      />
+      {/* Off state carries a non-colour cue: a Minus glyph inside the
+          knob. Knob position alone is invisible to a screen reader and
+          unreliable to a low-vision user at 10px label sizes. */}
+      {checked
+        ? <span className={`inline-block h-3.5 w-3.5 translate-x-[18px] rounded-full shadow-sm transition-transform duration-200 ${disabled ? 'bg-slate-500' : 'bg-white'}`} />
+        : <span className="relative inline-flex h-3.5 w-3.5 translate-x-0.5 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-200">
+            <Minus className="text-slate-500" strokeWidth={3.5} size={10} />
+          </span>}
     </button>
+  );
+}
+
+/* ── Channel toggle column — icon + label + switch ─────── */
+/* Rendered by every event row so the three columns are pixel-identical
+   whether the channel is enabled, undeclared (dimmed placeholder) or
+   locked (alwaysOn). */
+function ChannelToggle({ ch, chLabel, ChIcon, hasChannel, isOn, alwaysOn, implemented, accessibleName, onToggle }) {
+  if (!hasChannel) {
+    return (
+      <div className="flex w-[58px] flex-col items-center gap-1 opacity-60 select-none sm:w-[64px]">
+        <ChIcon size={13} className="text-slate-500" />
+        <span className="text-[10px] font-medium text-slate-600">{chLabel}</span>
+        {/* Presentational stand-in for a control that does not exist:
+            not a button, and kept out of the a11y tree so it is not
+            announced as a switch. */}
+        <div className="flex h-5 w-9 items-center justify-center rounded-full bg-slate-200" aria-hidden="true" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex w-[58px] flex-col items-center gap-1 sm:w-[64px]">
+      <ChIcon size={13} className={isOn ? 'text-slate-600' : 'text-slate-500'} />
+      <span className={`text-[10px] font-medium ${isOn ? 'text-slate-700' : 'text-slate-600'}`}>
+        {chLabel}
+      </span>
+      {alwaysOn ? (
+        <span
+          className="flex h-5 items-center gap-1 text-slate-500"
+          aria-label={`${accessibleName}: always on — cannot be disabled`}
+          title={`${accessibleName}: always on — cannot be disabled`}
+          role="img"
+        >
+          <span className="inline-block h-3.5 w-3.5 rounded-full bg-slate-800" />
+          <Lock size={9} className="text-slate-500" />
+        </span>
+      ) : (
+        <Toggle
+          checked={isOn}
+          onChange={val => onToggle(ch, val)}
+          disabled={!implemented}
+          label={accessibleName}
+        />
+      )}
+    </div>
   );
 }
 
@@ -4899,19 +5378,20 @@ function NotificationsTab() {
         </button>
       </div>
 
-      {/* Channel legend */}
-      <div className="flex items-center gap-6 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200">
+      {/* Channel legend — wraps at narrow widths. The per-channel
+          explanation was removed (it repeated "sent directly to users"
+          three times and forced ~516px of legend into a 390px card). */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200">
         <p className="text-xs text-slate-500 font-medium">Channels:</p>
         {Object.entries(CHANNEL_META).map(([ch, { label, Icon }]) => (
           <div key={ch} className="flex items-center gap-1.5 text-xs text-slate-600">
             <Icon size={13} className="text-slate-400" />
             <span className="font-medium">{label}</span>
-            <span className="text-slate-400">— sent directly to users</span>
           </div>
         ))}
-        <div className="ml-auto flex items-center gap-1.5 text-xs text-slate-400">
-          <Lock size={11} />
-          Always on — security events
+        <div className="flex items-center gap-1.5 text-xs text-slate-500 sm:ml-auto">
+          <Lock size={11} className="text-slate-500" />
+          <span>Always on — cannot be disabled</span>
         </div>
       </div>
 
@@ -4928,7 +5408,10 @@ function NotificationsTab() {
           const { Icon: GIcon } = group;
 
           return (
-            <div key={group.key} className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            // No overflow-hidden on this card: it clipped the Frequency select's
+            // focus ring and its own shadow at narrow widths. The stack is laid
+            // out inside the row's padding instead.
+            <div key={group.key} className="bg-white rounded-xl border border-slate-200">
               {/* Group header */}
               <div className="flex items-center gap-2.5 px-5 py-3.5 bg-slate-50 border-b border-slate-200">
                 <GIcon size={14} className="text-slate-500" />
@@ -4941,13 +5424,20 @@ function NotificationsTab() {
                   const evCfg = activeCfg[ev.key] ?? {};
 
                   return (
+                    /* Stacked below 640px: the three channel toggles plus the
+                       Frequency select (~300px of controls) never fit inside a
+                       390px card beside the event label, so the label takes the
+                       full first line and the controls sit on their own wrapping
+                       line. This also stops the label being squeezed to zero
+                       and the Frequency select being clipped by the card's
+                       overflow-hidden. */
                     <div
                       key={ev.key}
-                      className={`flex items-center gap-4 px-5 py-4 transition-colors
+                      className={`flex flex-col gap-3 px-4 py-4 transition-colors sm:flex-row sm:items-center sm:gap-4 sm:px-5
                         ${ev.alwaysOn ? 'bg-slate-50/40' : 'hover:bg-slate-50/50'}`}
                     >
-                      {/* Left — event info */}
-                      <div className="flex-1 min-w-0">
+                      {/* Event info — full width on mobile */}
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-medium text-slate-800">{ev.label}</p>
                           {ev.alwaysOn && (
@@ -4963,7 +5453,7 @@ function NotificationsTab() {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-400 mt-0.5">{ev.desc}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">{ev.desc}</p>
                         <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                           {ev.audience.map(a => (
                             <span
@@ -4976,56 +5466,46 @@ function NotificationsTab() {
                         </div>
                       </div>
 
-                      {/* Right — channel toggles */}
-                      <div className="flex items-center gap-6 shrink-0">
-                        {(['email', 'inApp']).map(ch => {
+                      {/* Channel toggles — own line below 640px, wraps rather than
+                          overflow: 3 × 58px + Frequency 100px cannot fit 390px */}
+                      <div className="flex flex-wrap items-start gap-x-2 gap-y-3 sm:shrink-0 sm:flex-nowrap sm:items-center sm:gap-x-5">
+                        {(['email', 'inApp', 'push']).map(ch => {
                           const { label: chLabel, Icon: ChIcon } = CHANNEL_META[ch];
                           const hasChannel = ev.channels.includes(ch);
                           const isOn = ev.alwaysOn ? (ch === 'email') : (evCfg[ch] ?? false);
-
-                          if (!hasChannel) {
-                            return (
-                              <div key={ch} className="w-[72px] flex flex-col items-center gap-1 opacity-20 select-none">
-                                <ChIcon size={13} className="text-slate-400" />
-                                <span className="text-[10px] text-slate-400">{chLabel}</span>
-                                <div className="h-5 w-9 rounded-full bg-slate-100" />
-                              </div>
-                            );
-                          }
+                          const accessibleName = `${ev.label} — ${chLabel}`;
 
                           return (
-                            <div key={ch} className="w-[72px] flex flex-col items-center gap-1">
-                              <ChIcon size={13} className={isOn ? 'text-slate-600' : 'text-slate-300'} />
-                              <span className={`text-[10px] font-medium ${isOn ? 'text-slate-600' : 'text-slate-400'}`}>
-                                {chLabel}
-                              </span>
-                              {ev.alwaysOn ? (
-                                <div className="flex items-center gap-1">
-                                  <div className="h-5 w-9 rounded-full bg-slate-800 flex items-center justify-end pr-0.5">
-                                    <span className="inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm" />
-                                  </div>
-                                  <Lock size={9} className="text-slate-400" />
-                                </div>
-                              ) : (
-                                <Toggle
-                                  checked={isOn}
-                                  onChange={val => toggle(ev.key, ch, val)}
-                                  disabled={!ev.implemented}
-                                />
-                              )}
-                            </div>
+                            <ChannelToggle
+                              key={ch}
+                              ch={ch}
+                              chLabel={chLabel}
+                              ChIcon={ChIcon}
+                              hasChannel={hasChannel}
+                              isOn={isOn}
+                              alwaysOn={ev.alwaysOn}
+                              implemented={ev.implemented}
+                              accessibleName={accessibleName}
+                              onToggle={channel => toggle(ev.key, channel, !isOn)}
+                            />
                           );
                         })}
 
                         {/* Frequency — email channel only, and only once it's actually on */}
                         {ev.channels.includes('email') && !ev.alwaysOn && (evCfg.email ?? false) && (
-                          <div className="w-[104px] flex flex-col items-center gap-1">
-                            <span className="text-[10px] font-medium text-slate-500">Frequency</span>
+                          <div className="flex w-[100px] flex-col items-center gap-1">
+                            <label
+                              htmlFor={`freq-${ev.key}`}
+                              className="text-[10px] font-medium text-slate-600"
+                            >
+                              Frequency
+                            </label>
                             <select
+                              id={`freq-${ev.key}`}
                               value={evCfg.frequency ?? 'immediate'}
                               onChange={e => setFrequency(ev.key, e.target.value)}
                               disabled={!ev.implemented}
-                              className="text-[11px] rounded-md border border-slate-200 px-1.5 py-1 bg-white text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="w-full rounded-md border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
                             >
                               <option value="immediate">Immediate</option>
                               <option value="daily_digest">Daily digest</option>

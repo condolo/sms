@@ -41,7 +41,7 @@ const ROUTE_RE = /router\.(get|post|put|patch|delete)\s*\(\s*['"`]([^'"`]+)['"`]
 //   // rbac:                 — manual annotation for intentional non-rbac guards
 //   planGate(                — plan-tier gate (bell-schedule, elearning, etc.)
 //   _pdfAccess               — custom PDF access guard (report-cards /:id/pdf)
-//   _can(                    — teacher/admin inline guard (lesson-plans)
+//   _can(                    — teacher/admin inline guard
 //   _typeGuard               — growth-records type-based access guard
 //   behaviourAccess(         — behaviour.js's rbac('behaviour', action) wrapper;
 //                              also lets the assigned Behaviour Officer through
@@ -79,12 +79,17 @@ const ROUTE_RE = /router\.(get|post|put|patch|delete)\s*\(\s*['"`]([^'"`]+)['"`]
 //   hrFloorOnly               — hr.js's HR_ROLES-only floor guard for
 //                              capabilities with no dedicated sub-permission
 //                              of their own (e.g. GET /summary)
+//   _canWriteSubjectComments  — report-cards.js's "either right" gate for one
+//                              subject comment: rbac('grades','create') or
+//                              rbac('report_cards','update'), refused when
+//                              neither allows it (pinned by
+//                              subject-comment-permission.test.js)
 //   !isAdmin\(req\)\)\s*return — lessons.js's own inline deny-and-return
 //                              idiom (isAdmin is local to this file; checked
 //                              to confirm every other isAdmin(req) use in
 //                              lessons.js is a scope-narrowing check, not a
 //                              stand-in for a missing gate, before adding it)
-const RBAC_RE  = /rbac\s*\(|\/[/*] rbac:|planGate\(|_pdfAccess|_can\(|_typeGuard|behaviourAccess\(|timetableManageAccess\(|attendanceConflictAccess\(|_hasBulkImportGrant\(|hasExplicitSubGrant\(|explicitSub\(|payrollManageAccess\(|hrFloorOnly|requirePlatformCapability|!isAdmin\(req\)\)\s*return/;
+const RBAC_RE  = /rbac\s*\(|\/[/*] rbac:|planGate\(|_pdfAccess|_can\(|_typeGuard|behaviourAccess\(|timetableManageAccess\(|attendanceConflictAccess\(|_hasBulkImportGrant\(|hasExplicitSubGrant\(|explicitSub\(|payrollManageAccess\(|hrFloorOnly|_canWriteSubjectComments|requirePlatformCapability|!isAdmin\(req\)\)\s*return/;
 const AUTH_RE  = /authMiddleware/;
 // Some files apply authMiddleware once, file-wide, via router.use(...)
 // rather than repeating it on every individual route line (e.g.

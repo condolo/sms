@@ -31,9 +31,12 @@
    ============================================================ */
 import { Fragment, useState, useCallback, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import { mergeRemarks, remarksDirty } from './remarkForm';
-import { Printer, Download, Save, Check, BarChart2, MessageSquare, Award, CheckCircle, Loader2, CalendarCheck } from 'lucide-react';
+import RemarkBox from './RemarkBox';
+import { Printer, Download, Save, Check, BarChart2, MessageSquare, Award, CheckCircle, Loader2, CalendarCheck, Share2 } from 'lucide-react';
+import SharePreviewModal, { minimiseName } from '@/components/share/SharePreviewModal.jsx';
 import { DEFAULT_CUSTOM_TYPES, _gradeFromScale } from '../constants.js';
 import { reportCards as reportCardsApi } from '@/api/client.js';
+import useAuthStore from '@/store/auth.js';
 
 /* ── Helpers ─────────────────────────────────────────────── */
 /* coveredKeys (v5.271.0): 'TYPE|instance' a cycle report covers — a
@@ -85,7 +88,7 @@ const bulkRemarksOf = (d) => ({
   observationRatings: d?.observationRatings ?? {},
 });
 
-function SubjectCommentField({ label, value, onSave }) {
+function SubjectCommentField({ label, value, onSave, readOnly = false }) {
   const [text, setText] = useState(value);
   const [status, setStatus] = useState(null); // null | 'saving' | 'saved' | 'error'
   const ref = useRef(null);
@@ -129,6 +132,19 @@ function SubjectCommentField({ label, value, onSave }) {
     }
   }
 
+  // Subject teachers write their comments in the Markbook; here they are
+  // shown read-only, except to management / school-wide mark editors.
+  if (readOnly) {
+    return (
+      <div className="flex gap-3 items-start rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2">
+        <span className="text-xs font-semibold text-slate-700 min-w-[120px] shrink-0 pt-1">{label}</span>
+        <p className={`flex-1 min-w-0 text-xs pt-1 whitespace-pre-wrap ${value ? 'text-slate-700' : 'text-slate-400 italic'}`}>
+          {value || 'No comment entered'}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex gap-3 items-start rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2">
       <span className="text-xs font-semibold text-slate-700 min-w-[120px] shrink-0 pt-1">{label}</span>
@@ -166,9 +182,9 @@ function SubjectCommentField({ label, value, onSave }) {
 
 // Platform audit (2026-10-18): these fields had no client-side maxLength
 // at all — caps now match the server's DraftCommentBodySchema in
-// report-cards.js (keep in sync): 1000 for a remark, 200 for a name, 100
-// for the closing/next-term date strings (plain text inputs, not pickers).
-function Field({ label, value, onChange, multiline = false, readOnly = false, placeholder = '', maxLength }) {
+// report-cards.js (keep in sync): 200 for a name, 100 for the closing/next-
+// term date strings (plain text inputs, not pickers). Remarks: RemarkBox.
+function Field({ label, value, onChange, readOnly = false, placeholder = '', maxLength }) {
   return (
     <div className="flex flex-col gap-1">
       <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{label}</label>
@@ -176,9 +192,6 @@ function Field({ label, value, onChange, multiline = false, readOnly = false, pl
         <p className="text-xs text-slate-700 border border-slate-100 bg-slate-50 rounded-md px-2.5 py-1.5 min-h-[30px]">
           {value || <span className="text-slate-300 italic">{placeholder || 'Not set'}</span>}
         </p>
-      ) : multiline ? (
-        <textarea value={value} onChange={e => onChange(e.target.value)} rows={3} maxLength={maxLength}
-          className="w-full text-xs text-slate-700 border border-slate-200 rounded-md px-2.5 py-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-indigo-400" />
       ) : (
         <input type="text" value={value} onChange={e => onChange(e.target.value)} maxLength={maxLength}
           className="w-full text-xs text-slate-700 border border-slate-200 rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-400" />
@@ -251,8 +264,11 @@ const StudentReportCard = forwardRef(function StudentReportCard({
   studentDeviations, behaviourSummary, snapshot,
   observationConfig, showRanking,
   attendanceSummary, showAttendance,
-  reportLabel, coveredKeys = null,
+  reportLabel, coveredKeys = null, canEditSubjectComments = true,
 }, ref) {
+  /* Individual-student sharing is admin-only (the server refuses teaching
+     staff). Hiding the button on staff surfaces avoids a guaranteed 403. */
+  const canShareReport = ['admin', 'superadmin'].includes(useAuthStore(s => s.session?.user?.role ?? ''));
   const types      = customTypes ?? DEFAULT_CUSTOM_TYPES;
   // No local fallback — the server always returns the exact bands it used
   // to grade this student's subjects (report-cards.js's _normalizeGradeScaleBands).
@@ -288,6 +304,11 @@ const StudentReportCard = forwardRef(function StudentReportCard({
   const autoClassTeacherName = student.classTeacherName ?? null;
 
   const [section, setSection] = useState('marks');
+  /* Report sharing (Phase 1) — a published report can be shared as an
+     expiring, revocable link to a minimised snapshot. The PDF itself is
+     deliberately NOT shareable through the link (QA D2): the file stays a
+     direct download for the account that owns it. */
+  const [shareOpen, setShareOpen] = useState(false);
 
   const [comment, setComment] = useState(() => ({
     ...bulkRemarksOf(draftComment),
@@ -497,8 +518,37 @@ const StudentReportCard = forwardRef(function StudentReportCard({
             className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 transition">
             {printing ? <Loader2 size={13} className="animate-spin" /> : <Printer size={13} />} Print
           </button>
+          {/* Share — published snapshots only: a draft has nothing stable to
+              point a link at, and the server refuses one anyway. */}
+          {snapshot?.id && canShareReport && (
+            <button onClick={() => setShareOpen(true)} title="Share a private link to this report"
+              aria-label={`Share ${name}'s report card as a private link`}
+              className="flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-100 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500">
+              <Share2 size={13} /> Share
+            </button>
+          )}
         </div>
       </div>
+
+      {snapshot?.id && (
+        <SharePreviewModal
+          open={shareOpen}
+          onClose={() => setShareOpen(false)}
+          entityType="report"
+          entityId={snapshot.id}
+          variant="report"
+          card={{
+            title: `Term ${termNum ?? '—'}${reportLabel ? ` · ${reportLabel}` : ''}`,
+            who: minimiseName(studentInfo ? `${studentInfo.firstName} ${studentInfo.lastName}` : ''),
+            averageScore: student.averageScore,
+            subjectCount: subjectEntries.length,
+            subjects: Object.fromEntries(subjectEntries.map(e => [e.name, e.data?.finalScore ?? e.data?.score ?? '—'])),
+            periodLabel: academicYear,
+          }}
+          school={school ? { name: school.name, shortName: school.shortName || school.name, primaryColor: school.primaryColor, logoUrl: school.logoUrl || null } : null}
+          meta={{ source: 'report-cards', classId, termNumber: termNum, academicYear }}
+        />
+      )}
 
       {/* Stats bar */}
       <div className="grid grid-cols-4 sm:grid-cols-8 divide-x divide-slate-100 border-b border-slate-100 bg-slate-50/40 text-center text-xs">
@@ -598,12 +648,16 @@ const StudentReportCard = forwardRef(function StudentReportCard({
           {/* Subject teacher comments — one per subject, written by whoever teaches it */}
           <div>
             <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Subject Teacher Comments</p>
+            {!canEditSubjectComments && (
+              <p className="text-[11px] text-slate-500 mb-2">Subject teachers enter these in the Markbook.</p>
+            )}
             <div className="space-y-1.5">
               {subjectEntries.map(({ subId, name: sName }) => (
                 <SubjectCommentField
                   key={subId}
                   label={sName}
                   value={comment.subjectComments?.[subId] ?? ''}
+                  readOnly={!canEditSubjectComments}
                   onSave={(text) => saveSubjectComment(subId, text)}
                 />
               ))}
@@ -621,16 +675,16 @@ const StudentReportCard = forwardRef(function StudentReportCard({
                 placeholder="Auto-resolved from stream"
                 maxLength={200}
               />
-              <Field label="Class Teacher Remarks" value={comment.classTeacherRemark} onChange={set('classTeacherRemark')} multiline maxLength={1000} />
+              <RemarkBox label="Class Teacher Remarks" value={comment.classTeacherRemark} onChange={set('classTeacherRemark')} />
             </div>
             <div className="space-y-2">
               <Field label="Principal / Section Head Name" value={comment.principalName} onChange={set('principalName')} maxLength={200} />
-              <Field label="Principal / Section Head Remarks" value={comment.principalRemark} onChange={set('principalRemark')} multiline maxLength={1000} />
+              <RemarkBox label="Principal / Section Head Remarks" value={comment.principalRemark} onChange={set('principalRemark')} />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Sports & Talent / Co-Curricular" value={comment.sportsAndTalent} onChange={set('sportsAndTalent')} multiline maxLength={1000} />
+            <RemarkBox label="Sports & Talent / Co-Curricular" value={comment.sportsAndTalent} onChange={set('sportsAndTalent')} />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

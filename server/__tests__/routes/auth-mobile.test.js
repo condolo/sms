@@ -557,4 +557,21 @@ describe('POST /api/auth/verify-otp', () => {
     expect(res.body.data.token).toBeTruthy();
     expect(res.headers['set-cookie']).toBeUndefined();
   });
+
+  test('a non-string otp or userId is a 400, never a 500', async () => {
+    seedMfa('654321');
+    const numericOtp = await supertest(buildApp())
+      .post('/api/auth/verify-otp')
+      .send({ userId: 'usr_parent_001', otp: 654321 });
+
+    expect(numericOtp.status).toBe(400);
+    expect(numericOtp.body.error).toBe('userId and otp required');
+
+    const objectUserId = await supertest(buildApp())
+      .post('/api/auth/verify-otp')
+      .send({ userId: { id: 'usr_parent_001' }, otp: '654321' });
+
+    expect(objectUserId.status).toBe(400);
+    expect(objectUserId.body.error).toBe('userId and otp required');
+  });
 });

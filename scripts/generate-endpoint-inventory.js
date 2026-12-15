@@ -42,7 +42,7 @@ const ROUTE_RE     = /router\.(get|post|put|patch|delete)\s*\(\s*['"`]([^'"`]+)[
 // category/coverage fields must recognize the same protection patterns or
 // they silently disagree (behaviourAccess/_pdfAccess/_can/_typeGuard/planGate
 // routes were previously miscounted here as "auth-only").
-const RBAC_RE      = /rbac\s*\(|\/[/*] rbac:|planGate\(|_pdfAccess|_can\(|_typeGuard|behaviourAccess\(/;
+const RBAC_RE      = /rbac\s*\(|\/[/*] rbac:|planGate\(|_pdfAccess|_can\(|_typeGuard|behaviourAccess\(|_canWriteSubjectComments/;
 const RBAC_ARGS_RE = /rbac\s*\(\s*['"`]([^'"`]+)['"`]\s*,\s*['"`]([^'"`]+)['"`]\s*\)/;
 const AUTH_RE      = /authMiddleware/;
 // Some files apply authMiddleware once, file-wide, via router.use(...)

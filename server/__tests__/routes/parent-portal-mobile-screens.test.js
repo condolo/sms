@@ -241,7 +241,7 @@ describe('GET /api/parent-portal/attendance/:childId', () => {
       { date: day(4), status: 'present' },
       { date: day(5), status: 'late' },
     ]);
-    expect(res.body.data.summary).toEqual({ present: 1, absent: 1, late: 1, total: 3, percentage: 33 });
+    expect(res.body.data.summary).toEqual({ present: 1, absent: 1, late: 1, authorisedAbsence: 0, total: 3, percentage: 33 });
   });
 
   test('exceptions carry their note, newest first — the reason is the point', async () => {
@@ -267,7 +267,8 @@ describe('GET /api/parent-portal/attendance/:childId', () => {
   test('a month with no records is empty, not zero-percent-with-a-full-month', async () => {
     const res = await supertest(buildApp()).get(`/api/parent-portal/attendance/${CHILD}?month=2019-04`);
     expect(res.body.data.days).toEqual([]);
-    expect(res.body.data.summary).toEqual({ present: 0, absent: 0, late: 0, total: 0, percentage: 0 });
+    // No marked day means no denominator, so no rate — null, never a false 0%.
+    expect(res.body.data.summary).toEqual({ present: 0, absent: 0, late: 0, authorisedAbsence: 0, total: 0, percentage: null });
   });
 
   test('another family’s child is refused', async () => {

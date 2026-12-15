@@ -84,7 +84,7 @@ const TIERS = {
   ],
   standard: [
     'behaviour.js', 'classes.js', 'departments.js', 'academic-config.js',
-    'assessment.js', 'lesson-plans.js', 'events.js', 'notifications.js',
+    'assessment.js', 'lessons.js', 'events.js', 'notifications.js',
     'class-subjects.js', 'exam-series.js',
   ],
   support: [

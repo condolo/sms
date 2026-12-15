@@ -3,9 +3,18 @@ const demo = require('../utils/demo');
 
 /* Demo tenants are real schools with an expiry date. Block resolution (and
    therefore login) the moment that date passes — the operator console can
-   still see them, and the sweep freezes/purges them later. */
+   still see them, and the sweep freezes/purges them later.
+
+   `demo.isExpired` is THE rule (utils/demo.js): it asks the canonical
+   predicate AND refuses the shared demo template, which is identified by its
+   slug and is permanent by design. An inline comparison used to sit here and
+   did neither — it matched the template (its slug is `demo`, and some
+   deployments have an expiresAt written on it) and answered 403 DEMO_EXPIRED
+   to every demo-school request, bricking /login, /verify-otp, /otp/request,
+   /otp/verify, /force-change, /forgot-password and /reset-password in one
+   move. There is no re-implementation left to drift. */
 function _rejectExpiredDemo(res, doc) {
-  if (demo.isDemoSchoolDoc(doc) && doc.expiresAt && new Date(doc.expiresAt) < new Date()) {
+  if (demo.isExpired(doc)) {
     res.status(403).json({
       success: false,
       error: {
@@ -121,7 +130,12 @@ function _mapSchoolDoc(doc) {
     /* Demo tenant lifecycle (see utils/demo.js). Kept in the mapped shape
        because login/MFA bypass and expiry checks read it from req.school. */
     status:         doc.status        || null,
-    isDemo:         !!doc.isDemo,
+    /* The canonical demo rule, not the bare flag. A flag-only copy here
+       was the sixth place that answered "is this a demo?" and the sixth
+       place that could drift: the shared demo template carries the slug
+       `demo` and NOT the flag, so this mapping used to report it as an
+       ordinary school. */
+    isDemo:         demo.isDemoSchoolDoc(doc),
     expiresAt:      doc.expiresAt     || null,
     demoExpired:    !!doc.demoExpired,
     /* ── Branding / theme ── */

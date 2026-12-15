@@ -85,26 +85,69 @@ describe('_resolveTransporter — Reply-To fallback chain', () => {
     expect(r.replyTo).toBe('platform@example.com');
   });
 
-  test('school lookup itself fails (DB error) — fails open to the platform address, never throws', async () => {
+  /* A school whose settings could not be READ is not a school without
+     SMTP of its own — we simply do not know. This test used to pin the
+     OPPOSITE: it asserted that a database error "fails open to the
+     platform address", which is the exact defect v5.297.3 removes. A
+     transient blip sent the message from Msingi's mailbox while the
+     school believed it was using its own server. */
+  test('school lookup fails (DB error) — the platform sender is NOT used, and it never throws', async () => {
     invalidateSmtpCache('sch_5');
     const { _model } = require('../utils/model');
     _model.mockImplementationOnce(() => ({ findOne: () => ({ lean: () => Promise.reject(new Error('boom')) }) }));
     const r = await _resolveTransporter('sch_5', { schoolName: 'Flaky', schoolEmail: '' });
-    expect(r.isCustom).toBe(false);
-    expect(r.replyTo).toBe('platform@example.com');
+    expect(r.error).toBeDefined();
+    expect(r.transporter).toBeNull();
+    expect(r.isCustom).toBe(true);
+    /* The reason distinguishes a READ failure from "the school does not
+       exist". Both refuse the send, but they have different remedies: a
+       read failure is worth retrying, a missing school is worth
+       correcting. Collapsing them would leave the operator guessing. */
+    expect(r.error.message).toMatch(/could not be read/i);
+    expect(r.error.message).not.toMatch(/was not found/i);
   });
 
-  test('a cached result is reused, but an explicit per-call schoolEmail still overrides the cached replyTo', async () => {
-    invalidateSmtpCache('sch_6');
-    mockSchoolDoc = { id: 'sch_6', email: 'cached@school.example', systemEmail: null };
-    const first  = await _resolveTransporter('sch_6', { schoolName: 'Cache Test', schoolEmail: '' });
-    expect(first.replyTo).toBe('cached@school.example');
+  test('a failed lookup is NOT cached — the next call re-resolves once the database recovers', async () => {
+    invalidateSmtpCache('sch_5b');
+    const { _model } = require('../utils/model');
+    _model.mockImplementationOnce(() => ({ findOne: () => ({ lean: () => Promise.reject(new Error('boom')) }) }));
 
-    // Second call within TTL — even if the DB doc changed, the cache wins
-    // unless this call passes its own explicit override.
+    const first = await _resolveTransporter('sch_5b', { schoolName: 'Flaky', schoolEmail: '' });
+    expect(first.error).toBeDefined();
+
+    // The database recovers.
+    mockSchoolDoc = { id: 'sch_5b', email: 'office@school.example', systemEmail: null };
+    const second = await _resolveTransporter('sch_5b', { schoolName: 'Flaky', schoolEmail: '' });
+    expect(second.error).toBeUndefined();
+    expect(second.transporter).toBeTruthy();
+  });
+
+  test('a school that does not exist is a visible failure, not a platform send', async () => {
+    invalidateSmtpCache('sch_missing');
+    mockSchoolDoc = null;   // the read succeeds; the document is simply absent
+    const r = await _resolveTransporter('sch_missing', { schoolName: 'Ghost', schoolEmail: '' });
+    expect(r.error).toBeDefined();
+    expect(r.transporter).toBeNull();
+    expect(r.isCustom).toBe(true);
+    /* And it says the school was NOT FOUND — the other half of the
+       read-failure / not-found distinction. */
+    expect(r.error.message).toMatch(/was not found/i);
+  });
+
+  test('a platform decision is NOT cached — a school change is picked up next call, and an explicit schoolEmail still wins', async () => {
+    invalidateSmtpCache('sch_6');
+    mockSchoolDoc = { id: 'sch_6', email: 'first@school.example', systemEmail: null };
+    const first  = await _resolveTransporter('sch_6', { schoolName: 'Cache Test', schoolEmail: '' });
+    expect(first.replyTo).toBe('first@school.example');
+
+    /* Platform decisions are deliberately not cached (see the note in
+       _resolveTransporter): a cached platform result on one worker would
+       outlive a school enabling its own SMTP on another, charging a
+       school that no longer uses the platform sender. So the next call
+       re-reads the school and picks up the changed address. */
     mockSchoolDoc = { id: 'sch_6', email: 'changed@school.example', systemEmail: null };
     const second = await _resolveTransporter('sch_6', { schoolName: 'Cache Test', schoolEmail: '' });
-    expect(second.replyTo).toBe('cached@school.example'); // still the cached value, not re-queried
+    expect(second.replyTo).toBe('changed@school.example');
 
     const overridden = await _resolveTransporter('sch_6', { schoolName: 'Cache Test', schoolEmail: 'override@caller.example' });
     expect(overridden.replyTo).toBe('override@caller.example');

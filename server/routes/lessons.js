@@ -36,6 +36,7 @@ const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { timetableReaderFor } = require('../utils/timetable-publish');
 const { ok, created, paginate, parsePagination, E, fail } = require('../utils/response');
 const { resolveAcademicPeriod } = require('../utils/academic-period');
@@ -86,6 +87,32 @@ function isHodOrAdmin(req) {
   const eff = _eff(req);
   return isAdmin(req) || eff.has('hod') || eff.has('section_head');
 }
+
+/* Settings → Lessons → "Manage All Lesson Plans (any teacher)" (lessons__plans_all),
+   v5.298.0. v5.279.0 added this row but wired it only into the old
+   routes/lesson-plans.js, which no screen called; here, the live plan routes, it
+   was never checked, so ticking it changed nothing. Strict (no fallback to the
+   general Lessons grant): View sees every teacher's plans and the Overview,
+   Edit changes them, Delete deletes them. The leadership roles above keep their
+   access by role exactly as before. Resolved once per request. */
+function _plansAllGrant(req) {
+  if (!req._plansAllGrant) {
+    // Started inside .then() so a lookup that throws synchronously also lands in
+    // .catch and degrades to "no grant", never a 500 on a teacher's own plans.
+    req._plansAllGrant = Promise.resolve()
+      .then(() => Promise.all(['read', 'update', 'delete']
+        .map(a => hasExplicitSubGrant(req, 'lessons', 'plans_all', a))))
+      .then(([read, update, del]) => ({ read: read || update || del, update, delete: del }))
+      .catch(err => {
+        console.error('[lessons] plans_all check failed:', err.message);
+        return { read: false, update: false, delete: false };
+      });
+  }
+  return req._plansAllGrant;
+}
+async function _canSeeAllPlans(req)    { return isHodOrAdmin(req) || (await _plansAllGrant(req)).read; }
+async function _canEditAllPlans(req)   { return isAdmin(req)      || (await _plansAllGrant(req)).update; }
+async function _canDeleteAllPlans(req) { return isAdmin(req)      || (await _plansAllGrant(req)).delete; }
 
 /* ── Validation ─────────────────────────────────────────────── */
 const SubtopicSchema = z.object({
@@ -168,7 +195,7 @@ const LessonPlanSchema = z.object({
   topicId:     z.string().min(1),
   subtopicId:  z.string().optional(),
   objectives:  z.string().max(2000).trim().optional().default(''),
-  activities:  z.string().max(2000).trim().optional().default(''),
+  activities:  z.string().max(5000).trim().optional().default(''), // 5000 since v5.312.0 (was 2000)
   resources:   z.string().max(1000).trim().optional().default(''),
   remarks:     z.string().max(1000).trim().optional().default(''),
   differentiation: z.object({
@@ -215,7 +242,7 @@ const LessonPlanUpdateSchema = z.object({
   topicId:     z.string().min(1).optional(),
   subtopicId:  z.string().optional(),
   objectives:  z.string().max(2000).trim().optional(),
-  activities:  z.string().max(2000).trim().optional(),
+  activities:  z.string().max(5000).trim().optional(),
   resources:   z.string().max(1000).trim().optional(),
   remarks:     z.string().max(1000).trim().optional(),
   differentiation: z.object({
@@ -479,7 +506,7 @@ function _validate(schema, data) {
 /* ── Helper: get teacher's assignments ─────────────────────── */
 async function _teacherAssignments(schoolId, teacherId) {
   const rows = await tenantModel('teaching_assignments', { schoolId })
-    .find({ schoolId, teacherId })
+    .find({ schoolId, teacherId: { $in: await teacherIdForms(teacherId, schoolId) } })
     .select('classId className subjectId subjectName streamId streamName')
     .lean();
   return _collapseAssignments(rows);
@@ -1409,7 +1436,7 @@ router.get('/plans', authMiddleware, PLAN, MODGATE, rbac('lessons', 'read'), asy
     // asked for — this is a personal planning record, not shared reference
     // data like syllabus topics, so it doesn't get the "intentionally open"
     // treatment those routes use.
-    if (!isHodOrAdmin(req)) {
+    if (!(await _canSeeAllPlans(req))) {
       filter.teacherId = userId;
     } else if (teacherId) {
       filter.teacherId = teacherId;
@@ -1678,7 +1705,7 @@ router.get('/plans/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'read'),
     const { schoolId, userId } = req.jwtUser;
     const doc = await tenantModel('lesson_plans', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();
     if (!doc) return E.notFound(res, 'Lesson plan not found');
-    if (!isHodOrAdmin(req) && doc.teacherId !== userId) return E.forbidden(res, 'This is not your lesson plan.');
+    if (doc.teacherId !== userId && !(await _canSeeAllPlans(req))) return E.forbidden(res, 'This is not your lesson plan.');
 
     const periodLabel = await _periodLabel(schoolId, tenantContext(req), doc.academicYearId, doc.termId);
     return ok(res, _enrichPlan(doc, periodLabel));
@@ -1788,7 +1815,7 @@ router.put('/plans/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update'
     // Reflection is the subject teacher's own — no HOD/admin edit carve-out,
     // matching "Reflection = its the subject teacher" exactly. Admin keeps
     // the same override every other lessons.js write route already has.
-    if (!isAdmin(req) && existing.teacherId !== userId) return E.forbidden(res, 'This is not your lesson plan.');
+    if (existing.teacherId !== userId && !(await _canEditAllPlans(req))) return E.forbidden(res, 'This is not your lesson plan.');
 
     const update = { ...data, updatedBy: userId };
     if (data.differentiation) update.differentiation = { ...existing.differentiation, ...data.differentiation };
@@ -1833,7 +1860,7 @@ router.delete('/plans/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'dele
   try {
     const { schoolId, userId } = req.jwtUser;
     const filter = { id: req.params.id, schoolId };
-    if (!isAdmin(req)) filter.teacherId = userId; // same "own records only" rule as DELETE /coverage/:id
+    if (!(await _canDeleteAllPlans(req))) filter.teacherId = userId; // same "own records only" rule as DELETE /coverage/:id
 
     const doc = await tenantModel('lesson_plans', tenantContext(req)).findOneAndDelete(filter);
     if (!doc) return E.notFound(res, 'Lesson plan not found');
@@ -1851,7 +1878,7 @@ router.get('/plans/:id/pdf', authMiddleware, PLAN, MODGATE, rbac('lessons', 'rea
     const { schoolId, userId } = req.jwtUser;
     const plan = await tenantModel('lesson_plans', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();
     if (!plan) return E.notFound(res, 'Lesson plan not found');
-    if (!isHodOrAdmin(req) && plan.teacherId !== userId) return E.forbidden(res, 'This is not your lesson plan.');
+    if (plan.teacherId !== userId && !(await _canSeeAllPlans(req))) return E.forbidden(res, 'This is not your lesson plan.');
 
     const [school, periodLabel] = await Promise.all([
       _model('schools').findOne({ id: schoolId }, { name: 1, logoUrl: 1 }).lean(),
@@ -1896,7 +1923,9 @@ router.get('/summary', authMiddleware, PLAN, MODGATE, async (req, res) => { // r
     // no actual enforcement — any authenticated user, including students,
     // could pull the full school-wide teacher coverage overview. Reuses the
     // same isHodOrAdmin() guard /pending-teachers already uses below.
-    if (!isHodOrAdmin(req)) return E.forbidden(res, 'HOD or admin access required');
+    // "Manage All Lesson Plans" (View) opens the Overview too: it is the screen
+    // every teacher's plans are reached from (v5.298.0).
+    if (!(await _canSeeAllPlans(req))) return E.forbidden(res, 'HOD or admin access required');
 
     const { schoolId } = req.jwtUser;
     const { academicYear: yearQ, subjectId, classId, departmentId } = req.query;
@@ -2221,7 +2250,7 @@ const ImportRowSchema = z.object({
   topicTitle:    z.string().max(300).trim().optional().default(''),
   subtopicTitle: z.string().max(300).trim().optional().default(''),
   objectives: z.string().max(2000).trim().optional().default(''),
-  activities: z.string().max(2000).trim().optional().default(''),
+  activities: z.string().max(5000).trim().optional().default(''),
   resources:  z.string().max(1000).trim().optional().default(''),
   remarks:    z.string().max(1000).trim().optional().default(''),
   differentiation: z.object({
@@ -2244,7 +2273,7 @@ async function _hasBulkImportGrant(req) {
 // class (no stream split) assignments come back with streamId undefined.
 async function _importAssignments(schoolId, teacherId, classId, subjectId) {
   const rows = await tenantModel('teaching_assignments', { schoolId })
-    .find({ schoolId, teacherId, classId, subjectId })
+    .find({ schoolId, teacherId: { $in: await teacherIdForms(teacherId, schoolId) }, classId, subjectId })
     .select('classId subjectId streamId streamName')
     .lean();
   /* Collapsed for the same reason as _teacherAssignments, and it matters

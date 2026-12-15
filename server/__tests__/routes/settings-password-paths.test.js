@@ -213,6 +213,151 @@ describe('POST /api/settings/users/:id/reset-password — admin reset', () => {
 });
 
 /* ══════════════════════════════════════════════════════════════
+   PUT /api/settings — a non-string password is a 400, never a 500
+
+   The password branch used to read `if (newPassword.length < 8)`
+   after only a falsy check on currentPassword. A non-string
+   currentPassword or newPassword is truthy, so it passed both and
+   reached bcrypt.compare(currentPassword, …) / bcrypt.hash(
+   newPassword, 12), which reject non-strings ("Illegal arguments") —
+   the catch turned that into a 500. That is a client-input 500, not a
+   server fault, and 5xx alerting should never fire on it.
+
+   bcryptjs is NOT mocked in this file — the real library is the
+   faithful oracle for "would this have been a 500", so a guard that
+   regresses fails here as a real rejection rather than a mock
+   assumption.
+   ══════════════════════════════════════════════════════════════ */
+describe('PUT /api/settings — a non-string password is a 400, never a 500', () => {
+  test('a NUMBER currentPassword is rejected before any bcrypt call and any write', async () => {
+    const app = buildApp();
+    const res = await supertest(app)
+      .put('/api/settings')
+      .set('Cookie', authCookie({ userId: 'usr_demo_001', schoolId: 'sch_demo_001', tv: 0 }))
+      .send({ currentPassword: 5, newPassword: 'NewPassword123!' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.message).toBe('Both passwords must be text.');
+
+    // Rejected before the user read, before bcrypt, before any write.
+    expect(mockUsersUpdateOne).not.toHaveBeenCalled();
+    expect(mockIdentitiesUpdateOne).not.toHaveBeenCalled();
+  });
+
+  test('an OBJECT currentPassword is rejected the same way', async () => {
+    const app = buildApp();
+    const res = await supertest(app)
+      .put('/api/settings')
+      .set('Cookie', authCookie({ userId: 'usr_demo_001', schoolId: 'sch_demo_001', tv: 0 }))
+      .send({ currentPassword: { currentPassword: 'OldPassword123!' }, newPassword: 'NewPassword123!' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.message).toBe('Both passwords must be text.');
+    expect(mockUsersUpdateOne).not.toHaveBeenCalled();
+  });
+
+  test('a NUMBER newPassword with a valid currentPassword is rejected the same way — it used to reach bcrypt.hash and 500', async () => {
+    const app = buildApp();
+    const res = await supertest(app)
+      .put('/api/settings')
+      .set('Cookie', authCookie({ userId: 'usr_demo_001', schoolId: 'sch_demo_001', tv: 0 }))
+      .send({ currentPassword: 'OldPassword123!', newPassword: 12345678 });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toBe('Both passwords must be text.');
+    expect(mockUsersUpdateOne).not.toHaveBeenCalled();
+    expect(mockIdentitiesUpdateOne).not.toHaveBeenCalled();
+  });
+
+  test('an OBJECT newPassword is rejected the same way', async () => {
+    const app = buildApp();
+    const res = await supertest(app)
+      .put('/api/settings')
+      .set('Cookie', authCookie({ userId: 'usr_demo_001', schoolId: 'sch_demo_001', tv: 0 }))
+      .send({ currentPassword: 'OldPassword123!', newPassword: { password: 'longenough123' } });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toBe('Both passwords must be text.');
+    expect(mockUsersUpdateOne).not.toHaveBeenCalled();
+  });
+
+  test('a SHORT string newPassword still returns the existing length message (not the new one)', async () => {
+    const app = buildApp();
+    const res = await supertest(app)
+      .put('/api/settings')
+      .set('Cookie', authCookie({ userId: 'usr_demo_001', schoolId: 'sch_demo_001', tv: 0 }))
+      .send({ currentPassword: 'OldPassword123!', newPassword: 'short' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toBe('New password must be at least 8 characters.');
+    expect(mockUsersUpdateOne).not.toHaveBeenCalled();
+  });
+
+  test('a missing currentPassword still returns the existing "Current password is required." message', async () => {
+    const app = buildApp();
+    const res = await supertest(app)
+      .put('/api/settings')
+      .set('Cookie', authCookie({ userId: 'usr_demo_001', schoolId: 'sch_demo_001', tv: 0 }))
+      .send({ newPassword: 'NewPassword123!' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toBe('Current password is required.');
+    expect(mockUsersUpdateOne).not.toHaveBeenCalled();
+  });
+
+  test('a VALID string pair still succeeds (no over-blocking)', async () => {
+    const app = buildApp();
+    const res = await supertest(app)
+      .put('/api/settings')
+      .set('Cookie', authCookie({ userId: 'usr_demo_001', schoolId: 'sch_demo_001', tv: 0 }))
+      .send({ currentPassword: 'OldPassword123!', newPassword: 'NewPassword123!' });
+
+    expect(res.status).toBe(200);
+    expect(mockUsersUpdateOne.mock.calls.some(([, u]) => u.$set?.password)).toBe(true);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════
+   PUT /api/settings — a non-string name is a 400, never a 500
+   The password branch was hardened first; `name.trim()` on the same
+   handler still threw for a number/object/array/null and the catch
+   answered 500. Same client-input-500 class.
+══════════════════════════════════════════════════════════════ */
+describe('PUT /api/settings — a non-string name is a 400, never a 500', () => {
+  test.each([123, { first: 'A' }, ['A'], true, null])('name %p is rejected before any write', async (name) => {
+    const app = buildApp();
+    const res = await supertest(app)
+      .put('/api/settings')
+      .set('Cookie', authCookie({ userId: 'usr_demo_001', schoolId: 'sch_demo_001', tv: 0 }))
+      .send({ name });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.message).toBe('Name must be text.');
+    expect(mockUsersUpdateOne).not.toHaveBeenCalled();
+  });
+
+  test('a valid string name still updates', async () => {
+    const app = buildApp();
+    const res = await supertest(app)
+      .put('/api/settings')
+      .set('Cookie', authCookie({ userId: 'usr_demo_001', schoolId: 'sch_demo_001', tv: 0 }))
+      .send({ name: 'New Name' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.message).toBe('Name updated.');
+    expect(mockUsersUpdateOne).toHaveBeenCalledWith(
+      { id: 'usr_demo_001', schoolId: 'sch_demo_001' },
+      expect.objectContaining({ $set: expect.objectContaining({ name: 'New Name' }) }),
+    );
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════
    PUT /api/settings — C8/MR-001 Phase 3 (Cutover)
    Same identityLookupAttempted/fail-closed pattern as auth.js's
    /login and /change-password, applied to this currentPassword check.

@@ -9,25 +9,9 @@
    ============================================================ */
 import { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
 import { mergeRemarks, remarksDirty } from './remarkForm';
+import RemarkBox from './RemarkBox';
 import { CheckCircle, Printer, Download, Loader2 } from 'lucide-react';
 import { reportCards as reportCardsApi } from '@/api/client.js';
-
-// Platform audit (2026-10-18): no client-side maxLength existed here —
-// 1000 matches the server's DraftCommentBodySchema cap (report-cards.js).
-function Field({ label, value, onChange, multiline = false, maxLength }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{label}</label>
-      {multiline ? (
-        <textarea value={value} onChange={e => onChange(e.target.value)} rows={3} maxLength={maxLength}
-          className="w-full text-xs text-slate-700 border border-slate-200 rounded-md px-2.5 py-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-indigo-400" />
-      ) : (
-        <input type="text" value={value} onChange={e => onChange(e.target.value)} maxLength={maxLength}
-          className="w-full text-xs text-slate-700 border border-slate-200 rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-400" />
-      )}
-    </div>
-  );
-}
 
 function gradeColor(grade) {
   if (!grade) return 'text-slate-400';
@@ -287,8 +271,8 @@ const KgStudentReportCard = forwardRef(function KgStudentReportCard({
 
       {/* Remarks */}
       <div className="px-5 py-3.5 border-t border-slate-100 grid sm:grid-cols-2 gap-3">
-        <Field label="Class Teacher Remarks" value={comment.classTeacherRemark} onChange={set('classTeacherRemark')} multiline maxLength={1000} />
-        <Field label="Principal / Section Head Remarks" value={comment.principalRemark} onChange={set('principalRemark')} multiline maxLength={1000} />
+        <RemarkBox label="Class Teacher Remarks" value={comment.classTeacherRemark} onChange={set('classTeacherRemark')} />
+        <RemarkBox label="Principal / Section Head Remarks" value={comment.principalRemark} onChange={set('principalRemark')} />
       </div>
       <div className="px-5 pb-3.5 flex justify-end items-center gap-2">
         {commentError && <p className="text-[11px] text-red-600">{commentError}</p>}

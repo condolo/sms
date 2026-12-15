@@ -232,8 +232,18 @@ describe('_mapSchoolDoc — no undefined required fields', () => {
     'academicYear', 'termsPerYear',
   ];
 
-  test('demo fields default safely for a non-demo school', () => {
+  /* The fixture IS the shared demo template (slug "demo"), and the
+     mapper used to report `isDemo: false` for it because it copied the
+     bare flag. That was the sixth copy of the demo rule, and it
+     disagreed with the canonical one in utils/demo.js - which says the
+     template IS a demo. The mapper now asks the canonical rule. */
+  test('the shared demo template (slug demo, no flag) maps to isDemo: true', () => {
     const result = _mapSchoolDoc(minimalDoc());
+    expect(result.isDemo).toBe(true);
+  });
+
+  test('demo fields default safely for a non-demo school', () => {
+    const result = _mapSchoolDoc(minimalDoc({ slug: 'tis', name: 'Trinitas', isDemo: false }));
     expect(result.isDemo).toBe(false);
     expect(result.expiresAt).toBeNull();
     expect(result.demoExpired).toBe(false);

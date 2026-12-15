@@ -11,6 +11,7 @@ import useAuthStore from '@/store/auth.js';
 import { useToast } from '@/hooks/useToast.jsx';
 import { resizeImageToDataUrl } from '@/utils/imageResize.js';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
+import { EmptyState } from '@/components/ui/EmptyState.jsx';
 
 // Mirrors server/utils/purchase-origin.js's PURCHASE_ORIGINS/LABELS —
 // shared server-side between Inventory and Library; hand-matched here
@@ -24,15 +25,7 @@ const ORIGINS = [
 
 /* KpiCard — shared themed component (see @/components/ui/KpiCard.jsx) */
 
-/* ── Empty state ───────────────────────────────────────────── */
-function EmptyState({ icon: Icon, message }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-16 text-slate-400">
-      <Icon size={40} className="mb-3 opacity-40" />
-      <p className="text-sm">{message}</p>
-    </div>
-  );
-}
+/* EmptyState — shared component (see @/components/ui/EmptyState.jsx) */
 
 /* ── Book form modal ──────────────────────────────────────── */
 function BookModal({ book, onClose, onSave }) {

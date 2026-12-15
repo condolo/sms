@@ -42,7 +42,19 @@ export function Toast({ msg, type = 'success', onDismiss }) {
     >
       {isErr || isWarn ? <AlertTriangle size={13} /> : <CheckCircle2 size={13} />}
       {msg}
-      <button onClick={onDismiss} className="ml-1 opacity-60 hover:opacity-100"><X size={11} /></button>
+      {/* Dismiss is an icon-only control: without an accessible name a screen
+          reader announces "button" and nothing else, and without the
+          focus-visible outline a keyboard user cannot see where they are.
+          Same 2px slate-900 indicator the Settings SMTP card pins. */}
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss"
+        title="Dismiss"
+        className="ml-1 rounded opacity-60 hover:opacity-100 focus-visible:outline-2 focus-visible:[outline-style:solid] focus-visible:!outline-slate-900 focus-visible:outline-offset-2"
+      >
+        <X size={11} />
+      </button>
     </motion.div>
   );
 }

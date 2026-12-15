@@ -1,17 +1,14 @@
 /**
  * Placeholder shown when a list has no results.
+ * `icon` is a lucide-react component (e.g. BedDouble), not an element.
+ * Used by Hostel, Library and Transport (v5.301.0 — replaced three
+ * identical local copies; this markup is theirs, unchanged).
  */
-export function EmptyState({ icon = '📭', title = 'Nothing here yet', description, action }) {
+export function EmptyState({ icon: Icon, message }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-      <span className="text-5xl select-none">{icon}</span>
-      <div>
-        <p className="text-sm font-semibold text-slate-700">{title}</p>
-        {description && (
-          <p className="mt-1 text-sm text-slate-400 max-w-xs mx-auto">{description}</p>
-        )}
-      </div>
-      {action && <div className="mt-2">{action}</div>}
+    <div className="flex flex-col items-center justify-center py-16 text-slate-400">
+      {Icon && <Icon size={40} className="mb-3 opacity-40" />}
+      <p className="text-sm">{message}</p>
     </div>
   );
 }

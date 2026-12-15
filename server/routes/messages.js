@@ -626,30 +626,56 @@ router.post('/', rbac('messages', 'create'), async (req, res) => {
 
     /* One email per person, one push per person — collected from the same
        map so a person reached by two audiences still gets one of each. */
+    const emailedIds = new Set();
+    const emailFailedIds = new Set();
     for (const u of people.values()) {
       pushTargetIds.add(u.id);
       if (u.email && emailEnabled) {
-        notifyJobs.push(() => email.sendMessageNotification({
-          recipientName:  u.name,
-          recipientEmail: u.email,
-          senderName,
-          subject,
-          preview,
-          schoolName:  school.name,
-          schoolEmail,
-          schoolId,
-          isDirect,
-          appUrl:      loginUrl,
-        }));
+        emailedIds.add(u.id);
+        notifyJobs.push(async () => {
+          const ok = await email.sendMessageNotification({
+            recipientName:  u.name,
+            recipientEmail: u.email,
+            senderName,
+            subject,
+            preview,
+            schoolName:  school.name,
+            schoolEmail,
+            schoolId,
+            isDirect,
+            appUrl:      loginUrl,
+          });
+          if (ok === false) emailFailedIds.add(u.id);
+          return ok;
+        });
       }
     }
 
     // Fire emails non-blocking in batches of EMAIL_BATCH_SIZE (default 20)
     // with EMAIL_BATCH_DELAY_MS (default 1500 ms) between batches.
     // Prevents bursting into Gmail's sending limits on school-wide announcements.
-    enqueueBatch(notifyJobs).catch(err =>
-      console.error('[messages] email queue error:', err)
-    );
+    enqueueBatch(notifyJobs)
+      .then(async () => {
+        /* Quota fallback: the message itself is already in the app
+           (created above), but when push is off for this event and the
+           platform-sender allowance is OUT, nobody is nudged. Push the
+           message to everyone the email did not reach (refused sends
+           plus recipients with no email address) — only in that state,
+           and only when the normal push above did not already go out. */
+        if (pushEnabled || !pushTargetIds.size) return;
+        const unreached = [...pushTargetIds].filter(id => !emailedIds.has(id) || emailFailedIds.has(id));
+        if (!unreached.length) return;
+        const { _platformQuotaBlocked } = require('../utils/notify-dispatch');
+        if (!(await _platformQuotaBlocked(schoolId))) return;
+        await push.sendToUsers({
+          schoolId,
+          userIds: unreached,
+          title:   isDirect ? (subject || 'New message') : (subject || school?.name || 'Notice from school'),
+          body:    preview,
+          data:    { type: isDirect ? 'message' : 'notice', messageId: msg.id, quotaFallback: 'true' },
+        }).catch(err => console.error('[messages] quota-fallback push error:', err.message));
+      })
+      .catch(err => console.error('[messages] email queue error:', err));
 
     /* One push per recipient, not one per message: sendToUsers takes the whole
        list and does a single FCM multicast. A school-wide announcement to 600

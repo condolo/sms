@@ -343,6 +343,40 @@ const INDEXES = [
       { key: { lastAt: 1 },         name: 'emailfail_lastat' },
     ],
   },
+  /* Platform-sender daily cap (v5.297.3). One row per school per UTC day
+     holds the number of platform emails that school has used. The UNIQUE
+     (schoolId, day) key is what makes the cap exact: the reservation is a
+     conditional atomic increment on this row, and without uniqueness two
+     concurrent requests could each create a row and each count from zero,
+     turning a "10 a day" cap into "10 per row".
+
+     The second index is a TTL: without it the collection grows one row per
+     school per UTC day, forever, with nothing to bound it. 90 days is the
+     retention window — well clear of the 30-day minimum, and far more than
+     the one day a row is ever read for (today's counter), so a counter
+     cannot be collected while it is still in use.
+
+     The row carries a `createdAt`. MongoDB only expires BSON DATE
+     fields, so this index is real rather than decorative ONLY if that
+     field is a date in the database. It is: every _model() schema is
+     built with `timestamps: true`, and mongoose writes `createdAt` as a
+     Date on insert - replacing any value supplied in $setOnInsert with
+     its own Date. utils/email.js also supplies one explicitly, so the
+     field is a date under either mechanism.
+
+     (The wording of this comment used to claim the ISO string in
+     $setOnInsert was "cast". It is not cast - mongoose DISCARDS that
+     value and substitutes its own Date. The stored result is the same,
+     but the next person to "simplify" the $setOnInsert would have been
+     reading a false premise. The stored type is pinned by
+     server/__tests__/email-platform-quota-mongo.test.js.) */
+  {
+    col: 'email_quota',
+    indexes: [
+      { key: { schoolId: 1, day: 1 }, name: 'emailquota_school_day', unique: true },
+      { key: { createdAt: 1 },           name: 'emailquota_ttl',       expireAfterSeconds: 90 * 24 * 60 * 60 },
+    ],
+  },
 
   /* ── messages / notifications ───────────────────────────────
      Primary: inbox query by schoolId + the recipients array */
@@ -475,7 +509,10 @@ const INDEXES = [
     indexes: [
       { key: { token: 1 },              name: 'mobiledev_token', unique: true, sparse: true },
       { key: { id: 1 },                 name: 'mobiledev_id', unique: true, sparse: true },
-      { key: { schoolId: 1, userId: 1 }, name: 'mobiledev_school_user' },
+      /* v5.282.0: renamed from mobiledev_school_user after a unique
+         variant of that name could 500 a user's second device. Same key,
+         now guaranteed non-unique under a fresh name. */
+      { key: { schoolId: 1, userId: 1 }, name: 'mobiledev_school_user_v2' },
       { key: { schoolId: 1, lastSeenAt: -1 }, name: 'mobiledev_school_seen' },
     ],
   },
@@ -1458,6 +1495,59 @@ const INDEXES = [
       { key: { schoolId: 1, userId: 1, createdAt: 1 }, name: 'ndig_school_user_date' },
     ],
   },
+
+  /* ── content_shares (report sharing — Phase 1) ────────────────
+     Shareable report/achievement/wrapped links. Primary query:
+     resolvePublicShare() looks up by tokenHash ALONE, with no
+     schoolId — an intentional public-by-design lookup, the same
+     ADR-0001 §4 exception class as report-cards' /verify/:reportId
+     (the token is globally unique, so a single-argument query is
+     safe). The index is UNIQUE so two shares can never collide on a
+     token, sparse for the same reason every `id` index here is
+     sparse. Secondary: listMine by school+creator; TTL on expiresAt
+     so an expired link is removed rather than merely rejected.
+     revokeShare writes revokedAt (soft revoke) while the link is
+     live; resolvePublicShare rejects on revokedAt OR expiresAt. The
+     expiresAt TTL then removes the share and its card bytes — the
+     durable record is the share.created audit entry, not the row. */
+  {
+    col: 'content_shares',
+    indexes: [
+      { key: { tokenHash: 1 },                                name: 'share_token_hash',  unique: true, sparse: true },
+      { key: { schoolId: 1, createdBy: 1, createdAt: -1 },     name: 'share_mine' },
+      { key: { expiresAt: 1 },                                 name: 'share_expiry_ttl',  expireAfterSeconds: 0 },
+    ],
+  },
+
+  /* ── share_cards (report sharing — Phase 1) ────────────────────
+     The PNG captured client-side (≤400 KB) lives in Mongo for the
+     MVP (plan §4.2). Read once per public view by shareId; TTL on
+     expiresAt mirrors content_shares so the card bytes die with the
+     link instead of outliving it. */
+  {
+    col: 'share_cards',
+    indexes: [
+      { key: { shareId: 1 },  name: 'sharecard_share' },
+      { key: { expiresAt: 1 }, name: 'sharecard_expiry_ttl', expireAfterSeconds: 0 },
+    ],
+  },
+
+  /* ── wrapped_snapshots (Wrapped — Phase 2) ─────────────────────
+     One cached deck per {school, period type, year, term, audience,
+     subject} — getOrBuild() reads by exactly that key, so it is
+     UNIQUE: two concurrent first-fetches must not both compute and
+     insert a deck for the same subject/period. A year-scoped deck
+     carries termId:null (one year deck per subject, not one per
+     term-of-that-year). generatedAt backs staleness rebuilds; notifiedAt
+     (reset to null on every rebuild, claimed atomically by
+     notifyWrappedReady) is the once-only marker for wrapped_ready. */
+  {
+    col: 'wrapped_snapshots',
+    indexes: [
+      { key: { schoolId: 1, periodType: 1, academicYearId: 1, termId: 1, audience: 1, subjectId: 1 }, name: 'wrap_lookup', unique: true },
+      { key: { schoolId: 1, generatedAt: -1 }, name: 'wrap_recent' },
+    ],
+  },
 ];
 
 /* ── One-time index migrations ──────────────────────────────────
@@ -1491,6 +1581,11 @@ const DROP_INDEXES = [
   // messages_recipients_date; dropping it removes a write-amplification tax
   // on every message insert for an index nothing can use.
   { col: 'messages', name: 'messages_inbox' },
+  // mobile_devices: an older unique variant of {schoolId,userId} would
+  // 500 a user's second device. Drop the old name; the non-unique
+  // replacement is mobiledev_school_user_v2 (same key, new name) so
+  // createIndex() cannot silently no-op against the old definition.
+  { col: 'mobile_devices', name: 'mobiledev_school_user' },
   // The first auth-hot-path index was sparse but not unique. Concurrent first
   // failures could still insert duplicate rows, so replace it after dedupe.
   { col: 'login_failures', name: 'loginfail_key' },

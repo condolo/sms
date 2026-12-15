@@ -636,15 +636,34 @@ async function resolveAssessmentScope(req) {
   };
 }
 
-/* Assessment-only counterpart to resolveClassPickerScope above — same
-   stream-to-parent-class fold, sourced from resolveAssessmentScope instead
-   of the generic req.scope. Not currently wired to any route (the Markbook's
-   class-list picker already works correctly via the generic assignedOnly
-   fold — see classes.js's own GET / comment on why that's fine for this
-   module's picker specifically), but provided for symmetry/future use the
-   same way Attendance/Lessons each have one. */
+/* The Markbook's class picker (classes.js GET /?assessmentScope=true): the
+   classes the caller teaches, like the register, with each stream folded
+   to its parent class.
+
+   View-only school-wide grant (v5.300.0): reports__mark_list_school_wide
+   'read' makes resolveAssessmentScope unrestricted (0580f48, so an exams
+   officer can see every class's roster). A school that ticks that view box
+   for the TEACHER role (Trinitas, 23 Nov) then gave every teacher every
+   class in the picker, though they can enter marks only for their own
+   (writing needs 'update', subject-scope.js), undoing e05f06a's "class list
+   follows your teaching assignments". So in the picker only: a caller with
+   the view grant but not 'update', who has teaching assignments of their
+   own, gets their own classes. The floor roles, the 'update' grant, and a
+   view-only caller with no assignments (e.g. an exams officer who only
+   reviews) still see every class. The roster/stream scope is unchanged. */
 async function resolveAssessmentClassPickerScope(req) {
-  const scope = await resolveAssessmentScope(req);
+  let scope = await resolveAssessmentScope(req);
+  if (scope === null) {
+    const { role, roles = [] } = req.jwtUser ?? {};
+    const effectiveRole = role || roles[0] || '';
+    if (!ASSESSMENT_FLOOR_ROLES.has(effectiveRole)
+        && !(await hasExplicitSubGrant(req, 'reports', 'mark_list_school_wide', 'update'))) {
+      const assigned = await _assignedFor(req);
+      if (assigned.classIds.length || assigned.streamIds.length) {
+        scope = { level: 'assigned', classIds: assigned.classIds, subjectIds: assigned.subjectIds, streamIds: assigned.streamIds };
+      }
+    }
+  }
   return _foldStreamsToParentClasses(req, scope);
 }
 

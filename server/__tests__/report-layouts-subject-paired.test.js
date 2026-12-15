@@ -652,3 +652,66 @@ describe('subject_paired — PDF photo placeholder honours showStudentPhoto, mat
     expect(calls.some(c => c.method === 'image')).toBe(true);
   });
 });
+
+
+describe('Show Principal\'s Signature / Show School Stamp switches (v5.310.0)', () => {
+  const SIG = 'data:image/png;base64,AAAA', STAMP = 'data:image/png;base64,BBBB';
+  const snap = { principalSignatureUrl: SIG, schoolStampUrl: STAMP };
+
+  test('both on by default (no saved setting)', () => {
+    const html = LAYOUTS.subject_paired.renderHtml(computeSections(snap));
+    expect(html).toContain(SIG);
+    expect(html).toContain(STAMP);
+  });
+
+  test('signature off hides only the signature', () => {
+    const html = LAYOUTS.subject_paired.renderHtml(computeSections(snap, { showPrincipalSignature: false }));
+    expect(html).not.toContain(SIG);
+    expect(html).toContain(STAMP);
+  });
+
+  test('stamp off hides only the stamp', () => {
+    const html = LAYOUTS.subject_paired.renderHtml(computeSections(snap, { showSchoolStamp: false }));
+    expect(html).toContain(SIG);
+    expect(html).not.toContain(STAMP);
+  });
+
+  test('switches also apply to the draft fallback from the school profile', () => {
+    const html = LAYOUTS.subject_paired.renderHtml(computeSections({}, { showPrincipalSignature: false, showSchoolStamp: false }, { school: { principalSignatureUrl: SIG, schoolStampUrl: STAMP } }));
+    expect(html).not.toContain(SIG);
+    expect(html).not.toContain(STAMP);
+  });
+
+  test('the same switches apply to marks_then_comments and legacy_tabular HTML', () => {
+    for (const key of ['marks_then_comments', 'legacy_tabular']) {
+      const on  = LAYOUTS[key].renderHtml(computeSections(snap));
+      const off = LAYOUTS[key].renderHtml(computeSections(snap, { showPrincipalSignature: false, showSchoolStamp: false }));
+      expect(on).toContain(SIG);
+      expect(off).not.toContain(SIG);
+      expect(off).not.toContain(STAMP);
+    }
+  });
+
+  test('PDFKit path: images are cleared only for the switches turned off', () => {
+    const fn = reportCardsRouter._applySignOffSwitches;
+    expect(fn({ principalSignature: 'a', schoolStamp: 'b' }, {})).toEqual({ principalSignature: 'a', schoolStamp: 'b' });
+    expect(fn({ principalSignature: 'a', schoolStamp: 'b' }, { showPrincipalSignature: false })).toEqual({ principalSignature: null, schoolStamp: 'b' });
+    expect(fn({ principalSignature: 'a', schoolStamp: 'b' }, { showSchoolStamp: false })).toEqual({ principalSignature: 'a', schoolStamp: null });
+  });
+});
+
+describe('cover page is drawn larger (v5.311.0)', () => {
+  test('subject_paired, marks_then_comments and kindergarten use the larger cover; legacy keeps its sizes', () => {
+    const sp = LAYOUTS.subject_paired.renderHtml(computeSections());
+    const mtc = LAYOUTS.marks_then_comments.renderHtml(computeSections());
+    for (const html of [sp, mtc]) {
+      expect(html).toContain('font-size:30px;font-weight:800');           // school name
+      expect(html).toContain('width:160px;height:200px');                 // photo
+      expect(html).toContain('border-collapse:collapse;width:85%;font-size:16px'); // details table
+      expect(html).not.toContain('width:440px');
+    }
+    const legacy = LAYOUTS.legacy_tabular.renderHtml(computeSections());
+    expect(legacy).toContain('font-size:20px;font-weight:800');
+    expect(legacy).not.toContain('font-size:30px;font-weight:800');
+  });
+});

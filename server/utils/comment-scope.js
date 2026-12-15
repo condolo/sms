@@ -45,6 +45,7 @@
 'use strict';
 
 const { tenantModel, tenantContext } = require('./tenant-model');
+const { teacherIdForms } = require('./teacher-id-forms');
 const { resolveHomeroomStreamIds } = require('./scopeEngine');
 const { isManagement } = require('./subject-scope');
 const { hasPermission } = require('../middleware/rbac');
@@ -104,7 +105,7 @@ async function scopeDraftCommentsForCaller(req, docs) {
   const classIds = [...new Set(docs.map(d => d.classId).filter(Boolean))];
   const assignments = classIds.length
     ? await tenantModel('teaching_assignments', tenantContext(req))
-        .find({ schoolId, teacherId: userId, classId: { $in: classIds } })
+        .find({ schoolId, teacherId: { $in: await teacherIdForms(userId, schoolId) }, classId: { $in: classIds } })
         .select('classId subjectId streamId').lean()
     : [];
 
