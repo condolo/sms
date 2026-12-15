@@ -240,7 +240,7 @@ export const router = createBrowserRouter([
   // the platform_token session (the same one /platform issues), not a school
   // RBAC role, and lives at /platform/console so it reads as a sub-surface of
   // the existing control panel. /ops stays as a redirect for old bookmarks.
-  { path: '/platform/console', element: <SuspenseWrapper><PlatformConsole /></SuspenseWrapper> },
+  { path: '/platform/console', element: <SuspenseWrapper><PlatformConsole /></SuspenseWrapper>, errorElement: <RouteErrorBoundary /> },
   { path: '/ops', element: <Navigate to="/platform/console" replace /> },
 
   // Protected shell — only reachable after authentication

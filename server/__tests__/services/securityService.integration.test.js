@@ -3,6 +3,15 @@
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 
+/* recordFail notifies the platform team on a tier crossing. This suite is
+   about the atomic counters; without this mock ten concurrent failures reach
+   the real recipient resolver (a platform_operators query) and, on a shell
+   with SMTP credentials exported, a real nodemailer send. */
+jest.mock('../../utils/platform-alerting', () => ({
+  notifyPlatformSecurity: jest.fn().mockResolvedValue(false),
+  notifyPlatformBackup: jest.fn().mockResolvedValue(false),
+}));
+
 let mongo;
 let SecurityService;
 

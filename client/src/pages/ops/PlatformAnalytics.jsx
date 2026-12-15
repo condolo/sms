@@ -11,7 +11,11 @@ import {
   Activity, AlertTriangle, BarChart3, Clock, Database, Gauge,
   Globe2, Loader2, RefreshCcw, Server, TrendingUp, Users, Zap,
 } from 'lucide-react';
-import { _get } from '@/api/client.js';
+import { platformGet } from '@/api/platform.js';
+
+/* Same focus treatment as the console shell — these controls used the UA
+   1 px outline while the rest of the product draws its own. */
+const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900';
 
 const nf = new Intl.NumberFormat('en-KE');
 
@@ -90,7 +94,7 @@ function Meter({ label, value, max, unit = '', hint }) {
       <div className="mt-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
         <div className={`h-full rounded-full ${tone}`} style={{ width: `${p}%` }} />
       </div>
-      {hint ? <p className="text-[10px] text-slate-400 mt-0.5">{hint}</p> : null}
+      {hint ? <p className="text-[10px] text-slate-500 mt-0.5">{hint}</p> : null}
     </div>
   );
 }
@@ -121,34 +125,30 @@ export default function PlatformAnalytics() {
 
   const overviewQ = useQuery({
     queryKey: ['platform', 'analytics', 'overview'],
-    queryFn: () => _get('/platform/analytics/overview'),
+    queryFn: () => platformGet('/platform/analytics/overview'),
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
     staleTime: 10_000,
-    retry: 1,
   });
 
   const historyQ = useQuery({
     queryKey: ['platform', 'analytics', 'history', range],
-    queryFn: () => _get('/platform/analytics/history', { range }),
+    queryFn: () => platformGet('/platform/analytics/history?range=' + encodeURIComponent(range)),
     staleTime: 30_000,
-    retry: 1,
   });
 
   const errorsQ = useQuery({
     queryKey: ['platform', 'analytics', 'errors', range],
-    queryFn: () => _get('/platform/analytics/errors', { range }),
+    queryFn: () => platformGet('/platform/analytics/errors?range=' + encodeURIComponent(range)),
     staleTime: 30_000,
-    retry: 1,
   });
 
   const systemQ = useQuery({
     queryKey: ['platform', 'analytics', 'system'],
-    queryFn: () => _get('/platform/analytics/system'),
+    queryFn: () => platformGet('/platform/analytics/system'),
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
     staleTime: 15_000,
-    retry: 1,
   });
 
   const d = overviewQ.data?.data;
@@ -156,9 +156,17 @@ export default function PlatformAnalytics() {
   const errors = errorsQ.data?.data ?? [];
   const system = systemQ.data?.data;
 
+  /* React Query keeps the last successful data when a refetch fails and only
+     sets isRefetchError — so a dead backend left this section rendering
+     hours-old numbers with live styling and no hint. Say it out loud. */
+  const stale = [
+    [overviewQ, 'overview'], [systemQ, 'machine health'],
+    [historyQ, range + ' traffic'], [errorsQ, range + ' errors'],
+  ].filter(([q]) => q.isError || q.isRefetchError).map(([, label]) => label);
+
   if (overviewQ.isLoading) {
     return (
-      <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
+      <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
         <Loader2 size={18} className="animate-spin" /> Starting the meters…
       </div>
     );
@@ -168,12 +176,15 @@ export default function PlatformAnalytics() {
     return (
       <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-800 flex items-start gap-2">
         <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" />
-        <div>
+        <div className="flex-1">
           <p className="font-medium">Analytics aren’t answering yet.</p>
           <p className="text-xs mt-0.5 text-amber-700">
             The page still works; telemetry starts collecting on the first authenticated request after deploy.
           </p>
         </div>
+        <button onClick={() => overviewQ.refetch()} className={`underline text-xs font-semibold whitespace-nowrap ${FOCUS}`}>
+          Retry
+        </button>
       </div>
     );
   }
@@ -187,7 +198,22 @@ export default function PlatformAnalytics() {
     : null;
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-4" aria-busy={overviewQ.isFetching || systemQ.isFetching}>
+      {stale.length > 0 && (
+        <div role="alert" className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 flex items-start gap-2">
+          <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+          <div className="flex-1">
+            <span className="font-semibold">Telemetry could not be refreshed ({stale.join(', ')}).</span>{' '}
+            Showing the last known values from {new Date(overviewQ.dataUpdatedAt).toLocaleTimeString()} — they may be stale.
+          </div>
+          <button
+            onClick={() => { void overviewQ.refetch(); void systemQ.refetch(); void historyQ.refetch(); void errorsQ.refetch(); }}
+            className={`underline font-semibold whitespace-nowrap ${FOCUS}`}
+          >
+            Retry
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -198,13 +224,14 @@ export default function PlatformAnalytics() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
+          <div role="group" aria-label="Time range" className="flex rounded-lg border border-slate-200 bg-white p-0.5">
             {['24h', '7d', '30d'].map((r) => (
               <button
                 key={r}
                 onClick={() => setRange(r)}
-                className={`px-2.5 py-1 text-[11px] font-semibold rounded-md ${
-                  range === r ? 'bg-slate-800 text-white' : 'text-slate-500 hover:text-slate-800'
+                aria-pressed={range === r}
+                className={`px-2.5 py-1 min-h-10 sm:min-h-0 text-[11px] font-semibold rounded-md ${FOCUS} ${
+                  range === r ? 'bg-slate-800 text-white' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
                 }`}
               >
                 {r}
@@ -212,8 +239,10 @@ export default function PlatformAnalytics() {
             ))}
           </div>
           <button
-            onClick={() => { void overviewQ.refetch(); void systemQ.refetch(); }}
-            className="flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            onClick={() => { void overviewQ.refetch(); void systemQ.refetch(); void historyQ.refetch(); void errorsQ.refetch(); }}
+            disabled={overviewQ.isFetching}
+            aria-label="Refresh analytics"
+            className={`flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 min-h-10 sm:min-h-0 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-60 ${FOCUS}`}
           >
             <RefreshCcw size={12} className={overviewQ.isFetching ? 'animate-spin' : ''} />
             {overviewQ.isFetching ? 'Reading…' : 'Refresh'}
@@ -238,10 +267,10 @@ export default function PlatformAnalytics() {
         <Panel
           title={`Requests · ${range}`}
           icon={BarChart3}
-          right={<span className="text-[11px] text-slate-400">{fmt(history?.points?.reduce((s, p) => s + p.requests, 0))} total</span>}
+          right={<span className="text-[11px] text-slate-500">{fmt(history?.points?.reduce((s, p) => s + p.requests, 0))} total</span>}
         >
           <Spark points={history?.points} pick={(p) => p.requests} color="#7c3aed" />
-          <div className="flex justify-between text-[10px] text-slate-400 mt-1">
+          <div className="flex justify-between text-[10px] text-slate-500 mt-1">
             <span>{history?.points?.[0] ? timeLabel(history.points[0].t, range) : ''}</span>
             <span>{history?.points?.length ? timeLabel(history.points[history.points.length - 1].t, range) : ''}</span>
           </div>
@@ -250,10 +279,10 @@ export default function PlatformAnalytics() {
         <Panel
           title={`p95 latency · ${range}`}
           icon={Zap}
-          right={<span className="text-[11px] text-slate-400">ms</span>}
+          right={<span className="text-[11px] text-slate-500">ms</span>}
         >
           <Spark points={history?.points} pick={(p) => p.p95} color="#0d9488" />
-          <div className="flex justify-between text-[10px] text-slate-400 mt-1">
+          <div className="flex justify-between text-[10px] text-slate-500 mt-1">
             <span>peak {Math.max(0, ...(history?.points || []).map((p) => p.p95))} ms</span>
             <span>now {d.traffic.p95} ms</span>
           </div>
@@ -262,10 +291,10 @@ export default function PlatformAnalytics() {
 
       {/* ── Modules + slow routes ────────────────────────────── */}
       <div className="grid lg:grid-cols-2 gap-4">
-        <Panel title="Modules · last 24 h" icon={Gauge} right={<span className="text-[11px] text-slate-400">{d.modules?.length || 0}</span>}>
-          <div className="max-h-64 overflow-auto">
+        <Panel title="Modules · last 24 h" icon={Gauge} right={<span className="text-[11px] text-slate-500">{d.modules?.length || 0}</span>}>
+          <div role="region" tabIndex={0} aria-label="Modules, last 24 hours" className={`max-h-64 overflow-auto rounded ${FOCUS}`}>
             <table className="w-full text-xs">
-              <thead className="text-slate-400 text-[10px] uppercase tracking-wide">
+              <thead className="text-slate-500 text-[10px] uppercase tracking-wide">
                 <tr><th className="text-left pb-1.5">Module</th><th className="text-right pb-1.5">Req</th><th className="text-right pb-1.5">Schools</th><th className="text-right pb-1.5">p95</th><th className="text-right pb-1.5">5xx</th></tr>
               </thead>
               <tbody>
@@ -278,16 +307,16 @@ export default function PlatformAnalytics() {
                     <td className={`py-1.5 text-right tabular-nums ${errTone(m.errorRate)}`}>{pct(m.errorRate)}</td>
                   </tr>
                 ))}
-                {!d.modules?.length && <tr><td colSpan={5} className="py-6 text-center text-slate-400">No module traffic captured yet.</td></tr>}
+                {!d.modules?.length && <tr><td colSpan={5} className="py-6 text-center text-slate-500">No module traffic captured yet.</td></tr>}
               </tbody>
             </table>
           </div>
         </Panel>
 
-        <Panel title="Slowest route families · last hour" icon={Clock} right={<span className="text-[11px] text-slate-400">p95</span>}>
-          <div className="max-h-64 overflow-auto">
+        <Panel title="Slowest route families · last hour" icon={Clock} right={<span className="text-[11px] text-slate-500">p95</span>}>
+          <div role="region" tabIndex={0} aria-label="Slowest route families, last hour" className={`max-h-64 overflow-auto rounded ${FOCUS}`}>
             <table className="w-full text-xs">
-              <thead className="text-slate-400 text-[10px] uppercase tracking-wide">
+              <thead className="text-slate-500 text-[10px] uppercase tracking-wide">
                 <tr><th className="text-left pb-1.5">Route</th><th className="text-right pb-1.5">p95</th><th className="text-right pb-1.5">Req</th><th className="text-right pb-1.5">5xx</th></tr>
               </thead>
               <tbody>
@@ -299,7 +328,7 @@ export default function PlatformAnalytics() {
                     <td className={`py-1.5 text-right tabular-nums ${errTone(r.errorRate)}`}>{fmt(r.errors5)}</td>
                   </tr>
                 ))}
-                {!d.slowRoutes?.length && <tr><td colSpan={4} className="py-6 text-center text-slate-400">Nothing slow enough to rank yet.</td></tr>}
+                {!d.slowRoutes?.length && <tr><td colSpan={4} className="py-6 text-center text-slate-500">Nothing slow enough to rank yet.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -308,7 +337,7 @@ export default function PlatformAnalytics() {
 
       {/* ── Schools ──────────────────────────────────────────── */}
       <div className="grid lg:grid-cols-2 gap-4">
-        <Panel title="Who is online" icon={Users} right={<span className="text-[11px] text-slate-400">last 60 s</span>}>
+        <Panel title="Who is online" icon={Users} right={<span className="text-[11px] text-slate-500">last 60 s</span>}>
           {(d.users.bySchool || []).length ? (
             <ul className="space-y-2">
               {d.users.bySchool.map((s) => (
@@ -318,22 +347,22 @@ export default function PlatformAnalytics() {
                 </li>
               ))}
             </ul>
-          ) : <p className="text-xs text-slate-400 py-6 text-center">No live sessions in the last minute.</p>}
+          ) : <p className="text-xs text-slate-500 py-6 text-center">No live sessions in the last minute.</p>}
         </Panel>
 
-        <Panel title="Busiest schools · last hour" icon={Globe2} right={<span className="text-[11px] text-slate-400">requests</span>}>
-          <div className="max-h-56 overflow-auto">
+        <Panel title="Busiest schools · last hour" icon={Globe2} right={<span className="text-[11px] text-slate-500">requests</span>}>
+          <div role="region" tabIndex={0} aria-label="Busiest schools, last hour" className={`max-h-56 overflow-auto rounded ${FOCUS}`}>
             <table className="w-full text-xs">
               <tbody>
                 {(d.schools || []).map((s) => (
                   <tr key={s.schoolId} className="border-b border-slate-50 last:border-0">
                     <td className="py-1.5 text-slate-700 truncate max-w-[200px]">{s.name}</td>
                     <td className="py-1.5 text-right tabular-nums">{fmt(s.requests)}</td>
-                    <td className="py-1.5 text-right tabular-nums text-slate-400">{s.p95} ms</td>
+                    <td className="py-1.5 text-right tabular-nums text-slate-500">{s.p95} ms</td>
                     <td className={`py-1.5 text-right tabular-nums ${errTone(s.errorRate)}`}>{pct(s.errorRate)}</td>
                   </tr>
                 ))}
-                {!d.schools?.length && <tr><td className="py-6 text-center text-slate-400">No school traffic yet.</td></tr>}
+                {!d.schools?.length && <tr><td className="py-6 text-center text-slate-500">No school traffic yet.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -342,7 +371,7 @@ export default function PlatformAnalytics() {
 
       {/* ── Machine room ─────────────────────────────────────── */}
       <div className="grid lg:grid-cols-2 gap-4">
-        <Panel title="Machine room" icon={Server} right={<span className="text-[11px] text-slate-400">30 s sample</span>}>
+        <Panel title="Machine room" icon={Server} right={<span className="text-[11px] text-slate-500">30 s sample</span>}>
           <div className="space-y-3">
             <Meter label="Heap" value={health.heapUsedMb} max={health.heapTotalMb || 1} unit=" MB" hint={`${health.heapUsedMb ?? '—'} of ${health.heapTotalMb ?? '—'} MB · RSS ${health.rssMb ?? '—'} MB`} />
             <Meter label="Event loop p95" value={health.eventLoopMs} max={100} unit=" ms" hint="Under 50 ms is healthy; over 100 ms is a stall." />
@@ -358,10 +387,10 @@ export default function PlatformAnalytics() {
           </div>
         </Panel>
 
-        <Panel title="Errors by route" icon={AlertTriangle} right={<span className="text-[11px] text-slate-400">{range}</span>}>
-          <div className="max-h-56 overflow-auto">
+        <Panel title="Errors by route" icon={AlertTriangle} right={<span className="text-[11px] text-slate-500">{range}</span>}>
+          <div role="region" tabIndex={0} aria-label="Errors by route" className={`max-h-56 overflow-auto rounded ${FOCUS}`}>
             <table className="w-full text-xs">
-              <thead className="text-slate-400 text-[10px] uppercase tracking-wide">
+              <thead className="text-slate-500 text-[10px] uppercase tracking-wide">
                 <tr><th className="text-left pb-1.5">Route</th><th className="text-right pb-1.5">5xx</th><th className="text-right pb-1.5">4xx</th><th className="text-right pb-1.5">Rate</th></tr>
               </thead>
               <tbody>
@@ -373,14 +402,14 @@ export default function PlatformAnalytics() {
                     <td className="py-1.5 text-right tabular-nums">{pct(e.errorRate)}</td>
                   </tr>
                 ))}
-                {!errors.length && <tr><td colSpan={4} className="py-6 text-center text-slate-400">No errors in this window. Good.</td></tr>}
+                {!errors.length && <tr><td colSpan={4} className="py-6 text-center text-slate-500">No errors in this window. Good.</td></tr>}
               </tbody>
             </table>
           </div>
         </Panel>
       </div>
 
-      <p className="text-[10px] text-slate-400 text-right">
+      <p className="text-[10px] text-slate-500 text-right">
         Generated {new Date(d.generatedAt).toLocaleTimeString()} · minute buckets {d.telemetry?.flushFailures ? `· ${d.telemetry.flushFailures} flush failure(s)` : ''}
       </p>
     </section>

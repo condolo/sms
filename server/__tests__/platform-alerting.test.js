@@ -99,6 +99,62 @@ describe('notifyPlatformSecurity', () => {
     expect(errors.join('\n')).toContain('no platform alert recipient');
   });
 
+  test('the hourly cap stops the eleventh distinct account and says so', async () => {
+    const warns = [];
+    const spy = jest.spyOn(console, 'warn').mockImplementation((...a) => warns.push(a.join(' ')));
+
+    for (let i = 0; i < 11; i++) {
+      await alerting.notifyPlatformSecurity(lockout({ loginId: `user${i}@example.com` }));
+    }
+    spy.mockRestore();
+
+    expect(email.sendPlatformSecurityAlert).toHaveBeenCalledTimes(10);
+    expect(warns.join('\n')).toContain('hourly cap (10)');
+    // Render logs are not an inbox: the account is masked there.
+    expect(warns.join('\n')).toContain('u***@example.com');
+    expect(warns.join('\n')).not.toContain('user10@example.com');
+  });
+
+  test('a non-numeric window falls back to the default instead of silencing the account forever', async () => {
+    const savedEnv = process.env.SECURITY_ALERT_ACCOUNT_WINDOW_MS;
+    const savedNow = Date.now;
+    let now = savedNow();
+    process.env.SECURITY_ALERT_ACCOUNT_WINDOW_MS = '30 minutes';
+
+    const errors = [];
+    const errSpy = jest.spyOn(console, 'error').mockImplementation((...a) => errors.push(a.join(' ')));
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
+
+    let fresh;
+    jest.isolateModules(() => { fresh = require('../utils/platform-alerting'); });
+    fresh._resetForTests();
+
+    expect(await fresh.notifyPlatformSecurity(lockout())).toBe(true);
+    now += 31 * 60 * 1000;
+    expect(await fresh.notifyPlatformSecurity(lockout())).toBe(true);
+
+    nowSpy.mockRestore();
+    errSpy.mockRestore();
+    if (savedEnv === undefined) delete process.env.SECURITY_ALERT_ACCOUNT_WINDOW_MS;
+    else process.env.SECURITY_ALERT_ACCOUNT_WINDOW_MS = savedEnv;
+
+    expect(errors.join('\n')).toContain('not a usable number');
+  });
+
+  test('ERROR_ALERTS_ENABLED=0 mutes platform alerts too', async () => {
+    process.env.ERROR_ALERTS_ENABLED = '0';
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    alerting._resetForTests();
+
+    const sent = await alerting.notifyPlatformSecurity(lockout());
+
+    warnSpy.mockRestore();
+    delete process.env.ERROR_ALERTS_ENABLED;
+
+    expect(sent).toBe(false);
+    expect(email.sendPlatformSecurityAlert).not.toHaveBeenCalled();
+  });
+
   test('a recipient lookup failure is caught, not thrown', async () => {
     errorAlerts.recipients.mockRejectedValue(new Error('mongo down'));
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {});

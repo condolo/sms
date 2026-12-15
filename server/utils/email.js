@@ -1216,6 +1216,15 @@ async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoo
    entered strings (already a trusted path); sendContactEnquiry is the
    one function fed directly by an anonymous public visitor, so its own
    fields get escaped before going into the template. */
+/* Header values are attacker-influenced: loginId comes straight from the
+   request body (only lower-cased and trimmed) and the JSON limit is 10 MB.
+   Nodemailer folds CR/LF, but nothing clamps length - a 1 MB identifier
+   produced a 1 MB Subject line, which no SMTP server accepts, so the alert
+   this code exists to deliver was destroyed. */
+function _hdr(value, max = 120) {
+  return String(value ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
+}
+
 function _escapeHtml(str) {
   return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -1706,7 +1715,7 @@ async function sendPlatformSecurityAlert({ to, schoolName, schoolId = null, logi
     </p>
     <p style="font-size:13px;color:#6b7280">Automated security alert from Msingi. At most one per account per 30 minutes.</p>
   `);
-  return _send(to, `[Msingi] Lockout - ${schoolName || schoolId || 'school'} - ${loginId}`, html);
+  return _send(to, `[Msingi] Lockout - ${_hdr(schoolName || schoolId || 'school')} - ${_hdr(loginId)}`, html);
 }
 
 /* Platform-team backup alert (security audit 2026-12). One digest per

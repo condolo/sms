@@ -11,6 +11,8 @@
 
   var RANGE = '24h';
   var TIMER = null;
+  var LOAD_SEQ = 0;
+  var PANEL_SEQ = 0;
 
   var nf = new Intl.NumberFormat('en-KE');
 
@@ -28,17 +30,30 @@
   function numOrDash(v) { return v === null || v === undefined ? '—' : num(v); }
   function pct(v) {
     var n = Number(v);
-    if (!Number.isFinite(n)) return '-';
+    if (!Number.isFinite(n)) return '—';
     if (n > 0 && n < 0.01) return '<0.01%';
     if (n > 0 && n < 1) return (Math.round(n * 100) / 100) + '%';
     return (Math.round(n * 10) / 10) + '%';
   }
   function ago(iso) {
     if (!iso) return 'never';
-    var s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+    var t = new Date(iso).getTime();
+    if (!Number.isFinite(t)) return 'never';
+    var s = Math.max(0, Math.round((Date.now() - t) / 1000));
     if (s < 60) return s + 's ago';
     if (s < 3600) return Math.round(s / 60) + 'm ago';
     return Math.round(s / 3600) + 'h ago';
+  }
+  /* The Error Log panel in this same page tells operators that IDs are
+     masked. Keep the domain/prefix so a probing campaign is still
+     recognisable, drop the identifying middle. */
+  function maskId(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    var at = s.indexOf('@');
+    if (at > 0) return s.charAt(0) + '***' + s.slice(at);
+    if (s.length <= 3) return s.charAt(0) + '***';
+    return s.slice(0, 2) + '***' + s.slice(-1);
   }
   function timeLabel(t, range) {
     var d = new Date(t);
@@ -141,8 +156,12 @@
   }
 
   function panel(title, right, body, className) {
-    return '<section class="pa-cmd-panel ' + (className || '') + '">' +
-      '<header class="pa-cmd-panel-head"><h3>' + title + '</h3><span>' + (right || '') + '</span></header>' +
+    /* A <section> without an accessible name maps to generic, so the panel
+       titles were only visual. Unique id per render keeps aria-labelledby
+       valid after every 30 s refresh. */
+    var id = 'pa-panel-' + (++PANEL_SEQ);
+    return '<section class="pa-cmd-panel ' + (className || '') + '" aria-labelledby="' + id + '">' +
+      '<header class="pa-cmd-panel-head"><h3 id="' + id + '">' + title + '</h3><span>' + (right || '') + '</span></header>' +
       body + '</section>';
   }
 
@@ -172,14 +191,14 @@
     var top = (sec.topTargetedAccounts || [])[0];
     return panel('Security posture', sd ? 'degraded' : 'last 24 h',
       '<div class="pa-cmd-sec-grid">' +
-        tile('Locked now', v(lock.lockedNow), v(lock.trackedAccounts) + ' tracked accounts', lockedTone) +
-        tile('Failed logins · 24 h', v(lock.failed24h), v(lock.lockouts24h) + ' lockouts · ' + v(lock.failed7d) + ' in 7 d') +
+        tile('Locked now', v(lock.lockedNow), v(lock.trackedAccounts) + ' tracked account' + (Number(lock.trackedAccounts) === 1 ? '' : 's'), lockedTone) +
+        tile('Failed logins · 24 h', v(lock.failed24h), v(lock.lockouts24h) + ' lockout' + (Number(lock.lockouts24h) === 1 ? '' : 's') + ' · ' + v(lock.failed7d) + ' in 7 d') +
         tile('Active sessions', v(sess.active), v(sess.revoked24h) + ' revoked · 24 h') +
         tile('Audit events · 24 h', v(audit.events24h), v(audit.critical24h) + ' critical · ' + v(audit.warn24h) + ' warn', auditTone) +
       '</div>' +
       '<div class="pa-cmd-sec-foot">' +
         '<span>' + v(inc.open) + ' open incident' + (Number(inc.open) === 1 ? '' : 's') + '</span>' +
-        (top ? '<span title="' + esc(top.loginId) + '">Top target ' + esc(top.loginId) + ' · ' + num(top.count) + '</span>' : '') +
+        (top && top.loginId ? '<span title="' + esc(maskId(top.loginId)) + '">Top target ' + esc(maskId(top.loginId)) + ' · ' + num(top.count) + '</span>' : '') +
       '</div>' +
       (sd ? '<div class="pa-cmd-sec-note">Partial data - a dash means the counter query failed, not zero.</div>' : ''));
   }
@@ -193,7 +212,16 @@
     }
     var s = bkp.summary || {};
     var dash = function (n) { return n === null || n === undefined ? '—' : num(n); };
-    var rows = (bkp.backups || []).slice(0, 6).map(function (b) {
+    /* The API sorts by recency, so the newest 6 are the healthiest 6: a
+       "never" school (no lastRunAt) sorts last and never appears. The list
+       exists to show red rows, so rank by status first, then recency. */
+    var rank = { never: 0, failed: 1, shrunk: 2, stale: 3, ok: 4 };
+    var rows = (bkp.backups || []).slice().sort(function (a, b) {
+      var ra = rank[a.status] == null ? 5 : rank[a.status];
+      var rb = rank[b.status] == null ? 5 : rank[b.status];
+      if (ra !== rb) return ra - rb;
+      return new Date(b.lastRunAt || 0) - new Date(a.lastRunAt || 0);
+    }).slice(0, 6).map(function (b) {
       var st = b.status || 'never';
       var meta = st === 'never'
         ? 'no successful run recorded'
@@ -212,6 +240,7 @@
       '<div class="pa-cmd-bkp-sum">' +
         '<span><b>' + dash(s.ok) + '</b> current</span>' +
         '<span><b>' + dash(s.stale) + '</b> stale</span>' +
+        '<span><b>' + dash(s.shrunk) + '</b> shrunk</span>' +
         '<span><b>' + dash(s.never) + '</b> never</span>' +
         '<span><b>' + dash(s.failed) + '</b> failed</span>' +
       '</div>' +
@@ -279,19 +308,24 @@
     });
   }
 
-  function fetched() {
+  function fetched(range) {
+    range = range || RANGE;
     return Promise.all([
       get('/api/platform/analytics/overview'),
-      get('/api/platform/analytics/history?range=' + RANGE),
+      get('/api/platform/analytics/history?range=' + range),
       get('/api/platform/analytics/system'),
-      get('/api/platform/analytics/errors?range=' + RANGE),
+      get('/api/platform/analytics/errors?range=' + range),
       optional('/api/ops/security/stats'),
       optional('/api/ops/backups/latest'),
     ]);
   }
 
   /* ── Main view ──────────────────────────────────────────── */
-  function view(d) {
+  /* `range` is the range the data was actually fetched for, captured at
+     request time. Reading the mutable RANGE here let an in-flight 24h
+     response paint under 7d headings after a range switch. */
+  function view(d, range) {
+    range = range || RANGE;
     var o = d[0] || {};
     var h = d[1] || {};
     var sys = d[2] || {};
@@ -312,7 +346,6 @@
     var maxSchool = Math.max(1, Math.max.apply(null, schools.map(function (s) { return s.requests || 0; })));
     var liveBySchool = {};
     (o.users && o.users.bySchool || []).forEach(function (s) { liveBySchool[s.schoolId] = s.count; });
-    var range = RANGE;
     var p95 = Number(traffic.p95) || 0;
     var rangeRequests = points.reduce(function (s, p) { return s + (Number(p.requests) || 0); }, 0);
     var rangeErrors5 = points.reduce(function (s, p) { return s + (Number(p.errors5) || 0); }, 0);
@@ -321,7 +354,7 @@
     var lastAt = points.length ? timeLabel(points[points.length - 1].t, range) : '';
 
     var rangeBtn = function (r, label) {
-      return '<button class="' + (range === r ? 'active' : '') + '" onclick="setAnalyticsRange(\'' + r + '\')">' + label + '</button>';
+      return '<button class="' + (range === r ? 'active' : '') + '" aria-pressed="' + (range === r) + '" onclick="setAnalyticsRange(\'' + r + '\')">' + label + '</button>';
     };
 
     var moduleBars = modules.map(function (m) {
@@ -366,7 +399,7 @@
           '<p>Every authenticated request, reduced to a histogram before it ever touches the database.</p>' +
         '</div>' +
         '<div class="pa-cmd-actions">' +
-          '<div class="pa-cmd-range">' + rangeBtn('24h', '24h') + rangeBtn('7d', '7d') + rangeBtn('30d', '30d') + '</div>' +
+          '<div class="pa-cmd-range" role="group" aria-label="Time range">' + rangeBtn('24h', '24h') + rangeBtn('7d', '7d') + rangeBtn('30d', '30d') + '</div>' +
           '<button class="pa-cmd-btn" onclick="renderAnalytics()" title="Refresh now">↻ Refresh</button>' +
         '</div>' +
       '</header>' +
@@ -577,7 +610,7 @@
             '<p>Deduplicated 4xx and 5xx responses with the message the API sent, the request id to trace, and how often it happened. Emails, phone numbers and IDs are masked.</p>' +
           '</div>' +
           '<div class="pa-cmd-actions">' +
-            '<div class="pa-cmd-range">' + rangeBtn('24h', '24h') + rangeBtn('7d', '7d') + rangeBtn('30d', '30d') + '</div>' +
+            '<div class="pa-cmd-range" role="group" aria-label="Time range">' + rangeBtn('24h', '24h') + rangeBtn('7d', '7d') + rangeBtn('30d', '30d') + '</div>' +
             '<button class="pa-cmd-btn" onclick="renderErrorLog()">↻ Refresh</button>' +
           '</div>' +
         '</header>' +
@@ -607,11 +640,16 @@
     if (!el) return;
     el.innerHTML = skeleton();
     window.__platformView = 'analytics';
+    /* Every render gets a sequence number and captures its range. A range
+       switch starts a new render; the previous requests keep running and
+       would otherwise paint their (older, differently-ranged) payload last. */
+    var seq = ++LOAD_SEQ;
+    var myRange = RANGE;
 
     function load(first) {
-      fetched().then(function (d) {
-        if (window.__platformView !== 'analytics') return;
-        el.innerHTML = view(d);
+      fetched(myRange).then(function (d) {
+        if (seq !== LOAD_SEQ || window.__platformView !== 'analytics') return;
+        el.innerHTML = view(d, myRange);
         hydrateBars(el);
         if (first) {
           TIMER = setInterval(function () {
@@ -619,7 +657,8 @@
           }, 30000);
         }
       }).catch(function (e) {
-        // A 401 already locked the console — leave the skeleton, not an error card.
+        if (seq !== LOAD_SEQ) return;
+        // A 401 already locked the console - leave the skeleton, not an error card.
         if (e && e.sessionExpired) { el.innerHTML = ''; return; }
         if (window.__platformView === 'analytics') el.innerHTML = errorView(e.message);
       });

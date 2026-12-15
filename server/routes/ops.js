@@ -13,7 +13,15 @@
 'use strict';
 
 const express = require('express');
-const { platformSession } = require('../middleware/auth');
+const { platformSession, requirePlatformCapability } = require('../middleware/auth');
+
+/* Some older route tests replace middleware/auth with a platformSession-only
+   stub; keep the router importable there, exactly like routes/platform.js.
+   Production always has the real gate, and the POLICY table requires
+   diagnostics.view for every read below. */
+const capabilityGate = typeof requirePlatformCapability === 'function'
+  ? requirePlatformCapability
+  : ((_req, _res, next) => next());
 const { _model } = require('../utils/model');
 const { storageReady } = require('../utils/backupStorage');
 const ops = require('../services/ops');
@@ -40,7 +48,7 @@ const pkg = require('../../package.json');
    GET /api/ops/health
    Full platform health snapshot: health + integrity + compliance.
    ════════════════════════════════════════════════════════════════ */
-router.get('/health', platformSession, async (req, res) => {
+router.get('/health', platformSession, capabilityGate, async (req, res) => {
   try {
     const report = await ops.fullReport({ version: pkg.version });
     return res.json({ success: true, data: report });
@@ -62,7 +70,7 @@ router.get('/health', platformSession, async (req, res) => {
    revoked 24h), audit_logs (events + severity split), platform_incidents
    (open). Aggregations are best-effort: a failing source degrades that
    block to empty and sets degraded:true instead of failing the panel. */
-router.get('/security/stats', platformSession, async (req, res) => {
+router.get('/security/stats', platformSession, capabilityGate, async (req, res) => {
   try {
     const now      = new Date();
     const since24h = new Date(now.getTime() - 24 * 3600 * 1000);
@@ -138,15 +146,19 @@ router.get('/security/stats', platformSession, async (req, res) => {
    from backup_logs (written by backup-cron every run, incl. failures).
    Status per school: ok | stale (last success >36h ago) | failed (latest
    run failed) | shrunk | never. Filename only - never a local path. */
-router.get('/backups/latest', platformSession, async (req, res) => {
+router.get('/backups/latest', platformSession, capabilityGate, async (req, res) => {
   try {
     const Logs    = _model('backup_logs');
     const Schools = _model('schools');
-    const [all, okRows, schools] = await Promise.all([
+    const schoolList = Schools.find({}, { name: 1, slug: 1 }).lean()
+      .then((rows) => ({ rows, ok: true }))
+      .catch(() => ({ rows: [], ok: false }));
+    const [all, okRows, schoolRes] = await Promise.all([
       Logs.find({ source: 'cron' }).sort({ createdAt: -1 }).limit(5000).lean(),
       Logs.find({ source: 'cron', failed: { $ne: true } }).sort({ createdAt: -1 }).limit(5000).lean(),
-      Schools.find({}, { name: 1, slug: 1 }).lean().catch(() => []),
+      schoolList,
     ]);
+    const schools = schoolRes.rows;
 
     const latestBySchool = new Map();
     for (const l of all) if (!latestBySchool.has(l.schoolId)) latestBySchool.set(l.schoolId, l);
@@ -168,6 +180,7 @@ router.get('/backups/latest', platformSession, async (req, res) => {
       else if (last.failed) status = 'failed';
       else if (last.shrunk) status = 'shrunk';
       else if (ageMs !== null && ageMs > STALE_MS) status = 'stale';
+      else if (ageMs === null) status = 'never';   // ran, but no success ever recorded
       backups.push({
         schoolId, schoolName: schoolName || schoolId, slug: slug || null,
         lastRunAt: last?.createdAt || null, lastSuccessAt, status,
@@ -179,7 +192,14 @@ router.get('/backups/latest', platformSession, async (req, res) => {
       });
     };
     for (const s of schools) pushRow(s.id ?? String(s._id), s.name, s.slug);
-    for (const schoolId of latestBySchool.keys()) if (!seen.has(schoolId)) pushRow(schoolId, null, null);
+    /* backup_logs outlives a deleted school (it is not a TENANT_COLS wipe).
+       When the school list loaded, those leftover rows are history: listing
+       them as nameless schools inflated "N of M current" and hid real gaps.
+       If the list itself failed, keep them - a degraded list beats an empty
+       drawer. */
+    if (!schoolRes.ok) {
+      for (const schoolId of latestBySchool.keys()) if (!seen.has(schoolId)) pushRow(schoolId, null, null);
+    }
     backups.sort((a, b) => new Date(b.lastRunAt || 0) - new Date(a.lastRunAt || 0));
 
     const count = (st) => backups.filter(b => b.status === st).length;
@@ -202,7 +222,7 @@ router.get('/backups/latest', platformSession, async (req, res) => {
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: err.message } });
   }
 });
-router.get('/certs', platformSession, async (req, res) => {
+router.get('/certs', platformSession, capabilityGate, async (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit) || 30, 100);
     const certs = await ops.release.history({ limit });
@@ -217,7 +237,7 @@ router.get('/certs', platformSession, async (req, res) => {
    GET /api/ops/certs/:certId
    Single certificate detail.
    ════════════════════════════════════════════════════════════════ */
-router.get('/certs/:certId', platformSession, async (req, res) => {
+router.get('/certs/:certId', platformSession, capabilityGate, async (req, res) => {
   try {
     const cert = await ops.release.get({ certId: req.params.certId });
     if (!cert) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND' } });

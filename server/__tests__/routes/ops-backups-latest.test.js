@@ -3,11 +3,13 @@
    the gate itself is covered by the shared ops-suite pattern, here the
    bypass stub passes through and we pin the aggregation + payload shape:
    filename only (never a local storageRef path), statuses
-   ok/stale/failed/shrunk/never, orphan log schools included. */
+   ok/stale/failed/shrunk/never, and orphan log rows (a deleted school) are
+   not listed as live schools while the school list is readable. */
 'use strict';
 
 let mockLogs = [];
 let mockSchools = [];
+let mockSchoolsFails = false;
 
 function mockMakeQuery(filter) {
   const q = {
@@ -34,7 +36,16 @@ jest.mock('../../utils/backupStorage', () => ({
 jest.mock('../../utils/model', () => ({
   _model: jest.fn((c) => {
     if (c === 'backup_logs') return { find: (filter) => mockMakeQuery(filter) };
-    if (c === 'schools') return { find: () => ({ lean: async () => mockSchools }) };
+    if (c === 'schools') {
+      return {
+        find: () => ({
+          lean: async () => {
+            if (mockSchoolsFails) throw new Error('schools collection unavailable');
+            return mockSchools;
+          },
+        }),
+      };
+    }
     return {};
   }),
 }));
@@ -60,6 +71,7 @@ const okRow = (schoolId, msAgo, extra = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSchoolsFails = false;
   process.env.BACKUP_S3_BUCKET = 'test-bucket';
   mockSchools = [
     { id: 'sch_ok',    name: 'Alpha', slug: 'alpha' },
@@ -82,8 +94,8 @@ describe('GET /api/ops/backups/latest', () => {
     expect(res.status).toBe(200);
     const { data } = res.body;
     expect(data.storage).toEqual({ cloud: true, bucket: 'test-bucket' });
-    expect(data.summary.schools).toBe(5);
-    expect(data.summary.ok).toBe(2);      // sch_ok + orphan sch_gone
+    expect(data.summary.schools).toBe(4); // live schools only; sch_gone is deleted
+    expect(data.summary.ok).toBe(1);      // sch_ok
     expect(data.summary.stale).toBe(1);   // sch_stale (72h > 36h window)
     expect(data.summary.failed).toBe(1);  // sch_failed (latest run failed)
     expect(data.summary.never).toBe(1);   // sch_never
@@ -97,10 +109,21 @@ describe('GET /api/ops/backups/latest', () => {
     expect(byId.sch_failed.error).toBe('boom');
     expect(byId.sch_never.status).toBe('never');
     expect(byId.sch_never.lastSuccessAt).toBeNull();
-    expect(byId.sch_gone.schoolName).toBe('sch_gone');
+    expect(byId.sch_gone).toBeUndefined();
 
     for (const b of data.backups) {
       expect(b).not.toHaveProperty('storageRef');
     }
+  });
+
+  test('a school list failure keeps orphan rows instead of showing nothing', async () => {
+    mockSchoolsFails = true;
+    const res = await supertest(buildApp()).get('/api/ops/backups/latest');
+    expect(res.status).toBe(200);
+    const byId = Object.fromEntries(res.body.data.backups.map(b => [b.schoolId, b]));
+    expect(byId.sch_gone.status).toBe('ok');
+    // Every school that has a log row is listed; one with no row is unknown.
+    expect(res.body.data.summary.schools).toBe(4);
+    expect(byId.sch_never).toBeUndefined();
   });
 });

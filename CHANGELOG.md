@@ -6,6 +6,46 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.314.14] - 2026-12-15 - fix(ops): console session isolation, an ops capability gate, 4xx retry policy
+
+A second adversarial pass over v5.314.13 (BLOCK: one high, two medium, three low). The high finding was real: the console avoided the school-session
+logout on its `/api/platform/me` probe, then reintroduced it on the next eight
+ops and analytics reads.
+
+### Fixed
+- **A platform 401 no longer logs the operator out of the school app**: the console's ops and analytics reads now use `client/src/api/platform.js`, which never touches `msingi_session` and announces a platform 401 so the console re-probes `/api/platform/me` and shows its own gate. The gate re-checks every 5 minutes and on window focus, so an expired 2-hour platform token closes the console instead of leaving cross-school data on screen.
+- **Ops reads now require `diagnostics.view`**: `/api/ops/health`, `/security/stats`, `/backups/latest` and `/certs` were falling through the legacy "any authenticated operator" GET default, so sales/billing operators could read platform-wide health, per-school backup filenames and the top targeted login IDs. The capability is mapped in `config/platformCapabilities.js` and enforced on the routes.
+- **Query retries respect the 4xx rule again**: the console and analytics queries had `retry: 1` on top of the app-wide "never retry 4xx" policy, which doubled requests into an exhausted 429 window. `/platform/console` also gets the shared `RouteErrorBoundary` so a stale chunk on a cold deep-link reloads instead of showing React Router's default error screen.
+
+### Fixed (alert delivery)
+- **A typo in the alert knobs cannot silence every alert any more**: `SECURITY_ALERT_ACCOUNT_WINDOW_MS` and `SECURITY_ALERT_MAX_PER_HOUR` were `Number(env || default)`, so `'30 minutes'` became `NaN`, `now - at > NaN` was always false, and the first alert for an account suppressed every later one for the life of the process while the map grew without bound — with no log line. Both values are now validated (finite, ≥ 1), fall back to the default and log the rejected value; `.env.example` documents them.
+- **The lockout Subject is clamped**: `loginId` is taken from the request body with only `toLowerCase().trim()`, so a 1 MB identifier (10 MB JSON limit) produced a 1 MB Subject line that every SMTP server rejects — destroying the alert. Subject parts are now sanitised and cut to 120 characters (CR/LF were already neutralised by nodemailer; this is size, not injection).
+- **`ERROR_ALERTS_ENABLED=0` mutes platform alerts too**, matching the boot line that promises no alert email leaves the process; the skip is logged once. Login IDs in alert logs are masked (`u***@example.com`) like every other log line in the change set.
+- **`securityService.integration.test.js` mocks `platform-alerting`**: the real-mongo suite crosses tier 10 with ten concurrent failures and was reaching the real recipient resolver (and, with SMTP credentials exported, a real send).
+
+### Fixed (Live Analytics panels)
+- **A range switch no longer paints the previous range under the new labels**: every render takes a sequence number and captures its range, so a slow `24h` response that lands after a `7d` click is dropped instead of overwriting the view (which read the mutable `RANGE` global and labelled 24h numbers as 7d).
+- **The new 8.5-10 px labels pass contrast**: `.pa-cmd-sec-label`, `.pa-cmd-sec-foot`, `.pa-cmd-bkp-foot`, `.pa-cmd-bkp-meta` and the panel status line (`last 24 h`, `0 of 1 current`) used `--faint` (`#98a2b3`, 2.5:1); they now use `--muted` (`#667085`, 5.0:1). The tile sub-line is where a degraded `—` gets its unit, so this was the wrong place to be illegible.
+- **Keyboard and screen-reader pass (real-browser UI review)**: `.pa-cmd-link`'s focus ring was a 45%-alpha indigo (2.09:1) and now uses the solid token (6.1:1); the nav rail's indigo ring on `#0b1220` was 2.98:1 and is now `#a5b4fc`; the Live Analytics range buttons expose `aria-pressed` inside a labelled `role="group"` and have a hover state (the Error Log's already had both); every `.pa-cmd-panel` is named with `aria-labelledby` its `h3` (a `<section>` without a name maps to generic), and the sidebar `nav` is labelled. School names wrap instead of ellipsis-clipping at touch widths.
+- **The backup panel now adds up**: `shrunk` is shown in the summary (the API emits it and the badge existed, but it was never counted, so the four counts did not sum to `schools`), and rows are ordered never → failed → shrunk → stale → ok instead of newest-first — the old order guaranteed the six visible rows were the healthiest six, hiding every `never` school with 7+ schools.
+- **Deleted schools no longer inflate `N of M current`**: `backup_logs` outlives a school (it is not a tenant wipe), and the route listed those orphan rows as nameless schools. Orphans are now excluded while the school list is readable, and kept as a fallback when that list itself fails.
+- **Panel polish**: the top-target login ID is masked (`j***@school`) to match the Error Log panel's stated policy, singular/plural forms are correct, `pct()` uses the same em dash as `num()`, `ago()` returns `never` for an unparseable timestamp instead of `NaNh ago`, and long school names/filenames wrap below 720 px instead of clipping behind the badge.
+
+### Fixed (Platform Console UI)
+- **A backend outage is now visible instead of silent**: React Query keeps the last successful data when a refetch fails and only sets `isRefetchError`, so the console rendered hours-old figures with live styling and nothing else. A `role="alert"` strip now names the failed sections, shows the time of the last good read and offers Retry; the initial-failure card gained a real Retry, the header button has a pending state, and `main` carries `aria-busy`.
+- **The 11-12 px sub-labels pass contrast**: every `text-slate-400` in Security Stats and Latest Backups (`0 tracked accounts`, `0 critical · 0 warn`, the storage/never lines, empty states) measured 2.56:1 on white; they are now `slate-500` (4.8:1).
+- **Health panels are reachable and announced**: each accordion is an `h3` wrapping a button with `aria-expanded`, `aria-controls` and a name with a real separator (`Security Stats, 0 locked`); the page gains `header`/`main` landmarks, one shared `focus-visible` treatment replaces the 1 px UA ring on every console control, the range buttons expose `aria-pressed` in a labelled group and meet 40 px on phones, the header stacks instead of eating 111 px of a 390 px viewport, and the scrollable tables are named, focusable regions.
+- **Two truths about "online" no longer collide**: the Security Stats tile reads `Sessions (not heartbeat)`, so it cannot be mistaken for Live Analytics' presence count when it shows 3 next to `Active now 0`.
+- **Marketing chrome is off `/platform*`**: the WhatsApp/scroll stack covered smoke-checklist checkboxes and chart cards at 390 px, and the cookie-consent dialog covered the console on first visit; both are suppressed on operator routes. The tab is titled `Platform Console · Msingi` instead of the landing title.
+- **Refresh, disambiguated**: the header button is `Refresh console`, the analytics one `Refresh analytics`, and the header pending state no longer flickers every 30 s from the analytics poll. The backup row no longer prints the same "never" twice.
+
+### Tests
+- `ops-guards.test.js`: mounts the real router and proves `/health`, `/security/stats`, `/backups/latest` and `/certs` answer 401 without `platform_token`; asserts every ops read maps to `diagnostics.view` in POLICY, and pins the `req.path` shape the policy resolves against inside the `/api/ops` mount.
+- `platform-alerting.test.js`: the hourly cap (11th distinct account suppressed, masked warn), a non-numeric window falling back to the default and re-alerting after 31 minutes, and `ERROR_ALERTS_ENABLED=0` muting security alerts.
+- `ops-backups-latest.test.js`: a deleted school's leftover log rows are excluded from the list and the `schools` denominator, and a failing school list keeps them rather than emptying the drawer.
+
+---
+
 ## [v5.314.13] - 2026-12-15 - feat(security): email the security + backup alerts; security pulse inside Live Analytics
 
 The audit's alerting hole: a lockout was emailed to the school's own admins

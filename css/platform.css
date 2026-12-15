@@ -346,6 +346,7 @@ body {
 .pa-nav-item i { width: 17px; text-align: center; font-size: 13px; flex-shrink: 0; }
 
 .pa-nav-item:hover { background: var(--sidebar-hover); color: rgba(255,255,255,.92); }
+.pa-nav-item:focus-visible { outline-color: #a5b4fc; }
 
 /* SIGNATURE — the active rail. The one place the brand gradient earns
    its keep in the chrome. */
@@ -1203,6 +1204,7 @@ code, .pa-mono {
   border: 0; background: transparent; color: var(--muted);
   font: 600 11px/1 'Inter', sans-serif; padding: 7px 10px; border-radius: 7px; cursor: pointer;
 }
+.pa-cmd-range button:not(.active):hover { background: var(--surface); color: var(--text); }
 .pa-cmd-range button.active {
   color: #fff; background: linear-gradient(135deg, #4f46e5, #7c3aed);
   box-shadow: 0 4px 12px rgba(79,70,229,.28);
@@ -1260,7 +1262,7 @@ code, .pa-mono {
 }
 .pa-cmd-panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .pa-cmd-panel h3 { font: 600 12px/1 'Inter', sans-serif; color: var(--text); }
-.pa-cmd-panel-head > span { font: 600 10px/1 'Inter', sans-serif; color: var(--faint); }
+.pa-cmd-panel-head > span { font: 600 10px/1 'Inter', sans-serif; color: var(--muted); }
 .pa-cmd-link {
   appearance: none; -webkit-appearance: none;
   border: 0; background: transparent; padding: 0; margin: 0;
@@ -1269,7 +1271,7 @@ code, .pa-mono {
   white-space: nowrap;
 }
 .pa-cmd-link:hover { color: #4338ca; text-decoration: underline; text-underline-offset: 2px; }
-.pa-cmd-link:focus-visible { outline: 2px solid rgba(79,70,229,.45); outline-offset: 3px; border-radius: 4px; }
+.pa-cmd-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 4px; }
 .pa-cmd-chart-svg { display: block; width: 100%; height: 150px; margin-top: 8px; }
 .pa-cmd-chart-empty {
   height: 150px; display: grid; place-items: center; margin-top: 8px;
@@ -1491,7 +1493,7 @@ code, .pa-mono {
 .pa-cmd-sec-tile.danger { border-color: #fecdca; background: #fef3f2; }
 .pa-cmd-sec-label {
   font: 700 8.5px/1 'Inter', sans-serif; letter-spacing: .08em;
-  text-transform: uppercase; color: var(--faint);
+  text-transform: uppercase; color: var(--muted);
 }
 .pa-cmd-sec-value {
   margin-top: 6px; font: 700 20px/1 'Inter', sans-serif;
@@ -1503,7 +1505,7 @@ code, .pa-mono {
 }
 .pa-cmd-sec-foot, .pa-cmd-bkp-foot {
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px;
-  margin-top: 9px; font: 500 10px/1.3 'Inter', sans-serif; color: var(--faint);
+  margin-top: 9px; font: 500 10px/1.3 'Inter', sans-serif; color: var(--muted);
 }
 .pa-cmd-sec-note {
   margin-top: 8px; padding: 7px 9px; border-radius: 8px;
@@ -1517,12 +1519,12 @@ code, .pa-mono {
 .pa-cmd-bkp-row:last-child { border-bottom: 0; }
 .pa-cmd-bkp-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .pa-cmd-bkp-name {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; overflow: hidden; overflow-wrap: anywhere; white-space: normal;
   font: 600 11px/1.3 'Inter', sans-serif; color: var(--text);
 }
 .pa-cmd-bkp-meta {
   margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 500 9.5px/1.3 'Inter', sans-serif; color: var(--faint);
+  font: 500 9.5px/1.3 'Inter', sans-serif; color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .pa-cmd-bkp-badge {
@@ -1545,6 +1547,9 @@ code, .pa-mono {
   .pa-cmd-gauges { grid-template-columns: 1fr; }
   .pa-cmd-kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .pa-cmd-sec-grid { grid-template-columns: 1fr; }
+  /* A long school name / filename used to clip behind the badge with only a
+     title tooltip to recover it on touch. Let both lines wrap here. */
+  .pa-cmd-bkp-name, .pa-cmd-bkp-meta { white-space: normal; overflow-wrap: anywhere; }
   .pa-log-row > summary { grid-template-columns: 42px minmax(0,1fr) auto; }
   .pa-log-time { display: none; }
   .pa-log-body { padding-left: 4px; }
