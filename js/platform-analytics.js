@@ -23,6 +23,9 @@
     var n = Number(v);
     return Number.isFinite(n) ? nf.format(Math.round(n)) : '—';
   }
+  /* Null means "the counter query failed", not zero - never let a degraded
+     payload format as a healthy 0 in this view. */
+  function numOrDash(v) { return v === null || v === undefined ? '—' : num(v); }
   function pct(v) {
     var n = Number(v);
     if (!Number.isFinite(n)) return '-';
@@ -143,6 +146,79 @@
       body + '</section>';
   }
 
+  /* Security pulse (PR #59). Null means the counter query failed - show a
+     dash, never a healthy-looking 0, and label the panel degraded. */
+  function securityPanel(sec) {
+    if (!sec) {
+      return panel('Security posture', 'unavailable',
+        '<div class="pa-cmd-empty">Security counters could not be loaded. The rest of this page is unaffected.</div>');
+    }
+    var sd    = sec.degraded === true;
+    var lock  = sec.lockouts || {};
+    var sess  = sec.sessions || {};
+    var audit = sec.audit || {};
+    var inc   = sec.incidents || {};
+    var v     = numOrDash;
+    var tile = function (label, value, sub, tone) {
+      return '<div class="pa-cmd-sec-tile ' + (tone || '') + '">' +
+        '<div class="pa-cmd-sec-label">' + esc(label) + '</div>' +
+        '<div class="pa-cmd-sec-value">' + value + '</div>' +
+        '<div class="pa-cmd-sec-sub">' + sub + '</div>' +
+        '</div>';
+    };
+    var lockedTone = Number(lock.lockedNow) > 0 ? 'warn' : '';
+    var auditTone  = Number(audit.critical24h) > 0 ? 'danger'
+                   : Number(audit.warn24h) > 0 ? 'warn' : '';
+    var top = (sec.topTargetedAccounts || [])[0];
+    return panel('Security posture', sd ? 'degraded' : 'last 24 h',
+      '<div class="pa-cmd-sec-grid">' +
+        tile('Locked now', v(lock.lockedNow), v(lock.trackedAccounts) + ' tracked accounts', lockedTone) +
+        tile('Failed logins · 24 h', v(lock.failed24h), v(lock.lockouts24h) + ' lockouts · ' + v(lock.failed7d) + ' in 7 d') +
+        tile('Active sessions', v(sess.active), v(sess.revoked24h) + ' revoked · 24 h') +
+        tile('Audit events · 24 h', v(audit.events24h), v(audit.critical24h) + ' critical · ' + v(audit.warn24h) + ' warn', auditTone) +
+      '</div>' +
+      '<div class="pa-cmd-sec-foot">' +
+        '<span>' + v(inc.open) + ' open incident' + (Number(inc.open) === 1 ? '' : 's') + '</span>' +
+        (top ? '<span title="' + esc(top.loginId) + '">Top target ' + esc(top.loginId) + ' · ' + num(top.count) + '</span>' : '') +
+      '</div>' +
+      (sd ? '<div class="pa-cmd-sec-note">Partial data - a dash means the counter query failed, not zero.</div>' : ''));
+  }
+
+  /* Latest nightly backup per school (PR #59). Same status vocabulary as the
+     API: ok | stale | failed | shrunk | never. */
+  function backupsPanel(bkp) {
+    if (!bkp) {
+      return panel('Latest backups', 'unavailable',
+        '<div class="pa-cmd-empty">Backup status could not be loaded. The rest of this page is unaffected.</div>');
+    }
+    var s = bkp.summary || {};
+    var dash = function (n) { return n === null || n === undefined ? '—' : num(n); };
+    var rows = (bkp.backups || []).slice(0, 6).map(function (b) {
+      var st = b.status || 'never';
+      var meta = st === 'never'
+        ? 'no successful run recorded'
+        : ago(b.lastSuccessAt || b.lastRunAt) + ' · ' + (b.filename || '—');
+      return '<div class="pa-cmd-bkp-row">' +
+        '<div class="pa-cmd-bkp-top">' +
+          '<span class="pa-cmd-bkp-name" title="' + esc(b.schoolName) + '">' + esc(b.schoolName) + '</span>' +
+          '<span class="pa-cmd-bkp-badge ' + esc(st) + '">' + esc(st) + '</span>' +
+        '</div>' +
+        '<div class="pa-cmd-bkp-meta" title="' + esc(b.filename || '') + '">' + esc(meta) + '</div>' +
+        '</div>';
+    }).join('');
+    if (!rows) rows = '<div class="pa-cmd-empty">No backup runs recorded yet.</div>';
+    var storage = bkp.storage && bkp.storage.cloud ? 'cloud' : 'local';
+    return panel('Latest backups', dash(s.ok) + ' of ' + dash(s.schools) + ' current',
+      '<div class="pa-cmd-bkp-sum">' +
+        '<span><b>' + dash(s.ok) + '</b> current</span>' +
+        '<span><b>' + dash(s.stale) + '</b> stale</span>' +
+        '<span><b>' + dash(s.never) + '</b> never</span>' +
+        '<span><b>' + dash(s.failed) + '</b> failed</span>' +
+      '</div>' +
+      '<div class="pa-cmd-bkp-list">' + rows + '</div>' +
+      '<div class="pa-cmd-bkp-foot"><span>' + storage + ' storage</span><span>last run ' + ago(s.lastRunAt) + '</span></div>');
+  }
+
   function skeleton() {
     var tiles = '';
     for (var i = 0; i < 8; i++) tiles += '<div class="pa-cmd-skel-tile"></div>';
@@ -193,12 +269,24 @@
     }).then(function (j) { return j.data; });
   }
 
+  /* Optional panels: their failure must not blank the whole Live Analytics
+     view. A platform-session 401 still propagates - get() has already handed
+     off to the lock screen. */
+  function optional(path) {
+    return get(path).catch(function (e) {
+      if (e && e.sessionExpired) throw e;
+      return null;
+    });
+  }
+
   function fetched() {
     return Promise.all([
       get('/api/platform/analytics/overview'),
       get('/api/platform/analytics/history?range=' + RANGE),
       get('/api/platform/analytics/system'),
       get('/api/platform/analytics/errors?range=' + RANGE),
+      optional('/api/ops/security/stats'),
+      optional('/api/ops/backups/latest'),
     ]);
   }
 
@@ -208,6 +296,8 @@
     var h = d[1] || {};
     var sys = d[2] || {};
     var errors = d[3] || [];
+    var sec = d[4] || null;
+    var bkp = d[5] || null;
     var health = sys.health || o.system || {};
     var tel = sys.telemetry || o.telemetry || {};
     var points = h.points || [];
@@ -369,6 +459,11 @@
       '<div class="pa-cmd-grid wide">' +
         panel('Slowest route families', 'p95 · last hour', slowRows) +
         panel('Schools by load', 'requests · last hour', schoolRows) +
+      '</div>' +
+
+      '<div class="pa-cmd-grid wide">' +
+        securityPanel(sec) +
+        backupsPanel(bkp) +
       '</div>' +
 
       '<footer class="pa-cmd-foot">' +

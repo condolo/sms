@@ -39,6 +39,9 @@ jest.mock('../utils/model', () => ({
 }));
 
 jest.mock('../utils/backupEncrypt', () => ({ encryptReady: jest.fn() }));
+jest.mock('../utils/platform-alerting', () => ({
+  notifyPlatformBackup: jest.fn(() => Promise.resolve(true)),
+}));
 jest.mock('../utils/backupStorage', () => ({
   storageReady: jest.fn(() => false),
   uploadBackup: jest.fn(),
@@ -60,6 +63,7 @@ jest.mock('../utils/school-backup', () => ({
 const { runNightlyBackup } = require('../utils/backup-cron');
 const { encryptReady }     = require('../utils/backupEncrypt');
 const { writeBackupFile }  = require('../utils/school-backup');
+const { notifyPlatformBackup } = require('../utils/platform-alerting');
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -78,6 +82,9 @@ describe('runNightlyBackup — plaintext refusal (P0-3)', () => {
     await runNightlyBackup();
     expect(writeBackupFile).not.toHaveBeenCalled();
     expect(mockLogs.create).not.toHaveBeenCalled();
+    /* A refusal is a red night for the operator, not a hidden console line. */
+    expect(notifyPlatformBackup).toHaveBeenCalledTimes(1);
+    expect(notifyPlatformBackup.mock.calls[0][0]).toMatchObject({ kind: 'refused' });
   });
 
   test('BACKUP_ALLOW_PLAINTEXT=true is the deliberate escape hatch — the run proceeds in plaintext', async () => {
@@ -87,6 +94,7 @@ describe('runNightlyBackup — plaintext refusal (P0-3)', () => {
     expect(writeBackupFile).toHaveBeenCalledTimes(1);
     expect(mockLogs.create).toHaveBeenCalledTimes(1);
     expect(mockLogs.create.mock.calls[0][0]).toMatchObject({ encrypted: false, source: 'cron' });
+    expect(notifyPlatformBackup).not.toHaveBeenCalled();
   });
 
   test('with a valid key the run encrypts (.enc filename, encrypted:true)', async () => {
@@ -96,5 +104,25 @@ describe('runNightlyBackup — plaintext refusal (P0-3)', () => {
     const log = mockLogs.create.mock.calls[0][0];
     expect(log.encrypted).toBe(true);
     expect(log.filename).toMatch(/\.enc$/);
+    expect(notifyPlatformBackup).not.toHaveBeenCalled();
+  });
+
+  test('one failing school produces one digest email with its error', async () => {
+    encryptReady.mockReturnValue(true);
+    mockSchools = [
+      { id: 'sch_1', _id: 'oid_1', name: 'Demo School' },
+      { id: 'sch_2', _id: 'oid_2', name: 'Second School' },
+    ];
+    writeBackupFile.mockRejectedValueOnce(new Error('disk full'));
+
+    await runNightlyBackup();
+
+    expect(notifyPlatformBackup).toHaveBeenCalledTimes(1);
+    expect(notifyPlatformBackup.mock.calls[0][0]).toMatchObject({
+      kind: 'failed',
+      succeeded: 1,
+      total: 2,
+      failures: [{ schoolId: 'sch_1', schoolName: 'Demo School', error: 'disk full' }],
+    });
   });
 });

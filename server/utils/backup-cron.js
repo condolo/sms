@@ -42,6 +42,7 @@ const { _model }                                              = require('./model
 const { encryptReady }                                        = require('./backupEncrypt');
 const { FORMAT, writeBackupFile, verifyBackupFile }           = require('./school-backup');
 const { storageReady, uploadBackup, listBackups, deleteBackup } = require('./backupStorage');
+const { notifyPlatformBackup }                                = require('./platform-alerting');
 
 /* ── Configuration ─────────────────────────────────────────── */
 const BACKUP_DIR  = process.env.BACKUP_DIR
@@ -134,6 +135,13 @@ async function _runNightlyBackup() {
       'node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'base64\'))"' +
       ' — or set BACKUP_ALLOW_PLAINTEXT=true for local runs.'
     );
+    /* A refused run is a red night, not a quiet one. Email the platform
+       team before returning - the console line alone was invisible. */
+    await notifyPlatformBackup({
+      kind: 'refused',
+      reason: 'BACKUP_ENCRYPTION_KEY is not set. The run was refused rather than writing plaintext tenant data.',
+      storage: cloud ? 'cloud' : 'local',
+    }).catch(err => console.error('[backup-cron] refusal alert failed:', err.message));
     return;
   }
   if (!cloud) {
@@ -148,6 +156,11 @@ async function _runNightlyBackup() {
       fs.mkdirSync(BACKUP_DIR, { recursive: true });
     } catch (err) {
       console.error('[backup-cron] Cannot create BACKUP_DIR:', BACKUP_DIR, err.message);
+      await notifyPlatformBackup({
+        kind: 'error',
+        reason: `Cannot create BACKUP_DIR (${BACKUP_DIR}): ${err.message}`,
+        storage: 'local',
+      }).catch(e => console.error('[backup-cron] setup alert failed:', e.message));
       return;
     }
   }
@@ -161,6 +174,11 @@ async function _runNightlyBackup() {
     schools = await Schools.find(BACKUP_SCHOOL_FILTER).lean();
   } catch (err) {
     console.error('[backup-cron] Failed to list schools:', err.message);
+    await notifyPlatformBackup({
+      kind: 'error',
+      reason: `Cannot list schools: ${err.message}`,
+      storage: cloud ? 'cloud' : 'local',
+    }).catch(e => console.error('[backup-cron] setup alert failed:', e.message));
     return;
   }
 
@@ -170,7 +188,8 @@ async function _runNightlyBackup() {
   }
 
   let succeeded = 0;
-  const failed  = [];
+  const failed   = [];
+  const failures = [];
 
   for (const school of schools) {
     const schoolId = school.id ?? String(school._id);
@@ -210,6 +229,7 @@ async function _runNightlyBackup() {
       console.log(`[backup-cron] ✅ ${school.name || schoolId} — ${total} records, ${Math.round(bytes / 1024)} KB → ${storageRef}`);
     } catch (err) {
       failed.push(schoolId);
+      failures.push({ schoolId, schoolName: school.name || schoolId, error: String(err.message).slice(0, 300) });
       console.error(`[backup-cron] ❌ ${schoolId}: ${err.message}`);
       await Logs.create({ id, schoolId, createdAt: now, createdBy: 'system', label, source: 'cron', failed: true, error: String(err.message).slice(0, 300) }).catch(() => {});
     } finally {
@@ -220,6 +240,18 @@ async function _runNightlyBackup() {
   const summary = `${succeeded}/${schools.length} succeeded` +
     (failed.length ? `; failed: ${failed.join(', ')}` : '');
   console.log(`[backup-cron] Done — ${summary}.`);
+
+  /* One digest per run, not one email per school: the platform team needs
+     to know a night was red, and every failing school's reason. */
+  if (failures.length) {
+    await notifyPlatformBackup({
+      kind: 'failed',
+      succeeded,
+      total: schools.length,
+      failures,
+      storage: cloud ? 'cloud' : 'local',
+    }).catch(err => console.error('[backup-cron] failure alert failed:', err.message));
+  }
 }
 
 /* ── Cron registration ─────────────────────────────────────── */

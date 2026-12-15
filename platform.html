@@ -142,6 +142,12 @@
       <button class="pa-nav-item" onclick="showView('diagnostics')" id="nav-diagnostics">
         <i class="fas fa-stethoscope"></i> Diagnostics
       </button>
+      <!-- Engineering Console is the React sub-surface (platform_session
+           gated, same cookie as this page). A real anchor, not showView:
+           it is a different app, so it must be a full navigation. -->
+      <a class="pa-nav-item" href="/platform/console" style="text-decoration:none">
+        <i class="fas fa-server"></i> Engineering Console
+      </a>
       <button class="pa-nav-item" onclick="showView('branding')" id="nav-branding">
         <i class="fas fa-paint-brush"></i> Branding & Settings
       </button>

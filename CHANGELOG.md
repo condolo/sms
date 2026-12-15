@@ -6,6 +6,31 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.314.13] - 2026-12-15 - feat(security): email the security + backup alerts; security pulse inside Live Analytics
+
+The audit's alerting hole: a lockout was emailed to the school's own admins
+only, and a refused or failed nightly backup was emailed to nobody - a
+console line was the entire record. Both now reach the platform team's
+inbox, and the same events are visible in the control panel operators
+already use.
+
+### Added
+- **Platform lockout alerts** (`utils/platform-alerting.js` + `email.sendPlatformSecurityAlert`): every tier crossing from 10 failed sign-ins up emails the platform alert recipients. Recipients come from `utils/error-alerts.recipients()` - `PLATFORM_ERROR_ALERT_EMAILS`, else active `platform_operators` plus `PLATFORM_EMAIL`/`SUPPORT_EMAIL`/`SMTP_USER` - so one resolver governs 5xx and security alerts alike. One alert per account per 30 minutes, at most 10/hour per process; tier 1 (5 failures) stays with the school's admins so ordinary mistyping never reaches the platform inbox. The email links straight to Live Analytics.
+- **Backup alerts** (`email.sendPlatformBackupAlert`): one digest per nightly run when the run is refused (no `BACKUP_ENCRYPTION_KEY`), when schools fail (each error listed), or when the run cannot start (BACKUP_DIR, school listing). A red night no longer looks like a quiet one.
+- **Live Analytics - Security posture and Latest backups**: both sections added to the existing "System pulse" view in `js/platform-analytics.js`, using the `pa-cmd-*` card system, fed by `/api/ops/security/stats` and `/api/ops/backups/latest`. They are optional fetches: a failing panel leaves the rest of the page intact, and a degraded payload renders `—`, never a healthy-looking 0.
+- **`/platform/console`** route for the React engineering console; `/ops` now redirects there for old bookmarks. The platform header and sidebar link to it.
+
+### Fixed
+- **Client build peer conflict**: `eslint ^9.3.0` alongside `eslint-plugin-react-hooks ^4.6.2` (which supports eslint 8 at most) made `npm run build` - which runs `npm install` in `client/` - fail with ERESOLVE, blocking the Render build. The plugin is bumped to `^5.2.0`.
+- **Platform-session probe**: the console checks `/api/platform/me` with a raw `fetch` (a 401 there must not trigger the school-session logout path), and all four ops queries are `enabled` only once that probe authenticates.
+
+### Tests
+- `platform-alerting.test.js`: tier gate, recipient resolution, per-account window, second account still alerts, a failed send does not consume the window, an empty recipient list is logged loudly, backup digest payload.
+- `backup-cron-refuse.test.js`: a refusal emails the platform, the plaintext escape hatch and the encrypted run do not, and one failing school produces one digest with its error.
+- `securityService.test.js`: the 30-failure tier crossing notifies the platform with the crossed tier; a same-tier failure does not.
+
+---
+
 ## [v5.314.12] - 2026-12-15 - fix(ops): pre-merge review + UI review fixes for the security-stats and backups panels
 
 Pre-merge adversarial review of the merge result (BLOCK, two actionable) and a real-browser UI review of the Platform Console at 1440px and 390px.

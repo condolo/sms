@@ -1,6 +1,6 @@
 /* ============================================================
-   Platform Console — /ops
-   Superadmin-only operational dashboard. Completely separate
+   Platform Console — /platform/console
+   Platform-operator-only operational dashboard. Completely separate
    from school Settings. This page serves the operator, not schools.
 
    Sections:
@@ -11,14 +11,12 @@
    ============================================================ */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Navigate } from 'react-router-dom';
 import {
   Activity, ShieldCheck, Database, FileCheck, RefreshCcw,
   Loader2, CheckCircle2, AlertTriangle, XCircle, ChevronDown,
   ChevronUp, GitCommit, TrendingUp, Server, Lock, Layers,
   Eye, ArrowRight,
 } from 'lucide-react';
-import useAuthStore from '@/store/auth.js';
 import { _get } from '@/api/client.js';
 import PlatformAnalytics from './PlatformAnalytics.jsx';
 
@@ -27,14 +25,28 @@ const fetchHealth = ()  => _get('/ops/health');
 const fetchCerts  = ()  => _get('/ops/certs?limit=30');
 const fetchBackups = () => _get('/ops/backups/latest');
 const fetchSecurityStats = () => _get('/ops/security/stats');
+
+/* Who is signed in *as a platform operator*? Deliberately a raw fetch, not
+   _get: a 401 from /api/platform/me means "no platform session", which must
+   not run _get's school-session expiry path (api:unauthorized logs the user
+   out and clears msingi_session) - the two sessions are independent. */
+const fetchPlatformMe = async () => {
+  const res = await fetch('/api/platform/me', {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (res.status === 401) return { authenticated: false };
+  if (!res.ok) throw new Error(`Platform session check failed (${res.status})`);
+  return { authenticated: true, ...(await res.json()) };
+};
 // No platform-wide audit fetcher here — /api/audit is school-scoped only
-// (see server/routes/audit.js), and this page's own role check below
-// can't distinguish a genuine platform operator from any school's own
-// 'superadmin'. A "Recent Critical Events" section here previously called
-// that school-scoped endpoint anyway, which meant it either leaked another
-// school's data (if the viewer also had a school session) or silently
-// showed nothing (if they only had a platform session) — never correct
-// for its actual audience either way. Removed until a real
+// (see server/routes/audit.js), and there is still no platformSession-gated
+// platform-wide audit route. A "Recent Critical Events" section here
+// previously called that school-scoped endpoint anyway, which meant it
+// either leaked another school's data (if the viewer also had a school
+// session) or silently showed nothing (if they only had a platform session)
+// — never correct for its actual audience either way. Removed until a real
 // platformSession-gated platform-wide audit route exists.
 
 /* ── Status helpers ────────────────────────────────────────── */
@@ -219,19 +231,75 @@ function CertTrend({ certs }) {
 
 /* ════════════════════════════════════════════════════════════ */
 /*  Main Platform Console                                      */
+/* ── Operator gate ───────────────────────────────────────────
+   The console is a sub-surface of the /platform control panel, so a missing
+   or expired platform session sends the operator back there rather than to
+   the school login (which could never grant access). */
+function ConsoleGate({ state, onRetry }) {
+  const checking = state === 'checking';
+  const failed   = state === 'error';
+  return (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center px-6">
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-8 text-center">
+        <div className="mx-auto w-11 h-11 rounded-full bg-violet-50 flex items-center justify-center">
+          <ShieldCheck size={20} className="text-violet-600" />
+        </div>
+        <h1 className="mt-4 text-lg font-semibold text-slate-900">
+          Platform operator session required
+        </h1>
+        <p className="mt-2 text-sm text-slate-500">
+          {checking
+            ? 'Checking your platform operator session…'
+            : failed
+              ? 'The platform session check failed. Retry, or sign in again at the control panel.'
+              : 'This console reads platform-wide data. Sign in with your platform operator account to continue.'}
+        </p>
+        {checking ? (
+          <Loader2 size={16} className="animate-spin mx-auto mt-5 text-slate-400" />
+        ) : (
+          <div className="mt-5 flex items-center justify-center gap-2">
+            {failed && (
+              <button
+                onClick={onRetry}
+                className="text-xs px-3 py-1.5 bg-slate-800 text-white rounded-lg hover:bg-slate-700"
+              >
+                Retry
+              </button>
+            )}
+            <a
+              href="/platform"
+              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 bg-violet-600 text-white rounded-lg hover:bg-violet-700"
+            >
+              Open platform sign-in <ArrowRight size={13} />
+            </a>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ════════════════════════════════════════════════════════════ */
 export default function PlatformConsole() {
-  const role = useAuthStore(s => s.session?.user?.role);
-
-  if (role !== 'superadmin') {
-    return <Navigate to="/" replace />;
-  }
+  /* This page reads the platform_token session, exactly like /platform and
+     every /api/ops route. It must NOT test the school RBAC role: 'superadmin'
+     is a per-school role every school's own admin holds, it says nothing
+     about platform access, and /api/ops rejects it anyway - so the old check
+     both admitted the wrong audience and blocked the right one. */
+  const meQuery = useQuery({
+    queryKey: ['platform', 'me'],
+    queryFn:  fetchPlatformMe,
+    staleTime: 5 * 60_000,
+    retry: 1,
+  });
+  const authed = meQuery.data?.authenticated === true;
 
   const { data: healthRes, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['ops', 'health'],
     queryFn:  fetchHealth,
     staleTime: 60_000,
     retry: 1,
+    enabled: authed,
   });
 
   const { data: certsRes } = useQuery({
@@ -239,6 +307,7 @@ export default function PlatformConsole() {
     queryFn:  fetchCerts,
     staleTime: 5 * 60_000,
     retry: 1,
+    enabled: authed,
   });
 
   const { data: backupsRes } = useQuery({
@@ -246,12 +315,14 @@ export default function PlatformConsole() {
     queryFn:  fetchBackups,
     staleTime: 60_000,
     retry: 1,
+    enabled: authed,
   });
   const { data: secRes } = useQuery({
     queryKey: ['ops', 'security-stats'],
     queryFn:  fetchSecurityStats,
     staleTime: 60_000,
     retry: 1,
+    enabled: authed,
   });
   const sec = secRes?.data;
   const backupsData = backupsRes?.data;
@@ -264,6 +335,11 @@ export default function PlatformConsole() {
   const healthStatus     = d ? (d.health?.summary?.down > 0 ? 'error' : d.health?.summary?.degraded > 0 ? 'warn' : 'ok') : null;
   const integrityStatus  = d ? (d.integrity?.summary?.critical > 0 ? 'critical' : d.integrity?.summary?.warn > 0 ? 'warn' : 'ok') : null;
   const complianceStatus = d ? (d.compliance?.summary?.failed > 0 ? 'error' : d.compliance?.summary?.warned > 0 ? 'warn' : 'ok') : null;
+
+  /* Gate after every hook so the hook order is identical on every render. */
+  if (meQuery.isLoading) return <ConsoleGate state="checking" />;
+  if (meQuery.isError)   return <ConsoleGate state="error" onRetry={() => meQuery.refetch()} />;
+  if (!authed)           return <ConsoleGate state="signed-out" />;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -279,14 +355,19 @@ export default function PlatformConsole() {
               Live analytics · Operational health · Integrity · Compliance · Release history
             </p>
           </div>
-          <button
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-slate-800 text-white rounded-lg hover:bg-slate-700 disabled:opacity-50 transition-colors"
-          >
-            <RefreshCcw size={12} className={isFetching ? 'animate-spin' : ''} />
-            {isFetching ? 'Checking…' : 'Refresh'}
-          </button>
+          <div className="flex items-center gap-3">
+            <a href="/platform" className="text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors">
+              Control panel
+            </a>
+            <button
+              onClick={() => refetch()}
+              disabled={isFetching}
+              className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-slate-800 text-white rounded-lg hover:bg-slate-700 disabled:opacity-50 transition-colors"
+            >
+              <RefreshCcw size={12} className={isFetching ? 'animate-spin' : ''} />
+              {isFetching ? 'Checking…' : 'Refresh'}
+            </button>
+          </div>
         </div>
       </div>
 

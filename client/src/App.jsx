@@ -236,8 +236,12 @@ export const router = createBrowserRouter([
   // Group director portal — read-only, merged cross-school analytics only (no AppShell)
   { path: '/group-dashboard', element: <SuspenseWrapper><GroupDashboard /></SuspenseWrapper> },
 
-  // Platform Console — superadmin only, no AppShell (operator tool, not school UI)
-  { path: '/ops', element: <SuspenseWrapper><PlatformConsole /></SuspenseWrapper> },
+  // Platform Console — platform-operator session only, no AppShell. It reads
+  // the platform_token session (the same one /platform issues), not a school
+  // RBAC role, and lives at /platform/console so it reads as a sub-surface of
+  // the existing control panel. /ops stays as a redirect for old bookmarks.
+  { path: '/platform/console', element: <SuspenseWrapper><PlatformConsole /></SuspenseWrapper> },
+  { path: '/ops', element: <Navigate to="/platform/console" replace /> },
 
   // Protected shell — only reachable after authentication
   {

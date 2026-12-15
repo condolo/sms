@@ -1684,6 +1684,72 @@ async function sendSecurityAlert({ adminEmail, adminName, schoolName, schoolEmai
   return _sendAsSchool(adminEmail, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
+/* Platform-team lockout alert (security audit 2026-12). Deliberately NOT
+   school-addressed: it is sent through the platform transporter to the
+   platform alert recipients, so a school with no working SMTP cannot
+   swallow the notice. The school's own admins still receive
+   sendSecurityAlert above. */
+async function sendPlatformSecurityAlert({ to, schoolName, schoolId = null, loginId, count, lockLabel = null, ip = null }) {
+  const html = await _wrap(`
+    <h2>Security Alert - account lockout</h2>
+    <p>Repeated failed sign-ins crossed a lockout threshold. The account is locked, and the school's administrators were alerted separately.</p>
+    <div class="info">
+      <p><strong>School:</strong> ${_escapeHtml(schoolName || schoolId || 'unknown')}</p>
+      <p><strong>School ID:</strong> ${_escapeHtml(schoolId || '-')}</p>
+      <p><strong>Account:</strong> ${_escapeHtml(loginId)}</p>
+      <p><strong>Failed attempts:</strong> ${_escapeHtml(count)}</p>
+      ${lockLabel ? `<p><strong>Lockout:</strong> ${_escapeHtml(lockLabel)}</p>` : ''}
+      <p><strong>Source IP:</strong> ${_escapeHtml(ip || 'unknown')}</p>
+    </div>
+    <p style="text-align:center">
+      <a href="${APP_URL}/platform" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Review in Live Analytics</a>
+    </p>
+    <p style="font-size:13px;color:#6b7280">Automated security alert from Msingi. At most one per account per 30 minutes.</p>
+  `);
+  return _send(to, `[Msingi] Lockout - ${schoolName || schoolId || 'school'} - ${loginId}`, html);
+}
+
+/* Platform-team backup alert (security audit 2026-12). One digest per
+   nightly run: a refusal (no encryption key) or the schools whose backup
+   failed. The cron used to log these to the console only, so a red night
+   looked exactly like a quiet one from the operator's inbox. */
+async function sendPlatformBackupAlert({ to, kind = 'failed', reason = null, failures = [], succeeded = 0, total = 0, storage = 'local' }) {
+  const refused = kind === 'refused';
+  const list = Array.isArray(failures) ? failures : [];
+  const heading = refused
+    ? 'Backup REFUSED - encryption key not set'
+    : kind === 'error'
+      ? 'Nightly backup could not run'
+      : `Nightly backup failed for ${list.length} school${list.length === 1 ? '' : 's'}`;
+  const rows = list.slice(0, 25).map((f) =>
+    `<p><strong>${_escapeHtml(f.schoolName || f.schoolId || 'school')}</strong>: <code>${_escapeHtml(String(f.error || 'unknown error').slice(0, 300))}</code></p>`
+  ).join('');
+  const html = await _wrap(`
+    <h2>${heading}</h2>
+    <p>${refused
+      ? "The nightly job stopped before writing anything: plaintext backups of every tenant's full PII are not KDPA compliant, so no school was backed up."
+      : kind === 'error'
+        ? 'The nightly job could not complete. No school was backed up in this run.'
+        : 'The nightly job recorded a failure. The affected schools keep their previous backups; the error is below.'}</p>
+    ${reason ? `<div class="info"><p><strong>Reason:</strong> ${_escapeHtml(reason)}</p></div>` : ''}
+    <div class="info">
+      <p><strong>Run:</strong> ${_escapeHtml(`${succeeded}/${total || '?'} schools succeeded`)}</p>
+      <p><strong>Storage:</strong> ${_escapeHtml(storage)}</p>
+    </div>
+    ${rows ? `<p><strong>Failures</strong></p><div class="info">${rows}</div>` : ''}
+    <p style="text-align:center">
+      <a href="${APP_URL}/platform" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Open the control panel</a>
+    </p>
+    <p style="font-size:13px;color:#6b7280">Automated backup alert from Msingi. Sent once per nightly run.</p>
+  `);
+  const subject = refused
+    ? '[Msingi] Backup refused - encryption key not set'
+    : kind === 'error'
+      ? '[Msingi] Backup did not run'
+      : `[Msingi] Backup failed - ${list.length} school${list.length === 1 ? '' : 's'}`;
+  return _send(to, subject, html);
+}
+
 /* 6. Trial expiry reminder (platform → school admin).
    Goes through _sendAsSchool like every other school-addressed mail, so a
    school with working custom SMTP hears about its own trial from its own
@@ -2789,6 +2855,8 @@ module.exports = {
   sendRejectionEmail,
   sendAdminApprovalAlert,
   sendSecurityAlert,
+  sendPlatformSecurityAlert,
+  sendPlatformBackupAlert,
   sendLoginOTP,
   sendTrialReminder,
   sendWelcomeCredentials,
