@@ -28,6 +28,7 @@ jest.mock('../../middleware/tenant', () => ({
 }));
 
 jest.mock('../../services/sessionService', () => ({
+  isSessionAlive: jest.fn().mockResolvedValue(true),
   createSession: jest.fn().mockResolvedValue({
     sessionId: 'sess_test', absoluteExpiry: new Date(Date.now() + 86_400_000).toISOString(),
   }),

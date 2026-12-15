@@ -792,11 +792,13 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), scopeMi
       'id', 'firstName', 'lastName', 'middleName', 'admissionNumber',
       'classId', 'className', 'streamId', 'streamName', 'gender',
       'dateOfBirth', 'status', 'parentName', 'parentEmail', 'parentPhone',
-      'photo', 'photoUrl', 'enrollmentDate',
+      'photo', 'photoUrl', 'enrollmentDate', 'createdAt', // Dashboard Recently-Enrolled feed dates rows by createdAt
       'portalAccountActive', 'parentAccountActive',
       'hasPortalAccount', 'hasParentAccount',
       'houseId',      // the roster's House column and detail view read it (StudentList.jsx houseName(s.houseId))
-      'medicalNotes', // legacy field; the roster's edit form still reads it. studentFor() strips it for non-profile roles
+      // medicalNotes intentionally not projected (PR59 review F4): no list
+      // consumer reads it (create form starts from EMPTY; detail fetch
+      // returns the full doc). studentFor() strips it regardless.
     ].join(' ');
     const [docs, total] = await Promise.all([
       Students.find(filter)

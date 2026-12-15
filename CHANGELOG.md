@@ -6,6 +6,33 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.11] - 2026-12-15 - fix(audit): PR #59 review reconciliation + platform latest-backups view
+
+Two fresh adversarial reviews of the PR #59 diff (security scope and correctness/deps scope) both returned BLOCK with executed counterexamples. All actionable items are fixed here; trade-offs/noise are dispositioned below.
+
+### Fixed
+- **C2B payment-loss recovery double-credit race (Review A F1).** Two overlapping redeliveries could both observe txn-exists/payment-missing and both insert a payment. Recovery now atomically claims the transaction row (`findOneAndUpdate` on `paymentClaimed`, 5-minute stale-claim reclaim) before inserting; the claim is released if the delivery does not record the payment. New regression test drives two concurrent recoveries and asserts exactly one payment.
+- **Index failures now alert (Review A F2).** `ensureIndexes()` results are checked at startup and failures routed to errorAlerts - a missing unique index (e.g. the C2B race backstop) is no longer console-only. The C2B dedupe now logs the deleted transaction ids.
+- **POST /auth/exchange re-checks liveness + isActive (Review A F3)**, mirroring authMiddleware (DB error fails closed). Legacy tokens without `sessionId` keep the existing pass-through convention.
+- **Legacy token revocation (Review B F3).** Users docs without an `id` field (only `_id`) are now found by `revokeUserTokens`/`getTokenVersion` via `_id` fallback, so deactivation bumps actually land on those rows.
+- **PUT /users/me 404** when the user row is gone (was a 500 from dereferencing the null safeUser).
+- **Students list projection:** `createdAt` added (Dashboard Recently-Enrolled feed dates rows by it) and `medicalNotes` removed (no list consumer reads it; detail fetch returns the full doc).
+- **CSV parser is quote-aware across lines (Review B F5):** quoted multi-line cells round-trip as one row instead of truncating at the first embedded newline and misaligning later rows.
+- Dead `JWT_EXPIRES_IN` (7d) removed from render.yaml - nothing read it; real lifetime is the hardcoded 8h (Review A F7).
+
+### Added
+- **Latest backups on Platform Console:** `GET /api/ops/backups/latest` (platformSession-gated) returns per-school last run / last success / status (ok, stale >36h, failed, shrunk, never), size, records, encryption and storage mode from `backup_logs`, plus a summary header. PlatformConsole gains a Latest Backups panel. Filenames only - local paths are never exposed.
+
+### Dispositioned without code change
+- `trust proxy: 1` topology assumption (Review A F4): documented deployment constraint - the allowlist/limiter IP resolution is correct for the current single-hop Render topology and wrong only if a second proxy hop is ever added; `CLOUDFLARE_PROXYING` + hop count must change together then.
+- Auth lockout fail-open on DB error (Review A F5, pre-existing): login still requires the correct password, and a DB read error there coincides with broader auth failure; left as-is deliberately.
+- revoke-all cache clear cost (Review A F6, noise) and parent token revocation on sibling-active deactivation (Review B F6, deliberate F11 behaviour): accepted.
+- Invite response hand-deletes (Review B note): verified non-leaking (handler never writes the other secret fields); left as-is.
+
+### Tests
+- mpesa concurrent-recovery case; microsoft exchange deactivated/revoked cases; csv multiline round-trip; ops-backups-latest route suite. Targeted suites + client build green on this commit.
+
+---
 ## [v5.297.10] - 2026-12-14 - fix(audit): bulletproof pass on v5.297.9 - engines floor, restore clobber, CSV symmetry, exchange cookie, committed-suite green
 
 Adversarial re-review of 8ab0e04 (verdict BLOCK, narrow). Core invariants held (patchOf battery, csvCell 60-value battery, OAuth JWT claims/args decoded and probed); the defects were at the edges:

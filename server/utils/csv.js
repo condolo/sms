@@ -32,25 +32,44 @@ function _parseCSVLine(line) {
  * Parse CSV text → array of objects (first row = headers).
  * Returns { headers, rows, error? }
  */
-function parseCSV(text) {
-  const raw = (text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-  const nonEmpty = raw.filter(l => l.trim());
-  if (nonEmpty.length < 2) return { headers: [], rows: [], error: 'CSV must have a header row and at least one data row' };
+function _parseCSVRows(text) {
+  const s = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQuotes) {
+      if (ch === '"') { if (s[i + 1] === '"') { field += '"'; i++; } else inQuotes = false; }
+      else field += ch;
+    } else if (ch === '"' && field === '') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field); field = '';
+    } else if (ch === '\n') {
+      row.push(field); field = ''; rows.push(row); row = [];
+    } else field += ch;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(f => String(f).trim() !== ''));
+}
 
-  const headers = _parseCSVLine(nonEmpty[0]).map(h => h.trim());
+/* Quote-aware whole-text parse (PR59 review F5): csvCell emits RFC 4180
+   quoted multi-line cells, so rows must split on newlines OUTSIDE quotes
+   only - the old line-first split truncated multi-line cells and
+   misaligned every following row on re-import. */
+function parseCSV(text) {
+  const parsed = _parseCSVRows(text);
+  if (parsed.length < 2) return { headers: [], rows: [], error: 'CSV must have a header row and at least one data row' };
+
+  const headers = parsed[0].map(h => String(h).trim());
   const rows    = [];
 
-  for (let i = 1; i < nonEmpty.length; i++) {
-    const values = _parseCSVLine(nonEmpty[i]);
+  for (let i = 1; i < parsed.length; i++) {
+    const values = parsed[i];
     const row    = {};
     headers.forEach((h, idx) => {
       let v = (values[idx] !== undefined ? values[idx] : '').trim();
-      // Undo csvCell's formula-safe apostrophe (audit 2026-12, finding 7
-      // round-trip): cells exported as "'+254..." must re-import as
-      // "+254...". Strip only when the NEXT character is a formula
-      // trigger, so a name genuinely starting with an apostrophe
-      // ('Tariq) survives untouched.
-      // Doubled '' = data apostrophe before a trigger: strip exactly one (mirrors csvCell).
+      // Undo csvCell's formula-safe apostrophe (audit 2026-12, finding 7 round-trip).
       if (v.startsWith("'") && (_formulaLead(v.slice(1)) || (v.charAt(1) === "'" && _formulaLead(v.slice(2))))) v = v.slice(1);
       row[h] = v;
     });

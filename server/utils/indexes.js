@@ -1515,6 +1515,8 @@ async function _dedupeC2bReceipts() {
     { $match: { count: { $gt: 1 } } },
   ]).toArray();
   for (const group of duplicates) {
+    const doomed = group.ids.filter(id => String(id) !== String(group.keep));
+    console.log(`[DB] _dedupeC2bReceipts: deleting ${doomed.length} duplicate C2B transaction row(s) for ${JSON.stringify(group._id)}: ${doomed.slice(0, 100).join(', ')}${doomed.length > 100 ? ' ...' : ''}`);
     await collection.deleteMany({ _id: { $in: group.ids, $ne: group.keep } });
   }
   return duplicates.length;

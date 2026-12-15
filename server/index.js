@@ -857,7 +857,16 @@ async function _migrateReportCardDefaults() {
 
 async function start() {
   await connect();        // Connect to MongoDB (no-op if MONGODB_URI not set)
-  await ensureIndexes();  // Idempotent — safe to run on every startup
+  const indexResults = await ensureIndexes();  // Idempotent — safe to run on every startup
+  if (indexResults?.errors?.length) {
+    // A failed unique index removes race backstops (e.g. C2B idempotency):
+    // ensureIndexes already console.errors each failure - also alert (PR59 review F2).
+    console.error(`[startup] ${indexResults.errors.length} index(es) failed to build - see [DB] errors above.`);
+    errorAlerts.notify(
+      { method: 'STARTUP', originalUrl: '/startup/indexes', headers: {}, jwtUser: null },
+      { status: 500, error: new Error(`Index creation failed: ${indexResults.errors.map(e => `${e.col}.${e.name}: ${e.message}`).join('; ')}`) },
+    ).catch(() => {});
+  }
   // Runs every startup (self-healing, not one-time — 2026-10-13): existing
   // bursars/admins keep the explicit finance sub-permissions their general
   // finance rights imply (see utils/finance-permission-backfill.js).

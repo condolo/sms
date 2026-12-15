@@ -4,6 +4,7 @@
 
    Routes:
      GET  /health      — full ops report (health + integrity + compliance)
+     GET  /backups/latest - per-school latest nightly backup status
      GET  /certs       — release certificate history (last 30)
      GET  /certs/:id   — single certificate by certId
      POST /certs       — persist a release certificate (called by CI)
@@ -12,6 +13,8 @@
 
 const express = require('express');
 const { platformSession } = require('../middleware/auth');
+const { _model } = require('../utils/model');
+const { storageReady } = require('../utils/backupStorage');
 const ops = require('../services/ops');
 
 const router = express.Router();
@@ -51,6 +54,75 @@ router.get('/health', platformSession, async (req, res) => {
    Release certificate history (last 30 releases, newest first).
    Shows trend: RBAC over time, integrity warnings over time, etc.
    ════════════════════════════════════════════════════════════════ */
+
+/* GET /api/ops/backups/latest - per-school latest nightly backup status
+   from backup_logs (written by backup-cron every run, incl. failures).
+   Status per school: ok | stale (last success >36h ago) | failed (latest
+   run failed) | shrunk | never. Filename only - never a local path. */
+router.get('/backups/latest', platformSession, async (req, res) => {
+  try {
+    const Logs    = _model('backup_logs');
+    const Schools = _model('schools');
+    const [all, okRows, schools] = await Promise.all([
+      Logs.find({ source: 'cron' }).sort({ createdAt: -1 }).limit(5000).lean(),
+      Logs.find({ source: 'cron', failed: { $ne: true } }).sort({ createdAt: -1 }).limit(5000).lean(),
+      Schools.find({}, { name: 1, slug: 1 }).lean().catch(() => []),
+    ]);
+
+    const latestBySchool = new Map();
+    for (const l of all) if (!latestBySchool.has(l.schoolId)) latestBySchool.set(l.schoolId, l);
+    const okBySchool = new Map();
+    for (const l of okRows) if (!okBySchool.has(l.schoolId)) okBySchool.set(l.schoolId, l);
+
+    const STALE_MS = 36 * 3600 * 1000;
+    const now = Date.now();
+    const seen = new Set();
+    const backups = [];
+    const pushRow = (schoolId, schoolName, slug) => {
+      seen.add(schoolId);
+      const last = latestBySchool.get(schoolId) || null;
+      const good = okBySchool.get(schoolId) || null;
+      const lastSuccessAt = good?.createdAt || null;
+      const ageMs = lastSuccessAt ? now - new Date(lastSuccessAt).getTime() : null;
+      let status = 'ok';
+      if (!last) status = 'never';
+      else if (last.failed) status = 'failed';
+      else if (last.shrunk) status = 'shrunk';
+      else if (ageMs !== null && ageMs > STALE_MS) status = 'stale';
+      backups.push({
+        schoolId, schoolName: schoolName || schoolId, slug: slug || null,
+        lastRunAt: last?.createdAt || null, lastSuccessAt, status,
+        totalRecords: good?.totalRecords ?? null, bytes: good?.bytes ?? null,
+        filename: good?.filename || last?.filename || null,
+        encrypted: !!good?.encrypted, cloudStorage: !!good?.cloudStorage,
+        verified: !!good?.verified, shrunk: !!last?.shrunk,
+        error: last?.failed ? (last.error || null) : null,
+      });
+    };
+    for (const s of schools) pushRow(s.id ?? String(s._id), s.name, s.slug);
+    for (const schoolId of latestBySchool.keys()) if (!seen.has(schoolId)) pushRow(schoolId, null, null);
+    backups.sort((a, b) => new Date(b.lastRunAt || 0) - new Date(a.lastRunAt || 0));
+
+    const count = (st) => backups.filter(b => b.status === st).length;
+    const cloud = storageReady();
+    return res.json({
+      success: true,
+      data: {
+        generatedAt: new Date().toISOString(),
+        storage: { cloud, bucket: cloud ? (process.env.BACKUP_S3_BUCKET || null) : null },
+        summary: {
+          schools: backups.length, ok: count('ok'), stale: count('stale'),
+          failed: count('failed'), never: count('never'), shrunk: count('shrunk'),
+          lastRunAt: all[0]?.createdAt || null,
+        },
+        backups,
+      },
+    });
+  } catch (err) {
+    console.error('[ops/backups/latest]', err);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: err.message } });
+  }
+});
 router.get('/certs', platformSession, async (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit) || 30, 100);

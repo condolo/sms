@@ -38,8 +38,6 @@ services:
         sync: false          # Set manually in Render dashboard → Environment
       - key: JWT_SECRET
         generateValue: true  # Render auto-generates a secure value
-      - key: JWT_EXPIRES_IN
-        value: 7d
       - key: PLATFORM_ADMIN_KEY
         generateValue: true  # Legacy single-key platform lock (fallback)
       # Named platform operator (preferred). Create the operator with:

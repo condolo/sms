@@ -17,6 +17,7 @@ jest.mock('../../middleware/tenant', () => ({
 }));
 
 jest.mock('../../services/sessionService', () => ({
+  isSessionAlive: jest.fn().mockResolvedValue(true),
   createSession: jest.fn().mockResolvedValue({
     sessionId: 'sess_ms_test', absoluteExpiry: new Date(Date.now() + 8 * 3600_000).toISOString(),
   }),
@@ -221,5 +222,29 @@ describe('GET /api/auth/microsoft/callback', () => {
     expect(res.status).toBe(302);
     expect(res.headers.location).toContain('microsoft_not_configured');
     expect(SessionService.createSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/auth/exchange after Microsoft callback (PR59 review F3)', () => {
+  async function callbackCode() {
+    const res = await supertest(buildApp()).get(`/api/auth/microsoft/callback?code=ms-auth-code&state=${makeState(SCHOOL_SLUG)}`);
+    const m = /code=([0-9a-f]+)/.exec(res.headers.location || '');
+    return m && m[1];
+  }
+
+  test('deactivated between callback and exchange -> 401', async () => {
+    const code = await callbackCode();
+    expect(code).toBeTruthy();
+    mockUserDocs[0].isActive = false;
+    const res = await supertest(buildApp()).post('/api/auth/exchange').send({ code });
+    expect(res.status).toBe(401);
+  });
+
+  test('revoked session -> 401', async () => {
+    const code = await callbackCode();
+    expect(code).toBeTruthy();
+    SessionService.isSessionAlive.mockResolvedValueOnce(false);
+    const res = await supertest(buildApp()).post('/api/auth/exchange').send({ code });
+    expect(res.status).toBe(401);
   });
 });

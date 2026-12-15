@@ -2695,6 +2695,16 @@ router.post('/exchange', exchangeLimiter, async (req, res) => {
       return res.status(401).json({ error: 'Exchange token invalid' });
     }
 
+    // PR59 re-review F3: mirror authMiddleware - a session revoked (or
+    // impersonation ended) between callback and exchange must not mint a
+    // cookie. DB error fails closed (() => false), like the middleware 401.
+    if (payload.sessionId && !payload.impersonated && typeof SessionService.isSessionAlive === 'function') {
+      const alive = await SessionService.isSessionAlive(payload.sessionId).catch(() => false);
+      if (!alive) {
+        return res.status(401).json({ error: 'Session has been revoked. Please sign in again.' });
+      }
+    }
+
     // Build the full session response — mirrors GET /api/auth/me
     // payload.schoolId comes from a cryptographically verified JWT (verify()
     // above), so it's an equally valid tenant context even without req.jwtUser.
@@ -2710,6 +2720,9 @@ router.post('/exchange', exchangeLimiter, async (req, res) => {
 
     if (!user || !school) {
       return res.status(404).json({ error: 'User or school not found' });
+    }
+    if (user.isActive === false) {
+      return res.status(401).json({ error: 'Account is inactive' });
     }
 
     const safeUser = _safeUser(user);

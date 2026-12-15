@@ -364,6 +364,7 @@ router.post('/callback', async (req, res) => {
   if (!_assertSafaricomIP(req, res)) return;
   res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 
+  let _recoveryRelease = null;
   try {
     const body = req.body?.Body?.stkCallback;
     if (!body) return;
@@ -552,6 +553,17 @@ router.post('/c2b/confirmation', async (req, res) => {
     }).lean().catch(() => null);
 
     let skipTxnInsert = false;
+    let recoveryClaimId = null;
+    let paymentRecorded = false;
+    const releaseRecoveryClaim = async () => {
+      if (!recoveryClaimId || paymentRecorded) return;
+      await Transactions.updateOne(
+        { _id: recoveryClaimId, schoolId: school.id, paymentClaimed: true },
+        { $set: { paymentClaimed: false, updatedAt: new Date().toISOString() } },
+      ).catch(() => {});
+      recoveryClaimId = null;
+    };
+    _recoveryRelease = releaseRecoveryClaim;
     if (already) {
       const PaidCheck = tenantModel('payments', { schoolId: school.id });
       const paid = await PaidCheck.exists({ schoolId: school.id, mpesaCode: transId });
@@ -564,8 +576,24 @@ router.post('/c2b/confirmation', async (req, res) => {
          row landed. Skipping forever would leave a paid invoice unpaid;
          recover the missing half instead — no transaction insert, the
          payment + reconcile below still run. */
+      /* Atomic recovery claim (PR #59 re-review F1): two overlapping
+         redeliveries can both observe txn-exists/payment-missing.
+         Claim the row first (paymentClaimed != true, or a claim older
+         than 5 minutes); the loser skips. Released below if this
+         delivery does not record the payment. */
+      const claimCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const claimedRecovery = await Transactions.findOneAndUpdate(
+        { _id: already._id, schoolId: school.id, type: 'c2b', $or: [{ paymentClaimed: { $ne: true } }, { paymentClaimedAt: { $lt: claimCutoff } }] },
+        { $set: { paymentClaimed: true, paymentClaimedAt: now, updatedAt: now } },
+        { new: true },
+      ).lean().catch(() => null);
+      if (!claimedRecovery) {
+        console.log(`[mpesa] C2B ${transId} recovery already claimed by another delivery - skipping`);
+        return;
+      }
       console.log(`[mpesa] C2B ${transId} transaction exists but payment is missing — recovering`);
       skipTxnInsert = true;
+      recoveryClaimId = already._id;
     }
 
     if (!skipTxnInsert) {
@@ -602,6 +630,7 @@ router.post('/c2b/confirmation', async (req, res) => {
     const invoice  = await Invoices.findOne({ schoolId: school.id, invoiceNumber: BillRefNumber }).lean();
     if (!invoice) {
       console.log(`[mpesa] C2B ${transId} received — no matching invoice for ref "${BillRefNumber}"`);
+      await releaseRecoveryClaim();
       return;
     }
 
@@ -641,9 +670,11 @@ router.post('/c2b/confirmation', async (req, res) => {
       updatedAt:     now,
     });
 
+    paymentRecorded = true;
     await _reconcileInvoice(invoice.id, school.id);
     console.log(`[mpesa] ✓ C2B reconciled — invoice ${invoice.id} · ${transId} · KES ${amount}`);
   } catch (err) {
+    if (_recoveryRelease) await _recoveryRelease().catch(() => {});
     console.error('[mpesa] C2B confirmation processing error:', err);
   }
 });

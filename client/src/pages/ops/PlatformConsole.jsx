@@ -25,6 +25,7 @@ import PlatformAnalytics from './PlatformAnalytics.jsx';
 /* ── Data fetchers ─────────────────────────────────────────── */
 const fetchHealth = ()  => _get('/ops/health');
 const fetchCerts  = ()  => _get('/ops/certs?limit=30');
+const fetchBackups = () => _get('/ops/backups/latest');
 // No platform-wide audit fetcher here — /api/audit is school-scoped only
 // (see server/routes/audit.js), and this page's own role check below
 // can't distinguish a genuine platform operator from any school's own
@@ -104,6 +105,27 @@ function CheckRow({ check }) {
 }
 
 /* ── Verdict banner ────────────────────────────────────────── */
+function fmtBytes(bytes) {
+  if (!bytes) return '-';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0; let n = bytes;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(n >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+}
+function fmtAge(iso) {
+  if (!iso) return 'never';
+  const ms = Date.now() - new Date(iso).getTime();
+  if (ms < 0) return 'just now';
+  const mins = Math.floor(ms / 60000);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 48) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+const backupStatusMeta = {
+  ok: ['ok', 'OK'], stale: ['warn', 'STALE'], failed: ['error', 'FAILED'],
+  shrunk: ['warn', 'SHRUNK'], never: ['error', 'NEVER'],
+};
 function VerdictBanner({ verdict, generatedAt, durationMs }) {
   const map = {
     CERTIFIED:           { color: 'border-emerald-200 bg-emerald-50', Icon: CheckCircle2,  iconColor: 'text-emerald-600', label: 'Platform Certified' },
@@ -218,6 +240,15 @@ export default function PlatformConsole() {
     retry: 1,
   });
 
+  const { data: backupsRes } = useQuery({
+    queryKey: ['ops', 'backups-latest'],
+    queryFn:  fetchBackups,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const backupsData = backupsRes?.data;
+  const backups = backupsData?.backups ?? [];
+
   const d          = healthRes?.data;
   const certs      = certsRes?.data ?? [];
 
@@ -323,6 +354,41 @@ export default function PlatformConsole() {
             <div>
               {(d.compliance?.checks ?? []).map(check => <CheckRow key={check.id} check={check} />)}
             </div>
+          </EngineSection>
+
+{/* Latest Backups (PR #59 follow-up): per-school recency from backup_logs */}
+          <EngineSection
+            icon={Database}
+            title="Latest Backups"
+            badge={backupsData ? `${backupsData.summary?.ok ?? 0}/${backupsData.summary?.schools ?? 0} current` : '-'}
+            badgeColor={backupsData && (backupsData.summary?.failed > 0 || backupsData.summary?.never > 0) ? 'bg-red-100 text-red-700' : backupsData?.summary?.stale > 0 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}
+          >
+            {backupsRes === undefined ? (
+              <p className="text-sm text-slate-400 italic">Loading backup status…</p>
+            ) : backups.length === 0 ? (
+              <p className="text-sm text-slate-400 italic">No nightly backup logs yet. The first scheduled run (23:00 Africa/Nairobi) will populate this list.</p>
+            ) : (
+              <div>
+                <p className="text-xs text-slate-400 mb-3">
+                  Storage: {backupsData.storage?.cloud ? `S3 · ${backupsData.storage.bucket}` : 'Local disk (ephemeral on Render — set BACKUP_S3_* for production)'} · Last platform run: {backupsData.summary?.lastRunAt ? new Date(backupsData.summary.lastRunAt).toLocaleString() : 'never'}
+                </p>
+                <div className="divide-y divide-slate-50">
+                  {backups.map(b => { const [st, label] = backupStatusMeta[b.status] ?? ['skipped', b.status]; return (
+                    <div key={b.schoolId} className="flex items-center gap-3 py-2.5">
+                      <StatusIcon status={st} size={14} />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-slate-700 truncate">{b.schoolName}{b.shrunk ? ' · shrunk' : ''}</p>
+                        <p className="text-[11px] text-slate-400 mt-0.5 truncate">{b.filename || 'No successful backup yet'}{b.error ? ` · ${b.error}` : ''}</p>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <p className="text-xs font-semibold text-slate-600">{fmtAge(b.lastSuccessAt)}</p>
+                        <p className="text-[11px] text-slate-400">{b.encrypted ? 'encrypted' : 'plaintext'} · {b.cloudStorage ? 'cloud' : 'local'} · {fmtBytes(b.bytes)}{b.totalRecords ? ` · ${b.totalRecords.toLocaleString()} records` : ''}</p>
+                      </div>
+                      <span className={`text-xs font-semibold flex-shrink-0 ${statusColor[st] ?? 'text-slate-500'}`}>{label}</span>
+                    </div> ); })}
+                </div>
+              </div>
+            )}
           </EngineSection>
 
           {/* ── Release History ─────────────────────────────── */}

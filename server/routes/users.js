@@ -406,6 +406,7 @@ router.put('/me', authMiddleware, async (req, res) => {
 
     const Photos  = tenantModel('user_photos', tenantContext(req));
     const user    = await User.findOne(_meFilter(userId, schoolId)).lean();
+    if (!user) return res.status(404).json({ error: 'User not found' });
     const uid     = user?.id || user?._id?.toString() || userId;
     const photo   = await Photos.findOne({ userId: uid, schoolId }).lean();
     // Security audit 2026-12 (P0-1): the manual spread removed 3 of safe-user.js's

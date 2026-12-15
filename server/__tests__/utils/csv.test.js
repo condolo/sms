@@ -71,3 +71,11 @@ test('a data apostrophe before a formula lead round-trips (reviewer F4)', () => 
 test('NBSP before a formula trigger is guarded (reviewer F5)', () => {
   expect(csvCell('\u00A0=1+1').startsWith(`"'`)).toBe(true);
 });
+
+test('quoted multi-line cells round-trip as one row (PR59 review F5)', () => {
+  const line = [csvCell('line1\nline2'), csvCell('X1')].join(',');
+  const { rows } = parseCSV('note,code\n' + line);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].note).toBe('line1\nline2');
+  expect(rows[0].code).toBe('X1');
+});

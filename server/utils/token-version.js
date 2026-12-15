@@ -24,6 +24,13 @@
 'use strict';
 
 const { _model } = require('./model');
+const mongoose = require('mongoose');
+
+/** Legacy users docs may have no id field (only _id): fall back to an
+ *  _id lookup when the id-keyed access finds nothing (PR59 review F3). */
+function _isObjectIdLike(v) {
+  return typeof v === 'string' && mongoose.Types.ObjectId.isValid(v);
+}
 
 // Map<userId, { version: number, fetchedAt: number }>
 const _cache = new Map();
@@ -41,7 +48,10 @@ async function getTokenVersion(userId) {
     return hit.version;
   }
 
-  const doc     = await _model('users').findOne({ id: userId }, { tokenVersion: 1 }).lean();
+  let doc = await _model('users').findOne({ id: userId }, { tokenVersion: 1 }).lean();
+  if (!doc && _isObjectIdLike(userId)) {
+    doc = await _model('users').findOne({ _id: userId }, { tokenVersion: 1 }).lean();
+  }
   const version = doc?.tokenVersion ?? 0;
   _cache.set(userId, { version, fetchedAt: Date.now() });
   return version;
@@ -53,7 +63,10 @@ async function getTokenVersion(userId) {
  * The cache entry is deleted so the next auth check re-reads from DB.
  */
 async function revokeUserTokens(userId) {
-  await _model('users').updateOne({ id: userId }, { $inc: { tokenVersion: 1 } });
+  const res = await _model('users').updateOne({ id: userId }, { $inc: { tokenVersion: 1 } });
+  if (res?.matchedCount === 0 && _isObjectIdLike(userId)) {
+    await _model('users').updateOne({ _id: userId }, { $inc: { tokenVersion: 1 } });
+  }
   _cache.delete(userId);
 }
 

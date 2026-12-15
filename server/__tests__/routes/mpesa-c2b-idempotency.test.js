@@ -99,6 +99,19 @@ jest.mock('../../utils/tenant-model', () => ({
       return {
         findOne: (filter) => ({ lean: async () => mockTxnStore.find(d => mockMatches(d, filter)) || null }),
         create:  (doc) => mockTxnCreate(doc),
+        findOneAndUpdate: (filter, update) => ({ lean: async () => {
+          const doc = mockTxnStore.find(d => d._id === filter._id);
+          if (!doc || !update?.$set?.paymentClaimed) return doc || null;
+          const stale = doc.paymentClaimedAt && filter.$or?.[1]?.paymentClaimedAt?.$lt && doc.paymentClaimedAt < filter.$or[1].paymentClaimedAt.$lt;
+          if (doc.paymentClaimed === true && !stale) return null;
+          Object.assign(doc, update.$set);
+          return doc;
+        }}),
+        updateOne: async (filter, update) => {
+          const doc = mockTxnStore.find(d => d._id === filter._id);
+          if (doc) Object.assign(doc, update.$set);
+          return {};
+        },
       };
     }
     if (collection === 'invoices') {
@@ -217,6 +230,19 @@ describe('POST /api/mpesa/c2b/confirmation — TransID idempotency (P0-4)', () =
     expect(mockTxnStore.length).toBe(1);            // no second transaction
     expect(mockPaymentCreate).toHaveBeenCalledTimes(2); // first + recovery
     expect(mockReconcileUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  test('two overlapping payment-loss recoveries create exactly one payment (PR59 review F1)', async () => {
+    const app = buildApp();
+    await post(app);
+    await until(() => sawLog(/C2B reconciled/));
+    mockPayments.length = 0; // first delivery: txn exists, payment row lost
+    await Promise.all([post(app), post(app)]);
+    await until(() => mockPayments.length === 1);
+    for (let i = 0; i < 25; i++) await new Promise(r => setImmediate(r));
+    expect(mockTxnStore.length).toBe(1);
+    expect(mockPayments.length).toBe(1);
+    expect(mockPaymentCreate).toHaveBeenCalledTimes(2); // first delivery + exactly one recovery
   });
 
   test('the insert race loser (E11000 from the unique index) skips without a payment', async () => {
