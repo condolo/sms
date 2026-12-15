@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.314.12] - 2026-12-15 - fix(ops): pre-merge review + UI review fixes for the security-stats and backups panels
+
+Pre-merge adversarial review of the merge result (BLOCK, two actionable) and a real-browser UI review of the Platform Console at 1440px and 390px.
+
+### Fixed
+- **`degraded` now covers all 13 counters** (was 7): a single failing query used to return `null` with `degraded:false`, and the panel rendered it as a green `0`. The four stat cards now show `—` and a warn state whenever the payload is degraded.
+- **`audit_logs` counters query `createdAt` with a Date**, not an ISO string (mongoose casts it, but the explicit Date removes the reliance and is now pinned by a test).
+- **Fresh-database index drops no longer alert**: `DROP_INDEXES` treats MongoDB code 26 (NamespaceNotFound) like 27 (IndexNotFound) — a brand-new deployment used to log 8 false "index failed" alerts.
+- **Latest Backups rows wrap on narrow screens** (UI review): at 390px the school name collapsed to `S...`, the filename to `M...`, and the status badge clipped at the right edge. Metadata now moves to its own line below `sm`, names/filenames stay readable, and the panel has no horizontal overflow.
+
+### Tests
+- `ops-security-stats.test.js`: pins the emitted filter types (ISO string for `security_events.timestamp`; Date for `sessions.absoluteExpiry`/`revokedAt`, `login_failures.lockedUntil`, `audit_logs.createdAt`) and a single-failing-counter case asserting `degraded:true` with a `null` value.
+
+---
 ## [v5.314.11] - 2026-12-15 - feat(ops): live security stats on the Platform Console
 
 The Console's security surface was static config checks (rate limiting enabled, helmet, audit service present). It now also shows live counters.

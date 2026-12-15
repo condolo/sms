@@ -1671,7 +1671,9 @@ async function ensureIndexes() {
       console.log(`[DB] Dropped superseded index ${col}.${name}`);
     } catch (err) {
       // 27 = IndexNotFound — already dropped on a previous startup; anything else is logged
-      if (err.code !== 27 && !/index not found/i.test(err.message || '')) {
+      // 26 = NamespaceNotFound (fresh DB), 27 = IndexNotFound (already dropped)
+      // - both mean "nothing to drop"; anything else is logged (PR59 review).
+      if (err.code !== 26 && err.code !== 27 && !/index not found/i.test(err.message || '')) {
         results.errors.push({ col, name: `drop:${name}`, message: err.message });
       }
     }

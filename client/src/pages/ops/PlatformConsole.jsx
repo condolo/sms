@@ -376,10 +376,11 @@ export default function PlatformConsole() {
             ) : (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <GateCard icon={Lock} label="Locked now" value={sec.lockouts?.lockedNow ?? 0} status={sec.lockouts?.lockedNow > 0 ? 'warn' : 'ok'} sub={`${sec.lockouts?.trackedAccounts ?? 0} tracked accounts`} />
-                  <GateCard icon={AlertTriangle} label="Failed logins 24h" value={sec.lockouts?.failed24h ?? 0} status={sec.lockouts?.failed24h > 0 ? 'warn' : 'ok'} sub={`${sec.lockouts?.lockouts24h ?? 0} lockouts · ${sec.lockouts?.failed7d ?? 0} in 7d`} />
-                  <GateCard icon={Server} label="Active sessions" value={sec.sessions?.active ?? 0} status="ok" sub={`${sec.sessions?.revoked24h ?? 0} revoked in 24h`} />
-                  <GateCard icon={FileCheck} label="Audit events 24h" value={sec.audit?.events24h ?? 0} status={sec.audit?.critical24h > 0 ? 'error' : sec.audit?.warn24h > 0 ? 'warn' : 'ok'} sub={`${sec.audit?.critical24h ?? 0} critical · ${sec.audit?.warn24h ?? 0} warn`} />
+                  {/* A degraded payload must never read as a healthy green 0 (PR59 pre-merge review F1). */}
+                  <GateCard icon={Lock} label="Locked now" value={sec.lockouts?.lockedNow ?? '—'} status={sec.degraded ? 'warn' : sec.lockouts?.lockedNow > 0 ? 'warn' : 'ok'} sub={`${sec.lockouts?.trackedAccounts ?? '—'} tracked accounts`} />
+                  <GateCard icon={AlertTriangle} label="Failed logins 24h" value={sec.lockouts?.failed24h ?? '—'} status={sec.degraded ? 'warn' : sec.lockouts?.failed24h > 0 ? 'warn' : 'ok'} sub={`${sec.lockouts?.lockouts24h ?? '—'} lockouts · ${sec.lockouts?.failed7d ?? '—'} in 7d`} />
+                  <GateCard icon={Server} label="Active sessions" value={sec.sessions?.active ?? '—'} status={sec.degraded ? 'warn' : 'ok'} sub={`${sec.sessions?.revoked24h ?? '—'} revoked in 24h`} />
+                  <GateCard icon={FileCheck} label="Audit events 24h" value={sec.audit?.events24h ?? '—'} status={sec.degraded ? 'warn' : sec.audit?.critical24h > 0 ? 'error' : sec.audit?.warn24h > 0 ? 'warn' : 'ok'} sub={`${sec.audit?.critical24h ?? '—'} critical · ${sec.audit?.warn24h ?? '—'} warn`} />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="rounded-xl border border-slate-200 p-4">
@@ -439,17 +440,18 @@ export default function PlatformConsole() {
                 </p>
                 <div className="divide-y divide-slate-50">
                   {backups.map(b => { const [st, label] = backupStatusMeta[b.status] ?? ['skipped', b.status]; return (
-                    <div key={b.schoolId} className="flex items-center gap-3 py-2.5">
+                    <div key={b.schoolId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                       <StatusIcon status={st} size={14} />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm text-slate-700 truncate">{b.schoolName}{b.shrunk ? ' · shrunk' : ''}</p>
                         <p className="text-[11px] text-slate-400 mt-0.5 truncate">{b.filename || 'No successful backup yet'}{b.error ? ` · ${b.error}` : ''}</p>
                       </div>
-                      <div className="text-right flex-shrink-0">
-                        <p className="text-xs font-semibold text-slate-600">{fmtAge(b.lastSuccessAt)}</p>
-                        <p className="text-[11px] text-slate-400">{b.encrypted ? 'encrypted' : 'plaintext'} · {b.cloudStorage ? 'cloud' : 'local'} · {fmtBytes(b.bytes)}{b.totalRecords ? ` · ${b.totalRecords.toLocaleString()} records` : ''}</p>
-                      </div>
                       <span className={`text-xs font-semibold flex-shrink-0 ${statusColor[st] ?? 'text-slate-500'}`}>{label}</span>
+                      {/* Metadata wraps to its own line on narrow screens (UI review: it used to squeeze the name to "S...") */}
+                      <div className="order-last w-full pl-6 text-[11px] text-slate-400 sm:order-none sm:w-auto sm:pl-0 sm:text-right">
+                        <span className="font-semibold text-slate-600">{fmtAge(b.lastSuccessAt)}</span>
+                        {' · '}{b.encrypted ? 'encrypted' : 'plaintext'} · {b.cloudStorage ? 'cloud' : 'local'} · {fmtBytes(b.bytes)}{b.totalRecords ? ` · ${b.totalRecords.toLocaleString()} records` : ''}
+                      </div>
                     </div> ); })}
                 </div>
               </div>

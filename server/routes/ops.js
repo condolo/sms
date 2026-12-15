@@ -89,9 +89,9 @@ router.get('/security/stats', platformSession, async (req, res) => {
       safe(SecurityEvents.countDocuments({ type: 'LOGIN_FAILURE', timestamp: { $gte: iso7d } }), null),
       safe(Sessions.countDocuments({ status: 'active', absoluteExpiry: { $gt: now } }), null),
       safe(Sessions.countDocuments({ status: 'revoked', revokedAt: { $gte: since24h } }), null),
-      safe(AuditLogs.countDocuments({ createdAt: { $gte: iso24h } }), null),
-      safe(AuditLogs.countDocuments({ severity: 'critical', createdAt: { $gte: iso24h } }), null),
-      safe(AuditLogs.countDocuments({ severity: 'warn', createdAt: { $gte: iso24h } }), null),
+      safe(AuditLogs.countDocuments({ createdAt: { $gte: since24h } }), null),
+      safe(AuditLogs.countDocuments({ severity: 'critical', createdAt: { $gte: since24h } }), null),
+      safe(AuditLogs.countDocuments({ severity: 'warn', createdAt: { $gte: since24h } }), null),
       safe(Incidents.countDocuments({ status: 'open' }), null),
       safe(SecurityEvents.aggregate([
         { $match: { type: { $in: ['LOGIN_FAILURE', 'LOGIN_LOCKOUT'] }, timestamp: { $gte: iso24h } } },
@@ -107,8 +107,13 @@ router.get('/security/stats', platformSession, async (req, res) => {
       ]), null),
     ]);
 
-    const degraded = [failed24h, lockouts24h, activeSessions, audit24h, openIncidents, topAccounts, topSchools]
-      .some(v => v === null || v === undefined);
+    /* Every counter participates (PR59 pre-merge review F1): a single
+       failing query must not read as a healthy green 0. */
+    const degraded = [
+      lockedNow, trackedAccounts, failed24h, lockouts24h, failed7d,
+      activeSessions, revoked24h, audit24h, auditCritical24h, auditWarn24h,
+      openIncidents, topAccounts, topSchools,
+    ].some(v => v === null || v === undefined);
 
     return res.json({
       success: true,

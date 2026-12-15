@@ -95,3 +95,61 @@ describe('GET /api/ops/security/stats', () => {
     model._model.mockImplementation(real);
   });
 });
+
+describe('filter contracts (PR59 pre-merge review F2)', () => {
+  test('each counter queries the field type its producer writes', async () => {
+    const seen = [];
+    const model = require('../../utils/model');
+    const real = model._model.getMockImplementation();
+    model._model.mockImplementation((c) => {
+      const base = real(c);
+      return {
+        ...base,
+        countDocuments: async (filter) => { seen.push({ c, filter }); return 0; },
+      };
+    });
+
+    await supertest(buildApp()).get('/api/ops/security/stats');
+    model._model.mockImplementation(real);
+
+    const find = (coll, pred) => seen.filter(s => s.c === coll && pred(s.filter));
+    // security_events.timestamp is an ISO STRING written by securityService
+    const se = find('security_events', f => f.type === 'LOGIN_FAILURE' && f.timestamp);
+    expect(se.length).toBeGreaterThan(0);
+    expect(typeof se[0].filter.timestamp.$gte).toBe('string');
+    // sessions.absoluteExpiry / revokedAt are BSON Dates
+    const sess = find('sessions', f => f.status === 'active');
+    expect(sess[0].filter.absoluteExpiry.$gt instanceof Date).toBe(true);
+    const rev = find('sessions', f => f.status === 'revoked');
+    expect(rev[0].filter.revokedAt.$gte instanceof Date).toBe(true);
+    // login_failures.lockedUntil is a BSON Date
+    const lf = find('login_failures', f => f.lockedUntil);
+    expect(lf[0].filter.lockedUntil.$gt instanceof Date).toBe(true);
+    // audit_logs.createdAt is a BSON Date
+    const al = find('audit_logs', f => f.createdAt);
+    expect(al[0].filter.createdAt.$gte instanceof Date).toBe(true);
+  });
+
+  test('a single failing counter sets degraded:true (F1)', async () => {
+    const model = require('../../utils/model');
+    const real = model._model.getMockImplementation();
+    model._model.mockImplementation((c) => {
+      const base = real(c);
+      if (c !== 'sessions') return base;
+      return {
+        ...base,
+        countDocuments: async (filter) => {
+          if (filter.status === 'revoked') throw new Error('shard down');
+          return base.countDocuments(filter);
+        },
+      };
+    });
+
+    const res = await supertest(buildApp()).get('/api/ops/security/stats');
+    model._model.mockImplementation(real);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.sessions.revoked24h).toBeNull();
+    expect(res.body.data.degraded).toBe(true);
+  });
+});
