@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.315.3] - 2026-12-17 - fix(report-cards): the class teacher saw "—" for every subject they do not teach
+
+**Reported live (Mascit, 2026-12-17, with a screenshot):** the 9A class teacher said marks "keep disappearing". On a 9A student's report card, every subject she does not teach (Biology, English, Global Perspective, Kiswahili) showed "—" in every assessment column, with only the average filled in. Her own subjects (Chemistry, Computing, Mathematics) showed every column. No mark was lost: all of them are in the database.
+
+**Cause.** The report card takes its averages from report generation, which covers every subject, but its per-assessment columns from `GET /api/assessment/marks`. That route narrows a teacher to the subjects they teach (`restrictToTaught`, since v5.25x / e05f06a), which is right for the Markbook, but the report card belongs to the class teacher, who must see every subject for their own stream.
+
+**Fix (read access only).**
+- `GET /api/assessment/marks`: a form or assistant form teacher also reads every subject's marks for their **own stream** (`ScopeEngine.resolveHomeroomStreamIds`), still within the request (class, term, year). Other streams and classes are unchanged; management is unchanged.
+- `GET /api/assessment/report` (student profile): for a student in the caller's own homeroom stream, every subject is returned and the class scope check passes.
+- What a teacher may **write** is unchanged (`canWriteSubject`): a class teacher still cannot edit another subject's marks.
+
+**Tests:** `server/__tests__/routes/assessment-class-teacher-read.test.js` (8).
+
 ## [v5.297.5] - 2026-12-17 - feat(email): the platform sender is configured in the Platform Console (DB), and can be Brevo
 
 The platform sender (used for schools with **no SMTP of their own**, and for platform-level mail such as 5xx alerts) was built once at module load from env vars only. Switching providers therefore needed a redeploy, and Brevo could not be used that way: it authenticates with an account login (`c87542001@smtp-brevo.com`) but only allows a **verified sender** as the From address, so login and From must be separable.

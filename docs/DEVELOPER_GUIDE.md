@@ -8172,3 +8172,11 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 - **One effect for switch and fill**, keyed on `[existingData, sheetKey]` where `sheetKey = class|stream|subject|schedule`. Do not split it back into a reset effect and a sync effect: when the new sheet's marks are already cached both run in the same commit, and a reset declared later wipes the fill for good (the cached data never changes again).
 - **Typed cells are tracked** in `editedRef` (cell key → edit number) by `setCell`, `setCellState` and paste. `mergeServerMarks` keeps those cells (and conflicted cells, BUG-003) when marks arrive; everything else shows the saved value. After a save, `remainingEdits` drops only cells the server accepted and that were not typed into again meanwhile; `dirty` follows what is left.
 - **No empty save.** `collectMarksToSave` builds the bulk list; an empty list is not sent (the route rejects it with 400) and the screen says "Nothing new to save".
+
+## Class teacher reads every subject for their own stream (v5.315.3, 2026-12-17)
+
+- `GET /api/assessment/marks` keeps a copy of the request filter before scope (`requested`). After `applyToFilter` → `includeUnstamped` → `restrictToTaught`, if the caller is a form or assistant form teacher (`ScopeEngine.resolveHomeroomStreamIds`, only when `req.scope` is set), the query becomes `{ $or: [scopedFilter, { ...requested, streamId: { $in: homeroomStreamIds } }] }`.
+- `GET /api/assessment/report` with a `studentId` in one of the caller's homeroom streams skips the class scope check and the `taughtSubjectIds` subject filter.
+- Why: the Report Cards screen's per-assessment columns read `/assessment/marks`, while its averages come from generation (every subject). Narrowing the class teacher to taught subjects showed "—" in every column of every other subject.
+- Reading only. Writes still go through `canWriteSubject`; being a class teacher gives no right to edit another subject's marks.
+- Known limit: a student whose `streamId` is empty is not in any stream, so this does not reach them; give them a stream.

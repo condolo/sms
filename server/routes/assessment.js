@@ -953,6 +953,10 @@ router.get('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), scop
       filter.isPublished = req.query.isPublished === 'true';
     }
 
+    // The request itself, before any scope: what a class teacher may read
+    // for their own stream (below).
+    const requested = structuredClone(filter);
+
     // Data scope — same mechanism GET /analytics already uses below;
     // this route had none at all before, so any grades:read holder could
     // list every mark in the school regardless of class/stream assignment.
@@ -961,7 +965,19 @@ router.get('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), scop
     // Class and stream scope does not narrow by subject: only the subjects this caller teaches.
     await restrictToTaught(req, filter);
 
-    const docs = await tenantModel('assessment_marks', tenantContext(req)).find(filter)
+    // v5.315.3 — a class teacher (form or assistant form teacher of a
+    // stream) also reads EVERY subject's marks for their own stream. The
+    // report card is the class teacher's, and report generation already
+    // gives them every subject's average; the per-assessment columns come
+    // from this route, so they showed "—" for every subject the class
+    // teacher does not teach (reported live, Mascit, 2026-12-17). Reading
+    // only: what they may WRITE is still decided by canWriteSubject.
+    const homeroomStreamIds = req.scope ? await ScopeEngine.resolveHomeroomStreamIds(req) : [];
+    const finalFilter = homeroomStreamIds.length
+      ? { $or: [filter, { ...requested, streamId: { $in: homeroomStreamIds } }] }
+      : filter;
+
+    const docs = await tenantModel('assessment_marks', tenantContext(req)).find(finalFilter)
       .sort({ termNumber: 1, assessmentType: 1, instance: 1 }).limit(5000).lean();
     return _ok(res, docs);
   } catch (err) {
@@ -1713,7 +1729,12 @@ router.get('/report', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), sco
 
     // Data scope — this route had no check at all before; any grades:read
     // holder could pull any class's/student's computed report.
-    if (classId && !ScopeEngine.isClassInScope(req, 'assessment', classId, studentStreamId)) {
+    // v5.315.3 — the class teacher of this student's stream sees the whole
+    // report (every subject), the same as on the report card.
+    const homeroomStreamIds = (req.scope && studentId && studentStreamId)
+      ? await ScopeEngine.resolveHomeroomStreamIds(req) : [];
+    const isStudentsClassTeacher = homeroomStreamIds.includes(studentStreamId);
+    if (classId && !isStudentsClassTeacher && !ScopeEngine.isClassInScope(req, 'assessment', classId, studentStreamId)) {
       return _err(res, 'This class is not in your assigned scope.', 403);
     }
 
@@ -1768,7 +1789,7 @@ router.get('/report', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), sco
     }));
 
     // Only the subjects this caller teaches (null = management, unrestricted).
-    const taught = await taughtSubjectIds(req, classId);
+    const taught = isStudentsClassTeacher ? null : await taughtSubjectIds(req, classId);
     const students = Object.values(finalScores).map(r => ({
       studentId: r.studentId,
       classId,

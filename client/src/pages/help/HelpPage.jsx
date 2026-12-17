@@ -670,6 +670,10 @@ const SECTIONS = [
         a: "Teachers, Exams Officers and admins, as before. Any other role can once its row is ticked in Settings → Roles & Permissions: \"Create / Edit Exam\" (Edit) to start or complete an exam, \"Delete Exam\" (Delete) to cancel one. Cancelled and Completed are final.",
       },
       {
+        q: 'I am a class teacher. Why did other subjects show "—" on my class\'s report cards?',
+        a: 'Before v5.315.3 a class teacher only saw the assessment columns for the subjects they teach; other subjects showed "—" with only the average. The marks were never lost. Now the class teacher (and assistant class teacher) of a stream sees every subject\'s marks for that stream on Report Cards and on a student\'s profile. Changing those marks is still for the subject teacher, in the Markbook.',
+      },
+      {
         q: 'My saved marks look missing in the Markbook. Do I enter them again?',
         a: 'No. When you open a sheet the Markbook shows "Loading saved marks…" until the marks already saved are on screen, then opens the grid. If a red "Couldn\'t load your saved marks" banner appears, press Retry rather than re-entering. You can also check what is saved in the Mark List. If Save says "Nothing new to save", every mark on the sheet is already saved.',
       },
