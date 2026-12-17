@@ -74,6 +74,16 @@ router.get('/settings', async (req, res) => {
       socialLinks:    settings.socialLinks    || {},
       firebaseConfigured: Boolean(settings.firebaseServiceAccountEnc),
       firebaseProjectId: settings.firebaseProjectId || null,
+      /* Platform SMTP (schools with no SMTP of their own). The password is
+         NEVER returned - only whether one is saved. */
+      smtpConfigured: Boolean(settings.smtpHost && settings.smtpUser && settings.smtpPassEnc),
+      smtpHost:       settings.smtpHost       || null,
+      smtpPort:       settings.smtpPort       || 587,
+      smtpSecure:     !!settings.smtpSecure,
+      smtpUser:       settings.smtpUser       || null,
+      smtpFrom:       settings.smtpFrom       || null,
+      smtpFromName:   settings.smtpFromName   || null,
+      smtpPassSaved:  Boolean(settings.smtpPassEnc),
       updatedAt:      settings.updatedAt      || null,
     });
   } catch (err) {
@@ -3193,6 +3203,7 @@ router.put('/settings', async (req, res) => {
       contactEmail, contactPhone,
       socialLinks,  // { twitter, linkedin, facebook, instagram, youtube, whatsapp }
       firebaseServiceAccountJson,
+      smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, smtpFrom, smtpFromName, smtpClearPass,
     } = req.body;
 
     const Settings = _model('platform_settings');
@@ -3214,6 +3225,24 @@ router.put('/settings', async (req, res) => {
         youtube:   socialLinks.youtube   ? String(socialLinks.youtube).trim()   : '',
         whatsapp:  socialLinks.whatsapp  ? String(socialLinks.whatsapp).trim()  : '',
       };
+    }
+
+    /* Platform SMTP (used for schools with no SMTP of their own). The
+       password is write-only: an empty/absent value keeps the saved one,
+       and smtpClearPass removes it. Encryption uses platformSecrets, which
+       has a key fallback chain, so this works even where SMTP_ENCRYPTION_KEY
+       was never set. */
+    let smtpChanged = false;
+    if (smtpHost !== undefined) { update.smtpHost = smtpHost ? String(smtpHost).trim().slice(0, 255) : null; smtpChanged = true; }
+    if (smtpPort !== undefined) { update.smtpPort = Number(smtpPort) || 587; smtpChanged = true; }
+    if (smtpSecure !== undefined) { update.smtpSecure = !!smtpSecure; smtpChanged = true; }
+    if (smtpUser !== undefined) { update.smtpUser = smtpUser ? String(smtpUser).trim().slice(0, 255) : null; smtpChanged = true; }
+    if (smtpFrom !== undefined) { update.smtpFrom = smtpFrom ? String(smtpFrom).trim().slice(0, 255) : null; smtpChanged = true; }
+    if (smtpFromName !== undefined) { update.smtpFromName = smtpFromName ? String(smtpFromName).trim().slice(0, 120) : null; smtpChanged = true; }
+    if (smtpClearPass === true) { update.smtpPassEnc = null; smtpChanged = true; }
+    else if (smtpPass !== undefined && String(smtpPass).trim() !== '') {
+      update.smtpPassEnc = encrypt(String(smtpPass).trim());
+      smtpChanged = true;
     }
 
     let firebaseChanged = false;
@@ -3252,10 +3281,14 @@ router.put('/settings', async (req, res) => {
     ).lean();
 
     if (firebaseChanged) await resetFirebaseAdmin();
+    if (smtpChanged) {
+      try { require('../utils/email').invalidatePlatformSenderCache(); } catch (e) { console.error('[platform/settings PUT] sender cache invalidation failed:', e.message); }
+    }
 
     console.log('[PLATFORM] Settings updated');
     const safeSettings = { ...doc };
     delete safeSettings.firebaseServiceAccountEnc;
+    delete safeSettings.smtpPassEnc;
     res.json({
       success: true,
       settings: safeSettings,
