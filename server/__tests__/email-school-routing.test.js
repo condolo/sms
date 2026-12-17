@@ -244,10 +244,13 @@ describe('email failure log', () => {
 
 describe('prospect outreach sender', () => {
   test('is fail-closed until enabled in database settings with a monitored Reply-To', () => {
-    expect(outreachReady({ enabled: false, replyTo: 'sales@example.com' })).toBe(false);
-    expect(outreachReady({ enabled: true, replyTo: '' })).toBe(false);
-    expect(outreachReady({ enabled: true, replyTo: 'not-an-email' })).toBe(false);
-    expect(outreachReady({ enabled: true, replyTo: 'sales@example.com' })).toBe(true);
+    /* Second arg is the platform sender's readiness (resolved from DB
+       settings, env fallback) - outreach cannot send without it. */
+    expect(outreachReady({ enabled: false, replyTo: 'sales@example.com' }, true)).toBe(false);
+    expect(outreachReady({ enabled: true, replyTo: '' }, true)).toBe(false);
+    expect(outreachReady({ enabled: true, replyTo: 'not-an-email' }, true)).toBe(false);
+    expect(outreachReady({ enabled: true, replyTo: 'sales@example.com' }, true)).toBe(true);
+    expect(outreachReady({ enabled: true, replyTo: 'sales@example.com' }, false)).toBe(false);
   });
 
   test('sends HTML, plain text, human Reply-To and unsubscribe headers', async () => {

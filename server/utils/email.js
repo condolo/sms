@@ -25,13 +25,20 @@
 const nodemailer  = require('nodemailer');
 const { _model }  = require('./model');
 const { decrypt, smtpEncryptReady } = require('./smtpEncrypt');
+const platformSecrets = require('./platformSecrets');
 const { resolveMessageTemplate } = require('./notificationTemplates');
 
 /* ── Platform SMTP (fixed) ──────────────────────────────── */
 const SMTP_USER      = process.env.SMTP_USER;
 const SMTP_PASS      = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
 const SMTP_READY     = !!(SMTP_USER && SMTP_PASS);
-const PLATFORM_EMAIL = process.env.PLATFORM_EMAIL || SMTP_USER || '';
+/* SMTP_FROM is the address mail is SENT FROM; SMTP_USER is the login the
+   provider authenticates. They are the same for Gmail/Zoho, but Brevo
+   authenticates with an account login while only allowing a VERIFIED
+   sender as From - so the two must be separable. Unset (the default)
+   keeps the historical behaviour: From = SMTP_USER. */
+const SMTP_FROM      = process.env.SMTP_FROM || SMTP_USER;
+const PLATFORM_EMAIL = process.env.PLATFORM_EMAIL || SMTP_FROM || SMTP_USER || '';
 const SUPPORT_EMAIL  = process.env.SUPPORT_EMAIL  || 'support@msingi.io';
 const { APP_URL, appUrl } = require('./app-url');
 
@@ -39,29 +46,92 @@ if (!SMTP_READY) {
   console.warn('[EMAIL] ⚠️  SMTP_USER / SMTP_PASS not set — platform emails will be skipped.');
 }
 
-/* Platform transporter — created once at module load.
-   Host/port configurable via env so switching providers (e.g. Gmail → Zoho)
-   never requires a code change — only Render env vars. Defaults preserve
-   the historical Gmail behaviour for any deploy that hasn't set SMTP_HOST. */
+/* Platform sender — resolved from the Platform Console (platform_settings,
+   id 'global') and falling back to env vars. Host, port, credentials and
+   From are all DB-editable, so switching providers (Zoho -> Brevo) never
+   needs a redeploy; env remains the fallback for a deployment that has
+   never opened that screen. Cached for 60s and invalidated on save. */
 const SMTP_HOST = process.env.SMTP_HOST || 'smtp.gmail.com';
 const SMTP_PORT = Number(process.env.SMTP_PORT) || 587;
-const _platformTransporter = nodemailer.createTransport({
-  host: SMTP_HOST,
-  port: SMTP_PORT,
-  secure: false,
-  auth: { user: SMTP_USER, pass: SMTP_PASS },
-  connectionTimeout: 10_000,
-  greetingTimeout: 10_000,
-  socketTimeout: 20_000,
-});
 
-const PLATFORM_FROM = `"Msingi Platform" <${SMTP_USER}>`;
+const PLATFORM_SENDER_TTL_MS = 60_000;
+let _platformSenderCache = null;
+
+function invalidatePlatformSenderCache() { _platformSenderCache = null; }
+
+function _envPlatformSender() {
+  return {
+    host: SMTP_HOST, port: SMTP_PORT, secure: false,
+    user: SMTP_USER, pass: SMTP_PASS,
+    from: SMTP_FROM, fromName: null, source: 'env',
+  };
+}
+
+async function _resolvePlatformSender() {
+  if (_platformSenderCache && Date.now() < _platformSenderCache.expiresAt) {
+    return _platformSenderCache.value;
+  }
+  let cfg = null;
+  try {
+    const Settings = _model('platform_settings');
+    const doc = await Settings.findOne({ id: 'global' }, {
+      smtpHost: 1, smtpPort: 1, smtpSecure: 1, smtpUser: 1, smtpPassEnc: 1, smtpFrom: 1, smtpFromName: 1,
+    }).lean();
+    if (doc && doc.smtpHost && doc.smtpUser && doc.smtpPassEnc) {
+      let pass = null;
+      try { pass = platformSecrets.decrypt(doc.smtpPassEnc); }
+      catch (e) { console.error('[EMAIL] Platform SMTP password could not be decrypted:', e.message); }
+      if (pass) {
+        cfg = {
+          host: String(doc.smtpHost).trim(),
+          port: Number(doc.smtpPort) || 587,
+          secure: !!doc.smtpSecure,
+          user: String(doc.smtpUser).trim(),
+          pass,
+          from: String(doc.smtpFrom || doc.smtpUser).trim(),
+          fromName: doc.smtpFromName ? String(doc.smtpFromName).trim() : null,
+          source: 'db',
+        };
+      }
+    }
+  } catch (e) {
+    console.error('[EMAIL] Could not read platform SMTP settings, using env fallback:', e.message);
+  }
+  if (!cfg) cfg = _envPlatformSender();
+
+  const ready = !!(cfg.user && cfg.pass);
+  const transporter = ready ? nodemailer.createTransport({
+    host: cfg.host, port: cfg.port, secure: cfg.secure,
+    auth: { user: cfg.user, pass: cfg.pass },
+    connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000,
+  }) : null;
+
+  const value = {
+    transporter, ready,
+    from: cfg.from, fromName: cfg.fromName,
+    source: cfg.source, host: cfg.host, user: cfg.user,
+  };
+  _platformSenderCache = { value, expiresAt: Date.now() + PLATFORM_SENDER_TTL_MS };
+  return value;
+}
+
+const PLATFORM_FROM = `"Msingi Platform" <${SMTP_FROM}>`;
 
 /* RFC 5322 quoted-pair escaping for display names (reviewer reconciliation
    F10): a school called Acme "High" School, or one whose name carries a
    backslash, must not break the From header. */
 function _quotedName(name) {
   return `"${String(name ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/* The From header for the platform path: the school's display name when a
+   school is known, else the configured platform display name. The ADDRESS
+   is always the configured sender (Brevo requires a verified sender, which
+   is not necessarily the SMTP login). */
+function _platformFromFor(sender, schoolName) {
+  if (schoolName) return `${_quotedName(`${schoolName} via Msingi`)} <${sender.from}>`;
+  if (sender.fromName) return `${_quotedName(sender.fromName)} <${sender.from}>`;
+  return `"Msingi Platform" <${sender.from}>`;
 }
 
 /* The exact wording of the "this deployment has no platform SMTP
@@ -829,10 +899,11 @@ async function _logEmailFailure({ schoolId, subject, to, via, error } = {}) {
  * real cases without needing that UI field built too.
  */
 async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
-  const platformFrom = schoolName ? `${_quotedName(`${schoolName} via Msingi`)} <${SMTP_USER}>` : PLATFORM_FROM;
+  const sender = await _resolvePlatformSender();
+  const platformFrom = _platformFromFor(sender, schoolName);
 
   if (!schoolId) {
-    return { transporter: _platformTransporter, from: platformFrom, replyTo: schoolEmail || PLATFORM_EMAIL, isCustom: false };
+    return { transporter: sender.transporter, from: platformFrom, replyTo: schoolEmail || PLATFORM_EMAIL, isCustom: false };
   }
 
   /* Check cache first — schoolEmail, if this call supplied one, still wins
@@ -845,7 +916,7 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
        rebuilt from the CURRENT caller instead of being replayed from the
        cache: a school renamed in Settings used to keep sending as its old
        name for up to an hour. */
-    const from = schoolName ? `"${schoolName} via Msingi" <${SMTP_USER}>` : PLATFORM_FROM;
+    const from = _platformFromFor(sender, schoolName);
     return { ...cached.value, from, replyTo: schoolEmail || cached.value.replyTo };
   }
 
@@ -892,7 +963,7 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
   }
 
   const platformReplyTo = schoolEmail || school?.systemEmail || school?.email || PLATFORM_EMAIL;
-  const platformResult  = { transporter: _platformTransporter, from: platformFrom, replyTo: platformReplyTo, isCustom: false };
+  const platformResult  = { transporter: sender.transporter, from: platformFrom, replyTo: platformReplyTo, isCustom: false };
 
   /* STRICT ROUTING (v5.297.3). `smtpEnabled` is the school's own
      declaration that it has an SMTP server. Once that flag is on, mail
@@ -985,11 +1056,14 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
    opts.schoolId  — owner of this send; the failure log's scope
 */
 async function _send(to, subject, html, opts = {}) {
-  const t    = opts.transporter ?? _platformTransporter;
-  const from = opts.from ?? (opts.fromName ? `${_quotedName(opts.fromName)} <${SMTP_USER}>` : PLATFORM_FROM);
+  const sender = opts.transporter ? null : await _resolvePlatformSender();
+  const t    = opts.transporter ?? sender.transporter;
+  const from = opts.from ?? (opts.fromName
+    ? `${_quotedName(opts.fromName)} <${(sender && sender.from) || SMTP_FROM}>`
+    : ((sender && _platformFromFor(sender, null)) || PLATFORM_FROM));
 
   /* Platform SMTP path: skip entirely if not configured */
-  if (!opts.transporter && !SMTP_READY) {
+  if (!opts.transporter && !sender.ready) {
     console.warn(`[EMAIL] SKIPPED (no platform SMTP): "${subject}" → ${_maskRecipients(to)}`);
     const err = new Error(PLATFORM_SMTP_UNCONFIGURED_MESSAGE);
     _logEmailFailure({ schoolId: opts.schoolId, subject, to, via: 'platform-unconfigured', error: err }).catch(() => {});
@@ -1053,15 +1127,16 @@ function _notifyFailure(opts, err) {
    name, a monitored Reply-To and conversation-appropriate headers.
    Operational settings come from platform_settings; only SMTP
    credentials remain environment configuration. */
-function outreachReady(settings) {
+function outreachReady(settings, platformReady) {
   const replyTo = String(settings?.replyTo || '').trim();
-  return SMTP_READY
+  return platformReady
     && settings?.enabled === true
     && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo);
 }
 
 async function sendOutreach({ to, subject, html, text, fromName, replyTo, headers, onSuccess, settings } = {}) {
-  if (!outreachReady(settings)) {
+  const sender = await _resolvePlatformSender();
+  if (!outreachReady(settings, sender.ready)) {
     const error = new Error('Outreach is disabled in platform settings or the Reply-To address is invalid.');
     _logEmailFailure({ subject, to, via: 'outreach-disabled', error }).catch(() => {});
     return false;
@@ -1095,7 +1170,7 @@ async function sendOutreach({ to, subject, html, text, fromName, replyTo, header
                      false: an unclassified send is treated as a
                      notification, which is the safe direction.
 */
-async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoolId, transactional = false } = {}) {
+async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoolId, transactional = false, forcePlatform = false } = {}) {
   /* A school send must carry a REAL school id. `null`/`undefined` means
      platform-level mail (which has its own callers and no school cap), but
      an empty string or a non-string is a CALLER BUG: it used to skip both
@@ -1145,6 +1220,29 @@ async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoo
       }
       return false;
     }
+  }
+
+  /* ACCOUNT / SECURITY MAIL goes through the PLATFORM sender (Brevo),
+     never the school's own SMTP. A school whose mail server is broken
+     must not be able to lock its users out of account recovery. These
+     are 1:1 transactional messages, so they are not charged to the
+     school's notification allowance; the demo sandbox above still
+     applies and a failure is still recorded. */
+  if (forcePlatform) {
+    const sender = await _resolvePlatformSender();
+    if (!sender.ready) {
+      const error = new Error(PLATFORM_SMTP_UNCONFIGURED_MESSAGE);
+      console.error(`[EMAIL] ❌ "${subject}" → ${_maskRecipients(to)}: ${error.message}`);
+      _logEmailFailure({ schoolId, subject, to, via: 'platform-unconfigured', error }).catch(() => {});
+      return false;
+    }
+    return _send(to, subject, html, {
+      transporter: sender.transporter,
+      from:        _platformFromFor(sender, schoolName),
+      replyTo:     schoolEmail || PLATFORM_EMAIL,
+      isCustom:    false,
+      schoolId,
+    });
   }
 
   const resolved = await _resolveTransporter(schoolId, { schoolName, schoolEmail });
@@ -1870,7 +1968,7 @@ async function sendPasswordReset({ name, email, resetUrl, schoolName, schoolEmai
     <p style="font-size:13px;color:#6b7280">If you did not ask for this, you can ignore this email — your password stays exactly as it is. If it keeps happening, contact <a href="mailto:${support}">${support}</a>.</p>
     <p style="font-size:12px;color:#9ca3af">For your safety, never forward this link to anyone.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, `Reset your ${schoolName} password`, html, { schoolName, schoolEmail, schoolId, transactional: true });
+  return _sendAsSchool(email, `Reset your ${schoolName} password`, html, { schoolName, schoolEmail, schoolId, transactional: true, forcePlatform: true });
 }
 
 /* 8. New user welcome — sends login credentials
@@ -1902,7 +2000,7 @@ async function sendWelcomeCredentials({ name, email, tempPassword, schoolName, s
     <p style="font-size:13px;color:#6b7280">If you did not expect this email, contact your school administrator at <a href="mailto:${support}">${support}</a>.</p>
     <p style="font-size:12px;color:#9ca3af">⚠️ Never share your password with anyone — Msingi will never ask for it.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
+  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true, forcePlatform: true });
 }
 
 /* 9. Password expiry reminder */
@@ -1920,7 +2018,7 @@ async function sendPasswordExpirySoon({ name, email, schoolName, schoolEmail, sc
     </p>
     <p style="font-size:13px;color:#6b7280">Need help? Contact your school administrator at <a href="mailto:${support}">${support}</a>.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
+  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true, forcePlatform: true });
 }
 
 /* 10. Password changed — security confirmation */
@@ -1935,7 +2033,7 @@ async function sendPasswordChanged({ name, email, schoolName, schoolEmail, schoo
       <a href="${APP_URL}" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Sign In →</a>
     </p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
+  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true, forcePlatform: true });
 }
 
 /* 11. Role / permission change notification */
@@ -1952,7 +2050,7 @@ async function sendLoginEmailChanged({ name, email, newEmail, schoolName, school
     <p>The school updated the email on your parent account. From now on, sign in and receive school notifications at <strong>${newEmail}</strong>. Your password has not changed.</p>
     <p style="font-size:13px;color:#6b7280">If you did not expect this change, contact the school at <a href="mailto:${support}">${support}</a>.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
+  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true, forcePlatform: true });
 }
 
 async function sendRoleChanged({ name, email, schoolName, schoolEmail, schoolId = null, oldRole, newRole, changedBy }) {
@@ -2835,6 +2933,7 @@ module.exports = {
   sendServerErrorAlert,
   sendLoginEmailChanged,
   invalidateSmtpCache,
+  invalidatePlatformSenderCache,
   invalidateLogoCache,
   _resolveTransporter, // test-only access — see students-bulk-welcome-email-fix.test.js's sibling email-resolve-transporter.test.js
   platformQuotaState, // admin-facing view of a school's remaining daily platform allowance

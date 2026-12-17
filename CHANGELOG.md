@@ -6,6 +6,28 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.297.5] - 2026-12-17 - feat(email): the platform sender is configured in the Platform Console (DB), and can be Brevo
+
+The platform sender (used for schools with **no SMTP of their own**, and for platform-level mail such as 5xx alerts) was built once at module load from env vars only. Switching providers therefore needed a redeploy, and Brevo could not be used that way: it authenticates with an account login (`c87542001@smtp-brevo.com`) but only allows a **verified sender** as the From address, so login and From must be separable.
+
+### Changed
+- **Platform SMTP is now resolved from `platform_settings` (id `global`) first, with env as the fallback.** Host, port, secure flag, login, password and From are all editable in **Platform Console → Settings → Platform email (SMTP)**. The password is encrypted with `platformSecrets` (which has a key fallback chain, so it works even where `SMTP_ENCRYPTION_KEY` was never set) and is never returned to the browser — only `smtpPassSaved`/`smtpConfigured`.
+- **`SMTP_FROM` separates the sending address from the login.** Unset, it falls back to `SMTP_USER`, so every existing Zoho/Gmail deployment is byte-for-byte unchanged. Set, the platform path sends From that address (e.g. `support@msingi.io`) while authenticating as the provider login (e.g. the Brevo SMTP user).
+- **The resolved sender is cached for 60s and invalidated on save** (`invalidatePlatformSenderCache`), so a console change takes effect on the next send without a restart.
+- **A DB doc with no password falls back to env** rather than sending unauthenticated; a DB read failure also falls back to env and logs, so platform mail never hard-fails on a settings read.
+- **Password reset and account/security notices now go through the platform sender (Brevo), not the school's SMTP.** A school whose mail server is broken must not be able to lock its users out of account recovery. Forced onto the platform path: `sendPasswordReset` (forgot password), `sendPasswordChanged`, `sendLoginEmailChanged`, `sendPasswordExpirySoon` and `sendWelcomeCredentials`. These are 1:1 transactional messages, so they are **not** charged to the school's daily platform allowance; the demo sandbox and failure logging still apply. Sign-in OTP remains on the school's own SMTP (normal school mail flow).
+
+### Tests
+- New `server/__tests__/email-platform-sender-db.test.js` (4 tests): DB config wins over env (host/port/login from the doc, From = the verified sender, not the login); no DB config falls back to env unchanged; a DB doc without a password falls back to env; the cache is reused and `invalidatePlatformSenderCache` forces a re-read.
+- `email-school-routing.test.js`'s `outreachReady` assertions updated for the new `(settings, platformReady)` signature.
+- All 120 email-suite tests green.
+
+### Operational notes (not code)
+- Brevo blocks SMTP from **unauthorized IPs** when that setting is on: the server's egress IP must be authorized in Brevo (or the block disabled), or every send is dropped at the network level.
+- A local resolver returned an unreachable Brevo relay IP (`172.246.243.66`); Cloudflare DNS returned a reachable one (`1.179.117.1`). Verify the production host resolves `smtp-relay.brevo.com` to a reachable address.
+
+---
+
 ## [v5.315.2] - 2026-12-17 - fix(markbook): saved marks looked missing and typed marks vanished
 
 Reported live (Mascit Lab Academy, 2026-12-15): a teacher said marks she entered "disappear, it's empty, and keeps on adding"; a leader opening Year 10 English in the Markbook saw an empty sheet. Every mark was in the database and the Mark List showed them. The fault was the Markbook screen (`client/src/pages/exams/ExamsPage.jsx`), in three places:

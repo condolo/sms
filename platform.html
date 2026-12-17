@@ -3111,6 +3111,50 @@ async function renderBranding() {
     </div>
 
     <div class="pa-panel">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <h3 style="margin:0;font-size:15px;font-weight:600;color:#111827">Platform email (SMTP)</h3>
+        <span id="ps-smtp-status" aria-live="polite" style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:#f3f4f6;color:#6b7280">Loading…</span>
+      </div>
+      <p style="font-size:12px;color:#6b7280;line-height:1.6;margin:0 0 16px">
+        Used for schools that have no SMTP of their own, and for platform alerts. The password is encrypted before storage and is never returned to the browser. The From address must be a sender verified with the provider.
+      </p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div>
+          <label class="pa-label" for="ps-smtp-host">SMTP host</label>
+          <input id="ps-smtp-host" class="pa-input" type="text" placeholder="smtp-relay.brevo.com" autocomplete="off"/>
+        </div>
+        <div>
+          <label class="pa-label" for="ps-smtp-port">Port</label>
+          <input id="ps-smtp-port" class="pa-input" type="number" placeholder="587"/>
+        </div>
+        <div>
+          <label class="pa-label" for="ps-smtp-user">SMTP login (username)</label>
+          <input id="ps-smtp-user" class="pa-input" type="text" placeholder="c87542001@smtp-brevo.com" autocomplete="off"/>
+        </div>
+        <div>
+          <label class="pa-label" for="ps-smtp-pass">SMTP password / key</label>
+          <input id="ps-smtp-pass" class="pa-input" type="password" placeholder="Leave blank to keep the saved one" autocomplete="new-password"/>
+        </div>
+        <div>
+          <label class="pa-label" for="ps-smtp-from">From address (verified sender)</label>
+          <input id="ps-smtp-from" class="pa-input" type="email" placeholder="support@msingi.io"/>
+        </div>
+        <div>
+          <label class="pa-label" for="ps-smtp-fromname">From display name</label>
+          <input id="ps-smtp-fromname" class="pa-input" type="text" placeholder="Msingi"/>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:12px">
+        <button id="ps-smtp-save" class="pa-btn primary" type="button" onclick="saveSmtpSettings()">
+          <i class="fas fa-save"></i> Save SMTP
+        </button>
+        <button id="ps-smtp-clear" class="pa-btn danger" type="button" onclick="clearSmtpSettings()" style="display:none">
+          <i class="fas fa-trash"></i> Remove SMTP
+        </button>
+      </div>
+    </div>
+
+    <div class="pa-panel">
       <h3 style="margin-bottom:6px">Social Media Links</h3>
       <p style="font-size:12px;color:#9ca3af;margin:0 0 20px">Full URLs (e.g. https://twitter.com/msingi). Leave blank to hide the icon.</p>
       <div style="display:grid;gap:14px">
@@ -3180,8 +3224,60 @@ async function renderBranding() {
     document.getElementById('ps-instagram').value = sl.instagram || '';
     document.getElementById('ps-youtube').value   = sl.youtube   || '';
     _renderFirebaseState(s);
+    _renderSmtpState(s);
   } catch(e) {
     console.warn('Could not load platform settings:', e.message);
+  }
+}
+
+function _renderSmtpState(s) {
+  const status = document.getElementById('ps-smtp-status');
+  if (!status) return;
+  const configured = Boolean(s && s.smtpConfigured);
+  status.textContent = configured ? 'Configured' : 'Not configured';
+  status.style.background = configured ? '#dcfce7' : '#f3f4f6';
+  status.style.color = configured ? '#166534' : '#6b7280';
+  const clearBtn = document.getElementById('ps-smtp-clear');
+  if (clearBtn) clearBtn.style.display = configured ? 'inline-flex' : 'none';
+  if (s) {
+    document.getElementById('ps-smtp-host').value = s.smtpHost || '';
+    document.getElementById('ps-smtp-port').value = s.smtpPort || 587;
+    document.getElementById('ps-smtp-user').value = s.smtpUser || '';
+    document.getElementById('ps-smtp-from').value = s.smtpFrom || '';
+    document.getElementById('ps-smtp-fromname').value = s.smtpFromName || '';
+    const passEl = document.getElementById('ps-smtp-pass');
+    passEl.value = '';
+    passEl.placeholder = s.smtpPassSaved ? 'Saved — leave blank to keep' : 'SMTP password / key';
+  }
+}
+
+async function saveSmtpSettings() {
+  const payload = {
+    smtpHost:     document.getElementById('ps-smtp-host').value.trim(),
+    smtpPort:     Number(document.getElementById('ps-smtp-port').value) || 587,
+    smtpUser:     document.getElementById('ps-smtp-user').value.trim(),
+    smtpFrom:     document.getElementById('ps-smtp-from').value.trim(),
+    smtpFromName: document.getElementById('ps-smtp-fromname').value.trim(),
+  };
+  const pass = document.getElementById('ps-smtp-pass').value;
+  if (pass.trim()) payload.smtpPass = pass.trim();
+  try {
+    const result = await api('PUT', '/settings', payload);
+    _renderSmtpState(result.settings);
+    toast('Platform SMTP saved. New sends use it immediately.', 'success');
+  } catch (e) {
+    toast(e.message || 'Could not save SMTP settings.', 'error');
+  }
+}
+
+async function clearSmtpSettings() {
+  if (!window.confirm('Remove the stored platform SMTP credentials? Schools without their own SMTP will not be able to send email.')) return;
+  try {
+    const result = await api('PUT', '/settings', { smtpClearPass: true, smtpHost: '', smtpUser: '', smtpFrom: '', smtpFromName: '' });
+    _renderSmtpState(result.settings);
+    toast('Platform SMTP removed.', 'success');
+  } catch (e) {
+    toast(e.message || 'Could not remove SMTP settings.', 'error');
   }
 }
 
