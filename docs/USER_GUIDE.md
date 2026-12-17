@@ -291,6 +291,21 @@ Msingi supports four **sections**: KG, Primary, Secondary, and A-Level. Each sec
 - **Edit/Delete**: use the action buttons on each class row.
 - Class capacity and room assignment are optional but recommended.
 
+### Moving a Stream to Its Own Class (*2026-12, v5.307.0*)
+Use this when streams of one class should each be a class, e.g. KG Emerald, KG Ruby and KG Pearl. You need to be an admin, or have **Move a Stream to Its Own Class** in Settings → Roles & Permissions.
+
+1. Do it when no one is marking a register or entering marks.
+2. Open the class and click **Move to its own class** on the stream.
+3. Choose the class to move to (same section), or **A new class…**, then **See what moves**.
+4. Read the list. Choose where each teacher assigned to the whole class will teach. Anything in red must be sorted out first.
+5. Click **Move**. The children go with this year's registers, marks, comments, indicators and report cards. Earlier years stay with the old class.
+6. Ask teachers to refresh their screens.
+
+- **Undo** is at the bottom of the class page. It works until something new is saved in the new class.
+- Each class then has its own indicators: changing one no longer changes the other.
+- A report card published before the move keeps the class name that was printed on it.
+- When the old class has no streams left, you can delete it on the Classes page. Its earlier years are kept.
+
 ### Homeroom Teacher
 Each class can have one homeroom teacher. This teacher sees all class students in the Attendance and Behaviour modules.
 
@@ -332,6 +347,10 @@ Navigate to **Timetable** to build the weekly schedule.
 - Full details: [Timetabler Guide](TIMETABLER_GUIDE.md).
 
 ---
+
+### Lesson plan boxes and limits (*v5.312.0*)
+
+Learning Activities holds up to **5000 characters**. Objectives and Assessment hold 2000; Resources, Remarks, Homework, each differentiation level and each reflection box hold 1000. Each box grows as you type and can be dragged taller. A counter under it shows how many characters you have used; it turns red if you go over and says by how much, so shorten the text before pressing Save. The printed lesson plan (Print / export) continues onto a second page when a plan is long.
 
 ### Lesson coverage: export and share (*2026-11*)
 
@@ -407,6 +426,8 @@ A normal score uses the **present** state and is always counted.
 - **Class teachers** can add an overall remark per student
 - **Principals** (admin role) can add a principal's comment per student
 
+The class teacher's and principal's remarks, and Sports & Talent, can be up to **2,000 characters** each; a subject comment can be up to 1,000. The remark box grows as you type and shows how many characters are left. Leave a line between paragraphs and they print that way.
+
 Comments carry forward when a report card is republished — they are not wiped on re-generation.
 
 ### Viewing Progress
@@ -470,6 +491,14 @@ Some classes — typically early-years ones — aren't graded with a single nume
 **How do I know if my class uses this?** You don't need to do anything to switch it on or off — it's entirely based on whether your school's admin has assigned a **Kindergarten Template** to your class (directly, or as the default for your Section, e.g. "Early Years"). If a template is assigned, the Markbook switches to indicator entry automatically the moment you select that class/subject; if not, you'll see the ordinary numeric grid, even for a class literally named "Kindergarten." Ask your admin (Exams → Kindergarten Templates) if you expected indicator entry but are seeing the numeric grid instead.
 
 **Only the template's subjects (v5.290.0):** for a class with a Kindergarten template, the Markbook lists only the subjects in that template. A subject the class takes that isn't in the template is not offered at all (before, it opened as a numeric score grid whose marks never reached the Kindergarten report card), and scores can't be entered for these classes. To mark such a subject, the admin adds it to the template in **Exams → Kindergarten Templates**.
+
+**Larger front page (v5.311.0):** the report card's front page is drawn bigger and easier to read, on Primary, Secondary and Kindergarten reports.
+
+**Switching them off (v5.310.0):** Report Cards → Settings → General has *Show Principal's Signature* and *Show School Stamp*, both on by default. Turning one off hides it on every report card without deleting the upload.
+
+**Signature and stamp (v5.309.0):** Kindergarten reports now show the principal's signature and the school stamp on the principal's sign-off, the same as other reports. Both come from Report Card Settings. The principal's title (for example "Team Leader") is set under Settings → General → "Principal's signature label" and is used on every report.
+
+**Only subjects with indicators print (v5.308.0):** a Kindergarten report shows a subject only when your class has indicators for it this term (and this Mid-Term or End-Term report). Subjects on the template that your class doesn't take are left off. A subject with indicators but no marks yet for a child still shows, with dashes, so you can see what is missing.
 
 **Adding indicators (2026-10-19):** the indicators themselves aren't pre-written by your admin — you add them, per class/subject/term, in an "Indicators for this term" panel at the top of the Markbook. Type what you actually assessed this term (e.g. "Able to count to 20"), set its maximum score, and add it — it's immediately available to score every student against. You can edit or delete an indicator any time before students have scores against it; once scored, you'll need to remove those scores first. Indicators don't carry over automatically from one term to the next, since what you taught (and so what you're assessing) can genuinely change.
 
@@ -546,6 +575,8 @@ Scheduled → In Progress → Completed
 4. Publishing the report card (§9a) locks every mark entry for that class/term automatically — the grid shows a plain **Locked** pill and can no longer be edited by the teacher.
 5. If a mark needs correcting after publishing, ask an admin to unlock it from the **Review** tab (a reason is required). The unlock is temporary — it automatically re-locks 24 hours later unless an admin acts again first. After correcting the mark, an admin re-publishes to update the report card.
 
+> **Saved marks load first** *(v5.315.2)*: when you open a sheet, the Markbook shows "Loading saved marks…" until the marks already saved are on screen, then opens the grid. If they fail to load, press **Retry** in the red banner; do not re-enter them. If you type while marks are being refreshed, what you typed stays on screen until you save. Pressing Save with nothing new on the sheet now says "Nothing new to save" instead of an error.
+
 > **Note**: Subject comments are never blocked by any of this — see §9a below. A teacher can write the comment and enter marks in either order, before or after publishing.
 
 > **Who writes subject comments** *(v5.303.0)*: subject teachers write them in the Markbook, next to the marks. Anyone allowed to enter marks for a subject can write its comment, including roles your school created (such as Co-Teacher, Intern or Coach). On the Report Cards screen these comments are shown read-only, with "Subject teachers enter these in the Markbook", except to management and anyone given Edit on "View Whole-School Mark List", who can still correct them there. The class teacher's remark is still written on the report card.
@@ -561,6 +592,14 @@ The **Timetable** tab shows all scheduled exams in a calendar view. Export as PD
 ## 9a. Report Cards *(new in v4.6)*
 
 > **Kindergarten / competency-band classes** use a separate report format (indicator/band/score per subject, no class ranking) and their own Generate & Publish flow — see **"Kindergarten / Competency-Band Classes"** under §8A. Everything below in this section describes the ordinary numeric (CA/HW/MT/ET) report cards.
+
+### Leadership comments on report cards (*v5.315.0*)
+
+A school can add up to 6 extra comments to every report card, for example from an Academic Coordinator or a Head of Section. An admin sets them up in **Report Cards → Settings → Workflow → Leadership Comments**: give each a name and choose who writes it (a role, or one person). Admins can write all of them, and whoever is chosen needs access to Report Cards.
+
+The chosen person writes the comment on each student's report card (Report Cards → the class → the student → **Comments**; on a Kindergarten report, under the remarks) and presses that comment's **Save**. The comment prints after the Class Teacher's and Principal's comments, with the writer's name, on every report layout including Kindergarten. A comment left empty does not print.
+
+If **Require report-level remarks to be complete** is on (Report Cards → Settings → Publication Policy), a student's report is not published until the Class Teacher's remark, the Principal's comment (each only if shown on the report) and every leadership comment are written. The rest of the class still publishes, and the Publish area lists who was held back and what is missing.
 
 ### How Report Cards Are Generated *(updated 2026-10-13)*
 Your school administrator generates report cards at the end of each term. The process:

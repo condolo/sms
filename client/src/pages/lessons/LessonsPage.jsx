@@ -12,7 +12,7 @@
    • Subtopics: when a topic has subtopics, tick each one;
      all subtopics done = topic auto-completes.
    ============================================================ */
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BookCheck, ChevronRight, ChevronDown, Check, Plus, X,
@@ -894,15 +894,48 @@ function TemplateFieldsCard({ fields, setFields, toast, setToast, mutation }) {
    every render, so each keystroke remounted the <textarea> and dropped
    focus ("you have to click it after every single character"). Same bug
    class as the parent-portal compose fixes (v5.211.1, v5.240.0). */
-function LessonPlanField({ label: fieldLabel, value, onChange, rows = 2, placeholder, required = false }) {
+/* Character limits — the same numbers the server enforces (lessons.js's
+   LessonPlanSchema). Learning Activities is 5000 since v5.312.0. */
+const LESSON_FIELD_LIMITS = Object.freeze({
+  objectives: 2000, activities: 5000, assessment: 2000, custom: 2000,
+  resources: 1000, remarks: 1000, homework: 1000,
+  diff_low: 1000, diff_middle: 1000, diff_high: 1000,
+  reflection_went_well: 1000, reflection_better_if: 1000, reflection_improvement: 1000,
+});
+
+/* v5.312.0 — the box grows with its text (no inner scrollbar until it is
+   very tall), can still be dragged taller, and shows how many characters
+   are used. Over the limit the counter turns red and says by how much,
+   instead of the plan failing only when Save is pressed. Nothing typed or
+   pasted is cut off. */
+function LessonPlanField({ label: fieldLabel, value, onChange, rows = 2, placeholder, required = false, maxLength }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [value]);
+  const len = (value ?? '').length;
+  const over = maxLength ? len - maxLength : 0;
+  const near = maxLength && !(over > 0) && len >= maxLength * 0.9;
   return (
     <div>
       <label className="block text-xs font-medium text-slate-700 mb-1.5">{fieldLabel}{required && ' *'}</label>
       <textarea
+        ref={ref}
         value={value} onChange={e => onChange(e.target.value)}
         rows={rows} placeholder={placeholder}
-        className="w-full text-sm px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10 resize-none"
+        aria-invalid={over > 0 || undefined}
+        className={`w-full text-sm px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 resize-y overflow-y-auto max-h-[28rem] ${over > 0 ? 'border-red-300 focus:ring-red-200' : 'border-slate-200 focus:ring-slate-900/10'}`}
       />
+      {maxLength && len > 0 && (
+        <p className={`mt-1 text-[11px] text-right ${over > 0 ? 'text-red-600 font-medium' : near ? 'text-amber-600' : 'text-slate-400'}`}>
+          {over > 0
+            ? `${len.toLocaleString()} / ${maxLength.toLocaleString()} — ${over.toLocaleString()} too many, shorten before saving`
+            : `${len.toLocaleString()} / ${maxLength.toLocaleString()}`}
+        </p>
+      )}
     </div>
   );
 }
@@ -1080,36 +1113,36 @@ function LessonPlanSlideOver({ classId, className, subjectId, subjectName, strea
             </>
           )}
 
-          {isOn('objectives') && <LessonPlanField label={label('objectives', 'Lesson Objectives')} required={isRequired('objectives')} value={objectives} onChange={setObjectives} rows={2} placeholder="By the end of the lesson, learners should be able to…" />}
-          {isOn('activities') && <LessonPlanField label={label('activities', 'Learning Activities')} required={isRequired('activities')} value={activities} onChange={setActivities} rows={3} placeholder="Introduction, main activity, plenary…" />}
-          {isOn('resources')  && <LessonPlanField label={label('resources', 'Resources / References')} required={isRequired('resources')} value={resources}  onChange={setResources}  rows={2} />}
-          {isOn('remarks')    && <LessonPlanField label={label('remarks', 'Remarks')} required={isRequired('remarks')} value={remarks}    onChange={setRemarks}    rows={2} />}
+          {isOn('objectives') && <LessonPlanField label={label('objectives', 'Lesson Objectives')} required={isRequired('objectives')} value={objectives} onChange={setObjectives} rows={2} maxLength={LESSON_FIELD_LIMITS.objectives} placeholder="By the end of the lesson, learners should be able to…" />}
+          {isOn('activities') && <LessonPlanField label={label('activities', 'Learning Activities')} required={isRequired('activities')} value={activities} onChange={setActivities} rows={3} maxLength={LESSON_FIELD_LIMITS.activities} placeholder="Introduction, main activity, plenary…" />}
+          {isOn('resources')  && <LessonPlanField label={label('resources', 'Resources / References')} required={isRequired('resources')} value={resources}  onChange={setResources}  rows={2} maxLength={LESSON_FIELD_LIMITS.resources} />}
+          {isOn('remarks')    && <LessonPlanField label={label('remarks', 'Remarks')} required={isRequired('remarks')} value={remarks}    onChange={setRemarks}    rows={2} maxLength={LESSON_FIELD_LIMITS.remarks} />}
 
           {(isOn('diff_low') || isOn('diff_middle') || isOn('diff_high')) && (
             <div>
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Differentiation</p>
               <div className="grid grid-cols-1 gap-3">
-                {isOn('diff_low')    && <LessonPlanField label={label('diff_low', 'Low Ability')} required={isRequired('diff_low')} value={diffLow}  onChange={setDiffLow}  rows={2} />}
-                {isOn('diff_middle') && <LessonPlanField label={label('diff_middle', 'Middle Ability')} required={isRequired('diff_middle')} value={diffMid}  onChange={setDiffMid}  rows={2} />}
-                {isOn('diff_high')   && <LessonPlanField label={label('diff_high', 'High Ability')} required={isRequired('diff_high')} value={diffHigh} onChange={setDiffHigh} rows={2} />}
+                {isOn('diff_low')    && <LessonPlanField label={label('diff_low', 'Low Ability')} required={isRequired('diff_low')} value={diffLow}  onChange={setDiffLow}  rows={2} maxLength={LESSON_FIELD_LIMITS.diff_low} />}
+                {isOn('diff_middle') && <LessonPlanField label={label('diff_middle', 'Middle Ability')} required={isRequired('diff_middle')} value={diffMid}  onChange={setDiffMid}  rows={2} maxLength={LESSON_FIELD_LIMITS.diff_middle} />}
+                {isOn('diff_high')   && <LessonPlanField label={label('diff_high', 'High Ability')} required={isRequired('diff_high')} value={diffHigh} onChange={setDiffHigh} rows={2} maxLength={LESSON_FIELD_LIMITS.diff_high} />}
               </div>
             </div>
           )}
 
-          {isOn('assessment') && <LessonPlanField label={label('assessment', 'Assessment & Evaluation')} required={isRequired('assessment')} value={assessment} onChange={setAssessment} rows={2} />}
-          {isOn('homework')   && <LessonPlanField label={label('homework', 'Lesson / Week Assignment')} required={isRequired('homework')} value={homework}  onChange={setHomework}   rows={2} placeholder="Homework or follow-up task" />}
+          {isOn('assessment') && <LessonPlanField label={label('assessment', 'Assessment & Evaluation')} required={isRequired('assessment')} value={assessment} onChange={setAssessment} rows={2} maxLength={LESSON_FIELD_LIMITS.assessment} />}
+          {isOn('homework')   && <LessonPlanField label={label('homework', 'Lesson / Week Assignment')} required={isRequired('homework')} value={homework}  onChange={setHomework}   rows={2} maxLength={LESSON_FIELD_LIMITS.homework} placeholder="Homework or follow-up task" />}
 
           {customFieldDefs.map(f => (
-            <LessonPlanField key={f.key} label={f.label} required={f.required} value={customValues[f.key] ?? ''} onChange={(v) => setCustomValues(prev => ({ ...prev, [f.key]: v }))} rows={2} />
+            <LessonPlanField key={f.key} label={f.label} required={f.required} value={customValues[f.key] ?? ''} onChange={(v) => setCustomValues(prev => ({ ...prev, [f.key]: v }))} rows={2} maxLength={LESSON_FIELD_LIMITS.custom} />
           ))}
 
           {(isOn('reflection_went_well') || isOn('reflection_better_if') || isOn('reflection_improvement')) && (
             <div>
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Reflection <span className="normal-case font-normal text-slate-400">— fill in after teaching this lesson</span></p>
               <div className="grid grid-cols-1 gap-3">
-                {isOn('reflection_went_well')   && <LessonPlanField label={label('reflection_went_well', 'What went well')} required={isRequired('reflection_went_well')} value={wentWell}    onChange={setWentWell}    rows={2} />}
-                {isOn('reflection_better_if')   && <LessonPlanField label={label('reflection_better_if', 'Even better if')} required={isRequired('reflection_better_if')} value={betterIf}    onChange={setBetterIf}    rows={2} />}
-                {isOn('reflection_improvement') && <LessonPlanField label={label('reflection_improvement', 'Areas for improvement')} required={isRequired('reflection_improvement')} value={improvement} onChange={setImprovement} rows={2} />}
+                {isOn('reflection_went_well')   && <LessonPlanField label={label('reflection_went_well', 'What went well')} required={isRequired('reflection_went_well')} value={wentWell}    onChange={setWentWell}    rows={2} maxLength={LESSON_FIELD_LIMITS.reflection_went_well} />}
+                {isOn('reflection_better_if')   && <LessonPlanField label={label('reflection_better_if', 'Even better if')} required={isRequired('reflection_better_if')} value={betterIf}    onChange={setBetterIf}    rows={2} maxLength={LESSON_FIELD_LIMITS.reflection_better_if} />}
+                {isOn('reflection_improvement') && <LessonPlanField label={label('reflection_improvement', 'Areas for improvement')} required={isRequired('reflection_improvement')} value={improvement} onChange={setImprovement} maxLength={LESSON_FIELD_LIMITS.reflection_improvement} rows={2} />}
               </div>
             </div>
           )}

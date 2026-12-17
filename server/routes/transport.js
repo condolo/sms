@@ -33,6 +33,7 @@ const { ok, created, paginate, parsePagination, E } = require('../utils/response
 const AuditService = require('../services/audit');
 const { fareAmountFor } = require('../utils/transport-invoicing');
 const { notifyRouteChange } = require('../utils/change-alerts');
+const { escapeRegex }    = require('../utils/escape-regex');
 
 const router = express.Router();
 const PLAN   = planGate('transport');
@@ -158,7 +159,7 @@ router.get('/vehicles', rbac('transport', 'read'), async (req, res) => {
     const filter = { schoolId };
     if (status) filter.status = status;
     if (q) {
-      const re = new RegExp(q.trim(), 'i');
+      const re = new RegExp(escapeRegex(q.trim()), 'i');
       filter.$or = [{ registration: re }, { make: re }, { model: re }, { notes: re }];
     }
 
@@ -288,7 +289,7 @@ router.get('/drivers', rbac('transport', 'read'), async (req, res) => {
     const filter = { schoolId };
     if (status) filter.status = status;
     if (q) {
-      const re = new RegExp(q.trim(), 'i');
+      const re = new RegExp(escapeRegex(q.trim()), 'i');
       filter.$or = [{ name: re }, { phone: re }, { licenceNumber: re }];
     }
 
@@ -395,7 +396,7 @@ router.get('/routes', rbac('transport', 'read'), async (req, res) => {
 
     const filter = { schoolId };
     if (q) {
-      const re = new RegExp(q.trim(), 'i');
+      const re = new RegExp(escapeRegex(q.trim()), 'i');
       filter.$or = [{ name: re }, { origin: re }, { destination: re }, { vehicleReg: re }, { driverName: re }];
     }
 

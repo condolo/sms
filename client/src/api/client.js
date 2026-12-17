@@ -362,6 +362,10 @@ export const classes = {
 export const streams = {
   ..._resource('streams'),
   students: (streamId, params) => _get(`/streams/${streamId}/students`, params),
+  movePreview: (streamId, data) => _post(`/streams/${streamId}/move-to-class/preview`, data),
+  moveToClass: (streamId, data) => _post(`/streams/${streamId}/move-to-class`, data),
+  moves:       (params)         => _get('/streams/moves', params),
+  undoMove:    (moveId)         => _post(`/streams/moves/${moveId}/undo`, {}),
 };
 
 export const attendance = {
@@ -1206,6 +1210,32 @@ export const weeklySnapshots = {
     _downloadPdf(`/weekly-snapshots/${studentId}/${weekStart}/pdf`, filename ?? `weekly-snapshot-${studentId}-${weekStart}.pdf`),
 };
 
+/* ── Report sharing (Phase 1) — expiring, revocable public links ──
+   The token is returned ONCE, by create(): the list endpoint never
+   returns it again, by design. `include` is an object of booleans
+   ({ name, photo }) — the same shape the mobile clients send. */
+export const shares = {
+  /** Mint a link. Returns { id, token, url, expiresAt, entityType,
+   *  consentSnapshot, meta } — persist the url NOW; it cannot be
+   *  recovered later. */
+  create:   (body)         => _post('/shares', body),
+  /** Attach the captured PNG (≤400 KB) to an existing share. */
+  attachCard: (shareId, body) => _post(`/shares/${shareId}/card`, body),
+  /** My links, with views/expiry/revocation — never a token. */
+  mine:     ()             => _get('/shares', { mine: 1 }),
+  /** Revoke instantly and permanently. */
+  revoke:   (shareId, reason) => _delete(`/shares/${shareId}`, { reason }),
+};
+
+/* ── Wrapped term/year recaps (Phase 2) ──
+   ?period=term|year plus optional academicYearId/termId; without them
+   the server live-resolves the current period. */
+export const wrapped = {
+  student:  (params)       => _get('/wrapped/student', params),
+  parent:   (params)       => _get('/wrapped/parent', params),
+  regenerate: (body)       => _post('/wrapped/regenerate', body),
+};
+
 export const analytics = {
   /** Leadership snapshot: attendance risk, fee exposure, behaviour, academic
    *  health. { dateFrom, dateTo } — dateFrom omitted means "lifetime" (no
@@ -1549,9 +1579,8 @@ export const reportCards = {
     list:         (params)                     => _get('/report-cards/draft-comments', params),
     upsert:       (studentId, data)            => _put(`/report-cards/draft-comments/${studentId}`, data),
     saveSubject:  (studentId, subjectId, data) => _put(`/report-cards/draft-comments/${studentId}/subject/${subjectId}`, data),
-    // RC8 — advances the school-configured report-comment approval chain
-    // one step (sequential enforcement server-side, mirrors hr.leave.advance).
-    advance:      (studentId, data)            => _patch(`/report-cards/draft-comments/${studentId}/advance`, data),
+    // Leadership comment slots (v5.315.0) — one slot's comment for one student.
+    saveLeadership: (studentId, slotId, data)  => _put(`/report-cards/draft-comments/${studentId}/leadership/${slotId}`, data),
   },
   // RC3 — the HTML adapter's rendered output, replacing
   // StudentReportCard.jsx's old hand-built printCard() string.
@@ -1574,8 +1603,9 @@ export const reportCards = {
   // checked, and never reachable from the UI before this). Raised
   // directly: "can the system allow download per stream or class?"
   bulkPdf: (params, filename) => _downloadPdf('/report-cards/bulk-pdf', filename ?? 'report-cards.pdf', params),
-  // RC8 — report-comment approval chain config (workflow_configs, keyed
-  // 'report_comment_approval'), same generic engine HR's leave chain uses.
+  // Leadership comment slots (v5.315.0; was the RC8 approval chain) —
+  // workflow_configs key 'report_comment_approval', steps = slots.
+  commentSlots: () => _get('/report-cards/comment-slots'),
   workflowConfig: {
     get:  ()     => _get('/report-cards/workflow-config'),
     save: (data) => _put('/report-cards/workflow-config', data),

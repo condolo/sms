@@ -128,12 +128,20 @@ const SECTIONS = [
         a: 'Sections group classes by school division (e.g. "Primary" contains Years 1–6; "Secondary" contains Forms 1–4). They are optional but help with reporting and permission scoping for Section Heads.',
       },
       {
+        q: 'How do I turn a stream into its own class?',
+        a: 'Open the class and click "Move to its own class" on the stream. Choose the class to move to (in the same section) or name a new one, then "See what moves". Check the list, choose where each whole-class teacher will teach, and confirm. The children move with this year\'s registers, marks, comments, indicators and report cards; earlier years stay with the old class. Do it when no one is marking, then ask teachers to refresh. You can undo it from the bottom of the class page until something new is saved in the new class. Admins can do this; anyone else needs "Move a Stream to Its Own Class" in Settings → Roles & Permissions.',
+      },
+      {
+        q: 'A class shows a message that I am not assigned to it. Why?',
+        a: 'You can open the class, but its students are shown only to staff assigned to it. Ask a school admin to assign you if you teach there.',
+      },
+      {
         q: 'Can I delete a class that has students?',
         a: 'No. A class with active streams cannot be deleted, and a stream with active students cannot be deleted. Move or deactivate students first, then remove the stream, then the class.',
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Classes\n• Create Class\n• Edit Class\n• Delete Class\n• Export Classes (CSV)\n• Import Classes (CSV)\n• Manage Sections & Streams\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Classes\n• Create Class\n• Edit Class\n• Delete Class\n• Export Classes (CSV)\n• Import Classes (CSV)\n• Manage Sections & Streams\n• Move a Stream to Its Own Class (admins, until ticked for someone else)\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },
@@ -662,6 +670,10 @@ const SECTIONS = [
         a: "Teachers, Exams Officers and admins, as before. Any other role can once its row is ticked in Settings → Roles & Permissions: \"Create / Edit Exam\" (Edit) to start or complete an exam, \"Delete Exam\" (Delete) to cancel one. Cancelled and Completed are final.",
       },
       {
+        q: 'My saved marks look missing in the Markbook. Do I enter them again?',
+        a: 'No. When you open a sheet the Markbook shows "Loading saved marks…" until the marks already saved are on screen, then opens the grid. If a red "Couldn\'t load your saved marks" banner appears, press Retry rather than re-entering. You can also check what is saved in the Mark List. If Save says "Nothing new to save", every mark on the sheet is already saved.',
+      },
+      {
         q: 'How are exam marks locked or approved now?',
         a: 'Through the Markbook. A teacher submits marks for a class and subject, a reviewer approves or rejects them, and approved marks are locked. Locked marks cannot be changed until an unlock is approved. Publishing a report card is blocked while any mark for that class and term is not yet approved, unless an administrator records a documented bypass. See the Grades help for the steps.',
       },
@@ -774,8 +786,16 @@ const SECTIONS = [
         a: "A class with a Kindergarten template is marked only with competency indicators, and only for the subjects in its template. Any other subject the class takes is not listed in the Markbook, because it would have no indicators and would never appear on the Kindergarten report card. Scores can't be entered for these classes either. To mark the subject, an administrator adds it to the template in Exams & Assessment → Kindergarten Templates; it then appears in the Markbook with indicator entry.",
       },
       {
+        q: 'Can someone other than the class teacher and principal comment on report cards, such as an Academic Coordinator?',
+        a: 'Yes. In Report Cards → Settings → Workflow → Leadership Comments, add up to 6 comments: give each a name and choose who writes it (a role or one person; Admins can write all of them). That person writes it on each student\'s report card under Comments and presses Save. It prints after the Class Teacher\'s and Principal\'s comments, with their name, on every layout including Kindergarten. This replaced the old Report Comment Approval Chain.',
+      },
+      {
+        q: "Why is there no signature or stamp on a Kindergarten report? Can we call the principal something else?",
+        a: "Since v5.309.0 Kindergarten reports show the principal's signature and the school stamp on the principal's sign-off, as other reports do. Upload both once in Report Cards → Settings. Since v5.310.0 each can be switched off there (Show Principal\'s Signature, Show School Stamp) without deleting the upload. To use another title, such as \"Team Leader\" or \"Head of School\", change Settings → General → Principal's signature label. It is used on every report card, Kindergarten included.",
+      },
+      {
         q: "A Kindergarten report lists subjects with no indicators. How do we remove them?",
-        a: "A Kindergarten report lists every subject on the class's Kindergarten template. Open Exams & Assessment → Kindergarten Templates, open the template used by that class, remove the subjects that shouldn't print, save, and generate the reports again. This changes every class using that template, and indicators already entered are kept.",
+        a: "Since v5.308.0 they are left off automatically: a Kindergarten report shows a subject only when the child's class has indicators for it in that term and report (Mid-Term or End-Term). Nothing needs changing in the template, and no class needs its own template. Generate the reports again to see it. A subject that has indicators but no marks yet for a child still shows, with dashes, so a missed entry is visible.",
       },
       {
         q: 'Can parents download report cards as a PDF?',
@@ -784,6 +804,10 @@ const SECTIONS = [
       {
         q: 'How do Mid-Term and End-Term comments work?',
         a: "The Markbook has one comment box per learner, subject and term. When a report card is published, the comments in it are kept in that report.\n• To keep both reports visible to parents, publish each with its own Report Cycle (Mid-Term, then End-Term). Publishing Whole Term twice in a term replaces the first one.\n• After a Whole Term report is published, comments in the Markbook open with the marks: if the assessment takes comments and its marks can be entered, the comment can be too. To correct a comment in a published report, unlock those marks (Exams & Assessment → Review) and its comments open with them. If a comment can't be saved, the reason shows under its box.\n• The box still shows the Mid-Term comment until the teacher types over it, so replace it before publishing End-Term.\n• To change a Mid-Term comment after End-Term has started, use Report Cards with Mid-Term picked as the Report Cycle.\n• In a new academic year the box is empty. Pick an earlier year to see its comments.",
+      },
+      {
+        q: 'How long can a report card comment be?',
+        a: 'Class teacher and principal remarks, and Sports & Talent, can be up to 2,000 characters each, in every class including kindergarten. A subject comment can be up to 1,000. The remark box grows as you type and shows how many characters are left. Leave a line between paragraphs and they print that way.',
       },
       {
         q: "Teachers can't save subject comments. What do we tick?",
@@ -822,6 +846,10 @@ const SECTIONS = [
       {
         q: 'Where do students see curriculum coverage?',
         a: "Students see a per-subject coverage bar on their Student Dashboard showing the percentage of topics covered so far in the term — scoped to their own stream when the subject is taught separately per stream, so a student never sees a sibling stream's progress credited to them.",
+      },
+      {
+        q: 'How much can I type in a lesson plan box?',
+        a: 'Learning Activities holds up to 5000 characters; Objectives and Assessment 2000; Resources, Remarks, Homework, each differentiation level and each reflection box 1000. A counter under each box shows how many characters you have used and turns red if you go over, so you can shorten the text before saving. Boxes grow as you type, and a long plan prints over more than one page.',
       },
       {
         q: 'Can leaders see the syllabus topics and lesson plans teachers have added?',
@@ -1293,7 +1321,7 @@ const SECTIONS = [
       },
       {
         q: 'How do I configure custom SMTP email sending?',
-        a: "By default, system emails come from Msingi's platform address. To send from your own domain (for example noreply@yourschool.ke), go to Settings → School, then the SMTP section. Enter your SMTP details and save. Use the test action to check them. Removing the custom SMTP sends emails from the platform address again.",
+        a: "By default, system emails come from Msingi's platform address, which allows, by default, 10 notification emails per school per UTC day - announcements, reminders, digests and alerts. Account, security and payment emails (sign-in codes, password resets, invoices, receipts and payslips) are not counted against that allowance, though all platform-sender mail counts toward a shared platform-wide safety limit of 250 emails per day. To send without these limits you have two options. Configure your own SMTP server from your own domain (for example noreply@yourschool.ke): go to Settings, the School tab, then the Email & SMTP section, enter the SMTP details and save, and use the test action to check them. Or, for KES 1,000/month, have Msingi set up dedicated Cloudflare email sending on your own domain with no daily cap - email sales@msingi.io. Removing the custom SMTP sends emails from the platform address again.",
       },
       {
         q: 'What is Emergency Online Learning Mode?',

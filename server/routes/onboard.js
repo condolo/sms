@@ -16,6 +16,7 @@ const { withFinanceSubGrants } = require('../middleware/explicit-sub');
 const { provisionOrganizationForSchool } = require('../utils/provision-organizations');
 const { provisionIdentityForUser } = require('../utils/provision-identities');
 const referralService = require('../services/referralService');
+const { safeUser }    = require('../utils/safe-user');
 
 const router = express.Router();
 
@@ -308,7 +309,7 @@ async function _provisionInDB(data, res) {
   // The partner's internal id is not needed by the public signup response;
   // the school keeps only its own code visible.
   delete schoolObj.referralPartnerId;
-  const userObj   = { ...user.toObject(), password: undefined };
+  const userObj   = safeUser(user.toObject()); // never spread a raw user into JSON (safe-user.js)
 
   /* Send emails (fire-and-forget — don't block response) */
   Promise.all([
@@ -373,7 +374,7 @@ function _provisionOffline(data, res) {
   };
 
   /* The client must inject these into its localStorage DB on receipt */
-  const session = { user: { ...user, password: undefined }, school };
+  const session = { user: safeUser(user), school };
 
   console.log(`[ONBOARD:OFFLINE] New school (offline mode): ${schoolName} (${slug})`);
 
@@ -383,7 +384,7 @@ function _provisionOffline(data, res) {
     session,
     school,
     tempPassword,  // shown in success screen so user knows their credentials
-    user: { ...user, password: undefined },
+    user: safeUser(user),
     offline: true,
     loginUrl: `/login`
   });

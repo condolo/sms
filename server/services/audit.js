@@ -35,6 +35,7 @@
 
 const { _model } = require('../utils/model');
 const { enqueueJob, registerHandler } = require('../utils/job-queue');
+const { clientIp } = require('../utils/client-ip');
 
 /* ── Critical-event alert actions ───────────────────────────────
    These fire a webhook alert in addition to writing the audit log.
@@ -266,7 +267,7 @@ async function log({ action, actor, schoolId, target, details, severity, req } =
       },
       target: target ?? null,
       details: details ?? null,
-      ip:        req?.ip ?? req?.headers?.['cf-connecting-ip'] ?? null,
+      ip:        clientIp(req), // shared utils/client-ip.js — cf first, then req.ip (audit finding 7)
       userAgent: req?.headers?.['user-agent'] ?? null,
       createdAt: new Date().toISOString(),
     });

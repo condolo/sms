@@ -8,6 +8,7 @@ const express    = require('express');
 const cors       = require('cors');
 const path       = require('path');
 const rateLimit  = require('express-rate-limit');
+const { clientIp } = require('./utils/client-ip');
 const { verify: verifyJwt } = require('./utils/jwt');
 const monitoring = require('./utils/monitoring');
 const telemetry  = require('./utils/telemetry');
@@ -222,7 +223,7 @@ function _rateLimitKey(req) {
       if (payload?.userId) return `user:${payload.userId}`;
     }
   } catch { /* fall through to IP */ }
-  return req.ip;
+  return clientIp(req); // shared utils/client-ip.js (audit finding 7)
 }
 
 // General limiter: 10000 req/15min, per authenticated user (or per IP for
@@ -262,7 +263,7 @@ const apiLimiter = rateLimit({
 // Strict auth limiter: per-IP, blocks brute-force. Raised from 20 —
 // found live, ahead of a real ~100-teacher training session: this has no
 // custom keyGenerator, so it falls back to express-rate-limit's default
-// (plain req.ip), meaning every device on one shared network — a training
+// (now the shared clientIp key), meaning every device on one shared network — a training
 // venue's WiFi, a school office — draws down the SAME 15-minute bucket
 // regardless of how many different real people/accounts are behind it.
 // 20 was sized for one person's own retries, not a room full of distinct
@@ -274,6 +275,7 @@ const apiLimiter = rateLimit({
 // limiter) — raised to match, since it would otherwise become the new,
 // lower binding ceiling the moment this one stopped being the tightest.
 const authLimiter = rateLimit({
+  keyGenerator:     clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs:          15 * 60 * 1000,
   max:               300,
   standardHeaders:   true,
@@ -284,7 +286,7 @@ const authLimiter = rateLimit({
 
 // Platform admin limiter — covers every request under /api/platform/*
 // (Overview, Pending, Schools, Organizations, Diagnostics, Branding — not
-// just login), keyed by raw IP. Found live: 10/15min is far too low for
+// just login), keyed by the shared clientIp key. Found live: 10/15min is far too low for
 // actually USING the console — clicking through a handful of tabs during
 // one normal working session exhausts it in well under a minute, and every
 // subsequent call (including the login POST itself, since it shares this
@@ -300,6 +302,7 @@ const authLimiter = rateLimit({
 // platform access. Real automated abuse looks nothing like normal
 // clicking regardless of the exact number.
 const platformLimiter = rateLimit({
+  keyGenerator:     clientIp, // shared utils/client-ip.js (audit finding 7)
   windowMs:        15 * 60 * 1000,
   max:             300,
   standardHeaders: true,
@@ -439,6 +442,9 @@ app.use('/api/weekly-snapshots',       require('./routes/weekly-snapshots'));
 app.use('/api/ops',                    require('./routes/ops'));
 app.use('/api/audit',                  require('./routes/audit'));
 app.use('/api/support',                require('./routes/support'));   // user-facing support tickets
+app.use('/api/shares',   require('./routes/shares'));      // report sharing — mint/revoke expiring links
+app.use('/api/wrapped',  require('./routes/wrapped'));     // Wrapped term/year recaps (Phase 2)
+app.use('/api/wrapped',  require('./routes/wrapped-teacher')); // Teacher deck + class summary (Phase 3) — falls through after core wrapped routes
 
 /* ── School-facing announcement routes (JWT auth, not platform key) ── */
 const { authMiddleware } = require('./middleware/auth');
@@ -591,6 +597,23 @@ app.use('/js', express.static(path.join(ROOT_DIR, 'js'), {
   index: false,
   maxAge: 0,
 }));
+
+/* Public share pages — GET /s/:token + /s/:token/card.png (report sharing).
+   Mounted HERE, immediately before the SPA fallback below and BEFORE the
+   catch-all, so a browser opening a shared link is served the share
+   router's standalone HTML (noindex, no-store, no app shell) instead of
+   index.html — which would boot the React app and show a login wall for
+   a link that is meant to work without an account. The share router has
+   NO authMiddleware: the token itself is the credential (ADR-0001 §4
+   public exception, same class as report-cards' /verify/:reportId).
+   Own rate limiters live inside the router (per IP + per token). */
+app.use('/s', require('./routes/shares').publicRouter);
+
+/* Retired surfaces: the React engineering console duplicated Live Analytics
+   and its remaining sections (health, integrity, compliance, release history,
+   smoke checklist) now live inside /platform#analytics. Old bookmarks for
+   the console and /ops land on that view. */
+app.get(['/platform/console', '/ops'], (_req, res) => res.redirect(302, '/platform#analytics'));
 
 // SPA fallback — serve the appropriate index.html for all non-API routes.
 // Universal wildcard: any new React route works without editing this file.
@@ -936,7 +959,16 @@ async function _migrateReportCardDefaults() {
 
 async function start() {
   await connect();        // Connect to MongoDB (no-op if MONGODB_URI not set)
-  await ensureIndexes();  // Idempotent — safe to run on every startup
+  const indexResults = await ensureIndexes();  // Idempotent — safe to run on every startup
+  if (indexResults?.errors?.length) {
+    // A failed unique index removes race backstops (e.g. C2B idempotency):
+    // ensureIndexes already console.errors each failure - also alert (PR59 review F2).
+    console.error(`[startup] ${indexResults.errors.length} index(es) failed to build - see [DB] errors above.`);
+    errorAlerts.notify(
+      { method: 'STARTUP', originalUrl: '/startup/indexes', headers: {}, jwtUser: null },
+      { status: 500, error: new Error(`Index creation failed: ${indexResults.errors.map(e => `${e.col}.${e.name}: ${e.message}`).join('; ')}`) },
+    ).catch(() => {});
+  }
   // Runs every startup (self-healing, not one-time — 2026-10-13): existing
   // bursars/admins keep the explicit finance sub-permissions their general
   // finance rights imply (see utils/finance-permission-backfill.js).
@@ -1095,6 +1127,17 @@ async function start() {
       startSmartAlertCron();
     } catch (err) {
       console.error('[smart-alert-cron] Failed to start:', err.message);
+    }
+
+    // Wrapped end-of-term cron — once a term's last teaching day has passed
+    // (Settings → School → Academic Years) and reports are published, each
+    // ready deck is built once and the wrapped_ready notice is sent
+    // (utils/wrapped-cron.js; daily 22:00 Nairobi).
+    try {
+      const { startWrappedCron } = require('./utils/wrapped-cron');
+      startWrappedCron();
+    } catch (err) {
+      console.error('[wrapped-cron] Failed to start:', err.message);
     }
 
     // Invoice overdue reminder cron — daily sweep across all schools for

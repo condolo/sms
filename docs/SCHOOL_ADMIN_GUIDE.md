@@ -143,6 +143,12 @@ Each class needs:
 - **Homeroom Teacher** (optional at creation, assign later)
 - **Capacity** (max students)
 
+### One class with streams, or a class per stream *(2026-12)*
+
+Streams of one class share its subjects and, in kindergarten, its indicators. If each group needs its own indicators (e.g. KG Emerald, KG Ruby and KG Pearl), make each one a class in the same section.
+
+If the streams already have children and marks, do not move the children by hand. Open the class and use **Move to its own class** on the stream: it takes this year's registers, marks, comments, indicators and report cards with the children, shows what will move first, and can be undone. Do it after school hours, and before publishing if report cards should show the new class name. Steps: [User Guide](USER_GUIDE.md), "Moving a Stream to Its Own Class".
+
 ---
 
 ## 5. Subjects & Curriculum
@@ -336,6 +342,10 @@ Each role has a permission matrix — you can customise what each role can **Vie
 
 Hover a role in the list and click the pencil icon — this works for both custom roles and Msingi's own built-in roles (Teacher, Finance, Deputy Principal, etc.). Renaming only changes the **name shown throughout the app**; it never changes what that role can access, and staff already assigned to it keep their access unaffected. A built-in role's rename can be reset back to its default name from the same dialog. A custom role can also be deleted entirely (trash icon); a built-in role can only be **hidden** from the invite form (eye icon) — existing staff already on it keep their access, and it can be restored at any time.
 
+### Who can move a stream to its own class *(2026-12)*
+
+Admins can always do it. To let one other person do it, choose **Per User**, pick the person, and tick **Edit** on **Classes → Move a Stream to Its Own Class**, then **Save Permissions**. It is off for every other role, and the right to edit classes does not include it.
+
 ### Who can take attendance for which classes *(2026-11)*
 
 Ticking **Attendance → Mark Attendance** lets a role *use* Attendance, but on its own it does not decide **which classes** they see. By default a person sees only:
@@ -460,9 +470,9 @@ If you want emails to come from your own domain — e.g. `noreply@greenwood.ke` 
 5. Enter a test recipient email address and click **Test** — a test message will be sent. Check the inbox to confirm delivery.
 6. Click **Save SMTP** to activate.
 
-> ✅ Msingi always **falls back to the platform sender** if your SMTP server is unreachable, so you will never miss a critical email even during an outage on your mail server.
+> ❗ **Custom SMTP is the school's only sender.** If it is unreachable or misconfigured the email is **not** delivered, and the platform sender is never used as a fallback. The failure is listed on the Email/SMTP card with the specific error and when it last happened, so a mail-server outage cannot stay invisible.
 
-> ℹ️ **If your custom SMTP fails, you'll now see it.** The Email/SMTP card's badge turns red — **"Falling back to platform"** — with the specific error and when it last happened, the moment a real send fails. Before this, a failing custom SMTP looked identical to a working one (both showed a plain green "active" badge) because every failed send still succeeded silently through the platform sender. The badge goes back to green automatically the next time a send through your own server succeeds — click **Send Test Email** below after fixing your host/port/credentials to clear it immediately.
+> ℹ️ **If your custom SMTP fails, you'll see it.** The Email/SMTP card's badge turns red — **"Custom SMTP failed — sends blocked"** — with the specific error and when it last happened, the moment a real send fails. The badge goes back to green automatically the next time a send through your own server succeeds — click **Send Test Email** below after fixing your host/port/credentials to clear it immediately.
 
 ### Using Gmail as your school SMTP
 
@@ -476,6 +486,10 @@ If your school email runs on Google Workspace (Gmail):
 ### Removing custom SMTP
 
 Click **Remove Custom SMTP** at the bottom of the SMTP section to revert to the platform sender. All future emails will go through `support@msingi.io` again.
+
+### The platform sender's daily allowance
+
+A school without custom SMTP sends through the Msingi platform sender. That sender allows **10 notification emails per school per UTC day** — announcements, reminders, digests and alerts. Account, security and payment email (sign-in codes, password resets, welcome credentials, invoices, receipts and payslips) is **not** counted, so a school that used all 10 notifications can still sign users in, reset passwords and send receipts. A shared platform-wide safety limit also applies to **all** platform-sender mail, account, security and payment email included; if it is reached, platform sending pauses until midnight UTC. Platform-sent mail therefore cannot be guaranteed once that shared limit is used up — configuring your own SMTP removes both limits. Configuring your own SMTP in this section removes both limits for your school. Alternatively, for **KES 1,000/month**, Msingi sets up dedicated Cloudflare email sending on your own school domain with no daily cap — email sales@msingi.io to activate it.
 
 ### Troubleshooting
 
@@ -596,6 +610,14 @@ Go to **Report Cards → Generate & Publish**, pick the class and term exactly a
 The published report shows, per subject, every indicator with its band and score, a subject average, and an overall average/grade — rendered through its own dedicated layout (not reused from the numeric templates), available as PDF and HTML, with the same authenticity verification (QR code / reportId) every other Msingi report card has. For a band-only subject, the subject-average and (if the template itself is band-only) the overall-average lines show the nearest band's label instead of a percentage, and the numeric grading-scale legend is omitted wherever every figure on the page is band-only — there's nothing numeric left for it to explain.
 
 **Labelling a Mid-Term vs. End-of-Term report, and publishing both independently *(2026-11)*.** The generator screen has the same **Report Cycle** selector and **report label** field described in §15 — pick the cycle that matches whatever Assessment was selected in the Markbook when the scores were entered, and type a label (e.g. "Mid-Term Report") before generating. Publishing under a different cycle (e.g. "End of Term") creates a second, independently-visible report — it does not replace the first, and parents/students see both, each correctly labelled.
+
+**A larger front page *(v5.311.0)*.** The report card's front page (logo, school name and contacts, report title, photo and the student's details) is drawn about one and a half times bigger, filling about three quarters of the page. This applies to Primary, Secondary and Kindergarten reports, including ones already published, and it still prints on one page. Nothing needs setting up. The details come from School Settings (name, logo, motto, address, phone, email, website) and Report Card Settings (the principal's title).
+
+**Switching the signature or stamp off *(v5.310.0)*.** Report Cards → Settings → General has **Show Principal's Signature** and **Show School Stamp**. Both are on by default. Turning one off hides it on every report card (all layouts, Kindergarten included), including reports already published, and keeps the uploaded image so you can turn it back on. Kindergarten reports follow these switches and also *Show Student's Photo*, *Show Class Teacher's Remark* and *Show Principal's Comment*. Their score, grade and average columns are set on the Kindergarten template.
+
+**Signature, stamp and the principal's title *(v5.309.0)*.** Kindergarten reports show the principal's signature and the school stamp, uploaded once in Report Card Settings, on the principal's sign-off block, the same as Primary and Secondary reports. A published report keeps the signature and stamp it was published with. To call the principal something else, such as "Team Leader" or "Head of School", change **Settings → General → Principal's signature label**: it is used in the report header, the comment heading and under the signature, on every report card. It is one title for the whole school. The name comes from School Settings.
+
+**Only subjects with indicators print *(v5.308.0)*.** One template can serve several Kindergarten classes, each taking only some of its subjects. A report shows a subject only when that child's class has indicators for it in that term and report cycle. There is no need to make a template per class, or to remove subjects from the template. A subject with indicators but no marks yet for a child still shows, with dashes, so a missed entry is visible before publishing.
 
 ### Things worth knowing
 

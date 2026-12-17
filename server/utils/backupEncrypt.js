@@ -15,7 +15,7 @@
    If BACKUP_ENCRYPTION_KEY is not set the module degrades gracefully:
      - encryptReady() returns false
      - encrypt() throws (caller should check encryptReady first)
-     - cron skips encryption and writes plaintext .json with a warning
+     - the cron refuses to run unless BACKUP_ALLOW_PLAINTEXT=true (P0-3)
    ============================================================ */
 'use strict';
 

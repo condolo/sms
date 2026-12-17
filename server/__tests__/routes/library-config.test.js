@@ -146,3 +146,14 @@ test('GET /books?classId= filters to books tagged with that class — record-kee
   expect(res.status).toBe(200);
   expect(res.body.data.map(b => b.id)).toEqual(['b1']);
 });
+
+
+/* Audit finding 8: the books search box hands q straight to new RegExp.
+   An unbalanced "[" used to throw a BSON/regex error out as a 500. */
+test('a regex-metacharacter search term is escaped, not interpreted (q="[" is a 200)', async () => {
+  mockBooks = makeBooksStore([
+    { id: 'bk_1', schoolId: SCHOOL_A, title: 'Maths Grade 7', author: 'A', isbn: 'x', classIds: ['cls_y7'] },
+  ]);
+  const res = await supertest(buildApp()).get('/api/library/books?q=%5B');
+  expect(res.status).toBe(200);
+});

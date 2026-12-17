@@ -114,6 +114,8 @@ const MODULE_REGISTRY = [
     { key: 'export',  label: 'Export Classes (CSV)' },
     { key: 'import',  label: 'Import Classes (CSV)' },
     { key: 'section', label: 'Manage Sections & Streams' },
+    // Strict: hasExplicitSubGrant, admin/superadmin floor (routes/streams.js).
+    { key: 'move_stream', label: 'Move a Stream to Its Own Class' },
   ]},
   { key: 'attendance', label: 'Attendance', section: 'Academic Management', icon: 'CheckSquare', navRoute: '/attendance', navOrder: 4, subs: [
     { key: 'view',   label: 'View Register' },

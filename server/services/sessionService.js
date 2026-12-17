@@ -108,6 +108,7 @@ async function terminateSession(sessionId, userId, schoolId, logoutReason = 'USE
     { id: sessionId, userId, schoolId, status: 'active' },
     { $set: { status: 'revoked', revokedAt: new Date(), revokedByUser: true, logoutReason } },
   );
+  invalidateSessionLiveness(sessionId);
   return result.modifiedCount > 0;
 }
 
@@ -125,6 +126,7 @@ async function revokeAllUserSessions(targetUserId, schoolId, actorId = null, log
   );
   // Bump tokenVersion so existing JWTs fail immediately (within the 5-min cache window)
   await revokeUserTokens(targetUserId);
+  invalidateSessionLiveness(null);   // every session of this user just died — drop the whole liveness cache
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -137,6 +139,51 @@ async function terminateCurrentSession(sessionId, logoutReason = 'USER_LOGOUT') 
     { id: sessionId, status: 'active' },
     { $set: { status: 'revoked', revokedAt: new Date(), revokedByUser: true, logoutReason } },
   ).catch(() => {});
+  invalidateSessionLiveness(sessionId);
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   isSessionAlive(sessionId) — security audit 2026-12 (P0-2a).
+
+   authMiddleware used to re-read a session's live status only for
+   IMPERSONATED tokens; a normal session was checked only at /auth/ping
+   (client-initiated, infrequent). A revoked or logged-out session's
+   JWT therefore kept working on every other route for the rest of its
+   8-hour absolute window — including the bearer tokens mobile clients
+   hold in the device keystore, where "sign out" has no cookie to
+   clear.
+
+   Same idiom as the platform-operator cache in middleware/auth.js: a
+   30-second per-session cache, so a revocation that is NOT eagerly
+   invalidated still takes effect within 30s instead of 8h, at one DB
+   read per session per 30s. Every terminate/revoke path below calls
+   invalidateSessionLiveness() so the common cases are immediate.
+
+   Fail-closed on a missing row: the sessions TTL is absoluteExpiry +
+   2 days and the token dies at absoluteExpiry, so a live token's row
+   always exists — a missing row means the session is gone.
+   ───────────────────────────────────────────────────────────────── */
+const _livenessCache = new Map();            // sessionId → { alive, at }
+const LIVENESS_TTL_MS = 30 * 1000;
+
+async function isSessionAlive(sessionId) {
+  if (!sessionId) return true;               // legacy tokens without a session row pass through — the tv/absoluteExpiry convention
+  const hit = _livenessCache.get(sessionId);
+  if (hit && Date.now() - hit.at < LIVENESS_TTL_MS) return hit.alive;
+  const doc = await _model('sessions').findOne({ id: sessionId }).select('status').lean();
+  const alive = !!doc && doc.status === 'active';
+  _livenessCache.set(sessionId, { alive, at: Date.now() });
+  if (_livenessCache.size > 5000) {          // lazy eviction — no timer needed
+    for (const [k, v] of _livenessCache) {
+      if (Date.now() - v.at >= LIVENESS_TTL_MS) _livenessCache.delete(k);
+    }
+  }
+  return alive;
+}
+
+function invalidateSessionLiveness(sessionId) {
+  if (sessionId) _livenessCache.delete(sessionId);
+  else _livenessCache.clear();
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -216,6 +263,7 @@ async function revokeImpersonationSession(sessionId, revokedBy, revokeReason) {
     { id: sessionId, status: 'active', impersonation: true },
     { $set: { status: 'revoked', revokedAt: new Date(), revokedBy, revokeReason: revokeReason || null } },
   );
+  invalidateSessionLiveness(sessionId);
   return result.modifiedCount > 0;
 }
 
@@ -226,6 +274,8 @@ module.exports = {
   terminateSession,
   revokeAllUserSessions,
   terminateCurrentSession,
+  isSessionAlive,
+  invalidateSessionLiveness,
   createImpersonationSession,
   getImpersonationSession,
   revokeImpersonationSession,

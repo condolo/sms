@@ -213,13 +213,15 @@ describe('GET /dashboard/:childId — attendance', () => {
     expect(att.percentage).toBe(33); // 1/3, rounded
   });
 
-  test('no attendance records at all gives 0%, not a crash', async () => {
+  test('no attendance records at all gives null, not 0%', async () => {
+    // An unmarked register is not an absence: with no denominator there is
+    // no rate, and the portal renders an em dash instead of a false 0%.
     mockAttendanceDocs = [];
     const res = await supertest(buildApp()).get(`/api/parent-portal/dashboard/${CHILD_ID}`);
     expect(res.status).toBe(200);
     const att = res.body.data.attendance;
     expect(att.total).toBe(0);
-    expect(att.percentage).toBe(0);
+    expect(att.percentage).toBeNull();
   });
 
   test('a parent not linked to the child is forbidden', async () => {

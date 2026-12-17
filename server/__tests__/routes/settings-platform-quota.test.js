@@ -5,9 +5,9 @@
    WHAT THIS PINS
    --------------
    1. The response exposes `platformQuota` with the shape the SMTP
-      panel renders: { day, limit, used, remaining }. The admin has to
-      be able to SEE the allowance, not infer it from a silently
-      undelivered message.
+      panel renders: { day, limit, used, remaining, transactional,
+      global }. The admin has to be able to SEE the notification
+      allowance, not infer it from a silently undelivered message.
    2. The encrypted SMTP password is NEVER in the response, and the
       safe `smtpPassSaved` boolean is.
    3. A failure to read the counter must NOT break the settings page:
@@ -103,7 +103,11 @@ const cookieOf = (schoolId, role = 'admin') => `token=${sign({ userId: 'u1', sch
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockPlatformQuotaState.mockResolvedValue({ day: '2026-12-04', limit: 8, used: 3, remaining: 5 });
+  mockPlatformQuotaState.mockResolvedValue({
+    day: '2026-12-04', limit: 10, used: 3, remaining: 7,
+    transactional: { used: 2 },
+    global: { limit: 250, used: 4, remaining: 246 },
+  });
 });
 
 describe('GET /api/settings/school — the platform allowance', () => {
@@ -114,7 +118,9 @@ describe('GET /api/settings/school — the platform allowance', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.platformQuota).toEqual({
-      day: '2026-12-04', limit: 8, used: 3, remaining: 5,
+      day: '2026-12-04', limit: 10, used: 3, remaining: 7,
+      transactional: { used: 2 },
+      global: { limit: 250, used: 4, remaining: 246 },
     });
     expect(mockPlatformQuotaState).toHaveBeenCalledWith(SCHOOL.id);
   });
@@ -156,7 +162,11 @@ describe('GET /api/settings/school — the platform allowance', () => {
   });
 
   test('an unknown counter (used: null) is reported as unknown, never as a full allowance', async () => {
-    mockPlatformQuotaState.mockResolvedValue({ day: '2026-12-04', limit: 8, used: null, remaining: null });
+    mockPlatformQuotaState.mockResolvedValue({
+      day: '2026-12-04', limit: 10, used: null, remaining: null,
+      transactional: { used: null },
+      global: { limit: 250, used: null, remaining: null },
+    });
 
     const res = await supertest(buildApp()).get('/api/settings/school')
       .set('Cookie', cookieOf(SCHOOL.id));

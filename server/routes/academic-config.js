@@ -63,6 +63,10 @@ const DEFAULT_REPORT_CONFIG = {
   showClassTeacherRemark:   true,
   showPrincipalRemark:      true,
   showStudentPhoto:         true,
+  // v5.310.0 — switch the uploaded principal signature / school stamp
+  // off without deleting the upload. Default on = unchanged behaviour.
+  showPrincipalSignature:   true,
+  showSchoolStamp:          true,
   principalSignatureLabel: 'Principal',
   classTeacherSignatureLabel: 'Class Teacher',
   // Reported directly: "without a handwritten signature" reads as if no
@@ -145,6 +149,8 @@ const ConfigSchema = z.object({
   showClassTeacherRemark:   z.boolean().optional(),
   showPrincipalRemark:      z.boolean().optional(),
   showStudentPhoto:         z.boolean().optional(),
+  showPrincipalSignature:   z.boolean().optional(),
+  showSchoolStamp:          z.boolean().optional(),
   principalSignatureLabel:     z.string().max(100).optional(),
   classTeacherSignatureLabel:  z.string().max(100).optional(),
   footerNote:          z.string().max(500).optional(),
@@ -192,6 +198,8 @@ function _mergeConfig(saved) {
     showClassTeacherRemark:     saved?.showClassTeacherRemark     ?? DEFAULT_REPORT_CONFIG.showClassTeacherRemark,
     showPrincipalRemark:        saved?.showPrincipalRemark        ?? DEFAULT_REPORT_CONFIG.showPrincipalRemark,
     showStudentPhoto:           saved?.showStudentPhoto           ?? DEFAULT_REPORT_CONFIG.showStudentPhoto,
+    showPrincipalSignature:     saved?.showPrincipalSignature     ?? DEFAULT_REPORT_CONFIG.showPrincipalSignature,
+    showSchoolStamp:            saved?.showSchoolStamp            ?? DEFAULT_REPORT_CONFIG.showSchoolStamp,
     principalSignatureLabel:    saved?.principalSignatureLabel     ?? DEFAULT_REPORT_CONFIG.principalSignatureLabel,
     classTeacherSignatureLabel: saved?.classTeacherSignatureLabel  ?? DEFAULT_REPORT_CONFIG.classTeacherSignatureLabel,
     footerNote:            saved?.footerNote            ?? DEFAULT_REPORT_CONFIG.footerNote,

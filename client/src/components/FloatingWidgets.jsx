@@ -43,7 +43,10 @@ export default function FloatingWidgets() {
 
   // Early return after all hooks — never show on a real school's pages
   // (login included), and never once a user is authenticated anywhere.
-  if (!isMarketingSurface || isAuthenticated) return null;
+  // The platform console is an operator surface: the WhatsApp/scroll stack
+  // covered its mobile checklist and chart cards (UI review, 2026-12).
+  const isPlatformConsole = window.location.pathname.startsWith('/platform');
+  if (!isMarketingSurface || isAuthenticated || isPlatformConsole) return null;
 
   function scrollToTop() {
     window.scrollTo({ top: 0, behavior: 'smooth' });

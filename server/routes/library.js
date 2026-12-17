@@ -26,6 +26,7 @@ const { rbac, hasPermission } = require('../middleware/rbac');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, created, paginate, parsePagination, E } = require('../utils/response');
 const { PURCHASE_ORIGINS } = require('../utils/purchase-origin');
+const { escapeRegex }   = require('../utils/escape-regex');
 
 const router = express.Router();
 const PLAN   = planGate('library');
@@ -181,7 +182,7 @@ router.get('/books', rbac('library', 'read'), async (req, res) => {
     if (category) filter.category = category;
     if (classId)  filter.classIds = classId;
     if (q) {
-      const re = new RegExp(q.trim(), 'i');
+      const re = new RegExp(escapeRegex(q.trim()), 'i');
       filter.$or = [{ title: re }, { author: re }, { isbn: re }];
     }
 

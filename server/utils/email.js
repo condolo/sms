@@ -34,10 +34,9 @@ const SMTP_PASS      = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
 const SMTP_READY     = !!(SMTP_USER && SMTP_PASS);
 /* SMTP_FROM is the address mail is SENT FROM; SMTP_USER is the login the
    provider authenticates. They are the same for Gmail/Zoho, but Brevo
-   authenticates with an account login (c87542001@smtp-brevo.com) while
-   only allowing a VERIFIED sender as From - so the two must be
-   separable. Unset (the default) keeps the historical behaviour: From =
-   SMTP_USER, so every existing deployment is unchanged. */
+   authenticates with an account login while only allowing a VERIFIED
+   sender as From - so the two must be separable. Unset (the default)
+   keeps the historical behaviour: From = SMTP_USER. */
 const SMTP_FROM      = process.env.SMTP_FROM || SMTP_USER;
 const PLATFORM_EMAIL = process.env.PLATFORM_EMAIL || SMTP_FROM || SMTP_USER || '';
 const SUPPORT_EMAIL  = process.env.SUPPORT_EMAIL  || 'support@msingi.io';
@@ -116,17 +115,24 @@ async function _resolvePlatformSender() {
   return value;
 }
 
+const PLATFORM_FROM = `"Msingi Platform" <${SMTP_FROM}>`;
+
+/* RFC 5322 quoted-pair escaping for display names (reviewer reconciliation
+   F10): a school called Acme "High" School, or one whose name carries a
+   backslash, must not break the From header. */
+function _quotedName(name) {
+  return `"${String(name ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
 /* The From header for the platform path: the school's display name when a
    school is known, else the configured platform display name. The ADDRESS
    is always the configured sender (Brevo requires a verified sender, which
    is not necessarily the SMTP login). */
 function _platformFromFor(sender, schoolName) {
-  if (schoolName) return `"${schoolName} via Msingi" <${sender.from}>`;
-  if (sender.fromName) return `"${sender.fromName}" <${sender.from}>`;
+  if (schoolName) return `${_quotedName(`${schoolName} via Msingi`)} <${sender.from}>`;
+  if (sender.fromName) return `${_quotedName(sender.fromName)} <${sender.from}>`;
   return `"Msingi Platform" <${sender.from}>`;
 }
-
-const PLATFORM_FROM = `"Msingi Platform" <${SMTP_FROM}>`;
 
 /* The exact wording of the "this deployment has no platform SMTP
    credentials" failure. It is a CONSTANT because the classifier
@@ -221,89 +227,228 @@ async function _resolveLogoUrl(schoolId) {
 const _smtpOutcomeThrottle = new Map(); // schoolId -> last-recorded Date.now()
 const SMTP_OUTCOME_THROTTLE_MS = 5 * 60 * 1000;
 
-/* ── Platform sender daily cap ────────────────────────────────
-   The platform account (SMTP_USER) is a shared, provider-rate-limited
-   resource. Zoho blocked it outright — "550 5.4.6 Unusual sending
-   activity detected" — after one school's traffic pushed the daily
-   volume through the provider's unusual-activity threshold.
+/* ── Platform sender daily caps ───────────────────────────────
+   The platform account (SMTP_USER) is a shared, provider-limited
+   resource. Every school without its own SMTP sends through it, so one
+   school's traffic can block every other school — Zoho did exactly that
+   with "550 5.4.6 Unusual sending activity detected". Brevo's free plan
+   is a platform-wide 300/day, so the app must stop BEFORE the provider.
 
-   A school with no SMTP of its own may therefore use the platform
-   sender for at most PLATFORM_DAILY_LIMIT emails per UTC day. A school
-   with its OWN SMTP is never charged here: it does not use the platform
-   sender at all.
+   TWO allowances, one account:
 
-   The counter is DURABLE (one MongoDB row per school per day) rather
-   than an in-process Map, because the cap exists to protect the
-   provider account ACROSS deploys and restarts — a Map would hand
-   every school a fresh allowance on every deploy, which is exactly how
-   the account got blocked in the first place.
+     1. PER SCHOOL, NOTIFICATIONS ONLY — PLATFORM_DAILY_LIMIT (10).
+        Announcements, reminders, digests and alerts count against this.
+        Account, security and payment mail (sign-in codes, password
+        resets, welcome credentials, invoices, receipts, payslips) is
+        TRANSACTIONAL and never counts here: a school that used its 10
+        notifications must still be able to let users sign in and pay.
 
-   PLATFORM_SMTP_DAILY_LIMIT overrides the default (8) per deployment. */
+     2. PLATFORM-WIDE, ALL PLATFORM-SENDER MAIL — GLOBAL_DAILY_LIMIT
+        (250). This is the safety net under Brevo's 300/day: 25 schools
+        at 10 notifications already reach 250, and transactional mail
+        still fits in the remaining headroom. It also stops a single
+        school's bulk invoice/payslip run from consuming the provider.
+
+   A school with its OWN SMTP is never charged either allowance: it does
+   not use the platform sender at all.
+
+   The counters are DURABLE (one MongoDB row per school per day, plus one
+   reserved global row) rather than an in-process Map, because the caps
+   exist to protect the provider account ACROSS deploys and restarts — a
+   Map would hand every school a fresh allowance on every deploy, which
+   is exactly how the account got blocked in the first place.
+
+   Env:
+     PLATFORM_SMTP_DAILY_LIMIT        — per-school notification cap (10)
+     PLATFORM_SMTP_GLOBAL_DAILY_LIMIT — platform-wide cap (250)
+     Either set to 0 (or a negative number) disables that allowance. The
+     per-school 0 is the deployment's kill switch for ALL school mail,
+     transactional included — an operator turning the platform sender off
+     must not leave a path that still sends. */
 /* STRICT integer parsing, deliberately NOT parseInt(). parseInt is
    lenient in the dangerous direction: '0x10' parses as 16 (a DOUBLING of
-   the allowance), '1e2' as 1, '8abc' as 8. This variable is the
+   the allowance), '1e2' as 1, '8abc' as 8. These variables are the
    deployment's only kill switch for the platform account, so a typo must
    fall back to the default rather than silently mean something else.
    Only a plain integer string is accepted — an optional leading minus
    included, because a negative value is a DISABLE request (see below). */
-const _quotaLimitRaw = (() => {
-  const raw = String(process.env.PLATFORM_SMTP_DAILY_LIMIT ?? '').trim();
-  if (!/^-?\d+$/.test(raw)) return NaN;
-  return Number(raw);
-})();
-/* A negative value is an operator trying to DISABLE the platform sender,
-   not a request for the default — it must not silently become 8, or the
-   deployment's only kill switch for the platform account is a trap that
-   fails visible only in send volume. A non-numeric value falls back to
-   the default. */
-const PLATFORM_DAILY_LIMIT = Number.isFinite(_quotaLimitRaw)
-  ? (_quotaLimitRaw < 0 ? 0 : _quotaLimitRaw)
-  : 8;
+/* An allowance above this is not a real plan: it is a typo that would
+   silently remove the cap (the conditional increment would never reach
+   it). Fall back like any other invalid value instead of accepting an
+   effectively unlimited number. */
+const MAX_DAILY_LIMIT = 100000;
+
+function _parseDailyLimit(raw, fallback) {
+  const value = String(raw ?? '').trim();
+  if (!/^-?\d+$/.test(value)) return fallback;
+  const n = Number(value);
+  /* Number() is lossy past 2^53, and a huge token like
+     '99999999999999999999' would otherwise become 1e20 — a cap that is
+     never reached. Such a value is a typo, not an allowance. */
+  if (!Number.isSafeInteger(n) || n > MAX_DAILY_LIMIT) return fallback;
+  /* A negative value is an operator trying to DISABLE the allowance,
+     not a request for the default — it must not silently become 10/250,
+     or the deployment's only kill switch is a trap that fails visible
+     only in send volume. */
+  return n < 0 ? 0 : n;
+}
+
+const PLATFORM_DAILY_LIMIT = _parseDailyLimit(process.env.PLATFORM_SMTP_DAILY_LIMIT, 10);
+const PLATFORM_GLOBAL_DAILY_LIMIT = _parseDailyLimit(process.env.PLATFORM_SMTP_GLOBAL_DAILY_LIMIT, 250);
+
+/* Reserved quota row that counts every platform-sender send across every
+   school. Real school ids are generated (`sch_...`), so this can never
+   collide with a tenant. */
+const GLOBAL_QUOTA_SCOPE = '__platform__';
 
 function _utcDayKey(now = new Date()) {
   return now.toISOString().slice(0, 10);
 }
 
-/* Reads today's used count for a school. Never throws — a failure here
+/* Reads today's used count for one bucket. Never throws — a failure here
    only degrades a number in an admin-facing message, never the send.
    The `ok` flag matters: a read that FAILED must not be reported as
    "the allowance is used up", because those are different problems and
    the admin is told a different remedy for each. */
-async function _quotaUsed(Quota, schoolId, day) {
+async function _quotaUsed(Quota, schoolId, day, field = 'count', fallback = 0) {
   try {
     const doc = await Quota.findOne({ schoolId, day }).lean();
-    const n = Number(doc?.count);
-    if (!Number.isFinite(n)) return { used: PLATFORM_DAILY_LIMIT, ok: false };
+    /* A MISSING row is not a failed read. It means the counter was removed
+       between the upsert and the conditional increment (a manual reset, a
+       tenant wipe, a TTL edge), and the caller reports that separately
+       instead of blaming the database. */
+    if (!doc) return { used: fallback, ok: true, missing: true };
+    const n = Number(doc[field]);
+    if (!Number.isFinite(n)) return { used: fallback, ok: false };
     return { used: n, ok: true };
   } catch {
-    return { used: PLATFORM_DAILY_LIMIT, ok: false };
+    return { used: fallback, ok: false };
   }
 }
 
+/* The wording changes with the bucket; the enforcement does not. */
+function _quotaExhaustedReason(kind, used, limit, day) {
+  /* A lowered limit can leave today's used count ABOVE the new limit.
+     Write the two numbers as separate facts ("8 sent today, allowance 3")
+     rather than the nonsensical "8/3"; do the same in the client headline. */
+  if (kind === 'global') {
+    return `The Msingi platform's shared daily email safety limit is used up (${used} sent today, limit ${limit} on ${day}). `
+      + 'This cap protects delivery for every school on the platform. Every send attempt counts, including ones the provider rejected. '
+      + 'Try again after midnight UTC, or set up your own SMTP server in Settings so your school does not depend on the platform sender.';
+  }
+  return `This school's daily notification allowance is used up (${used} sent today, allowance ${limit} on ${day}). `
+    + 'Account, security and payment emails are not counted against it. Every send attempt counts, including ones the provider rejected. '
+    + 'The allowance resets at midnight UTC; set up your own SMTP server in Settings to send school email without the platform allowance.';
+}
+
+function _quotaInconsistentReason(kind, rows, day) {
+  return `${kind === 'global' ? 'The platform-wide' : "This school's"} daily email allowance is in an `
+    + `inconsistent state (${rows} counters for ${day}), so this email was not sent. Please contact support.`;
+}
+
+function _quotaReadFailedReason(kind, day) {
+  return `${kind === 'global' ? 'The platform-wide' : "This school's"} daily email allowance could not be `
+    + `checked (the counter for ${day} could not be read), so this email was not sent. `
+    + 'Set up your own SMTP server in Settings, or contact support.';
+}
+
+function _quotaRemovedReason(kind, day) {
+  return `${kind === 'global' ? 'The platform-wide' : "This school's"} daily email allowance counter `
+    + `was removed while this email was being sent (${day}), so it was not sent. Try again; `
+    + 'if it keeps happening, contact support.';
+}
+
+function _quotaIndexMissingReason(kind, day) {
+  return `${kind === 'global' ? 'The platform-wide' : "This school's"} daily email allowance `
+    + `cannot be enforced because its unique counter index is missing (${day}), so this email was not sent. `
+    + 'The deployment must rebuild the email_quota indexes; contact support.';
+}
+
+/* The daily cap is exact only because the UNIQUE (schoolId, day) index
+   makes one counter per bucket. Index creation at boot is REPORTED, not
+   fatal, so a failed build can leave the collection without that
+   guarantee while the app keeps serving. Verify the index here and fail
+   closed if it is absent. The check is cached (10 min when healthy, 1 min
+   when not) so it does not add a round trip to every send, but a dropped
+   index still stops sending within the cache window. Unit-test model
+   doubles have no raw collection; they skip the check. */
+const QUOTA_INDEX_NAME       = 'emailquota_school_day';
+const QUOTA_INDEX_RECHECK_MS = 10 * 60 * 1000;
+const QUOTA_INDEX_RETRY_MS   = 60 * 1000;
+let _quotaIndexOk        = null;
+let _quotaIndexCheckedAt = 0;
+
+async function _quotaIndexUsable(Quota) {
+  const ttl = _quotaIndexOk ? QUOTA_INDEX_RECHECK_MS : QUOTA_INDEX_RETRY_MS;
+  if (_quotaIndexOk !== null && Date.now() - _quotaIndexCheckedAt < ttl) return _quotaIndexOk;
+
+  _quotaIndexCheckedAt = Date.now();
+  if (typeof Quota?.collection?.indexes !== 'function') {
+    _quotaIndexOk = true;
+    return true;
+  }
+
+  try {
+    const indexes = await Quota.collection.indexes();
+    _quotaIndexOk = indexes.some(i => i.name === QUOTA_INDEX_NAME && i.unique === true);
+  } catch (err) {
+    _quotaIndexOk = false;
+    console.error(`[EMAIL] ❌ Could not verify the email_quota unique index: ${err.message}`);
+  }
+  if (!_quotaIndexOk) {
+    console.error(
+      `[EMAIL] ❌ The ${QUOTA_INDEX_NAME} unique index is missing — refusing platform-sender email `
+      + 'rather than enforcing a cap that could be exceeded.'
+    );
+  }
+  return _quotaIndexOk;
+}
+
+/* Test-only: clear the cached index result after a test drops/recreates it. */
+function _resetPlatformQuotaIndexCheck() {
+  _quotaIndexOk = null;
+  _quotaIndexCheckedAt = 0;
+}
+
 /**
- * Take one slot from this school's daily platform-sender allowance.
- * Returns { allowed, used, limit, day, via?, reason? }.
+ * Take one slot from a durable, atomic daily bucket.
+ *
+ * Returns { allowed, used, limit, day, via?, reason? }. `kind` is
+ * 'school' (the 10/day notification allowance) or 'global' (the 250/day
+ * platform-wide safety cap); it changes only the wording.
  *
  * The slot is taken with a CONDITIONAL atomic increment, and it is taken
  * BEFORE the send. Two sends for the same school starting in the same
- * millisecond must not both see count=7 and both send — that is how a
- * "8 a day" cap quietly becomes "9, 10, 11 a day".
+ * millisecond must not both see count=9 and both send — that is how a
+ * "10 a day" cap quietly becomes "11, 12, 13 a day".
  */
-async function _reservePlatformQuota(schoolId) {
-  const day   = _utcDayKey();
-  const limit = PLATFORM_DAILY_LIMIT;
+async function _reserveBucket({ schoolId, day, field = 'count', limit, kind }) {
+  const isGlobal = kind === 'global';
+  const via      = isGlobal ? 'platform-global-quota' : 'platform-quota';
 
   if (limit === 0) {
-    return {
-      allowed: false, used: 0, limit, day, via: 'platform-quota',
-      reason: 'The Msingi platform sender is disabled for school email (daily allowance 0). '
-            + 'Set up your own SMTP server in Settings so school email does not depend on the platform account.',
-    };
+    const reason = isGlobal
+      ? 'The Msingi platform-wide email safety limit is switched off (set to 0), so no school can send '
+        + 'through the platform sender. Account, security and payment email is included. '
+        + 'Set up your own SMTP server in Settings so school email does not depend on the platform account.'
+      : 'The Msingi platform sender is disabled for this school\'s email (daily allowance 0). '
+        + 'Set up your own SMTP server in Settings so school email does not depend on the platform account.';
+    return { allowed: false, used: 0, limit, day, via, reason };
   }
 
   try {
     const Quota = _model('email_quota');
     const key   = { schoolId, day };
+
+    /* Without the unique index the counter cannot be trusted; refuse
+       before any read/increment so the cap never silently becomes
+       "limit per counter". */
+    if (!(await _quotaIndexUsable(Quota))) {
+      return {
+        allowed: false, used: null, limit, day, via: 'platform-quota-error',
+        reason: _quotaIndexMissingReason(kind, day),
+      };
+    }
 
     /* Cheap first look. If today's counter is already at the limit the
        send is refused on ONE indexed read, without touching the counter
@@ -314,14 +459,9 @@ async function _reservePlatformQuota(schoolId) {
        nothing is cached here, so a counter that is reset or removed is
        picked up immediately. */
     const current = await Quota.findOne(key).lean();
-    if (current && Number(current.count) >= limit) {
-      const used = Number(current.count);
-      return {
-        allowed: false, used, limit, day, via: 'platform-quota',
-        reason: `This school's daily platform-sender allowance is used up (${used}/${limit} sends on ${day}). `
-              + 'Every send attempt counts, including ones the provider rejected. '
-              + 'Set up your own SMTP server in Settings so school email does not depend on the Msingi platform account.',
-      };
+    if (current && Number(current[field]) >= limit) {
+      const used = Number(current[field]);
+      return { allowed: false, used, limit, day, via, reason: _quotaExhaustedReason(kind, used, limit, day) };
     }
 
     /* Make sure today's row exists. $setOnInsert leaves an existing row
@@ -331,11 +471,12 @@ async function _reservePlatformQuota(schoolId) {
       await Quota.updateOne(
         key,
         { $setOnInsert: {
-            id:        require('crypto').randomUUID(),
+            id:            require('crypto').randomUUID(),
             schoolId,
             day,
-            count:     0,
-            createdAt: new Date().toISOString(),
+            count:         0,
+            transactional: 0,
+            createdAt:     new Date().toISOString(),
         } },
         { upsert: true },
       );
@@ -347,30 +488,29 @@ async function _reservePlatformQuota(schoolId) {
        conditional increment below can then only ever see one counter.
        The UNIQUE index enforces that, and ensureIndexes() runs BEFORE
        app.listen() — but index creation is reported, not fatal, so a
-       failed build would leave the cap quietly broken ("8 per row"
-       instead of "8 per school per day"). If more than one counter
+       failed build would leave the cap quietly broken ("10 per row"
+       instead of "10 per school per day"). If more than one counter
        exists for this school-day, the cap cannot be trusted, so the send
        is REFUSED and the refusal is visible rather than the cap being
        exceeded in silence. */
     const rowCount = await Quota.countDocuments(key);
     if (rowCount > 1) {
       console.error(
-        `[EMAIL] ❌ Platform quota for school ${schoolId} on ${day} has ${rowCount} counters — `
+        `[EMAIL] ❌ Platform quota for ${schoolId} on ${day} has ${rowCount} counters — `
         + 'the daily cap cannot be enforced. Refusing to send.'
       );
       return {
         allowed: false, used: null, limit, day, via: 'platform-quota-error',
-        reason: `This school's daily platform-sender allowance is in an inconsistent state (${rowCount} counters for ${day}), so this email was not sent. `
-              + 'Please contact support.',
+        reason: _quotaInconsistentReason(kind, rowCount, day),
       };
     }
 
     const row = await Quota.findOneAndUpdate(
-      { schoolId, day, count: { $lt: limit } },
-      { $inc: { count: 1 } },
+      { schoolId, day, [field]: { $lt: limit } },
+      { $inc: { [field]: 1 } },
       { new: true },
     );
-    if (row) return { allowed: true, used: row.count, limit, day };
+    if (row) return { allowed: true, used: row[field], limit, day, via };
 
     /* The conditional increment found no counter to increment: either
        the day rolled over between the upsert and the increment, or the
@@ -379,21 +519,21 @@ async function _reservePlatformQuota(schoolId) {
        counter that is at the limit is an exhausted allowance; a counter
        that cannot be read is a data-integrity event, and the admin is
        told a different thing for each. */
-    const read = await _quotaUsed(Quota, schoolId, day);
+    const read = await _quotaUsed(Quota, schoolId, day, field, limit);
+    if (read.missing) {
+      return {
+        allowed: false, used: null, limit, day, via: 'platform-quota-error',
+        reason: _quotaRemovedReason(kind, day),
+      };
+    }
     if (!read.ok) {
       return {
         allowed: false, used: null, limit, day, via: 'platform-quota-error',
-        reason: `This school's daily platform-sender allowance could not be checked (the counter for ${day} could not be read), so this email was not sent. `
-              + 'Set up your own SMTP server in Settings, or contact support.',
+        reason: _quotaReadFailedReason(kind, day),
       };
     }
     const used = read.used;
-    return {
-      allowed: false, used, limit, day, via: 'platform-quota',
-      reason: `This school's daily platform-sender allowance is used up (${used}/${limit} sends on ${day}). `
-            + 'Every send attempt counts, including ones the provider rejected. '
-            + 'Set up your own SMTP server in Settings so school email does not depend on the Msingi platform account.',
-    };
+    return { allowed: false, used, limit, day, via, reason: _quotaExhaustedReason(kind, used, limit, day) };
   } catch (err) {
     /* The cap exists to protect the platform account from an unusual
        volume of sends. If the counter itself cannot be read or written,
@@ -401,27 +541,160 @@ async function _reservePlatformQuota(schoolId) {
        silently becoming an unlimited bypass. The refusal is loud in the
        log and visible in the school's failure list. */
     console.error(
-      `[EMAIL] ❌ Platform quota check failed for school ${schoolId}: ${err.message} `
+      `[EMAIL] ❌ Platform quota check failed for ${schoolId}: ${err.message} `
       + '— refusing to send (the daily cap cannot be verified).'
     );
     return {
       allowed: false, used: null, limit, day, via: 'platform-quota-error',
-      reason: `The daily platform-sender allowance could not be checked (${err.message}), so this email was not sent. `
-            + 'Set up your own SMTP server in Settings, or contact support.',
+      reason: `The daily email allowance could not be checked (${err.message}), so this email was not sent. `
+        + 'Set up your own SMTP server in Settings, or contact support.',
     };
   }
+}
+
+/* Give a reserved slot back when a SECOND bucket refuses the same send.
+   Losing a slot on a failed release is safe (it only makes the cap
+   stricter); a release that silently throws is not, so it is logged. */
+async function _releaseBucket(schoolId, day, field = 'count') {
+  try {
+    await _model('email_quota').updateOne(
+      { schoolId, day, [field]: { $gt: 0 } },
+      { $inc: { [field]: -1 } },
+    );
+  } catch (err) {
+    console.error(`[EMAIL] ⚠️ Could not release a platform quota slot (${schoolId}/${day}): ${err.message}`);
+  }
+}
+
+/**
+ * Take the platform-sender slots for one send.
+ *
+ * Notification (the default): take this school's 10/day slot first, then
+ * the platform 250/day slot; if the platform is full, give the school
+ * slot back. Transactional: take only the platform slot — account,
+ * security and payment mail has no per-school cap.
+ *
+ * The per-school 0 limit is an operator kill switch for ALL school mail,
+ * transactional included. It is checked before the branch so turning the
+ * platform sender off cannot leave a path that still sends.
+ */
+async function _reservePlatformQuota(schoolId, { transactional = false } = {}) {
+  const day = _utcDayKey();
+
+  if (PLATFORM_DAILY_LIMIT === 0) {
+    return {
+      allowed: false, used: 0, limit: 0, day, via: 'platform-quota',
+      reason: 'The Msingi platform sender is disabled for this school\'s email (daily allowance 0), '
+        + 'so no school email can be sent through it, including account, security and payment email. '
+        + 'Set up your own SMTP server in Settings so school email does not depend on the platform account.',
+    };
+  }
+
+  if (transactional) {
+    const global = await _reserveBucket({
+      schoolId: GLOBAL_QUOTA_SCOPE, day, limit: PLATFORM_GLOBAL_DAILY_LIMIT, kind: 'global',
+    });
+    if (!global.allowed) return global;
+
+    /* No per-school cap for transactional mail — but record it so the
+       admin can see how much of today's mail was account/security/
+       payment traffic. Bookkeeping only: it must never block a send. */
+    try {
+      const Quota = _model('email_quota');
+      await Quota.updateOne(
+        { schoolId, day },
+        {
+          $inc: { transactional: 1 },
+          $setOnInsert: {
+            id:        require('crypto').randomUUID(),
+            schoolId,
+            day,
+            count:     0,
+            createdAt: new Date().toISOString(),
+          },
+        },
+        { upsert: true },
+      );
+    } catch (err) {
+      if (err?.code !== 11000) {
+        console.error(`[EMAIL] ⚠️ Could not record transactional mail for ${schoolId}: ${err.message}`);
+      }
+    }
+    return { allowed: true, used: null, limit: null, day, globalUsed: global.used };
+  }
+
+  const school = await _reserveBucket({
+    schoolId, day, limit: PLATFORM_DAILY_LIMIT, kind: 'school',
+  });
+  if (!school.allowed) return school;
+
+  const global = await _reserveBucket({
+    schoolId: GLOBAL_QUOTA_SCOPE, day, limit: PLATFORM_GLOBAL_DAILY_LIMIT, kind: 'global',
+  });
+  if (!global.allowed) {
+    await _releaseBucket(schoolId, day);
+    return global;
+  }
+
+  return { ...school, globalUsed: global.used };
 }
 
 /* Admin-facing view of a school's remaining allowance today.
    If more than one counter exists for this school-day the cap cannot be
    enforced, so the view must NOT show a live allowance: the panel used
-   to say "5 of 8 left today" while every send was refused with "the
+   to say "5 of 10 left today" while every send was refused with "the
    allowance is in an inconsistent state". The number the admin sees has
-   to agree with what the sender will actually do. */
+   to agree with what the sender will actually do.
+
+   `limit`/`used`/`remaining` are the NOTIFICATION bucket (the one the
+   school controls). `transactional.used` is informational. `global` is
+   the platform-wide safety cap — a school admin cannot act on it, but
+   support can see why sends are being refused when it is exhausted. */
+/* Fill the shared-bucket fields of a quota view. Runs for EVERY school
+   state, including a school counter that is inconsistent or unreadable:
+   the school bucket only governs notifications, while the shared bucket
+   is what stops transactional mail — leaving it null in those states hid
+   a shared-cap block behind a school-bucket banner. */
+async function _fillGlobalQuota(Quota, day, globalLimit, global) {
+  if (globalLimit === 0) return; // caller already marked it disabled
+  try {
+    const globalRows = await Quota.countDocuments({ schoolId: GLOBAL_QUOTA_SCOPE, day });
+    if (globalRows > 1) {
+      global.inconsistent = true;
+      global.counters = globalRows;
+      return;
+    }
+    const gdoc = await Quota.findOne({ schoolId: GLOBAL_QUOTA_SCOPE, day }).lean();
+    const rawGlobal = Number(gdoc?.count ?? 0);
+    if (!Number.isFinite(rawGlobal) || rawGlobal < 0) {
+      global.unreadable = true;
+      return;
+    }
+    global.used = rawGlobal;
+    global.remaining = Math.max(0, globalLimit - rawGlobal);
+  } catch (err) {
+    /* Leave the global numbers unknown; the school's own bucket may still
+       be readable and useful, but the client must not claim a live shared
+       allowance. */
+    global.unreadable = true;
+    console.error(`[EMAIL] ⚠️ Could not read the platform-wide quota row: ${err.message}`);
+  }
+}
+
 async function platformQuotaState(schoolId) {
-  const day   = _utcDayKey();
-  const limit = PLATFORM_DAILY_LIMIT;
-  if (!schoolId) return { day, limit, used: null, remaining: null };
+  const day         = _utcDayKey();
+  const limit       = PLATFORM_DAILY_LIMIT;
+  const globalLimit = PLATFORM_GLOBAL_DAILY_LIMIT;
+  const global      = { limit: globalLimit, used: null, remaining: null };
+  if (globalLimit === 0) {
+    global.disabled = true;
+    global.remaining = 0;
+  }
+
+  if (!schoolId) {
+    return { day, limit, used: null, remaining: null, transactional: { used: null }, global };
+  }
+
   try {
     const Quota = _model('email_quota');
     const key   = { schoolId, day };
@@ -430,13 +703,48 @@ async function platformQuotaState(schoolId) {
       console.error(
         `[EMAIL] Platform quota for school ${schoolId} on ${day} has ${rows} counters - the daily cap cannot be enforced.`
       );
-      return { day, limit, used: null, remaining: null, inconsistent: true, counters: rows };
+      await _fillGlobalQuota(Quota, day, globalLimit, global);
+      return {
+        day, limit, used: null, remaining: null, inconsistent: true, counters: rows,
+        transactional: { used: null }, global,
+      };
     }
+
     const doc = await Quota.findOne(key).lean();
-    const used = Number(doc?.count) || 0;
-    return { day, limit, used, remaining: Math.max(0, limit - used) };
+    /* A counter that is not a non-negative finite number cannot enforce
+       the cap: the sender will refuse with platform-quota-error (its
+       conditional increment cannot compare it), so the panel must not
+       show a live allowance either. */
+    const rawUsed          = Number(doc?.count ?? 0);
+    const rawTransactional = Number(doc?.transactional ?? 0);
+    const used             = Number.isFinite(rawUsed) && rawUsed >= 0 ? rawUsed : null;
+    const transactionalUsed = Number.isFinite(rawTransactional) && rawTransactional >= 0 ? rawTransactional : null;
+
+    if (used === null || transactionalUsed === null) {
+      await _fillGlobalQuota(Quota, day, globalLimit, global);
+      return {
+        day, limit, used: null, remaining: null, unreadable: true,
+        transactional: { used: null }, global,
+      };
+    }
+
+    /* The global row only exists once a platform-sender send has happened
+       today; no row means zero sends, not an unknown state. If the row is
+       duplicated the global cap cannot be enforced, so report that rather
+       than a number the sender will contradict. Disabled (limit 0) blocks
+       every platform-sender email, so it must not look like "not used". */
+    await _fillGlobalQuota(Quota, day, globalLimit, global);
+
+    return {
+      day, limit, used, remaining: Math.max(0, limit - used),
+      transactional: { used: transactionalUsed },
+      global,
+    };
   } catch {
-    return { day, limit, used: null, remaining: null };
+    return {
+      day, limit, used: null, remaining: null, unreadable: true,
+      transactional: { used: null }, global,
+    };
   }
 }
 async function _recordSmtpOutcome(schoolId, { ok, error } = {}) {  if (!schoolId) return;
@@ -663,8 +971,14 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
      not a backstop. A school that never turned it on has no SMTP of
      its own, and the platform sender is used (within its daily cap). */
   if (!school?.smtpEnabled) {
-    _smtpCache.set(schoolId, { value: platformResult, expiresAt: Date.now() + SMTP_CACHE_TTL });
-    return platformResult;   // no SMTP of its own — platform sender, within the daily cap
+    /* Deliberately NOT cached. A platform decision cached on one worker
+       would survive that school enabling its own SMTP on another worker,
+       and the next send would still go through the platform account —
+       charging a school that now has its own SMTP, which the cap contract
+       forbids. Platform sends are capped (10/school/day, 250/day), so one
+       school read per platform send is cheap; custom-SMTP transporters
+       are still cached below. */
+    return platformResult;   // no SMTP of its own — platform sender, within the daily caps
   }
 
   /* The school HAS its own SMTP, and we cannot use it. Every reason is
@@ -714,7 +1028,7 @@ async function _resolveTransporter(schoolId, { schoolName, schoolEmail } = {}) {
     const fromEmail = school.smtpFromEmail || school.smtpUser;
     const result    = {
       transporter: t,
-      from:        `"${fromName}" <${fromEmail}>`,
+      from:        `${_quotedName(fromName)} <${fromEmail}>`,
       replyTo:     null,   // when using custom SMTP, From IS the school — no Reply-To needed
       isCustom:    true,
     };
@@ -745,7 +1059,7 @@ async function _send(to, subject, html, opts = {}) {
   const sender = opts.transporter ? null : await _resolvePlatformSender();
   const t    = opts.transporter ?? sender.transporter;
   const from = opts.from ?? (opts.fromName
-    ? `"${opts.fromName}" <${(sender && sender.from) || SMTP_FROM}>`
+    ? `${_quotedName(opts.fromName)} <${(sender && sender.from) || SMTP_FROM}>`
     : ((sender && _platformFromFor(sender, null)) || PLATFORM_FROM));
 
   /* Platform SMTP path: skip entirely if not configured */
@@ -842,14 +1156,36 @@ async function sendOutreach({ to, subject, html, text, fromName, replyTo, header
        failure — the message is never retried through the platform
        account (see the notes on _resolveTransporter).
      • A school with NO SMTP of its own sends through the platform
-       sender, capped at PLATFORM_DAILY_LIMIT emails per school per day.
+       sender under TWO caps: PLATFORM_DAILY_LIMIT non-transactional
+       emails per school per day, and PLATFORM_GLOBAL_DAILY_LIMIT
+       platform-sender emails per day across every school.
 
    opts:
-     schoolName   — display name
-     schoolEmail  — systemEmail (Reply-To for platform SMTP path)
-     schoolId     — if provided, enables custom SMTP lookup + the quota
+     schoolName    — display name
+     schoolEmail   — systemEmail (Reply-To for platform SMTP path)
+     schoolId      — if provided, enables custom SMTP lookup + the quota
+     transactional — account/security/payment mail. It still takes a slot
+                     from the platform-wide safety cap, but NOT from the
+                     school's 10/day notification allowance. Defaults to
+                     false: an unclassified send is treated as a
+                     notification, which is the safe direction.
 */
-async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoolId } = {}, { forcePlatform = false } = {}) {
+async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoolId, transactional = false, forcePlatform = false } = {}) {
+  /* A school send must carry a REAL school id. `null`/`undefined` means
+     platform-level mail (which has its own callers and no school cap), but
+     an empty string or a non-string is a CALLER BUG: it used to skip both
+     the demo sandbox and the quota, turning a typo into an uncapped send
+     from the platform account. Fail closed and say why. */
+  if (schoolId !== null && schoolId !== undefined && (typeof schoolId !== 'string' || !schoolId.trim())) {
+    const error = new Error(
+      `A school email was attempted without a usable school id (${JSON.stringify(schoolId)}), `
+      + 'so it was not sent.'
+    );
+    console.error(`[EMAIL] ❌ "${subject}" → ${_maskRecipients(to)}: ${error.message}`);
+    _logEmailFailure({ subject, to, via: 'platform-quota-error', error }).catch(() => {});
+    return false;
+  }
+
   /* Demo sandbox: never let a demo tenant send real mail to third parties.
      Platform-level mail (credentials, lifecycle) goes through _send and is
      unaffected. Lazy require avoids a circular import at module load. */
@@ -888,13 +1224,10 @@ async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoo
 
   /* ACCOUNT / SECURITY MAIL goes through the PLATFORM sender (Brevo),
      never the school's own SMTP. A school whose mail server is broken
-     must not be able to lock its users out of account recovery: a
-     sign-in code, a password-reset link, a "your password changed"
-     notice and the initial welcome credentials are the messages that
-     get someone back IN. They are also 1:1 transactional messages, not
-     school bulk mail, so they are NOT charged to the school's daily
-     platform allowance. The demo sandbox above still applies, and a
-     failure is still recorded. */
+     must not be able to lock its users out of account recovery. These
+     are 1:1 transactional messages, so they are not charged to the
+     school's notification allowance; the demo sandbox above still
+     applies and a failure is still recorded. */
   if (forcePlatform) {
     const sender = await _resolvePlatformSender();
     if (!sender.ready) {
@@ -944,14 +1277,14 @@ async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoo
        send consumed a daily slot and then failed inside nodemailer with
        a `platform` label, which is both a wasted slot and the wrong
        diagnosis. */
-    if (!resolved.transporter) {
+    if (!SMTP_READY) {
       const error = new Error(PLATFORM_SMTP_UNCONFIGURED_MESSAGE);
       console.error(`[EMAIL] ❌ "${subject}" → ${_maskRecipients(to)}: ${error.message}`);
       _logEmailFailure({ schoolId, subject, to, via: 'platform-unconfigured', error }).catch(() => {});
       return false;
     }
 
-    const quota = await _reservePlatformQuota(schoolId);
+    const quota = await _reservePlatformQuota(schoolId, { transactional });
     if (!quota.allowed) {
       const error = new Error(quota.reason);
       console.error(`[EMAIL] ❌ "${subject}" → ${_maskRecipients(to)}: ${quota.reason}`);
@@ -981,6 +1314,15 @@ async function _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoo
    entered strings (already a trusted path); sendContactEnquiry is the
    one function fed directly by an anonymous public visitor, so its own
    fields get escaped before going into the template. */
+/* Header values are attacker-influenced: loginId comes straight from the
+   request body (only lower-cased and trimmed) and the JSON limit is 10 MB.
+   Nodemailer folds CR/LF, but nothing clamps length - a 1 MB identifier
+   produced a 1 MB Subject line, which no SMTP server accepts, so the alert
+   this code exists to deliver was destroyed. */
+function _hdr(value, max = 120) {
+  return String(value ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
+}
+
 function _escapeHtml(str) {
   return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -1446,7 +1788,73 @@ async function sendSecurityAlert({ adminEmail, adminName, schoolName, schoolEmai
     </div>
     <p style="font-size:13px;color:#6b7280">This is an automated security alert from Msingi. Do not reply.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(adminEmail, subject, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(adminEmail, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
+}
+
+/* Platform-team lockout alert (security audit 2026-12). Deliberately NOT
+   school-addressed: it is sent through the platform transporter to the
+   platform alert recipients, so a school with no working SMTP cannot
+   swallow the notice. The school's own admins still receive
+   sendSecurityAlert above. */
+async function sendPlatformSecurityAlert({ to, schoolName, schoolId = null, loginId, count, lockLabel = null, ip = null }) {
+  const html = await _wrap(`
+    <h2>Security Alert - account lockout</h2>
+    <p>Repeated failed sign-ins crossed a lockout threshold. The account is locked, and the school's administrators were alerted separately.</p>
+    <div class="info">
+      <p><strong>School:</strong> ${_escapeHtml(schoolName || schoolId || 'unknown')}</p>
+      <p><strong>School ID:</strong> ${_escapeHtml(schoolId || '-')}</p>
+      <p><strong>Account:</strong> ${_escapeHtml(loginId)}</p>
+      <p><strong>Failed attempts:</strong> ${_escapeHtml(count)}</p>
+      ${lockLabel ? `<p><strong>Lockout:</strong> ${_escapeHtml(lockLabel)}</p>` : ''}
+      <p><strong>Source IP:</strong> ${_escapeHtml(ip || 'unknown')}</p>
+    </div>
+    <p style="text-align:center">
+      <a href="${APP_URL}/platform" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Review in Live Analytics</a>
+    </p>
+    <p style="font-size:13px;color:#6b7280">Automated security alert from Msingi. At most one per account per 30 minutes.</p>
+  `);
+  return _send(to, `[Msingi] Lockout - ${_hdr(schoolName || schoolId || 'school')} - ${_hdr(loginId)}`, html);
+}
+
+/* Platform-team backup alert (security audit 2026-12). One digest per
+   nightly run: a refusal (no encryption key) or the schools whose backup
+   failed. The cron used to log these to the console only, so a red night
+   looked exactly like a quiet one from the operator's inbox. */
+async function sendPlatformBackupAlert({ to, kind = 'failed', reason = null, failures = [], succeeded = 0, total = 0, storage = 'local' }) {
+  const refused = kind === 'refused';
+  const list = Array.isArray(failures) ? failures : [];
+  const heading = refused
+    ? 'Backup REFUSED - encryption key not set'
+    : kind === 'error'
+      ? 'Nightly backup could not run'
+      : `Nightly backup failed for ${list.length} school${list.length === 1 ? '' : 's'}`;
+  const rows = list.slice(0, 25).map((f) =>
+    `<p><strong>${_escapeHtml(f.schoolName || f.schoolId || 'school')}</strong>: <code>${_escapeHtml(String(f.error || 'unknown error').slice(0, 300))}</code></p>`
+  ).join('');
+  const html = await _wrap(`
+    <h2>${heading}</h2>
+    <p>${refused
+      ? "The nightly job stopped before writing anything: plaintext backups of every tenant's full PII are not KDPA compliant, so no school was backed up."
+      : kind === 'error'
+        ? 'The nightly job could not complete. No school was backed up in this run.'
+        : 'The nightly job recorded a failure. The affected schools keep their previous backups; the error is below.'}</p>
+    ${reason ? `<div class="info"><p><strong>Reason:</strong> ${_escapeHtml(reason)}</p></div>` : ''}
+    <div class="info">
+      <p><strong>Run:</strong> ${_escapeHtml(`${succeeded}/${total || '?'} schools succeeded`)}</p>
+      <p><strong>Storage:</strong> ${_escapeHtml(storage)}</p>
+    </div>
+    ${rows ? `<p><strong>Failures</strong></p><div class="info">${rows}</div>` : ''}
+    <p style="text-align:center">
+      <a href="${APP_URL}/platform" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Open the control panel</a>
+    </p>
+    <p style="font-size:13px;color:#6b7280">Automated backup alert from Msingi. Sent once per nightly run.</p>
+  `);
+  const subject = refused
+    ? '[Msingi] Backup refused - encryption key not set'
+    : kind === 'error'
+      ? '[Msingi] Backup did not run'
+      : `[Msingi] Backup failed - ${list.length} school${list.length === 1 ? '' : 's'}`;
+  return _send(to, subject, html);
 }
 
 /* 6. Trial expiry reminder (platform → school admin).
@@ -1471,7 +1879,7 @@ async function sendTrialReminder({ adminName, adminEmail, schoolName, schoolEmai
     </p>
     <p style="font-size:13px;color:#6b7280">Questions? Contact us at <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(adminEmail, `${urgency} — Msingi trial for ${schoolName}`, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(adminEmail, `${urgency} — Msingi trial for ${schoolName}`, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 /* 12. System-wide update / maintenance notice to school admins.
@@ -1541,11 +1949,7 @@ async function sendLoginOTP({ name, email, otp, schoolName, schoolEmail, schoolI
     <p style="font-size:13px;color:#6b7280">This code expires in <strong>${ttlMinutes} minutes</strong>. If you did not attempt to sign in, please change your password immediately and contact <a href="mailto:${support}">${support}</a>.</p>
     <p style="font-size:12px;color:#9ca3af">Do not share this code with anyone — Msingi will never ask for it.</p>
   `, schoolName, schoolId);
-  /* Sign-in codes stay on the school's own SMTP: they are part of the
-     school's normal mail flow, and the routing tests use this sender as
-     their vehicle. Password reset and the password/account notices below
-     are the ones forced onto the platform sender. */
-  return _sendAsSchool(email, `${otp} — Your ${schoolName} sign-in code`, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(email, `${otp} — Your ${schoolName} sign-in code`, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 /* 7b. Password reset — the link a user follows from "Forgot password?".
@@ -1564,7 +1968,7 @@ async function sendPasswordReset({ name, email, resetUrl, schoolName, schoolEmai
     <p style="font-size:13px;color:#6b7280">If you did not ask for this, you can ignore this email — your password stays exactly as it is. If it keeps happening, contact <a href="mailto:${support}">${support}</a>.</p>
     <p style="font-size:12px;color:#9ca3af">For your safety, never forward this link to anyone.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, `Reset your ${schoolName} password`, html, { schoolName, schoolEmail, schoolId }, { forcePlatform: true });
+  return _sendAsSchool(email, `Reset your ${schoolName} password`, html, { schoolName, schoolEmail, schoolId, transactional: true, forcePlatform: true });
 }
 
 /* 8. New user welcome — sends login credentials
@@ -1596,7 +2000,7 @@ async function sendWelcomeCredentials({ name, email, tempPassword, schoolName, s
     <p style="font-size:13px;color:#6b7280">If you did not expect this email, contact your school administrator at <a href="mailto:${support}">${support}</a>.</p>
     <p style="font-size:12px;color:#9ca3af">⚠️ Never share your password with anyone — Msingi will never ask for it.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId }, { forcePlatform: true });
+  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true, forcePlatform: true });
 }
 
 /* 9. Password expiry reminder */
@@ -1614,7 +2018,7 @@ async function sendPasswordExpirySoon({ name, email, schoolName, schoolEmail, sc
     </p>
     <p style="font-size:13px;color:#6b7280">Need help? Contact your school administrator at <a href="mailto:${support}">${support}</a>.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId }, { forcePlatform: true });
+  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true, forcePlatform: true });
 }
 
 /* 10. Password changed — security confirmation */
@@ -1629,7 +2033,7 @@ async function sendPasswordChanged({ name, email, schoolName, schoolEmail, schoo
       <a href="${APP_URL}" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Sign In →</a>
     </p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId }, { forcePlatform: true });
+  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true, forcePlatform: true });
 }
 
 /* 11. Role / permission change notification */
@@ -1646,7 +2050,7 @@ async function sendLoginEmailChanged({ name, email, newEmail, schoolName, school
     <p>The school updated the email on your parent account. From now on, sign in and receive school notifications at <strong>${newEmail}</strong>. Your password has not changed.</p>
     <p style="font-size:13px;color:#6b7280">If you did not expect this change, contact the school at <a href="mailto:${support}">${support}</a>.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId }, { forcePlatform: true });
+  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true, forcePlatform: true });
 }
 
 async function sendRoleChanged({ name, email, schoolName, schoolEmail, schoolId = null, oldRole, newRole, changedBy }) {
@@ -1667,7 +2071,7 @@ async function sendRoleChanged({ name, email, schoolName, schoolEmail, schoolId 
     </p>
     <p style="font-size:13px;color:#6b7280">If you believe this change was made in error, contact your school administrator at <a href="mailto:${support}">${support}</a>.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 /* PLAT-01 remediation — impersonation notice, sent to the impersonated
@@ -1690,7 +2094,7 @@ async function sendImpersonationNotice({ name, email, schoolName, schoolEmail, s
     <p>This access is recorded in your school's Audit Log (Settings → Audit Log) and ends automatically at the time above — sooner if you end it yourself from that same entry.</p>
     <p style="font-size:13px;color:#6b7280">If you did not expect this, contact us immediately at <a href="mailto:${support}">${support}</a>.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(email, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 /* 13. In-app message / announcement notification */
@@ -1704,14 +2108,14 @@ async function sendMessageNotification({ recipientName, recipientEmail, senderNa
     <h2>${icon} ${label}</h2>
     ${bodyHtml}
     <div class="info">
-      <p><strong>Subject:</strong> ${subject}</p>
-      <p><strong>Preview:</strong> ${preview}</p>
-      ${!isDirect ? `<p><strong>From:</strong> ${senderName} · ${schoolName}</p>` : ''}
+      <p><strong>Subject:</strong> ${_escapeHtml(subject)}</p>
+      <p><strong>Preview:</strong> ${_escapeHtml(preview)}</p>
+      ${!isDirect ? `<p><strong>From:</strong> ${_escapeHtml(senderName)} · ${_escapeHtml(schoolName)}</p>` : ''}
     </div>
     <p style="text-align:center">
-      <a href="${url}" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Open ${schoolName} →</a>
+      <a href="${url}" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Open ${_escapeHtml(schoolName)} →</a>
     </p>
-    <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a member of <strong>${schoolName}</strong>. Log in to manage your notification preferences.</p>
+    <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a member of <strong>${_escapeHtml(schoolName)}</strong>. Log in to manage your notification preferences.</p>
   `, schoolName, schoolId);
   return _sendAsSchool(recipientEmail, emailSubject, html, { schoolName, schoolEmail, schoolId });
 }
@@ -1769,7 +2173,7 @@ async function sendInvoiceEmail({
       <a href="${APP_URL}/platform" class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0">Open Subscription Settings →</a>
     </p>
   `, schoolName, schoolId);
-  return _sendAsSchool(email, `[Msingi] Invoice ${invoiceRef} — ${schoolName}`, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(email, `[Msingi] Invoice ${invoiceRef} — ${schoolName}`, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 /* 14. Birthday wish — student (direct) */
@@ -1851,7 +2255,7 @@ async function sendPayrollStatusEmail({
     </p>
     <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a staff member at <strong>${schoolName}</strong>. Log in to manage your notification preferences.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(recipientEmail, subject, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(recipientEmail, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 /* 17. Daily digest — batches every queued event for one recipient into one email */
@@ -1965,7 +2369,7 @@ async function sendFeeInvoiceCreatedAlert({
     </p>
     <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a parent/guardian at <strong>${schoolName}</strong>. Log in to manage your notification preferences.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(recipientEmail, subject, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(recipientEmail, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 /* 21. Fee payment received — parent/guardian receipt */
@@ -1987,7 +2391,7 @@ async function sendFeePaymentReceivedAlert({
     </p>
     <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a parent/guardian at <strong>${schoolName}</strong>. Log in to manage your notification preferences.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(recipientEmail, subject, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(recipientEmail, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 /* 22. Absence alert — parent/guardian */
@@ -2031,7 +2435,7 @@ async function sendInvoiceOverdueAlert({
     </p>
     <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a parent/guardian at <strong>${schoolName}</strong>. Log in to manage your notification preferences.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(recipientEmail, subject, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(recipientEmail, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 /* 23b. Fee due soon reminder — parent/guardian, before the due date */
@@ -2056,7 +2460,7 @@ async function sendInvoiceDueSoonAlert({
     </p>
     <p style="font-size:12px;color:#9ca3af">You are receiving this because you are a parent/guardian at <strong>${schoolName}</strong>. Log in to manage your notification preferences.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(recipientEmail, subject, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(recipientEmail, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 /* 24. Daily attendance summary — admin/principal staff */
@@ -2313,7 +2717,7 @@ async function sendPlanExpiryReminder({ adminName, adminEmail, schoolName, schoo
          <p>Renew from Settings → Subscription (M-Pesa) to keep every portal open without interruption.</p>`}
     <p>Reply to this email if you need an invoice, a different tier, or more time.</p>
   `, schoolName, schoolId);
-  return _sendAsSchool(adminEmail, subject, html, { schoolName, schoolEmail, schoolId });
+  return _sendAsSchool(adminEmail, subject, html, { schoolName, schoolEmail, schoolId, transactional: true });
 }
 
 async function sendSupportReply({ to, name, ref, subject, body, schoolName }) {
@@ -2533,8 +2937,10 @@ module.exports = {
   invalidateLogoCache,
   _resolveTransporter, // test-only access — see students-bulk-welcome-email-fix.test.js's sibling email-resolve-transporter.test.js
   platformQuotaState, // admin-facing view of a school's remaining daily platform allowance
+  _resetPlatformQuotaIndexCheck, // test-only - after dropping/recreating the unique index
   classifyPlatformSendError, // names the provider's rejection (e.g. Zoho's 550 5.4.6 block)
-  PLATFORM_DAILY_LIMIT, // the platform sender's per-school, per-day cap
+  PLATFORM_DAILY_LIMIT, // per-school, per-day cap for NON-transactional mail
+  PLATFORM_GLOBAL_DAILY_LIMIT, // platform-wide safety cap under the provider's 300/day
   _wrap, // test-only access — see email-branding.test.js
   _logEmailFailure, // test-only access — see email-school-routing.test.js
   _buildSchoolPageUrl, // test-only access — see notification-deep-link.test.js
@@ -2557,6 +2963,8 @@ module.exports = {
   sendRejectionEmail,
   sendAdminApprovalAlert,
   sendSecurityAlert,
+  sendPlatformSecurityAlert,
+  sendPlatformBackupAlert,
   sendLoginOTP,
   sendTrialReminder,
   sendWelcomeCredentials,

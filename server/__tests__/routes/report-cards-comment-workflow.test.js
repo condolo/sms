@@ -1,13 +1,12 @@
 /* ============================================================
-   server/routes/report-cards.js — report-level remark approval
-   chain (RC8, via server/utils/workflow-config.js)
+   server/routes/report-cards.js — leadership comment slots (v5.315.0)
 
-   A school with no workflow_configs doc for 'report_comment_approval'
-   keeps writing classTeacherRemark/principalRemark directly via the
-   pre-existing PUT /draft-comments/:studentId — completely unaffected.
-   A school that configures the chain gets a currentStepOrder-driven
-   state machine on report_card_draft_comments, mirroring hr.js's
-   leave-approval chain exactly (same workflow-config.js engine).
+   Replaced the RC8 sequential report-comment approval chain. Same
+   storage (workflow_configs, 'report_comment_approval'): each step is
+   now an independent slot { id, label, role-or-person }. Whoever the
+   slot names, and Admin, write it per student through
+   PUT /draft-comments/:studentId/leadership/:slotId; it is stored as
+   leadershipComments[slotId] on the draft.
 
    Same makeStore()/chain() in-memory mock pattern as
    hr-leave-workflow.test.js, since tenantModel(...) delegates to the
@@ -36,7 +35,11 @@ function makeStore(seed = []) {
       lean: async () => {
         let doc = docs.find(d => matches(d, filter));
         if (!doc) { doc = { ...filter }; delete doc.$or; docs.push(doc); }
-        if (update.$set) Object.assign(doc, update.$set);
+        for (const [k, v] of Object.entries(update.$set || {})) {
+          if (!k.includes('.')) { doc[k] = v; continue; }
+          const [a, b] = k.split('.');
+          doc[a] = { ...(doc[a] || {}), [b]: v };
+        }
         return { ...doc };
       },
     }),
@@ -99,6 +102,7 @@ beforeEach(() => {
     assessment_schedule: makeStore(),
     academic_config: makeStore(),
     report_card_snapshots: makeStore(),
+    students: makeStore([{ id: 'stu_1', schoolId: SCHOOL, classId: 'cls_1', streamId: 'str_1' }]),
   };
 });
 
@@ -110,117 +114,152 @@ async function configureChain(app, steps) {
   expect(res.status).toBe(200);
 }
 
-describe('legacy schools (no workflow_configs doc) — unaffected', () => {
+const COORD = { order: 1, label: 'Academic Coordinator', assigneeType: 'role', assigneeValue: 'deputy_principal' };
+
+describe('no slots set up', () => {
   test('GET /workflow-config returns an empty-steps shape, not an error', async () => {
     const res = await supertest(buildApp()).get('/api/report-cards/workflow-config');
     expect(res.status).toBe(200);
     expect(res.body.data.steps).toEqual([]);
   });
 
-  test('PATCH /draft-comments/:studentId/advance is a 400 with no chain configured', async () => {
-    const res = await supertest(buildApp())
-      .patch('/api/report-cards/draft-comments/stu_1/advance')
-      .send({ classId: 'cls_1', termNumber: 1, remark: 'Great term' });
-    expect(res.status).toBe(400);
-    expect(res.body.error.message).toMatch(/No report-comment approval chain/);
-  });
-});
-
-describe('PUT /workflow-config — save validation', () => {
-  beforeEach(() => { mockCurrentUser = { userId: 'u_admin', schoolId: SCHOOL, role: 'admin', roles: [] }; });
-  test('accepts a single-step chain (minSteps=1, unlike leave_approval\'s 2)', async () => {
-    const app = buildApp();
-    const res = await supertest(app).put('/api/report-cards/workflow-config').send({
-      steps: [{ order: 1, assigneeType: 'role', assigneeValue: 'principal' }],
-    });
+  test('GET /comment-slots is an empty list', async () => {
+    const res = await supertest(buildApp()).get('/api/report-cards/comment-slots');
     expect(res.status).toBe(200);
-    expect(res.body.data.steps).toHaveLength(1);
+    expect(res.body.data).toEqual([]);
   });
 
-  test('rejects zero steps', async () => {
-    const app = buildApp();
-    const res = await supertest(app).put('/api/report-cards/workflow-config').send({ steps: [] });
-    expect(res.status).toBe(400);
+  test('writing a slot that does not exist is a 404', async () => {
+    const res = await supertest(buildApp()).put('/api/report-cards/draft-comments/stu_1/leadership/slot_1')
+      .send({ termNumber: 1, text: 'Hello' });
+    expect(res.status).toBe(404);
+  });
+
+  test('the old chain route is gone', async () => {
+    const res = await supertest(buildApp()).patch('/api/report-cards/draft-comments/stu_1/advance')
+      .send({ termNumber: 1, remark: 'x' });
+    expect(res.status).toBe(404);
   });
 });
 
-describe('configured chain — advance flow', () => {
-  test('an ineligible user cannot advance the current step', async () => {
+describe('PUT /workflow-config — saving slots', () => {
+  test('saves a named slot and gives it an id', async () => {
     const app = buildApp();
-    await configureChain(app, [
-      { order: 1, assigneeType: 'role', assigneeValue: 'teacher', label: 'Class Teacher' },
-      { order: 2, assigneeType: 'role', assigneeValue: 'principal', label: 'Principal' },
-    ]);
-    mockCurrentUser = { userId: 'u_deputy', schoolId: SCHOOL, role: 'deputy_principal', roles: [] }; // not step 1's role
-    const res = await supertest(app)
-      .patch('/api/report-cards/draft-comments/stu_1/advance')
-      .send({ classId: 'cls_1', termNumber: 1, remark: 'Not my turn' });
+    await configureChain(app, [COORD]);
+    const saved = mockStores.workflow_configs._docs()[0].steps;
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ order: 1, label: 'Academic Coordinator', assigneeType: 'role', assigneeValue: 'deputy_principal' });
+    expect(saved[0].id).toMatch(/^slot_[a-f0-9]{8}$/);
+  });
+
+  test('keeps an existing id, so comments already written stay with the slot', async () => {
+    const app = buildApp();
+    await configureChain(app, [{ ...COORD, id: 'slot_keepme' }]);
+    expect(mockStores.workflow_configs._docs()[0].steps[0].id).toBe('slot_keepme');
+  });
+
+  test('zero slots is allowed — it removes them all', async () => {
+    const app = buildApp();
+    await configureChain(app, [COORD]);
+    await configureChain(app, []);
+    expect(mockStores.workflow_configs._docs()[0].steps).toEqual([]);
+  });
+
+  test.each([
+    ['a slot with no name', [{ ...COORD, label: '  ' }]],
+    ['two slots with the same name', [COORD, { ...COORD, label: 'academic coordinator' }]],
+    ['a name over 60 characters', [{ ...COORD, label: 'x'.repeat(61) }]],
+    ['more than 6 slots', Array.from({ length: 7 }, (_, i) => ({ ...COORD, label: `Slot ${i}` }))],
+    ['a slot with no role or person', [{ ...COORD, assigneeValue: '' }]],
+  ])('refuses %s', async (_name, steps) => {
+    mockCurrentUser = { userId: 'u_principal', schoolId: SCHOOL, role: 'admin', roles: [] };
+    const res = await supertest(buildApp()).put('/api/report-cards/workflow-config').send({ steps });
+    expect(res.status).toBe(400);
+    expect(mockStores.workflow_configs._docs()).toHaveLength(0);
+  });
+
+  test('a step saved before v5.315.0 (no id, no label) reads back as slot_<order> named after its role', async () => {
+    mockStores.workflow_configs = makeStore([{ schoolId: SCHOOL, workflowKey: 'report_comment_approval',
+      steps: [{ order: 1, assigneeType: 'role', assigneeValue: 'section_head', fallback: null }] }]);
+    const res = await supertest(buildApp()).get('/api/report-cards/workflow-config');
+    expect(res.body.data.steps).toEqual([expect.objectContaining({ id: 'slot_1', label: 'Section Head' })]);
+  });
+});
+
+describe('writing a slot comment', () => {
+  async function setUp() {
+    const app = buildApp();
+    await configureChain(app, [{ ...COORD, id: 'slot_coord' }]);
+    return app;
+  }
+
+  test('GET /comment-slots tells each caller which slots they may write', async () => {
+    const app = await setUp();
+    mockCurrentUser = { userId: 'u_deputy', schoolId: SCHOOL, role: 'deputy_principal', roles: [] };
+    let res = await supertest(app).get('/api/report-cards/comment-slots');
+    expect(res.body.data).toEqual([{ id: 'slot_coord', label: 'Academic Coordinator', canWrite: true }]);
+    mockCurrentUser = { userId: 'u_class_teacher', schoolId: SCHOOL, role: 'teacher', roles: [] };
+    res = await supertest(app).get('/api/report-cards/comment-slots');
+    expect(res.body.data[0].canWrite).toBe(false);
+  });
+
+  test('the role the slot names writes it, stored with their name', async () => {
+    const app = await setUp();
+    mockCurrentUser = { userId: 'u_deputy', schoolId: SCHOOL, role: 'deputy_principal', roles: [] };
+    const res = await supertest(app).put('/api/report-cards/draft-comments/stu_1/leadership/slot_coord')
+      .send({ termNumber: 1, text: '  A focused term.  ' });
+    expect(res.status).toBe(200);
+    const doc = mockStores.report_card_draft_comments._docs()[0];
+    expect(doc.leadershipComments.slot_coord).toMatchObject({ text: 'A focused term.', writtenBy: 'u_deputy', writtenByName: 'The Deputy' });
+    expect(doc.classId).toBe('cls_1');
+    expect(mockAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'report_comment.leadership_written' }));
+  });
+
+  test('anyone else is refused, and nothing is written', async () => {
+    const app = await setUp();
+    mockCurrentUser = { userId: 'u_class_teacher', schoolId: SCHOOL, role: 'teacher', roles: [] };
+    const res = await supertest(app).put('/api/report-cards/draft-comments/stu_1/leadership/slot_coord')
+      .send({ termNumber: 1, text: 'Not mine to write' });
     expect(res.status).toBe(403);
+    expect(mockStores.report_card_draft_comments._docs()).toHaveLength(0);
   });
 
-  test('a blank remark is rejected', async () => {
-    const app = buildApp();
-    await configureChain(app, [{ order: 1, assigneeType: 'role', assigneeValue: 'teacher', label: 'Class Teacher' }]);
-    mockCurrentUser = { userId: 'u_class_teacher', schoolId: SCHOOL, role: 'teacher', roles: [] };
-    const res = await supertest(app)
-      .patch('/api/report-cards/draft-comments/stu_1/advance')
-      .send({ classId: 'cls_1', termNumber: 1, remark: '   ' });
-    expect(res.status).toBe(400);
-  });
-
-  test('full 2-step chain: class teacher writes and advances, then principal writes and completes', async () => {
-    const app = buildApp();
-    await configureChain(app, [
-      { order: 1, assigneeType: 'role', assigneeValue: 'teacher', label: 'Class Teacher' },
-      { order: 2, assigneeType: 'role', assigneeValue: 'principal', label: 'Principal' },
-    ]);
-
-    mockCurrentUser = { userId: 'u_class_teacher', schoolId: SCHOOL, role: 'teacher', roles: [] };
-    let res = await supertest(app)
-      .patch('/api/report-cards/draft-comments/stu_1/advance')
-      .send({ classId: 'cls_1', termNumber: 1, remark: 'Solid term overall.' });
+  test('an admin can write any slot', async () => {
+    const app = await setUp();
+    mockCurrentUser = { userId: 'u_principal', schoolId: SCHOOL, role: 'admin', roles: [] };
+    const res = await supertest(app).put('/api/report-cards/draft-comments/stu_1/leadership/slot_coord')
+      .send({ termNumber: 1, text: 'Written by admin' });
     expect(res.status).toBe(200);
-    expect(res.body.data.currentStepOrder).toBe(2);
-    expect(res.body.data.reportRemarks).toEqual([
-      expect.objectContaining({ stepOrder: 1, remark: 'Solid term overall.', label: 'Class Teacher' }),
-    ]);
-    expect(mockAuditLog).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'report_comment.step_written',
-      details: expect.objectContaining({ stepOrder: 1, complete: false }),
-    }));
-    // Step 2's eligible assignee (the principal) was notified
-    expect(mockStores.messages._docs().some(m => m.recipients.includes('u_principal'))).toBe(true);
-
-    mockCurrentUser = { userId: 'u_principal', schoolId: SCHOOL, role: 'principal', roles: [] };
-    res = await supertest(app)
-      .patch('/api/report-cards/draft-comments/stu_1/advance')
-      .send({ classId: 'cls_1', termNumber: 1, remark: 'Approved, well done.' });
-    expect(res.status).toBe(200);
-    expect(res.body.data.currentStepOrder).toBe(3); // steps.length + 1 — chain complete
-    expect(res.body.data.reportRemarks).toHaveLength(2);
-    expect(mockAuditLog).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'report_comment.step_written',
-      details: expect.objectContaining({ stepOrder: 2, complete: true }),
-    }));
   });
 
-  test('re-advancing an already-complete chain is rejected', async () => {
-    const app = buildApp();
-    await configureChain(app, [{ order: 1, assigneeType: 'role', assigneeValue: 'teacher', label: 'Class Teacher' }]);
-    mockCurrentUser = { userId: 'u_class_teacher', schoolId: SCHOOL, role: 'teacher', roles: [] };
-    await supertest(app).patch('/api/report-cards/draft-comments/stu_1/advance')
-      .send({ classId: 'cls_1', termNumber: 1, remark: 'Done.' });
+  test('an empty text clears the slot', async () => {
+    const app = await setUp();
+    mockCurrentUser = { userId: 'u_deputy', schoolId: SCHOOL, role: 'deputy_principal', roles: [] };
+    await supertest(app).put('/api/report-cards/draft-comments/stu_1/leadership/slot_coord').send({ termNumber: 1, text: 'First' });
+    const res = await supertest(app).put('/api/report-cards/draft-comments/stu_1/leadership/slot_coord').send({ termNumber: 1, text: '   ' });
+    expect(res.status).toBe(200);
+    expect(mockStores.report_card_draft_comments._docs()[0].leadershipComments.slot_coord).toBeNull();
+  });
 
-    const res = await supertest(app).patch('/api/report-cards/draft-comments/stu_1/advance')
-      .send({ classId: 'cls_1', termNumber: 1, remark: 'Trying again.' });
-    expect(res.status).toBe(400);
-    expect(res.body.error.message).toMatch(/already completed/);
+  test('an unknown student is a 404', async () => {
+    const app = await setUp();
+    mockCurrentUser = { userId: 'u_deputy', schoolId: SCHOOL, role: 'deputy_principal', roles: [] };
+    const res = await supertest(app).put('/api/report-cards/draft-comments/stu_ghost/leadership/slot_coord').send({ termNumber: 1, text: 'x' });
+    expect(res.status).toBe(404);
+  });
+
+  test('text over the remark limit is refused', async () => {
+    const app = await setUp();
+    mockCurrentUser = { userId: 'u_deputy', schoolId: SCHOOL, role: 'deputy_principal', roles: [] };
+    const res = await supertest(app).put('/api/report-cards/draft-comments/stu_1/leadership/slot_coord').send({ termNumber: 1, text: 'x'.repeat(2001) });
+    expect([400, 422]).toContain(res.status);
+    expect(mockStores.report_card_draft_comments._docs()).toHaveLength(0);
   });
 });
 
 describe('v5.279.3 — report card settings follow their own rows', () => {
   const TEACHER = { userId: 'u_t', schoolId: SCHOOL, role: 'teacher', roles: ['teacher'] };
-  const steps = [{ order: 1, assigneeType: 'role', assigneeValue: 'principal' }];
+  const steps = [{ order: 1, label: 'Head of Section', assigneeType: 'role', assigneeValue: 'principal' }];
 
   test('Edit on Manage Draft Comments alone does not open the workflow or the publication policy', async () => {
     mockCurrentUser = TEACHER;

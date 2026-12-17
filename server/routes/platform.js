@@ -15,6 +15,7 @@ const { invalidatePermCache }  = require('../middleware/rbac');
 const { withFinanceSubGrants } = require('../middleware/explicit-sub');
 const { revokeUserTokens, revokeIdentityTokens } = require('../utils/token-version');
 const AuditService      = require('../services/audit');
+const { clientIp }      = require('../utils/client-ip');
 const SessionService    = require('../services/sessionService');
 const { sign } = require('../utils/jwt');
 const { issueCsrfCookie, clearCsrfCookie, PLATFORM_CSRF_COOKIE_NAME } = require('../utils/csrf');
@@ -2218,7 +2219,7 @@ router.post('/schools/:id/impersonate', async (req, res) => {
     const operatorActor = _platformActor(req);
     const { sessionId, absoluteExpiry } = await SessionService.createImpersonationSession(
       admin.id, resolvedSchoolId, tokenPayload.role,
-      req.headers['cf-connecting-ip'] || req.ip, req.headers['user-agent'] || '',
+      clientIp(req), req.headers['user-agent'] || '',
       {
         impersonatedBy: { operatorId: operatorActor.userId, tier: req.platformOperatorTier, email: operatorActor.email },
         reason,

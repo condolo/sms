@@ -59,7 +59,6 @@ const { canViewFullReport, viewReportFor } = require('../utils/report-view-scope
 const { linkedStudentIds } = require('../utils/self-service-scope');
 const { isElective, enrolledStudentIds, canTeachElective, isInCurriculum } = require('../utils/elective-scope');
 const { getWorkflowConfig, saveWorkflowConfig, resolveStep, resolveAssigneeLabel } = require('../utils/workflow-config');
-const { dispatchNotification } = require('../utils/notify-dispatch');
 const { enqueueJob, registerHandler } = require('../utils/job-queue');
 const email = require('../utils/email');
 const { appUrl } = require('../utils/app-url');
@@ -76,14 +75,76 @@ const router = express.Router();
 const PLAN   = planGate('grades');
 const MODGATE = moduleGate('report_cards');
 
-/* RC8 — report-level remark approval chain, reusing the same
-   workflow-config.js engine leave_approval/marks_unlock/payroll already
-   proved reusable across HR. Opt-in per school: a school that never
-   configures this key keeps writing classTeacherRemark/principalRemark
-   directly via PUT /draft-comments/:studentId, completely unaffected —
-   see docs/audits/REPORT_CARD_PLATFORM_FUNCTIONAL_ARCHITECTURE.md §11. */
+/* Leadership comment slots (v5.315.0) — replace the RC8 sequential
+   "Report Comment Approval Chain". The chain had no screen to write in,
+   no school ever wrote a chain comment, and when set up it replaced the
+   Class Teacher and Principal comments instead of adding to them.
+
+   A slot is an extra comment on the report, such as "Academic
+   Coordinator": the school names it and chooses who writes it (a role,
+   or one person). Admins can write every slot. Slots are independent —
+   no order, no hand-off — and print after the Class Teacher's and
+   Principal's comments on every layout, Kindergarten included.
+
+   Stored where the chain was (workflow_configs, same key): each step is
+   a slot { order, id, label, assigneeType, assigneeValue }, so a saved
+   chain step (only the two demo schools have one) carries over as one
+   slot with no data change; a step saved before v5.315.0 has no id or
+   label, and gets slot_<order> and its role's name. The text is kept on
+   the student's draft as leadershipComments[slotId] = { text, writtenBy,
+   writtenByName, writtenAt } and frozen into the published snapshot as
+   comments.reportRemarks (the field the layouts already read). */
 const REPORT_COMMENT_WORKFLOW_KEY = 'report_comment_approval';
-const REPORT_COMMENT_MIN_STEPS = 1;
+const COMMENT_SLOT_MIN = 0;
+const COMMENT_SLOT_MAX = 6;
+const COMMENT_SLOT_LABEL_MAX = 60;
+const COMMENT_SLOT_ID_RE = /^slot_[A-Za-z0-9_-]{1,40}$/;
+
+function _normalizeCommentSlots(config) {
+  const steps = Array.isArray(config?.steps) ? [...config.steps] : [];
+  steps.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return steps.map((s, i) => ({
+    id: typeof s.id === 'string' && COMMENT_SLOT_ID_RE.test(s.id) ? s.id : `slot_${s.order ?? i + 1}`,
+    label: typeof s.label === 'string' ? s.label.trim() : '',
+    assigneeType: s.assigneeType,
+    assigneeValue: s.assigneeValue,
+    fallback: s.fallback ?? null,
+  }));
+}
+
+async function _loadCommentSlots(ctx, schoolId) {
+  const slots = _normalizeCommentSlots(await getWorkflowConfig(ctx, schoolId, REPORT_COMMENT_WORKFLOW_KEY));
+  for (const s of slots) {
+    if (!s.label) s.label = await resolveAssigneeLabel(ctx, schoolId, s.assigneeType, s.assigneeValue);
+  }
+  return slots;
+}
+
+/* The slots this caller may write: all of them for an admin; otherwise
+   each slot whose role or person resolves to them (workflow-config.js's
+   resolveStep — active users only, with the slot's fallback). */
+async function _writableSlotIds(req, ctx, slots) {
+  if (_isAdminCaller(req)) return new Set(slots.map(s => s.id));
+  const { schoolId, userId } = req.jwtUser;
+  const out = new Set();
+  for (const s of slots) {
+    const eligible = await resolveStep(ctx, schoolId, s);
+    if (eligible.some(u => u.id === userId)) out.add(s.id);
+  }
+  return out;
+}
+
+/* The written slot comments, in the school's slot order, labelled with
+   today's label — what a report prints. A slot left empty is left off. */
+function _leadershipRemarks(slots, draft) {
+  const lc = draft?.leadershipComments || {};
+  return slots
+    .filter(s => String(lc[s.id]?.text || '').trim())
+    .map(s => ({
+      slotId: s.id, label: s.label, remark: String(lc[s.id].text).trim(),
+      writtenByName: lc[s.id].writtenByName || '', writtenAt: lc[s.id].writtenAt || null,
+    }));
+}
 
 /* ── Config loader (legacy academic_config) ─────────────────── */
 async function _loadConfig(schoolId) {
@@ -174,10 +235,25 @@ function _missingSubjectComments(subjects, draft) {
   return Object.keys(subjects || {}).filter(subId => !draft?.subjectComments?.[subId]?.trim());
 }
 
-function _isReportCommentChainComplete(draft, reportCommentConfig) {
-  if (!reportCommentConfig) return true; // no chain configured — nothing to require
-  const stepOrder = draft?.currentStepOrder ?? 1;
-  return stepOrder > reportCommentConfig.steps.length;
+/* "Require report-level remarks to be complete" (v5.315.0). It used to
+   check only the approval chain, so with no chain set up it never
+   blocked anything — not even a report with no class teacher remark.
+   Now it checks what the report prints: the Class Teacher's remark and
+   the Principal's comment (each only when shown, per Report Card
+   Settings) and every leadership comment slot. `comments` is the
+   resolved snapshot comments (_resolveSnapComments), so a remark kept
+   from an earlier publish counts. Returns the labels that are missing. */
+function _missingReportRemarks(comments, slots, config) {
+  const missing = [];
+  if (config?.showClassTeacherRemark !== false && !String(comments?.classTeacherRemark || '').trim()) {
+    missing.push(config?.classTeacherSignatureLabel || 'Class Teacher');
+  }
+  if (config?.showPrincipalRemark !== false && !String(comments?.principalRemark || '').trim()) {
+    missing.push(config?.principalSignatureLabel || 'Principal');
+  }
+  const written = new Set((comments?.reportRemarks || []).map(r => r.slotId));
+  for (const s of slots || []) if (!written.has(s.id)) missing.push(s.label);
+  return missing;
 }
 
 /* ── Short, deterministic per-school code embedded in reportId ──
@@ -230,38 +306,7 @@ async function _nextReportId(schoolId, termNumber, academicYear) {
    that way. The numeric branch's field list/order is byte-for-byte
    identical to before this branch was added — changing it would
    silently invalidate every already-published numeric report's hash. */
-function _hashSnapshot(snap) {
-  const payload = snap.layoutKey === 'kindergarten'
-    ? JSON.stringify({
-        studentId:     snap.studentId,
-        studentName:   snap.studentName,
-        admissionNo:   snap.admissionNo,
-        classId:       snap.classId,
-        termNumber:    snap.termNumber,
-        academicYear:  snap.academicYear,
-        kgSubjects:    snap.kgSubjects,
-        overallAvgPct: snap.overallAvgPct,
-        overallGrade:  snap.overallGrade,
-        overallBandOnly:  snap.overallBandOnly,
-        overallBandLabel: snap.overallBandLabel,
-        publishedAt:   snap.publishedAt,
-      })
-    : JSON.stringify({
-        studentId:   snap.studentId,
-        studentName: snap.studentName,
-        admissionNo: snap.admissionNo,
-        classId:     snap.classId,
-        termNumber:  snap.termNumber,
-        academicYear: snap.academicYear,
-        subjects:    snap.subjects,
-        totalScore:  snap.totalScore,
-        averageScore: snap.averageScore,
-        gpa:         snap.gpa,
-        rankings:    snap.rankings,
-        publishedAt: snap.publishedAt,
-      });
-  return crypto.createHash('sha256').update(payload).digest('hex');
-}
+const { hashSnapshot: _hashSnapshot } = require('../utils/report-hash');
 
 /* ── School-timezone-aware timestamp for the report footer's "Generated:"
    line. Reported directly: "is there somewhere in the system to
@@ -420,7 +465,7 @@ function _normalizeGradeScaleBands(bands) {
  * `_hashSnapshot`/`_normalizeGradeScaleBands`) for direct unit testing
  * without exercising the transaction-wrapped full /publish route.
  */
-function _resolveSnapComments(prev, draft) {
+function _resolveSnapComments(prev, draft, slots = null) {
   const base = prev?.comments || {};
   return {
     subjectComments:    draft?.subjectComments    ?? base.subjectComments    ?? {},
@@ -431,10 +476,12 @@ function _resolveSnapComments(prev, draft) {
     nextTermBegin:      draft?.nextTermBegin       ?? base.nextTermBegin     ?? '',
     classTeacherName:   draft?.classTeacherName    ?? base.classTeacherName  ?? '',
     principalName:      draft?.principalName       ?? base.principalName    ?? '',
-    // RC8 — populated only for schools using the report_comment_approval
-    // chain (PATCH /draft-comments/:studentId/advance); empty for every
-    // other school, same as subjectComments defaulting to {}.
-    reportRemarks:      draft?.reportRemarks       ?? base.reportRemarks    ?? [],
+    // Leadership comment slots (v5.315.0): with the school's slots and a
+    // draft, the slot comments written on it, labelled as the slots are
+    // named now. Otherwise what the previous version printed.
+    reportRemarks:      (slots && draft)
+      ? _leadershipRemarks(slots, draft)
+      : (draft?.reportRemarks ?? base.reportRemarks ?? []),
     // Class-teacher observation ratings — { [category]: 'excellent'|'good'|'improve' }.
     // Empty for every school not using showObservationRatings, same posture
     // as every other field here.
@@ -480,15 +527,20 @@ const PublishSchema = z.object({
   keepTeacherNames: z.boolean().default(false),
 });
 
+// Longest class teacher, principal or sports remark (v5.306.0, was 1000):
+// kindergarten has no subject comments, so teachers write one long remark.
+// Keep in step with REMARK_MAX in client .../grades/components/remarkForm.js,
+// and no higher than sanitisePdfStr's own 2000 cut-off, or a PDF loses the end.
+const REMARK_MAX = 2000;
+
 const CommentSchema = z.object({
   // Reported directly: "my 85-word comment won't fit, only 73 words
   // accepted" — 500 characters was roughly 70-85 words depending on word
-  // length, noticeably tighter than the 1000-character room given to the
-  // class teacher's and principal's remarks for no principled reason.
-  // Matched to the same 1000 every other report-card comment field uses.
+  // length. Raised to 1000, and kept there while remarks allow REMARK_MAX:
+  // one report can carry ten or more subject comments.
   subjectComments:    z.record(z.string().max(1000)).optional(),
-  classTeacherRemark: z.string().max(1000).optional(),
-  principalRemark:    z.string().max(1000).optional(),
+  classTeacherRemark: z.string().max(REMARK_MAX).optional(),
+  principalRemark:    z.string().max(REMARK_MAX).optional(),
 });
 
 // Platform audit (2026-10-18): this schema existed above but was only ever
@@ -496,7 +548,7 @@ const CommentSchema = z.object({
 // calls, PUT /draft-comments/:studentId below, had NO length validation on
 // any of these fields at all, so a client-side cap (if one even existed)
 // was the only thing stopping an unbounded write. Caps match the client's
-// own StudentReportCard.jsx/KgStudentReportCard.jsx Field usage: 1000 for
+// own StudentReportCard.jsx/KgStudentReportCard.jsx usage: REMARK_MAX for
 // the same remark fields as CommentSchema above, 200 for a name, 100 for
 // the free-text closing/next-term date strings (Field renders them as
 // plain text inputs, not date pickers).
@@ -505,10 +557,10 @@ const DraftCommentBodySchema = z.object({
   cycle:              z.string().max(50).trim().optional(),
   academicYearId:     z.string().max(100).nullable().optional(),
   classTeacherName:   z.string().max(200).optional(),
-  classTeacherRemark: z.string().max(1000).optional(),
-  sportsAndTalent:    z.string().max(1000).optional(),
+  classTeacherRemark: z.string().max(REMARK_MAX).optional(),
+  sportsAndTalent:    z.string().max(REMARK_MAX).optional(),
   principalName:      z.string().max(200).optional(),
-  principalRemark:    z.string().max(1000).optional(),
+  principalRemark:    z.string().max(REMARK_MAX).optional(),
   closingDate:        z.string().max(100).optional(),
   nextTermBegin:      z.string().max(100).optional(),
   // Left unvalidated here on purpose — the route's own manual check further
@@ -1141,11 +1193,10 @@ router.post('/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
     const draftCommentsMap = await reportComments.effectiveDrafts(ctx, schoolId,
       { studentIds, termNumber: termNum, cycle, prevByStudent: existingMap }, commentScope);
 
-    // ── Step 6d: Load the report-comment approval chain config, if RC9's
-    // "require complete" rule for it is on — a single lookup, not per-student.
-    const reportCommentConfig = policy.require_report_remarks_complete
-      ? await getWorkflowConfig(tenantContext(req), schoolId, REPORT_COMMENT_WORKFLOW_KEY)
-      : null;
+    // ── Step 6d: The school's leadership comment slots (v5.315.0) — what
+    // each report prints after the Class Teacher's and Principal's comments,
+    // and what "require remarks complete" checks. One lookup, not per student.
+    const commentSlots = await _loadCommentSlots(tenantContext(req), schoolId);
 
     // ── Step 6e: Resolve report-card template per distinct sectionId
     // present in this class, once each (RC11) — not one resolveTemplate()
@@ -1234,8 +1285,12 @@ router.post('/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
             throw new Error(`Subject comments incomplete — missing for: ${missing.join(', ')}`);
           }
         }
-        if (policy.require_report_remarks_complete && !_isReportCommentChainComplete(draft, reportCommentConfig)) {
-          throw new Error('Report-level remark approval chain has not been completed for this student');
+        const snapComments = _resolveSnapComments(prev, draft, commentSlots);
+        if (policy.require_report_remarks_complete) {
+          const missingRemarks = _missingReportRemarks(snapComments, commentSlots, config);
+          if (missingRemarks.length > 0) {
+            throw new Error(`Report remarks missing: ${missingRemarks.join(', ')}`);
+          }
         }
 
         const newId = uuidv4();
@@ -1317,7 +1372,7 @@ router.post('/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
 
           // Carry forward comments from the previous version, or — for a
           // first-ever publish — seed from the draft comments doc (RC5).
-          comments: _resolveSnapComments(prev, draft),
+          comments: snapComments,
           // Comments lock the same way marks do (2026-10-18, direct
           // request): PUT /:id/comments below now refuses any edit while
           // this is true, same wording/shape as the marks "locked —
@@ -1480,6 +1535,12 @@ router.post('/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
     if (partialFails.length) {
       response.warnings = [...(response.warnings || []),
         `${partialFails.length} student(s) failed to snapshot — check publish-batches/${batchId} for details`];
+      // v5.315.0 — who was not published and why, for the screen (it showed
+      // nothing before; "Require report-level remarks" can now hold reports back).
+      response.failedStudents = partialFails.map(f => {
+        const stu = studentMap[f.studentId];
+        return { studentId: f.studentId, name: stu ? `${stu.firstName || ''} ${stu.lastName || ''}`.trim() : '', reason: f.error };
+      });
     }
 
     console.log(`[REPORT-CARDS] Batch ${batchId}: ${newSnaps.length} published (${finalStatus}) by ${userId}`);
@@ -1700,7 +1761,7 @@ async function _resolveKgPreview(req, data) {
     comments: _resolveSnapComments(null, {
       ...draft,
       classTeacherName: draft?.classTeacherName || (stu.streamId ? classTeacherByStream[stu.streamId] : '') || '',
-    }),
+    }, await _loadCommentSlots(ctx, schoolId)),
     principalSignatureUrl: school?.principalSignatureUrl || null,
     schoolStampUrl:        school?.schoolStampUrl        || null,
     schoolPrincipalName:   school?.principalName          || null,
@@ -1844,6 +1905,12 @@ router.post('/kg/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
     // subject comments, so nothing is taken from the Markbook box here.
     const kgScope = await _commentScope(ctx, schoolId, scope.academicYearId);
     const draftByStudent = await reportComments.draftsByStudent(ctx, schoolId, { studentIds, termNumber: termNum, cycle }, kgScope);
+    // Leadership comment slots, and "Require report-level remarks to be
+    // complete" (v5.315.0) — the same rule as the numeric /publish; it
+    // never applied to Kindergarten before.
+    const [kgPolicy, kgConfig, commentSlots] = await Promise.all([
+      _loadPublicationPolicy(schoolId), _loadConfig(schoolId), _loadCommentSlots(ctx, schoolId),
+    ]);
 
     let blockedStudentIds = new Set();
     try {
@@ -1865,6 +1932,13 @@ router.post('/kg/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
         const kg = await computeKgReport(ctx, schoolId, classId, stu.id, termNum, scope.academicYearId, scale, cycle);
         const prev = existingMap[stu.id];
         const draft = draftByStudent[stu.id];
+        const snapComments = _resolveSnapComments(prev, draft, commentSlots);
+        if (kgPolicy.require_report_remarks_complete) {
+          const missingRemarks = _missingReportRemarks(snapComments, commentSlots, kgConfig);
+          if (missingRemarks.length > 0) {
+            throw new Error(`Report remarks missing: ${missingRemarks.join(', ')}`);
+          }
+        }
         const newId = uuidv4();
 
         const snap = {
@@ -1904,7 +1978,7 @@ router.post('/kg/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
           reportLabel:   cycleLabel || null,
           cycle:         cycle || null,
 
-          comments: _resolveSnapComments(prev, draft),
+          comments: snapComments,
           // Comments lock the same way marks do — see the identical field
           // on the numeric /publish route above for the full rationale.
           commentsLocked:   true,
@@ -2010,6 +2084,11 @@ router.post('/kg/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
     };
     if (partialFails.length) {
       response.warnings = [`${partialFails.length} student(s) failed to snapshot — check publish-batches/${batchId} for details`];
+      // v5.315.0 — same as the numeric /publish: who and why, for the screen.
+      response.failedStudents = partialFails.map(f => {
+        const stu = students.find(s => s.id === f.studentId);
+        return { studentId: f.studentId, name: stu ? `${stu.firstName || ''} ${stu.lastName || ''}`.trim() : '', reason: f.error };
+      });
     }
     return ok(res, response, null, 201);
   } catch (err) {
@@ -2371,6 +2450,27 @@ router.get('/bulk-pdf', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), s
 });
 
 // GET /draft-comments?classId=&termNumber= — same registration-order reasoning as /bulk-pdf above
+/* A leadership comment writer (v5.315.0) who is not management or a form
+   teacher gets only subject comments from scopeDraftCommentsForCaller —
+   so they would not see the slot comments they write. Add them back,
+   for every student of the request, for anyone who may write a slot. */
+async function _withLeadershipComments(req, ctx, allDocs, scoped) {
+  const slots = await _loadCommentSlots(ctx, req.jwtUser.schoolId);
+  if (!slots.length || !(await _writableSlotIds(req, ctx, slots)).size) return scoped;
+  const out = scoped.map(d => ({ ...d }));
+  const byStudent = new Map(out.map(d => [`${d.studentId}|${d.termNumber}`, d]));
+  for (const doc of allDocs) {
+    if (!doc.leadershipComments) continue;
+    const key = `${doc.studentId}|${doc.termNumber}`;
+    const row = byStudent.get(key);
+    if (row) { row.leadershipComments = doc.leadershipComments; continue; }
+    const added = { schoolId: doc.schoolId, studentId: doc.studentId, classId: doc.classId, termNumber: doc.termNumber, leadershipComments: doc.leadershipComments };
+    out.push(added);
+    byStudent.set(key, added);
+  }
+  return out;
+}
+
 router.get('/draft-comments', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'read'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
@@ -2415,40 +2515,86 @@ router.get('/draft-comments', authMiddleware, PLAN, MODGATE, rbac('report_cards'
       }
       const map = await reportComments.effectiveDrafts(ctx, schoolId,
         { studentIds, termNumber: filter.termNumber, cycle: filter.cycle, prevByStudent }, scope);
-      return ok(res, await scopeDraftCommentsForCaller(req, Object.values(map)));
+      const all = Object.values(map);
+      return ok(res, await _withLeadershipComments(req, ctx, all, await scopeDraftCommentsForCaller(req, all)));
     }
     const docs = (await tenantModel('report_card_draft_comments', ctx).find(filter).lean())
       .filter(d => reportComments.inYear(d.academicYearId, d.updatedAt || d.createdAt, scope));
-    return ok(res, await scopeDraftCommentsForCaller(req, docs));
+    return ok(res, await _withLeadershipComments(req, ctx, docs, await scopeDraftCommentsForCaller(req, docs)));
   } catch (err) {
     console.error('[report-cards/draft-comments GET]', err);
     return E.serverError(res);
   }
 });
 
-/* GET/PUT /workflow-config — school-configured report-level remark chain
-   (RC8). Registered here for the same registration-order reason as
-   /bulk-pdf and /draft-comments above — a third single-segment GET
-   route that would otherwise be shadowed by GET /:id. */
+/* GET/PUT /workflow-config — the school's leadership comment slots
+   (v5.315.0; this was the RC8 approval chain). Registered here for the
+   same registration-order reason as /bulk-pdf and /draft-comments above
+   — a single-segment GET route that would otherwise be shadowed by
+   GET /:id. Each step comes back with its id and label filled in. */
 router.get('/workflow-config', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'read'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
-    const config = await getWorkflowConfig(tenantContext(req), schoolId, REPORT_COMMENT_WORKFLOW_KEY);
-    return ok(res, config || { schoolId, workflowKey: REPORT_COMMENT_WORKFLOW_KEY, steps: [], notifyOnly: [] });
+    const ctx = tenantContext(req);
+    const config = await getWorkflowConfig(ctx, schoolId, REPORT_COMMENT_WORKFLOW_KEY);
+    const steps = (await _loadCommentSlots(ctx, schoolId)).map((s, i) => ({ order: i + 1, ...s }));
+    return ok(res, { ...(config || { schoolId, workflowKey: REPORT_COMMENT_WORKFLOW_KEY, notifyOnly: [] }), steps });
   } catch (err) {
     console.error('[report-cards/workflow-config GET]', err);
     return E.serverError(res);
   }
 });
 
+/* GET /comment-slots — the school's leadership comment slots, each with
+   whether THIS caller may write it, for the report card screen. */
+router.get('/comment-slots', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'read'), async (req, res) => {
+  try {
+    const { schoolId } = req.jwtUser;
+    const ctx = tenantContext(req);
+    const slots = await _loadCommentSlots(ctx, schoolId);
+    const writable = slots.length ? await _writableSlotIds(req, ctx, slots) : new Set();
+    return ok(res, slots.map(s => ({ id: s.id, label: s.label, canWrite: writable.has(s.id) })));
+  } catch (err) {
+    console.error('[report-cards/comment-slots GET]', err);
+    return E.serverError(res);
+  }
+});
+
+/* Body of PUT /workflow-config: up to COMMENT_SLOT_MAX slots, each with a
+   label (1–60 characters, no two alike) and a role or person. A slot keeps
+   its id across edits, so comments already written stay with it; a new
+   slot gets a new id. Returns { steps } or { error }. */
+function _parseCommentSlots(rawSteps) {
+  if (!Array.isArray(rawSteps)) return { error: 'steps must be a list' };
+  if (rawSteps.length < COMMENT_SLOT_MIN || rawSteps.length > COMMENT_SLOT_MAX) {
+    return { error: `A report can have at most ${COMMENT_SLOT_MAX} leadership comments.` };
+  }
+  const seenIds = new Set();
+  const seenLabels = new Set();
+  const steps = [];
+  for (const [i, s] of rawSteps.entries()) {
+    const label = typeof s?.label === 'string' ? s.label.trim() : '';
+    if (!label) return { error: `Comment ${i + 1} needs a name, for example "Academic Coordinator".` };
+    if (label.length > COMMENT_SLOT_LABEL_MAX) return { error: `"${label.slice(0, 20)}…" is too long — at most ${COMMENT_SLOT_LABEL_MAX} characters.` };
+    if (seenLabels.has(label.toLowerCase())) return { error: `Two comments are both called "${label}". Give each its own name.` };
+    seenLabels.add(label.toLowerCase());
+    let id = typeof s?.id === 'string' && COMMENT_SLOT_ID_RE.test(s.id) && !seenIds.has(s.id) ? s.id : null;
+    if (!id) do { id = `slot_${uuidv4().slice(0, 8)}`; } while (seenIds.has(id));
+    seenIds.add(id);
+    steps.push({ order: i + 1, id, label, assigneeType: s?.assigneeType, assigneeValue: s?.assigneeValue, fallback: s?.fallback ?? null });
+  }
+  return { steps };
+}
+
 router.put('/workflow-config', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     if (!(await _canConfigureReportCards(req, 'workflow'))) {
-      return E.forbidden(res, 'Changing the comment approval workflow needs Admin, or Edit on Report Card Settings → Configure Approval Workflow.');
+      return E.forbidden(res, 'Changing the leadership comments needs Admin, or Edit on Report Card Settings → Configure Approval Workflow.');
     }
-    const { steps, notifyOnly } = req.body;
-    const doc = await saveWorkflowConfig(tenantContext(req), schoolId, REPORT_COMMENT_WORKFLOW_KEY, { steps, notifyOnly }, userId, REPORT_COMMENT_MIN_STEPS);
+    const { steps, error: slotError } = _parseCommentSlots(req.body?.steps);
+    if (slotError) return E.badRequest(res, slotError);
+    const doc = await saveWorkflowConfig(tenantContext(req), schoolId, REPORT_COMMENT_WORKFLOW_KEY, { steps, notifyOnly: [] }, userId, COMMENT_SLOT_MIN);
     return ok(res, doc);
   } catch (err) {
     if (err.statusCode === 400) return E.badRequest(res, err.message);
@@ -3004,12 +3150,11 @@ function _computeReportSections(snap, config, attendance, extra = {}) {
             teacherName: subjectTeacherNames[subjectId] || '',
           }))
         : [],
-      // RC8 — populated only for schools using the report_comment_approval
-      // chain; empty array for every school that still writes
-      // classTeacherRemark/principalRemark directly (the two fields
-      // above stay correct and rendered as before in that case).
+      // Leadership comment slots (v5.315.0) — printed after the Class
+      // Teacher's and Principal's comments; empty for a school with none.
       reportRemarks: (snap.comments?.reportRemarks || []).map(r => ({
-        label: r.label || 'Remark', text: sanitisePdfStr(r.remark) || '',
+        label: sanitisePdfStr(r.label) || 'Remark', text: sanitisePdfStr(r.remark) || '',
+        personName: sanitisePdfStr(r.writtenByName) || '',
       })),
       // Class-teacher observation ratings (2026-09) — off for every school
       // until explicitly turned on in Settings; same "zero trace when
@@ -3031,8 +3176,11 @@ function _computeReportSections(snap, config, attendance, extra = {}) {
       // "Load school signature/stamp URLs for snapshotting" step) so
       // that's the first source; extra.school is the live fallback for an
       // unpublished draft preview, which has no snapshot of its own yet.
-      principalSignatureUrl: snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null,
-      schoolStampUrl:         snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null,
+      // Show Principal's Signature / Show School Stamp (v5.310.0) — read
+      // live at render time like every other "What appears" switch, so
+      // turning one off also hides it on reports already published.
+      principalSignatureUrl: config.showPrincipalSignature !== false ? (snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null) : null,
+      schoolStampUrl:         config.showSchoolStamp        !== false ? (snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null) : null,
     },
     footer: {
       footerNote: config.footerNote || 'This report card is computer-generated.',
@@ -3203,10 +3351,24 @@ function _computeKgReportSections(snap, config, extra = {}) {
       // there.
       showClassTeacherRemark: config.showClassTeacherRemark !== false,
       showPrincipalRemark:    config.showPrincipalRemark    !== false,
+      // Leadership comment slots (v5.315.0) — same shape as the numeric
+      // sections; Kindergarten reports never showed the old chain at all.
+      reportRemarks: (snap.comments?.reportRemarks || []).map(r => ({
+        label: r.label || 'Remark', text: r.remark || '', personName: r.writtenByName || '',
+      })),
     },
     signatures: {
       classTeacherLabel: config.classTeacherSignatureLabel || 'Class Teacher',
       principalLabel:    config.principalSignatureLabel    || 'Principal',
+      // v5.309.0 — the KG HTML renderer (preview, Puppeteer PDF, portal
+      // download) never drew the principal's signature or the school
+      // stamp; only the PDFKit fallback did. Same source order as the
+      // numeric _computeReportSections: the URL frozen on a published
+      // snapshot first (POST /kg/publish stores both), the live school
+      // profile only for a draft preview that has no snapshot yet.
+      // Show Principal's Signature / Show School Stamp (v5.310.0).
+      principalSignatureUrl: config.showPrincipalSignature !== false ? (snap.principalSignatureUrl ?? school?.principalSignatureUrl ?? null) : null,
+      schoolStampUrl:         config.showSchoolStamp        !== false ? (snap.schoolStampUrl         ?? school?.schoolStampUrl         ?? null) : null,
     },
     footer: {
       footerNote: config.footerNote || 'This report card is computer-generated.',
@@ -3250,12 +3412,24 @@ function _buildPDFPage(doc, snap, config, attendance, isFirstPage, images = {}, 
    hard-fail just because the newer renderer can't launch on this
    particular host. Never called on the success path, so schools where
    Puppeteer works fine pay nothing for this existing. */
+/* Show Principal's Signature / Show School Stamp (v5.310.0) for the
+   PDFKit path — every PDFKit layout reads only images.principalSignature
+   and images.schoolStamp, so clearing them here covers all of them. The
+   HTML path does the same in _computeReportSections /
+   _computeKgReportSections. */
+function _applySignOffSwitches(images, config) {
+  if (config?.showPrincipalSignature === false) images.principalSignature = null;
+  if (config?.showSchoolStamp        === false) images.schoolStamp        = null;
+  return images;
+}
+
 async function _pdfKitFallback(snap, config, attendance, extra, schoolLogoUrl, studentPhotoUrl) {
   const PDFDocument = require('pdfkit');
   const doc     = new PDFDocument({ margin: 40, size: 'A4' });
   const buffers = [];
   doc.on('data', chunk => buffers.push(chunk));
   const images = await _fetchSignatureImages(snap);
+  _applySignOffSwitches(images, config);
   images.studentPhoto = config.showStudentPhoto !== false
     ? await _fetchImageBuf(studentPhotoUrl).catch(() => null)
     : null;
@@ -3599,7 +3773,8 @@ router.post('/preview-html', authMiddleware, PLAN, MODGATE, rbac('grades', 'read
       subjects: student.subjects, totalScore: student.totalScore, averageScore: student.averageScore,
       gpa: student.gpa, subjectCount: student.subjectCount,
       rankings: student.rankings ?? {},
-      comments: _resolveSnapComments(null, { ...draftComment, classTeacherName: draftComment?.classTeacherName || student.classTeacherName || '' }),
+      comments: _resolveSnapComments(null, { ...draftComment, classTeacherName: draftComment?.classTeacherName || student.classTeacherName || '' },
+        await _loadCommentSlots(tenantContext(req), schoolId)),
     };
     // Reported directly: "the system still struggling to implement what
     // is on off, like principal's comment is turned off in report card
@@ -3754,7 +3929,8 @@ router.post('/preview-pdf', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'
       subjects: student.subjects, totalScore: student.totalScore, averageScore: student.averageScore,
       gpa: student.gpa, subjectCount: student.subjectCount,
       rankings: student.rankings ?? {},
-      comments: _resolveSnapComments(null, { ...draftComment, classTeacherName: draftComment?.classTeacherName || student.classTeacherName || '' }),
+      comments: _resolveSnapComments(null, { ...draftComment, classTeacherName: draftComment?.classTeacherName || student.classTeacherName || '' },
+        await _loadCommentSlots(tenantContext(req), schoolId)),
     };
     const config = await _loadConfig(schoolId);
 
@@ -4125,95 +4301,76 @@ router.put('/draft-comments/:studentId/subject/:subjectId', authMiddleware, PLAN
   }
 });
 
-/* PATCH /draft-comments/:studentId/advance — write the current step's
-   report-level remark and advance the school-configured chain (RC8).
-   Mirrors hr.js's PATCH /leave/:id/advance exactly: sequential
-   enforcement (only the current step's eligible assignee may write),
-   404/400 posture, resolveAssigneeLabel for audit richness, notify the
-   next step. Schools with no report_comment_approval config never reach
-   a state where this route applies — use the legacy PUT
-   /draft-comments/:studentId (classTeacherRemark/principalRemark)
-   instead, completely unaffected by this route's existence. */
-router.patch('/draft-comments/:studentId/advance', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'update'), async (req, res) => {
+/* PUT /draft-comments/:studentId/leadership/:slotId — write one
+   leadership comment slot for one student (v5.315.0; replaces the RC8
+   PATCH .../advance chain step). Who may write: Admin, or whoever the
+   slot names (Report Cards → Settings → Workflow). Same year, archive
+   and published-lock rules as the class teacher and principal remarks.
+   An empty text clears the slot. */
+const LeadershipCommentSchema = z.object({
+  termNumber:     z.union([z.string(), z.number()]),
+  cycle:          z.string().max(50).trim().optional(),
+  academicYearId: z.string().max(100).nullable().optional(),
+  text:           z.string().max(REMARK_MAX),
+});
+
+router.put('/draft-comments/:studentId/leadership/:slotId', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'read'), async (req, res) => {
   try {
     const { schoolId, userId, name, role } = req.jwtUser;
-    const { studentId } = req.params;
-    const { classId, termNumber, remark, cycle, academicYearId } = req.body;
-    if (academicYearId != null && (typeof academicYearId !== 'string' || academicYearId.length > 100)) {
-      return E.badRequest(res, 'academicYearId must be a string of 100 characters or fewer');
-    }
-    if (!termNumber) return E.badRequest(res, 'termNumber is required');
-    if (typeof remark !== 'string' || !remark.trim()) return E.badRequest(res, 'remark is required');
-    if (cycle !== undefined && (typeof cycle !== 'string' || cycle.length > 50)) {
-      return E.badRequest(res, 'cycle must be a string of 50 characters or fewer');
-    }
+    const { studentId, slotId } = req.params;
+    if (!req.body?.termNumber) return E.badRequest(res, 'termNumber is required');
+    const { data: body, error } = _validate(LeadershipCommentSchema, req.body);
+    if (error) return E.validation(res, error);
+    const termNumber = Number(body.termNumber);
+    if (!Number.isInteger(termNumber) || termNumber < 1) return E.badRequest(res, 'termNumber must be a whole number');
+    const cycle = body.cycle || null;
 
     const ctx = tenantContext(req);
-    const config = await getWorkflowConfig(ctx, schoolId, REPORT_COMMENT_WORKFLOW_KEY);
-    if (!config) return E.badRequest(res, 'No report-comment approval chain is configured for this school');
+    const slots = await _loadCommentSlots(ctx, schoolId);
+    const slot = slots.find(s => s.id === slotId);
+    if (!slot) return E.notFound(res, 'This comment is not set up for your school (Report Cards → Settings → Workflow).');
+    if (!(await _writableSlotIds(req, ctx, [slot])).has(slot.id)) {
+      return E.forbidden(res, `Only Admin or the person chosen for "${slot.label}" can write it (Report Cards → Settings → Workflow).`);
+    }
 
-    const scope = await _commentScope(ctx, schoolId, academicYearId);
+    const placement = await studentPlacement(req, studentId);
+    if (!placement) return E.notFound(res, 'Student not found');
+
+    const scope = await _commentScope(ctx, schoolId, body.academicYearId);
     if (await isYearArchived(schoolId, scope.yearId)) return E.forbidden(res, ARCHIVED_COMMENTS);
     const lock = await _publishedCommentsLock(schoolId, ctx, studentId, termNumber, cycle, scope);
     if (lock.locked) return E.forbidden(res, _commentsLockedMessage(lock));
 
-    const Draft = tenantModel('report_card_draft_comments', ctx);
+    const me = await tenantModel('users', ctx).findOne({ schoolId, id: userId }).select('name').lean().catch(() => null);
+    const text = body.text.trim();
     const target = await reportComments.draftForWrite(ctx, schoolId, { studentId, termNumber, cycle }, scope);
-    const existing = target.existing;
-    const stepOrder = existing?.currentStepOrder ?? 1;
-
-    if (stepOrder > config.steps.length) {
-      return E.badRequest(res, 'This report has already completed its remark chain');
-    }
-    const step = config.steps.find(s => s.order === stepOrder);
-    if (!step) return E.serverError(res);
-
-    const eligible = await resolveStep(ctx, schoolId, step);
-    if (!eligible.some(u => u.id === userId)) {
-      return E.forbidden(res, 'You are not an approver at this step');
-    }
-
-    const resolvedRoleLabel = await resolveAssigneeLabel(ctx, schoolId, step.assigneeType, step.assigneeValue);
-    const nextStepOrder = stepOrder + 1;
-    const priorRemarks = (existing?.reportRemarks || []).filter(r => r.stepOrder !== stepOrder);
-    const reportRemarks = [...priorRemarks, {
-      stepOrder, label: step.label || resolvedRoleLabel,
-      assigneeType: step.assigneeType, assigneeValue: step.assigneeValue,
-      remark: remark.trim(), writtenBy: userId, writtenByName: name || resolvedRoleLabel,
-      writtenAt: new Date().toISOString(),
-    }].sort((a, b) => a.stepOrder - b.stepOrder);
-
-    const doc = await Draft.findOneAndUpdate(
+    const doc = await tenantModel('report_card_draft_comments', ctx).findOneAndUpdate(
       target.filter,
-      { $set: { schoolId, studentId, classId: classId ?? existing?.classId, termNumber: Number(termNumber), cycle: cycle || null, reportRemarks, currentStepOrder: nextStepOrder, updatedBy: userId, updatedAt: new Date(), ...target.set } },
+      { $set: {
+          schoolId, studentId, classId: placement.classId,
+          termNumber, cycle,
+          [`leadershipComments.${slot.id}`]: text
+            ? { text, writtenBy: userId, writtenByName: me?.name || name || '', writtenAt: new Date().toISOString() }
+            : null,
+          updatedBy: userId,
+          updatedAt: new Date(),
+          ...target.set,
+        },
+      },
       { upsert: true, new: true }
     ).lean();
 
     await AuditService.log({
-      action: 'report_comment.step_written',
+      action: 'report_comment.leadership_written',
       actor: { userId, role, name },
       schoolId,
       target: { type: 'report_card_draft_comments', id: `${studentId}_${termNumber}` },
-      details: { stepOrder, resolvedRoleLabel, complete: nextStepOrder > config.steps.length },
+      details: { slotId: slot.id, label: slot.label, cleared: !text, cycle },
       req,
     });
-
-    if (nextStepOrder <= config.steps.length) {
-      const nextStep = config.steps.find(s => s.order === nextStepOrder);
-      if (nextStep) {
-        const nextEligible = await resolveStep(ctx, schoolId, nextStep);
-        await dispatchNotification({
-          ctx, schoolId, eventKey: 'report_comment_step', actorUserId: userId,
-          recipients: nextEligible.map(u => ({ userId: u.id, name: u.name, email: u.email })),
-          inAppSubject: 'Report comment ready for your review',
-          inAppBody: `A report-level remark is ready for you to review for a student's report card (Term ${termNumber}).`,
-        });
-      }
-    }
-
     return ok(res, doc);
   } catch (err) {
-    console.error('[report-cards/draft-comments/advance PATCH]', err);
+    console.error('[report-cards/draft-comments/leadership PUT]', err);
     return E.serverError(res);
   }
 });
@@ -4231,13 +4388,16 @@ router._resolveDisplayNames = _resolveDisplayNames;
 router._computeReportSections = _computeReportSections;
 router._computeKgReportSections = _computeKgReportSections;
 router._resolveSnapComments = _resolveSnapComments;
+router._missingReportRemarks = _missingReportRemarks;
+router._leadershipRemarks = _leadershipRemarks;
+router._normalizeCommentSlots = _normalizeCommentSlots;
+router._parseCommentSlots = _parseCommentSlots;
 // RCE2 — _computeReportHTML moved to server/utils/report-layouts.js as
 // legacy_tabular's renderHtml; re-exported under its original name so
 // every existing direct-call test (report-cards.test.js) needs zero changes.
 router._computeReportHTML = getLayout('legacy_tabular').renderHtml;
 router._loadPublicationPolicy = _loadPublicationPolicy;
 router._missingSubjectComments = _missingSubjectComments;
-router._isReportCommentChainComplete = _isReportCommentChainComplete;
 router.PUBLICATION_POLICY_DEFAULTS = PUBLICATION_POLICY_DEFAULTS;
 router._nextReportId = _nextReportId;
 router._schoolReportCode = _schoolReportCode;
@@ -4245,5 +4405,6 @@ router._lockSubmissionCombos = _lockSubmissionCombos;
 router._publishedCommentsLockFor = _publishedCommentsLockFor;
 router._termNumberWhenNoTermId = _termNumberWhenNoTermId;
 router._autoRelockComments = _autoRelockComments;
+router._applySignOffSwitches = _applySignOffSwitches;
 
 module.exports = router;

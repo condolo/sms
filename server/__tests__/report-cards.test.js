@@ -822,61 +822,51 @@ describe('_computeReportSections / _computeReportHTML — RC8 report-level remar
     expect(s.comments.classTeacherRemark).toBe('Legacy remark');
   });
 
-  test('a school using the chain gets its configured remarks mapped to {label, text}', () => {
+  test('leadership comment slots (v5.315.0) map to {label, text, personName}', () => {
     const snap = baseSnap({
       comments: {
         reportRemarks: [
-          { stepOrder: 1, label: 'Class Teacher', remark: 'Solid term.' },
-          { stepOrder: 2, label: 'Principal', remark: 'Approved.' },
+          { slotId: 'slot_a', label: 'Academic Coordinator', remark: 'Solid term.', writtenByName: 'Ms Coordinator' },
         ],
       },
     });
     const s = compute(snap, config, null);
     expect(s.comments.reportRemarks).toEqual([
-      { label: 'Class Teacher', text: 'Solid term.' },
-      { label: 'Principal', text: 'Approved.' },
+      { label: 'Academic Coordinator', text: 'Solid term.', personName: 'Ms Coordinator' },
     ]);
   });
 
-  test('HTML adapter: no chain (legacy) renders the original fixed two-column layout', () => {
+  test('HTML adapter: no slots renders the Class Teacher / Principal layout', () => {
     const s = compute(baseSnap(), config, null);
     const html = reportCardsRouter._computeReportHTML(s);
     expect(html).toContain('Legacy remark');
     expect(html).toContain('Legacy principal remark');
-    // Signature block banner — unique to the fixed Class Teacher/Principal
-    // layout, never rendered by the dynamic reportRemarks chain below.
     expect(html).toContain("Class Teacher's General Comment");
   });
 
-  test('HTML adapter: chain configured renders the dynamic remark list, not the fixed layout', () => {
+  test('HTML adapter: slot comments print AFTER the Class Teacher and Principal, not instead of them', () => {
     const snap = baseSnap({
       comments: {
         classTeacherRemark: 'Legacy remark', principalRemark: 'Legacy principal remark',
         reportRemarks: [
-          { stepOrder: 1, label: 'Class Teacher', remark: 'Solid term.' },
-          { stepOrder: 2, label: 'Head of Section', remark: 'Reviewed and endorsed.' },
-          { stepOrder: 3, label: 'Principal', remark: 'Approved.' },
+          { slotId: 'slot_a', label: 'Academic Coordinator', remark: 'Reviewed and endorsed.', writtenByName: 'Ms Coordinator' },
         ],
       },
     });
     const s = compute(snap, config, null);
     const html = reportCardsRouter._computeReportHTML(s);
-    expect(html).toContain('Head of Section');
+    expect(html).toContain('Legacy remark');
+    expect(html).toContain('Legacy principal remark');
+    expect(html).toContain("Academic Coordinator's General Comment");
     expect(html).toContain('Reviewed and endorsed.');
-    expect(html).toContain('Solid term.');
-    expect(html).toContain('Approved.');
-    // The legacy fixed layout must not also render — 'Legacy remark' text
-    // (verbatim from the untouched classTeacherRemark field) proves the
-    // old block was skipped, not just that new content was added alongside it.
-    expect(html).not.toContain('Legacy remark');
-    expect(html).not.toContain('Legacy principal remark');
-    expect(html).not.toContain('Class Teacher Signature');
+    expect(html).toContain('Ms Coordinator');
+    expect(html.indexOf('Legacy principal remark')).toBeLessThan(html.indexOf('Reviewed and endorsed.'));
   });
 });
 
 describe('RC9 — Publication Policy pure decision functions', () => {
   const missingSubjectComments      = reportCardsRouter._missingSubjectComments;
-  const isReportCommentChainComplete = reportCardsRouter._isReportCommentChainComplete;
+  const missingReportRemarks        = reportCardsRouter._missingReportRemarks;
 
   describe('_missingSubjectComments', () => {
     test('every subject has a non-empty comment → nothing missing', () => {
@@ -903,24 +893,31 @@ describe('RC9 — Publication Policy pure decision functions', () => {
     });
   });
 
-  describe('_isReportCommentChainComplete', () => {
-    test('no chain configured → always complete (nothing to require)', () => {
-      expect(isReportCommentChainComplete(undefined, null)).toBe(true);
+  describe('_missingReportRemarks (v5.315.0)', () => {
+    const slots = [{ id: 'slot_a', label: 'Academic Coordinator' }];
+    const full = { classTeacherRemark: 'Good', principalRemark: 'Well done',
+      reportRemarks: [{ slotId: 'slot_a', label: 'Academic Coordinator', remark: 'Fine' }] };
+
+    test('everything written → nothing missing', () => {
+      expect(missingReportRemarks(full, slots, {})).toEqual([]);
     });
 
-    test('chain configured, no draft doc yet (never started) → not complete', () => {
-      const config = { steps: [{ order: 1 }, { order: 2 }] };
-      expect(isReportCommentChainComplete(undefined, config)).toBe(false);
+    test('with no slots, a missing class teacher remark is now caught (it never was)', () => {
+      expect(missingReportRemarks({ principalRemark: 'x' }, [], {})).toEqual(['Class Teacher']);
     });
 
-    test('chain configured, currentStepOrder still within range → not complete', () => {
-      const config = { steps: [{ order: 1 }, { order: 2 }] };
-      expect(isReportCommentChainComplete({ currentStepOrder: 2 }, config)).toBe(false);
+    test('uses the school\'s own signature labels', () => {
+      expect(missingReportRemarks({}, [], { classTeacherSignatureLabel: 'Form Tutor', principalSignatureLabel: 'Head of School' }))
+        .toEqual(['Form Tutor', 'Head of School']);
     });
 
-    test('chain configured, currentStepOrder past the last step → complete', () => {
-      const config = { steps: [{ order: 1 }, { order: 2 }] };
-      expect(isReportCommentChainComplete({ currentStepOrder: 3 }, config)).toBe(true);
+    test('a remark switched off in Report Card Settings is not required', () => {
+      expect(missingReportRemarks({ classTeacherRemark: 'x' }, [], { showPrincipalRemark: false })).toEqual([]);
+    });
+
+    test('an unwritten slot is missing; whitespace counts as empty', () => {
+      expect(missingReportRemarks({ ...full, reportRemarks: [] }, slots, {})).toEqual(['Academic Coordinator']);
+      expect(missingReportRemarks({ ...full, classTeacherRemark: '   ' }, slots, {})).toEqual(['Class Teacher']);
     });
   });
 });

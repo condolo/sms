@@ -584,6 +584,25 @@ router.put('/school', authMiddleware, rbac('settings', 'update'), async (req, re
     SCHOOL_UPDATABLE.forEach(k => {
       if (req.body[k] !== undefined) update[k] = req.body[k];
     });
+
+    /* Branding colours: the same validation platform.js applies on its own
+       school-branding endpoint (audit finding 9) — hex6, or cleared when
+       blank. Without it a typo'd colour reached the login page verbatim.
+       Reviewer reconciliation F8: an explicit null clears; ANY other
+       non-string (number, object, bool) is a client error and 400s — it
+       used to fall through the typeof check to '' -> null -> 200. */
+    for (const k of ['primaryColor', 'accentColor']) {
+      if (update[k] === undefined) continue;
+      if (update[k] === null) { update[k] = null; continue; }
+      if (typeof update[k] !== 'string') {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: `${k} must be a hex color string like #059669` } });
+      }
+      const color = update[k].trim();
+      if (color === '') update[k] = null;
+      else if (!/^#[0-9a-fA-F]{6}$/.test(color)) {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: `${k} must be a hex color like #059669` } });
+      } else update[k] = color;
+    }
     if (!Object.keys(update).length) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'No updatable fields provided.' } });
     }

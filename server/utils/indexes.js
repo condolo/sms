@@ -308,6 +308,26 @@ const INDEXES = [
     col: 'login_failures',
     indexes: [
       { key: { key: 1 }, name: 'loginfail_key_unique', unique: true },
+      // Platform Console security stats: "locked now" counts.
+      { key: { lockedUntil: 1 }, name: 'loginfail_locked' },
+    ],
+  },
+  {
+    /* Platform Console security stats (v5.297.12): 24h/7d failure and
+       lockout counts filter type + timestamp; without this the counters
+       are a collection scan over up to 90 days of events. */
+    col: 'security_events',
+    indexes: [
+      { key: { type: 1, timestamp: -1 }, name: 'se_type_time' },
+      { key: { schoolId: 1, timestamp: -1 }, name: 'se_school_time' },
+    ],
+  },
+  {
+    /* Platform Console security stats: active sessions and 24h revocations. */
+    col: 'sessions',
+    indexes: [
+      { key: { status: 1, absoluteExpiry: 1 }, name: 'sess_status_expiry' },
+      { key: { status: 1, revokedAt: -1 }, name: 'sess_status_revoked' },
     ],
   },
   {
@@ -328,7 +348,7 @@ const INDEXES = [
      (schoolId, day) key is what makes the cap exact: the reservation is a
      conditional atomic increment on this row, and without uniqueness two
      concurrent requests could each create a row and each count from zero,
-     turning an "8 a day" cap into "8 per row".
+     turning a "10 a day" cap into "10 per row".
 
      The second index is a TTL: without it the collection grows one row per
      school per UTC day, forever, with nothing to bound it. 90 days is the
@@ -402,6 +422,11 @@ const INDEXES = [
       { key: { idempotencyKey: 1, schoolId: 1 }, name: 'mpesatxn_idem', unique: true, sparse: true },
       // Guard 2's lookup: live prompt for one invoice.
       { key: { schoolId: 1, invoiceId: 1, status: 1, createdAt: -1 }, name: 'mpesatxn_invoice_status' },
+      /* P0-4: C2B TransID idempotency — the race backstop for the
+         confirmation handler's duplicate check (see mpesa.js). Partial
+         to type c2b: STK rows carry MpesaReceiptNumbers, a different
+         id space that must not collide with it. */
+      { key: { schoolId: 1, mpesaReceiptNumber: 1 }, name: 'mpesatxn_c2b_transid', unique: true, partialFilterExpression: { type: 'c2b' } },
     ],
   },
 
@@ -1470,6 +1495,59 @@ const INDEXES = [
       { key: { schoolId: 1, userId: 1, createdAt: 1 }, name: 'ndig_school_user_date' },
     ],
   },
+
+  /* ── content_shares (report sharing — Phase 1) ────────────────
+     Shareable report/achievement/wrapped links. Primary query:
+     resolvePublicShare() looks up by tokenHash ALONE, with no
+     schoolId — an intentional public-by-design lookup, the same
+     ADR-0001 §4 exception class as report-cards' /verify/:reportId
+     (the token is globally unique, so a single-argument query is
+     safe). The index is UNIQUE so two shares can never collide on a
+     token, sparse for the same reason every `id` index here is
+     sparse. Secondary: listMine by school+creator; TTL on expiresAt
+     so an expired link is removed rather than merely rejected.
+     revokeShare writes revokedAt (soft revoke) while the link is
+     live; resolvePublicShare rejects on revokedAt OR expiresAt. The
+     expiresAt TTL then removes the share and its card bytes — the
+     durable record is the share.created audit entry, not the row. */
+  {
+    col: 'content_shares',
+    indexes: [
+      { key: { tokenHash: 1 },                                name: 'share_token_hash',  unique: true, sparse: true },
+      { key: { schoolId: 1, createdBy: 1, createdAt: -1 },     name: 'share_mine' },
+      { key: { expiresAt: 1 },                                 name: 'share_expiry_ttl',  expireAfterSeconds: 0 },
+    ],
+  },
+
+  /* ── share_cards (report sharing — Phase 1) ────────────────────
+     The PNG captured client-side (≤400 KB) lives in Mongo for the
+     MVP (plan §4.2). Read once per public view by shareId; TTL on
+     expiresAt mirrors content_shares so the card bytes die with the
+     link instead of outliving it. */
+  {
+    col: 'share_cards',
+    indexes: [
+      { key: { shareId: 1 },  name: 'sharecard_share' },
+      { key: { expiresAt: 1 }, name: 'sharecard_expiry_ttl', expireAfterSeconds: 0 },
+    ],
+  },
+
+  /* ── wrapped_snapshots (Wrapped — Phase 2) ─────────────────────
+     One cached deck per {school, period type, year, term, audience,
+     subject} — getOrBuild() reads by exactly that key, so it is
+     UNIQUE: two concurrent first-fetches must not both compute and
+     insert a deck for the same subject/period. A year-scoped deck
+     carries termId:null (one year deck per subject, not one per
+     term-of-that-year). generatedAt backs staleness rebuilds; notifiedAt
+     (reset to null on every rebuild, claimed atomically by
+     notifyWrappedReady) is the once-only marker for wrapped_ready. */
+  {
+    col: 'wrapped_snapshots',
+    indexes: [
+      { key: { schoolId: 1, periodType: 1, academicYearId: 1, termId: 1, audience: 1, subjectId: 1 }, name: 'wrap_lookup', unique: true },
+      { key: { schoolId: 1, generatedAt: -1 }, name: 'wrap_recent' },
+    ],
+  },
 ];
 
 /* ── One-time index migrations ──────────────────────────────────
@@ -1531,6 +1609,34 @@ async function _dedupeLoginFailures() {
   return duplicates.length;
 }
 
+/* Reviewer reconciliation F2: the C2B unique partial index
+   (schoolId, mpesaReceiptNumber) type:'c2b' is the race backstop for the
+   mpesa.js confirmation handler. Legacy rows can predate it with
+   duplicate receipt numbers, which would make createIndex fail with
+   11000 and leave the guarantee silently absent. Dedupe first, keeping
+   the OLDEST row per key (the delivery the reconciled Payments row
+   references). Same shape as _dedupeLoginFailures above. */
+async function _dedupeC2bReceipts() {
+  const collection = _model('mpesa_transactions').collection;
+  const duplicates = await collection.aggregate([
+    { $match: { type: 'c2b' } },
+    { $sort: { createdAt: 1 } },
+    { $group: {
+      _id: { schoolId: '$schoolId', mpesaReceiptNumber: '$mpesaReceiptNumber' },
+      keep:  { $first: '$_id' },
+      ids:   { $push: '$_id' },
+      count: { $sum: 1 },
+    } },
+    { $match: { count: { $gt: 1 } } },
+  ]).toArray();
+  for (const group of duplicates) {
+    const doomed = group.ids.filter(id => String(id) !== String(group.keep));
+    console.log(`[DB] _dedupeC2bReceipts: deleting ${doomed.length} duplicate C2B transaction row(s) for ${JSON.stringify(group._id)}: ${doomed.slice(0, 100).join(', ')}${doomed.length > 100 ? ' ...' : ''}`);
+    await collection.deleteMany({ _id: { $in: group.ids, $ne: group.keep } });
+  }
+  return duplicates.length;
+}
+
 /**
  * Create all defined indexes.
  * Safe to call on every startup — MongoDB ignores already-existing indexes.
@@ -1551,6 +1657,13 @@ async function ensureIndexes() {
     results.errors.push({ col: 'login_failures', name: 'dedupe', message: err.message });
   }
 
+  try {
+    const dedupedC2b = await _dedupeC2bReceipts();
+    if (dedupedC2b) console.log(`[DB] Deduplicated ${dedupedC2b} duplicate C2B receipt row(s) before unique-index creation.`);
+  } catch (err) {
+    results.errors.push({ col: 'mpesa_transactions', name: 'dedupe-c2b', message: err.message });
+  }
+
   // Drop superseded indexes first — ignore "index not found" (already migrated)
   for (const { col, name } of DROP_INDEXES) {
     try {
@@ -1558,7 +1671,9 @@ async function ensureIndexes() {
       console.log(`[DB] Dropped superseded index ${col}.${name}`);
     } catch (err) {
       // 27 = IndexNotFound — already dropped on a previous startup; anything else is logged
-      if (err.code !== 27 && !/index not found/i.test(err.message || '')) {
+      // 26 = NamespaceNotFound (fresh DB), 27 = IndexNotFound (already dropped)
+      // - both mean "nothing to drop"; anything else is logged (PR59 review).
+      if (err.code !== 26 && err.code !== 27 && !/index not found/i.test(err.message || '')) {
         results.errors.push({ col, name: `drop:${name}`, message: err.message });
       }
     }
@@ -1586,6 +1701,12 @@ async function ensureIndexes() {
           // Code 11000 = duplicate key — not relevant here
           if (err.code === 85 || err.code === 86) {
             results.skipped++;  // index exists — no action needed
+          } else if (unique && err.code === 11000) {
+            /* Reviewer reconciliation F2: a unique index that fails on
+               duplicates means the guarantee is NOT in place - say so
+               loudly instead of burying it in the summary warnings. */
+            console.error(`[DB] !! Unique index ${col}.${name} FAILED on duplicate keys: ${err.message}`);
+            results.errors.push({ col, name, message: `${err.message} — unique guarantee NOT in place` });
           } else {
             results.errors.push({ col, name, message: err.message });
           }

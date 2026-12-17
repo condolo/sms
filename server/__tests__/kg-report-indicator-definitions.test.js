@@ -65,10 +65,32 @@ describe('computeKgReport', () => {
     expect(result.subjects[0].possible).toBe(10);
   });
 
-  test('a template subject with zero indicator_definitions yet shows an empty indicator list, not an error', async () => {
+  test('a template subject the class has no indicators for is left off the report (v5.308.0)', async () => {
     const result = await computeKgReport({}, 'sch_1', 'cls_1', 'stu_1', 2, null, null);
-    expect(result.subjects[0].indicators).toEqual([]);
-    expect(result.subjects[0].possible).toBe(0);
+    expect(result.subjects).toEqual([]);
+    expect(result.overallAvgPct).toBeNull();
+  });
+
+  test('only subjects with indicators show; one with indicators but no marks for this child still shows (v5.308.0)', async () => {
+    mockTemplate.subjects = [
+      { subjectId: 'subj_sci', name: 'Science' },
+      { subjectId: 'subj_art', name: 'Art' },
+      { subjectId: 'subj_mus', name: 'Music' },
+    ];
+    mockIndicatorDefinitions = [
+      { id: 'ind1', subjectId: 'subj_sci', text: 'Names colours', maxScore: 10, order: 0 },
+      { id: 'ind2', subjectId: 'subj_mus', text: 'Keeps a beat', maxScore: 10, order: 0 },
+    ];
+    mockIndicatorMarks = [{ subjectId: 'subj_sci', indicatorId: 'ind1', bandId: 'bandGood', score: 8 }];
+
+    const result = await computeKgReport({}, 'sch_1', 'cls_1', 'stu_1', 2, null, null);
+
+    expect(result.subjects.map(s => s.name)).toEqual(['Science', 'Music']);
+    const music = result.subjects[1];
+    expect(music.indicators).toEqual([expect.objectContaining({ indicatorId: 'ind2', score: null, bandLabel: null })]);
+    expect(music.possible).toBe(0);
+    // Overall is Science alone, exactly as before the change.
+    expect(result.overallAvgPct).toBe(80);
   });
 
   test('returns null when the class has no resolved template', async () => {

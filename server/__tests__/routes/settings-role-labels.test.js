@@ -34,7 +34,7 @@ jest.mock('../../utils/email', () => ({
   sendWelcomeCredentials: jest.fn().mockResolvedValue(undefined),
   /* GET /api/settings/school enriches its payload with the school's
      remaining platform-sender allowance (v5.297.3). */
-  platformQuotaState: jest.fn().mockResolvedValue({ day: '2026-12-04', limit: 8, used: 0, remaining: 8 }),
+  platformQuotaState: jest.fn().mockResolvedValue({ day: '2026-12-04', limit: 10, used: 0, remaining: 10 }),
 }));
 jest.mock('../../utils/provision-identities', () => ({ provisionIdentityForUser: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../../utils/token-version', () => ({

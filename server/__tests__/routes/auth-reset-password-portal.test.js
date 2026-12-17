@@ -108,7 +108,20 @@ function userWithResetTicket(opts = {}) {
 
 /* The reset limiter is 10 requests / 15 min per client IP and does not skip
    in tests (unlike the other auth limiters), so every request here comes
-   from its own client - these tests are about the link, not the rate limit. */
+   from its own client - these tests are about the link, not the rate limit.
+   The per-client key is the CF-Connecting-IP header, so the suite opts into
+   CLOUDFLARE_PROXYING=true (clientIp() then keys on that header); in the
+   default req.ip-first topology every supertest request would share one
+   127.0.0.1 bucket and the limiter would trip mid-suite. */
+let prevCfProxying;
+beforeAll(() => {
+  prevCfProxying = process.env.CLOUDFLARE_PROXYING;
+  process.env.CLOUDFLARE_PROXYING = 'true';
+});
+afterAll(() => {
+  if (prevCfProxying === undefined) delete process.env.CLOUDFLARE_PROXYING;
+  else process.env.CLOUDFLARE_PROXYING = prevCfProxying;
+});
 let clientSeq = 0;
 function reset(body, slug, query = '') {
   clientSeq += 1;

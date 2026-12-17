@@ -182,6 +182,9 @@ export default function ReportCardsTab() {
   }, [navBlocker]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [publishError, setPublishError] = useState('');
+  // v5.315.0 — students a publish held back, with why (e.g. a missing remark
+  // when "Require report-level remarks to be complete" is on).
+  const [heldBack, setHeldBack] = useState([]);
   // Reported directly (2026-10-13 workflow redesign): there is no more
   // pre-publish moderation step to be "incomplete" — publishing now
   // locks the Markbook automatically instead of requiring every subject
@@ -513,11 +516,12 @@ export default function ReportCardsTab() {
       cycle: cycle || undefined,
       ...override,
     }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       setPublishError('');
+      setHeldBack(Array.isArray(res?.data?.failedStudents) ? res.data.failedStudents : []);
       qc.invalidateQueries({ queryKey: ['reportCards', 'snapshots', { classId, termNum, yearId, cycle }] });
     },
-    onError: (err) => setPublishError(err?.message ?? 'Publish failed'),
+    onError: (err) => { setHeldBack([]); setPublishError(err?.message ?? 'Publish failed'); },
   });
 
   // Kindergarten reports have no subject comments, so no teacher names.
@@ -670,6 +674,20 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
         academicYearId: yearId || undefined,
         comment,
         cycle: cycle || undefined,
+      }),
+    onSuccess: () => qc.invalidateQueries({
+      queryKey: ['reportCards', 'draftComments', { classId, termNum, yearId, cycle }],
+    }),
+  });
+
+  // Leadership comment slots (v5.315.0) — one slot for one student.
+  const { mutateAsync: saveLeadershipComment } = useMutation({
+    mutationFn: ({ studentId, slotId, text }) =>
+      reportCardsApi.draftComments.saveLeadership(studentId, slotId, {
+        termNumber: Number(termNum),
+        academicYearId: yearId || undefined,
+        cycle: cycle || undefined,
+        text,
       }),
     onSuccess: () => qc.invalidateQueries({
       queryKey: ['reportCards', 'draftComments', { classId, termNum, yearId, cycle }],
@@ -883,6 +901,18 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
               {publishError && (
                 <p className="text-xs text-red-500">{publishError}</p>
               )}
+              {heldBack.length > 0 && (
+                <div className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  <p className="font-semibold mb-1">
+                    {heldBack.length} report{heldBack.length !== 1 ? 's were' : ' was'} not published — fix and publish again:
+                  </p>
+                  <ul className="space-y-0.5">
+                    {heldBack.map(f => (
+                      <li key={f.studentId}><span className="font-medium">{f.name || f.studentId}</span> — {f.reason}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {streamId && !publishError && !confirmingPublish && (
                 <p className="text-xs text-slate-400">Publishes every stream in {className}, not just the one shown here.</p>
               )}
@@ -1064,6 +1094,7 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
               academicYear={displayAcademicYear}
               draftComment={commentsMap?.[student.studentId]}
               onSaveComment={(data) => saveComment({ studentId: student.studentId, data })}
+              onSaveLeadershipComment={(slotId, text) => saveLeadershipComment({ studentId: student.studentId, slotId, text })}
               snapshot={snapshotsMap?.[student.studentId] ?? null}
               cycle={cycle}
             />
@@ -1092,6 +1123,7 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
               draftComment={commentsMap?.[student.studentId]}
               onSaveComment={(data) => saveComment({ studentId: student.studentId, data })}
               onSaveSubjectComment={(subjectId, comment) => saveSubjectComment({ studentId: student.studentId, subjectId, comment })}
+              onSaveLeadershipComment={(slotId, text) => saveLeadershipComment({ studentId: student.studentId, slotId, text })}
               canEditSubjectComments={writesAnySubject}
               termNum={Number(termNum)}
               school={school}

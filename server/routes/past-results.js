@@ -47,7 +47,7 @@ const { planGate }   = require('../middleware/plan');
 const { moduleGate } = require('../middleware/module-gate');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, fail, E } = require('../utils/response');
-const { parseCSV } = require('../utils/csv');
+const { parseCSV, csvCell } = require('../utils/csv');
 const { isYearArchived } = require('../utils/archival');
 const { recordClassHistory, yearIdOf } = require('../utils/class-history');
 const { tagUntaggedMarks } = require('../utils/untagged-marks');
@@ -363,7 +363,7 @@ router.get('/template', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
           .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
       }
     }
-    const esc = (v) => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const esc = csvCell; // shared utils/csv.js cell (audit finding 7)
     const head = ['admissionNumber', 'name', 'class', 'stream', ...subjects.map(s => s.name)];
     const lines = [head.map(esc).join(',')];
     for (const r of roster) lines.push([...r, ...subjects.map(() => '')].map(esc).join(','));

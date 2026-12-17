@@ -21,6 +21,7 @@
 
 const { tenantModel } = require('./tenant-model');
 const { coverageStreamFilter, leafProgress } = require('./topic-coverage');
+const { csvCell } = require('./csv'); // shared cell — audit finding 7
 
 const CLASS_LEVEL = Object.freeze({ studentId: { $exists: false } });
 const topicClassPart = (classId) => (classId ? { $or: [{ classId }, { classId: { $exists: false } }] } : {});
@@ -161,14 +162,6 @@ function totalsOf(rows) {
   return { total, covered, pct: total > 0 ? Math.round((covered / total) * 100) : 0 };
 }
 
-/* ── CSV ───────────────────────────────────────────────────────
-   A cell starting with = + - @ (or tab/CR) is prefixed with ' so a name or
-   topic can never run as a spreadsheet formula. */
-function csvCell(v) {
-  let s = String(v ?? '');
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return `"${s.replace(/"/g, '""')}"`;
-}
 
 function toCsv({ rows, academicYear }, { withTopics }) {
   const lines = [];

@@ -2,6 +2,7 @@
 
 const { _model }           = require('../utils/model');
 const { sendSecurityAlert } = require('../utils/email');
+const { notifyPlatformSecurity } = require('../utils/platform-alerting');
 const crypto               = require('crypto');
 
 /* ── Progressive lockout tiers ──────────────────────────────────
@@ -114,7 +115,8 @@ async function recordFail(schoolId, loginId, ip, school = {}) {
     const upsert = () => _model('login_failures').findOneAndUpdate(
       { key },
       pipeline,
-      { returnDocument: 'after', upsert: true },
+      // mongoose 9 requires the explicit flag when the update is a pipeline array.
+      { returnDocument: 'after', upsert: true, updatePipeline: true },
     ).lean();
     let doc;
     try {
@@ -145,6 +147,15 @@ async function recordFail(schoolId, loginId, ip, school = {}) {
       timestamp:      now.toISOString(),
       expiresAt:      new Date(Date.now() + AUDIT_TTL_MS),
     }).catch(e => console.error('[SecurityService] audit log write failed:', e.message));
+
+    /* Platform operators learn about a lockout from the inbox, not only by
+       opening Live Analytics. utils/platform-alerting owns the rate limit
+       (tier 10+, one per account per 30 min, 10/hour per process). */
+    if (isTierCrossed) {
+      notifyPlatformSecurity({
+        schoolId, schoolName: school.name, loginId, count, tier, ip,
+      }).catch(() => {});
+    }
 
     // Notify school admins at 30 failures and every 10 after that
     if (count >= 30 && count % 10 === 0) {

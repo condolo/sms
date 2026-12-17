@@ -244,6 +244,20 @@ const POLICY = [
   /* Diagnostics */
   { method: 'GET',    pattern: '/stats',                                cap: 'diagnostics.view' },
   { method: 'GET',    pattern: '/test-email',                           cap: 'diagnostics.view' },
+  /* Operations console (/api/ops). These resolve against the ops router's
+     own req.path, so the patterns are its paths, not /api/ops/...  Without
+     them every GET fell through the legacy "any authenticated operator"
+     default and a sales/billing operator could read platform-wide health,
+     per-school backup filenames and the top targeted login IDs. */
+  { method: 'GET',    pattern: '/health',                               cap: 'diagnostics.view' },
+  { method: 'GET',    pattern: '/security/stats',                       cap: 'diagnostics.view' },
+  { method: 'GET',    pattern: '/backups/latest',                       cap: 'diagnostics.view' },
+  { method: 'GET',    pattern: '/certs',                                cap: 'diagnostics.view' },
+  { method: 'GET',    pattern: '/certs/:id',                            cap: 'diagnostics.view' },
+  /* Persisting a release certificate is a write, not a read: owner-only.
+     It previously had no gate beyond platformSession, so any authenticated
+     operator (including read-only templates) could persist certificates. */
+  { method: 'POST',   pattern: '/certs',                                cap: '*' },
   { method: 'DELETE', pattern: '/orphans',                              cap: 'schools.delete' },
 
   /* Content & platform settings */

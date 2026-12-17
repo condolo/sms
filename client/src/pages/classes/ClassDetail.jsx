@@ -10,13 +10,14 @@ import {
   ArrowLeft, BookOpen, Users, Plus, X, Loader2,
   CheckCircle2, AlertTriangle, Trash2, Home,
   Hash, UserCheck, Layers, ChevronRight, Pencil,
-  Search, UserPlus, UserMinus,
+  Search, UserPlus, UserMinus, FolderOutput,
 } from 'lucide-react';
 import { classes as classesApi, streams as streamsApi, teachers as teachersApi, students as studentsApi } from '@/api/client.js';
 import { teacherPortalApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import { useSections } from '@/hooks/useSections.js';
 import NeedsStreamNotice from '@/components/NeedsStreamNotice.jsx';
+import { MoveStreamDialog, StreamMoves, useStreamMoves } from './MoveStream.jsx';
 import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
 
 const STREAM_COLORS = [
@@ -35,12 +36,14 @@ export default function ClassDetail() {
   const can         = useAuthStore(s => s.can.bind(s));
   const role        = useAuthStore(s => s.session?.user?.role ?? '');
   const canManage   = can('classes') || role === 'admin' || role === 'superadmin';
+  const canMove     = role === 'admin' || role === 'superadmin' || can('classes__move_stream', 'update');
 
   const { sectionMap } = useSections();
   const [showAdd,              setShowAdd]              = useState(false);
   const [needsStream,          setNeedsStream]          = useState([]);   // teachers left on the whole class by a new stream
   const [editTarget,           setEditTarget]           = useState(null);
   const [deleteTarget,         setDeleteTarget]         = useState(null);
+  const [moveTarget,           setMoveTarget]           = useState(null);
   const [streamStudentsTarget, setStreamStudentsTarget] = useState(null);
 
   const { data: clsData, isLoading: clsLoading, isError: clsError, error: clsErrorObj } = useQuery({
@@ -66,6 +69,9 @@ export default function ClassDetail() {
     enabled:  !!classId,
   });
   const streamRows = streamData?.data ?? [];
+  // A class with one stream already is that stream's own class, unless it is the last one left of a class being split.
+  const moves       = useStreamMoves(classId, canMove);
+  const offerMove   = canMove && (streamRows.length > 1 || moves.some(m => m.status === 'done' && m.fromClassId === classId));
 
   // The class's own roster (GET /classes/:id/students — already scope-safe,
   // already used by the Students module) — NOT filtered by stream. Streams
@@ -73,7 +79,7 @@ export default function ClassDetail() {
   // directly-enrolled students, and the header count above needs to reflect
   // them too instead of the stream-only sum, which is 0 for any class that
   // doesn't use streams.
-  const { data: rosterData, isLoading: rosterLoading } = useQuery({
+  const { data: rosterData, isLoading: rosterLoading, error: rosterError, refetch: refetchRoster } = useQuery({
     queryKey: ['classes', classId, 'students'],
     queryFn:  () => classesApi.students(classId, { limit: 500, status: 'active' }),
     staleTime: 30_000,
@@ -82,6 +88,8 @@ export default function ClassDetail() {
   const classRoster       = rosterData?.data ?? [];
   const classStudentTotal = rosterData?.pagination?.total ?? classRoster.length;
   const unstreamedRoster  = classRoster.filter(s => !s.streamId);
+  // A refused roster is not an empty class: say so instead of "no students".
+  const rosterProblem     = rosterMessage(rosterError);
 
   // Class overview (class teacher only) — shows attendance %, subject averages,
   // top performers, and students needing attention.
@@ -159,7 +167,7 @@ export default function ClassDetail() {
                 )}
                 <p className="text-xs text-slate-400 mt-1">
                   {streamRows.length} stream{streamRows.length !== 1 ? 's' : ''} ·{' '}
-                  {classStudentTotal.toLocaleString()} student{classStudentTotal !== 1 ? 's' : ''}
+                  {rosterError ? 'students not shown' : `${classStudentTotal.toLocaleString()} student${classStudentTotal !== 1 ? 's' : ''}`}
                 </p>
               </div>
             </div>
@@ -376,6 +384,8 @@ export default function ClassDetail() {
             <p className="text-sm text-slate-500">Failed to load streams</p>
             <button onClick={refetchStreams} className="text-xs font-medium text-slate-700 underline">Retry</button>
           </div>
+        ) : streamRows.length === 0 && rosterError ? (
+          <RosterProblem message={rosterProblem} onRetry={rosterError.status === 403 ? null : refetchRoster} />
         ) : streamRows.length === 0 && unstreamedRoster.length === 0 && !rosterLoading ? (
           <div className="flex flex-col items-center justify-center py-24 text-slate-400">
             <Layers size={36} className="mb-3 opacity-40" />
@@ -492,7 +502,7 @@ export default function ClassDetail() {
                       )}
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-slate-100">
+                    <div className="mt-4 pt-3 border-t border-slate-100 space-y-2">
                       <button
                         onClick={() => setStreamStudentsTarget(s)}
                         className="text-xs font-medium text-violet-600 hover:text-violet-800 transition flex items-center gap-1"
@@ -501,6 +511,16 @@ export default function ClassDetail() {
                         View / assign students
                         <ChevronRight size={10} />
                       </button>
+                      {offerMove && (
+                        <button
+                          onClick={() => setMoveTarget(s)}
+                          aria-label={`Move ${s.name} to its own class`}
+                          className="text-xs font-medium text-slate-500 hover:text-slate-800 transition flex items-center gap-1"
+                        >
+                          <FolderOutput size={11} />
+                          Move to its own class
+                        </button>
+                      )}
                     </div>
                   </div>
                 </motion.div>
@@ -525,6 +545,8 @@ export default function ClassDetail() {
             />
           </div>
         )}
+
+        <StreamMoves moves={moves} />
       </div>
 
       {needsStream.length > 0 && (
@@ -564,6 +586,9 @@ export default function ClassDetail() {
             onClose={() => setStreamStudentsTarget(null)}
           />
         )}
+        {moveTarget && (
+          <MoveStreamDialog key="move" stream={moveTarget} cls={cls} onClose={() => setMoveTarget(null)} />
+        )}
         {deleteTarget && (
           <DeleteStreamModal
             stream={deleteTarget}
@@ -573,6 +598,24 @@ export default function ClassDetail() {
           />
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+/* ── A roster that could not be shown ────────────────────── */
+function rosterMessage(err) {
+  if (!err) return null;
+  return err.status === 403
+    ? 'You are not assigned to this class, so its students are not shown to you. A school admin can assign you, or see them.'
+    : 'The students could not be loaded.';
+}
+
+function RosterProblem({ message, onRetry }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-16 px-6 text-center">
+      <AlertTriangle size={24} className="text-amber-500 mb-2" />
+      <p className="text-sm text-slate-600 max-w-md">{message}</p>
+      {onRetry && <button onClick={() => onRetry()} className="mt-2 text-xs font-medium text-slate-700 underline">Try again</button>}
     </div>
   );
 }
@@ -979,7 +1022,7 @@ function StreamStudentsPanel({ stream, cls, onClose }) {
   const streamId = stream.id ?? stream._id;
   const classId  = cls.id ?? cls._id;
 
-  const { data: streamStudentsData, isLoading: loadingStream, refetch: refetchStream } = useQuery({
+  const { data: streamStudentsData, isLoading: loadingStream, error: streamError, refetch: refetchStream } = useQuery({
     queryKey: ['stream-students', streamId],
     queryFn:  () => streamsApi.students(streamId, { limit: 200, status: 'active' }),
     staleTime: 30_000,
@@ -1047,7 +1090,7 @@ function StreamStudentsPanel({ stream, cls, onClose }) {
           <div>
             <h2 className="text-base font-semibold text-slate-900">Stream {stream.name} — Students</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              <span className="font-medium text-slate-600">{cls.name}</span> · {streamStudents.length} enrolled
+              <span className="font-medium text-slate-600">{cls.name}</span>{!streamError && ` · ${streamStudents.length} enrolled`}
             </p>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition">
@@ -1141,6 +1184,8 @@ function StreamStudentsPanel({ stream, cls, onClose }) {
             <div className="flex items-center gap-2 text-xs text-slate-400 py-4">
               <Loader2 size={12} className="animate-spin" /> Loading students…
             </div>
+          ) : streamError ? (
+            <RosterProblem message={rosterMessage(streamError)} onRetry={streamError.status === 403 ? null : refetchStream} />
           ) : streamStudents.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-slate-400">
               <Users size={28} className="mb-2 opacity-40" />
@@ -1173,7 +1218,7 @@ function StreamStudentsPanel({ stream, cls, onClose }) {
         </div>
 
         <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between">
-          <p className="text-xs text-slate-400">{streamStudents.length} student{streamStudents.length !== 1 ? 's' : ''} enrolled</p>
+          <p className="text-xs text-slate-400">{!streamError && `${streamStudents.length} student${streamStudents.length !== 1 ? 's' : ''} enrolled`}</p>
           <button onClick={onClose} className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-800 transition-colors">
             Close
           </button>

@@ -57,6 +57,8 @@ jest.mock('../utils/tenant-model', () => ({
     }
     // v5.280.0: the academic year a comment belongs to — none set up here.
     if (col === 'academic_years') return { find: () => ({ lean: () => Promise.resolve([]) }) };
+    // v5.315.0: GET /draft-comments reads the leadership comment slots — none set up here.
+    if (col === 'workflow_configs') return { findOne: () => ({ lean: () => Promise.resolve(null) }) };
     throw new Error(`unexpected tenantModel('${col}') call in this test`);
   }),
   tenantContext: jest.fn(() => ({})),

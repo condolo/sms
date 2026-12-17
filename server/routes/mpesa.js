@@ -22,6 +22,22 @@ const referralService    = require('../services/referralService');
 
 const router = express.Router();
 
+/* One predicate for "is this production" (reviewer reconciliation F14):
+   the PUBLIC_URL warning below and the three Daraja env selections are
+   the SAME question asked four times; inline copies drift apart. */
+const isProduction = () => process.env.NODE_ENV === 'production';
+
+/* Security audit 2026-12 (P0-6): every callback base falls back to
+   PUBLIC_URL — this file's stk callbackUrl and C2B validation/
+   confirmation URLs, and auth.js's Google redirect_uri. Unset in
+   production → scheme-less URLs → Daraja accepts the payment but the
+   callback never arrives (invoice stays pending forever), and Google
+   answers redirect_uri_mismatch. Loud at startup, not at first
+   payment. render.yaml declares the var. */
+if (isProduction() && !process.env.PUBLIC_URL) {
+  console.warn('[mpesa] WARNING: PUBLIC_URL is not set in production — M-Pesa CallbackURL and Google redirect_uri will be relative paths. Set PUBLIC_URL to the exact https base of this deployment.');
+}
+
 /* ── Helpers ───────────────────────────────────────────────── */
 function _uid() {
   return Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
@@ -50,7 +66,18 @@ function _isPrincipalOrAdmin(req) {
 
 /* ── Safaricom IP allowlist (production callback security) ──────
    Safaricom publishes their IP ranges; we whitelist them.
-   MPESA_SKIP_IP_CHECK=true disables this (useful in sandbox/dev). */
+
+   Fail closed (security audit 2026-12, P0-5): this used to bypass the
+   check for ANY NODE_ENV !== 'production' — unset, misspelled, or
+   'staging' accepted callbacks from any IP, so a fabricated
+   stkCallback could mark an invoice paid with no money moving. The
+   same bug class utils/corsOrigin.js documents having fixed. Only an
+   EXPLICIT non-production value bypasses now.
+
+   MPESA_SKIP_IP_CHECK=true is the documented global kill-switch:
+   sandbox/dev, where Safaricom's source IPs differ from the published
+   production ranges. */
+const IP_CHECK_BYPASS_ENVS = new Set(['development', 'test', 'sandbox']);
 const SAFARICOM_IPS = new Set([
   '196.201.214.200', '196.201.214.206', '196.201.213.100', '196.201.214.207',
   '196.201.214.208', '196.201.213.169', '196.201.213.170', '196.201.213.171',
@@ -61,13 +88,14 @@ const SAFARICOM_IPS = new Set([
 
 function _assertSafaricomIP(req, res) {
   if (process.env.MPESA_SKIP_IP_CHECK === 'true') return true;
-  if (process.env.NODE_ENV !== 'production') return true;
+  const nodeEnv = process.env.NODE_ENV;
+  if (nodeEnv && IP_CHECK_BYPASS_ENVS.has(nodeEnv)) return true;   // explicit non-prod only
   // Use req.ip — Express resolves this correctly when app.set('trust proxy', 1) is set.
   // DO NOT read x-forwarded-for directly: attackers can prepend a spoofed Safaricom IP
   // and split(',')[0] would match it, bypassing the check entirely.
   const ip = req.ip || '';
   if (SAFARICOM_IPS.has(ip)) return true;
-  console.warn(`[mpesa] Callback rejected — unknown IP: ${ip}`);
+  console.warn(`[mpesa] Callback rejected — unknown IP: ${ip} (NODE_ENV=${nodeEnv || 'unset'}; MPESA_SKIP_IP_CHECK=true bypasses)`);
   res.status(403).json({ ResultCode: 1, ResultDesc: 'Forbidden' });
   return false;
 }
@@ -196,7 +224,7 @@ router.post('/stk-push', authMiddleware, async (req, res) => {
     }
 
     const normalizedPhone = mpesa.normalizePhone(phone);
-    const env             = cfg.env || (process.env.NODE_ENV === 'production' ? 'production' : 'sandbox');
+    const env             = cfg.env || (isProduction() ? 'production' : 'sandbox');
     const base            = cfg.callbackBaseUrl || process.env.PUBLIC_URL || '';
     const callbackUrl     = `${base}/api/mpesa/callback`;
 
@@ -308,7 +336,7 @@ router.get('/status/:checkoutRequestId', authMiddleware, async (req, res) => {
     const cfg     = _getMpesaConfig(school);
     if (!cfg) return res.json({ success: true, data: txn });
 
-    const env = cfg.env || (process.env.NODE_ENV === 'production' ? 'production' : 'sandbox');
+    const env = cfg.env || (isProduction() ? 'production' : 'sandbox');
     let liveStatus = null;
     try {
       liveStatus = await mpesa.stkQuery({
@@ -336,6 +364,7 @@ router.post('/callback', async (req, res) => {
   if (!_assertSafaricomIP(req, res)) return;
   res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 
+  let _recoveryRelease = null;
   try {
     const body = req.body?.Body?.stkCallback;
     if (!body) return;
@@ -458,7 +487,7 @@ router.post('/c2b/register', authMiddleware, async (req, res) => {
       return res.status(422).json({ success: false, error: { code: 'MPESA_NOT_CONFIGURED', message: 'M-Pesa not configured.' } });
     }
     const base   = cfg.callbackBaseUrl || process.env.PUBLIC_URL || '';
-    const env    = cfg.env || (process.env.NODE_ENV === 'production' ? 'production' : 'sandbox');
+    const env    = cfg.env || (isProduction() ? 'production' : 'sandbox');
     const result = await mpesa.registerC2BUrls({
       consumerKey:     cfg.consumerKey,
       consumerSecret:  cfg.consumerSecret,
@@ -491,6 +520,7 @@ router.post('/c2b/confirmation', async (req, res) => {
     } = req.body;
 
     if (!TransID) return;
+    const transId = String(TransID);
 
     // Identify school by Paybill short code
     const Schools = _model('schools');
@@ -502,32 +532,110 @@ router.post('/c2b/confirmation', async (req, res) => {
 
     const now    = new Date().toISOString();
     const amount = Number(TransAmount);
+    if (!Number.isFinite(amount)) {
+      console.warn(`[mpesa] C2B: bad TransAmount "${TransAmount}" for ${transId} — skipping`);
+      return;
+    }
 
-    // Record raw transaction
     const Transactions = tenantModel('mpesa_transactions', { schoolId: school.id });
-    await Transactions.create({
-      id:                _uid(),
-      schoolId:          school.id,
-      type:              'c2b',
-      mpesaReceiptNumber: TransID,
-      phone:             MSISDN,
-      amount,
-      accountRef:        BillRefNumber,
-      status:            'completed',
-      createdAt:         now,
-      updatedAt:         now,
-    });
+
+    /* Security audit 2026-12 (P0-4): Safaricom RETRIES a C2B
+       confirmation — the documented behaviour the STK path already
+       defends against with its atomic checkoutRequestId claim. This
+       handler used to create Transactions + Payments unconditionally
+       on every delivery: a retry made a second Payments row,
+       _reconcileInvoice re-summed all payments, amountPaid inflated,
+       the invoice flipped to 'paid' wrongly, and the ledger
+       double-counted the revenue. First delivery processes; every
+       retry is skipped. */
+    const already = await Transactions.findOne({
+      schoolId: school.id, mpesaReceiptNumber: transId, type: 'c2b',
+    }).lean().catch(() => null);
+
+    let skipTxnInsert = false;
+    let recoveryClaimId = null;
+    let paymentRecorded = false;
+    const releaseRecoveryClaim = async () => {
+      if (!recoveryClaimId || paymentRecorded) return;
+      await Transactions.updateOne(
+        { _id: recoveryClaimId, schoolId: school.id, paymentClaimed: true },
+        { $set: { paymentClaimed: false, updatedAt: new Date().toISOString() } },
+      ).catch(() => {});
+      recoveryClaimId = null;
+    };
+    _recoveryRelease = releaseRecoveryClaim;
+    if (already) {
+      const PaidCheck = tenantModel('payments', { schoolId: school.id });
+      const paid = await PaidCheck.exists({ schoolId: school.id, mpesaCode: transId });
+      if (paid) {
+        console.log(`[mpesa] C2B ${transId} already processed — skipping duplicate delivery`);
+        return;
+      }
+      /* Payment-loss recovery (reviewer reconciliation F3): a previous
+         delivery inserted the transaction then died before the Payments
+         row landed. Skipping forever would leave a paid invoice unpaid;
+         recover the missing half instead — no transaction insert, the
+         payment + reconcile below still run. */
+      /* Atomic recovery claim (PR #59 re-review F1): two overlapping
+         redeliveries can both observe txn-exists/payment-missing.
+         Claim the row first (paymentClaimed != true, or a claim older
+         than 5 minutes); the loser skips. Released below if this
+         delivery does not record the payment. */
+      const claimCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const claimedRecovery = await Transactions.findOneAndUpdate(
+        { _id: already._id, schoolId: school.id, type: 'c2b', $or: [{ paymentClaimed: { $ne: true } }, { paymentClaimedAt: { $lt: claimCutoff } }] },
+        { $set: { paymentClaimed: true, paymentClaimedAt: now, updatedAt: now } },
+        { new: true },
+      ).lean().catch(() => null);
+      if (!claimedRecovery) {
+        console.log(`[mpesa] C2B ${transId} recovery already claimed by another delivery - skipping`);
+        return;
+      }
+      console.log(`[mpesa] C2B ${transId} transaction exists but payment is missing — recovering`);
+      skipTxnInsert = true;
+      recoveryClaimId = already._id;
+    }
+
+    if (!skipTxnInsert) {
+      try {
+        await Transactions.create({
+          id:                _uid(),
+          schoolId:          school.id,
+          type:              'c2b',
+          mpesaReceiptNumber: transId,
+          phone:             MSISDN,
+          amount,
+          accountRef:        BillRefNumber,
+          status:            'completed',
+          createdAt:         now,
+          updatedAt:         now,
+        });
+      } catch (recErr) {
+        /* The unique partial index on (schoolId, mpesaReceiptNumber) for
+           type c2b is the race backstop — two deliveries in flight at
+           once: the loser gets a duplicate-key error and skips, exactly
+           like guard 1's idempotencyKey loser on the STK path. The
+           keyPattern check keeps an unrelated E11000 (any other index on
+           this collection) from being mistaken for the race. */
+        if (recErr?.code === 11000 && recErr.keyPattern && 'mpesaReceiptNumber' in recErr.keyPattern) {
+          console.log(`[mpesa] C2B ${transId} lost the insert race — duplicate delivery skipped`);
+          return;
+        }
+        throw recErr;
+      }
+    }
 
     // Match BillRefNumber to invoice number for auto-reconciliation
     const Invoices = tenantModel('invoices', { schoolId: school.id });
     const invoice  = await Invoices.findOne({ schoolId: school.id, invoiceNumber: BillRefNumber }).lean();
     if (!invoice) {
-      console.log(`[mpesa] C2B ${TransID} received — no matching invoice for ref "${BillRefNumber}"`);
+      console.log(`[mpesa] C2B ${transId} received — no matching invoice for ref "${BillRefNumber}"`);
+      await releaseRecoveryClaim();
       return;
     }
 
     const Payments = tenantModel('payments', { schoolId: school.id });
-    let receiptNum = TransID;
+    let receiptNum = transId;
     // Collision guard, same as the STK path above and POST /api/finance/payments.
     try {
       receiptNum = await nextReceiptNumber(
@@ -554,17 +662,19 @@ router.post('/c2b/confirmation', async (req, res) => {
       receiptNumber: receiptNum,
       amount,
       method:        'mpesa',
-      mpesaCode:     TransID,
+      mpesaCode:     transId,
       phone:         MSISDN,
       paidAt:        now,
-      note:          `M-Pesa C2B · ${TransID}`,
+      note:          `M-Pesa C2B · ${transId}`,
       createdAt:     now,
       updatedAt:     now,
     });
 
+    paymentRecorded = true;
     await _reconcileInvoice(invoice.id, school.id);
-    console.log(`[mpesa] ✓ C2B reconciled — invoice ${invoice.id} · ${TransID} · KES ${amount}`);
+    console.log(`[mpesa] ✓ C2B reconciled — invoice ${invoice.id} · ${transId} · KES ${amount}`);
   } catch (err) {
+    if (_recoveryRelease) await _recoveryRelease().catch(() => {});
     console.error('[mpesa] C2B confirmation processing error:', err);
   }
 });

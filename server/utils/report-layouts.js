@@ -212,7 +212,7 @@ function _sportsAndTalentHtml(s) {
   return `
   <div style="margin:16px 0 0">
     <p style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#475569;margin:0 0 4px">Sports &amp; Talent</p>
-    <p style="margin:0;padding:6px 10px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px">${_esc(s.comments.sportsAndTalent)}</p>
+    <p style="margin:0;padding:6px 10px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;white-space:pre-line">${_esc(s.comments.sportsAndTalent)}</p>
   </div>`;
 }
 
@@ -240,7 +240,7 @@ function _remarkSignOffHtml({ roleLabel, personName, remarkText, signatureUrl, s
       ${stampUrl ? `<img src="${_esc(stampUrl)}" alt="" style="position:absolute;top:28px;right:0;height:50px;width:50px;object-fit:contain;opacity:0.85" />` : ''}
       ${showRemark ? `
       <div style="background:${BRAND};color:#fff;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;text-align:center;padding:7px;border-radius:4px 4px 0 0">${_esc(roleLabel)}'s General Comment</div>
-      <div style="border:1px solid #e2e8f0;border-top:none;border-radius:0 0 4px 4px;padding:10px 12px;min-height:66px;font-size:11px;color:#475569">${_esc(remarkText)}</div>` : ''}
+      <div style="border:1px solid #e2e8f0;border-top:none;border-radius:0 0 4px 4px;padding:10px 12px;min-height:66px;font-size:11px;color:#475569;white-space:pre-line">${_esc(remarkText)}</div>` : ''}
       <div style="margin-top:${showRemark ? '18px' : '4px'};display:flex;align-items:flex-end;justify-content:space-between;gap:16px">
         <div>
           ${signatureUrl ? `<img src="${_esc(signatureUrl)}" alt="" style="height:32px;max-width:160px;object-fit:contain;display:block;margin-bottom:4px" />` : '<div style="height:32px"></div>'}
@@ -252,6 +252,17 @@ function _remarkSignOffHtml({ roleLabel, personName, remarkText, signatureUrl, s
         ${signDate ? `<p style="margin:0 0 4px;font-size:10px;color:#475569;white-space:nowrap">Date: ${_esc(signDate)}</p>` : ''}
       </div>
     </div>`;
+}
+
+/* Leadership comment slots (v5.315.0) — one sign-off block per written
+   slot comment (e.g. "Academic Coordinator"), printed after the Class
+   Teacher's and Principal's. Before v5.315.0 the old approval chain's
+   remarks were printed INSTEAD of those two; now they are added. */
+function _leadershipSignOffsHtml(s) {
+  return (s.comments.reportRemarks || []).map(r => _remarkSignOffHtml({
+    roleLabel: r.label, personName: r.personName, remarkText: r.text,
+    signDate: s.footer.signDate, showRemark: true,
+  })).join('');
 }
 
 /* Assessment-type key — "what do CA/HW/MT/ET mean" — placed right after
@@ -487,23 +498,61 @@ function _renderLegacyTabularPdf(doc, s, images, isFirstPage) {
      directly: turning Principal's Comment off still left its label and an
      empty box on the page instead of removing it and reclaiming the space. */
   rowY += 12;
+  // A remark of up to two lines keeps the original 30pt box, so those reports
+  // print exactly as before. A longer one used to run past its box and over
+  // what follows; the box now fits the text (v5.306.0).
+  const REMARKS_BOTTOM = doc.page.height - 55;
+  let grew = false;
+  const remarkBoxHeight = (text) => {
+    // Up to 90 characters always fits in two lines; only longer text is measured.
+    const t = String(text || '');
+    let textH = 0;
+    if (t.length > 90 || t.includes('\n')) {
+      doc.fontSize(9).font('Helvetica');
+      textH = doc.heightOfString(t, { width: PAGE_WIDTH - 12 });
+    }
+    const fits = 9 + textH <= 30;
+    if (!fits) grew = true;
+    const h = fits ? 30 : textH + 18;
+    if (grew && rowY + 12 + h > REMARKS_BOTTOM) { doc.addPage(); rowY = 40; }
+    return h;
+  };
   if (s.comments.showClassTeacherRemark) {
+    const boxH = remarkBoxHeight(s.comments.classTeacherRemark);
     doc.fillColor(DARK).fontSize(9).font('Helvetica-Bold').text("CLASS TEACHER'S REMARK:", 40, rowY);
     rowY += 12;
-    doc.rect(40, rowY, PAGE_WIDTH, 30).fill('white').stroke(BORDER);
+    doc.rect(40, rowY, PAGE_WIDTH, boxH).fill('white').stroke(BORDER);
     doc.fillColor(DARK).fontSize(9).font('Helvetica')
        .text(s.comments.classTeacherRemark, 46, rowY + 9, { width: PAGE_WIDTH - 12 });
-    rowY += 38;
+    rowY += boxH + 8;
   }
 
   if (s.comments.showPrincipalRemark) {
+    const boxH = remarkBoxHeight(s.comments.principalRemark);
     doc.fillColor(DARK).fontSize(9).font('Helvetica-Bold').text("PRINCIPAL'S COMMENT:", 40, rowY);
     rowY += 12;
-    doc.rect(40, rowY, PAGE_WIDTH, 30).fill('white').stroke(BORDER);
+    doc.rect(40, rowY, PAGE_WIDTH, boxH).fill('white').stroke(BORDER);
     doc.fillColor(DARK).fontSize(9).font('Helvetica')
        .text(s.comments.principalRemark, 46, rowY + 9, { width: PAGE_WIDTH - 12 });
-    rowY += 42;
+    rowY += boxH + 12;
   }
+
+  // Leadership comment slots (v5.315.0) — same box style, after the
+  // Principal's. Each goes to a new page when it would reach the footer.
+  for (const r of (s.comments.reportRemarks || [])) {
+    const boxH = remarkBoxHeight(r.text);
+    if (rowY + 12 + boxH > REMARKS_BOTTOM) { doc.addPage(); rowY = 40; }
+    doc.fillColor(DARK).fontSize(9).font('Helvetica-Bold')
+       .text(`${r.label.toUpperCase()}'S COMMENT${r.personName ? ` — ${r.personName}` : ''}:`, 40, rowY, { width: PAGE_WIDTH });
+    rowY += 12;
+    doc.rect(40, rowY, PAGE_WIDTH, boxH).fill('white').stroke(BORDER);
+    doc.fillColor(DARK).fontSize(9).font('Helvetica')
+       .text(r.text, 46, rowY + 9, { width: PAGE_WIDTH - 12 });
+    rowY += boxH + 12;
+    grew = true;
+  }
+  // Grown boxes can reach the footer: the signatures then go on a new page.
+  if (grew && rowY + 8 + 40 > REMARKS_BOTTOM) { doc.addPage(); rowY = 72; }
 
   /* SIGNATURES */
   const sigY = rowY + 8;
@@ -679,18 +728,9 @@ function _renderLegacyTabularHtml(s) {
     <tbody>${subjectCommentRows || `<tr><td colspan="3" style="${tdS};color:#94a3b8;font-style:italic">No subjects on this report.</td></tr>`}</tbody>
   </table>` : '';
 
-  // RC8 — a school using the report_comment_approval chain renders its
-  // configured, variable-length remark list here instead; a school that
-  // never configured it (reportRemarks always []) keeps the original
-  // fixed Class Teacher / Principal two-column layout, byte-for-byte.
-  const reportRemarksSectionHtml = s.comments.reportRemarks.length > 0 ? `
-  <div style="margin-bottom:16px">
-    ${s.comments.reportRemarks.map(r => `
-    <div style="margin-bottom:12px">
-      <p style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#475569;margin:0 0 4px">${_esc(r.label)}</p>
-      <div style="border:1px solid #e2e8f0;border-radius:4px;padding:8px 12px;min-height:50px;font-size:11px;color:#475569">${_esc(r.text)}</div>
-    </div>`).join('')}
-  </div>` : `
+  // Class Teacher / Principal, then the leadership comment slots
+  // (v5.315.0). A school with no slots keeps the two-column layout as it was.
+  const reportRemarksSectionHtml = `
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">
     ${(s.comments.showClassTeacherRemark || s.comments.classTeacherName) ? _remarkSignOffHtml({
       roleLabel: s.signatures.classTeacherLabel, personName: s.comments.classTeacherName,
@@ -703,6 +743,7 @@ function _renderLegacyTabularHtml(s) {
       stampUrl: s.signatures.schoolStampUrl, signDate: s.footer.signDate,
       showRemark: s.comments.showPrincipalRemark,
     }) : ''}
+    ${_leadershipSignOffsHtml(s)}
   </div>`;
 
   const commentsHtml = `
@@ -798,18 +839,25 @@ function _schoolContactLine(cover) {
 // layout change, not a new data source. Shared between legacy_tabular's
 // own inline cover and the subject_paired/marks_then_comments cover so
 // the two can't drift apart.
-function _schoolHeaderHtml(cover, logoHtml) {
+// `large` (v5.311.0): the subject_paired / marks_then_comments /
+// kindergarten cover is drawn about 1.5x bigger so it fills the page
+// (reported: "the first page has info that is so squeezed"). The legacy
+// layout is frozen and keeps the original sizes (large = false).
+function _schoolHeaderHtml(cover, logoHtml, large = false) {
   const addressLine = [cover.schoolAddress, cover.schoolCountry].filter(Boolean).join(', ');
   const contactSubLine = [cover.schoolPhone, cover.schoolEmail].filter(Boolean).join('   ');
+  const z = large
+    ? { gap: 24, name: 30, nameGap: 6, tag: 14, line: 14, lineGap: 3 }
+    : { gap: 18, name: 20, nameGap: 4, tag: 11, line: 10, lineGap: 2 };
   return `
-  <div style="display:flex;align-items:center;gap:18px;text-align:left">
+  <div style="display:flex;align-items:center;gap:${z.gap}px;text-align:left">
     ${logoHtml}
     <div>
-      <h1 style="font-size:20px;font-weight:800;margin:0 0 4px;color:#0f172a">${_esc(cover.schoolName)}</h1>
-      ${cover.tagline ? `<p style="font-size:11px;font-style:italic;color:#64748b;margin:0 0 4px">${_esc(cover.tagline)}</p>` : ''}
-      ${addressLine ? `<p style="font-size:10px;color:#475569;margin:0 0 2px">${_esc(addressLine)}</p>` : ''}
-      ${contactSubLine ? `<p style="font-size:10px;color:#475569;margin:0">${_esc(contactSubLine)}</p>` : ''}
-      ${cover.schoolWebsite ? `<p style="font-size:10px;color:#475569;margin:0">${_esc(cover.schoolWebsite)}</p>` : ''}
+      <h1 style="font-size:${z.name}px;font-weight:800;margin:0 0 ${z.nameGap}px;color:#0f172a${large ? ';line-height:1.15' : ''}">${_esc(cover.schoolName)}</h1>
+      ${cover.tagline ? `<p style="font-size:${z.tag}px;font-style:italic;color:#64748b;margin:0 0 ${z.nameGap}px">${_esc(cover.tagline)}</p>` : ''}
+      ${addressLine ? `<p style="font-size:${z.line}px;color:#475569;margin:0 0 ${z.lineGap}px">${_esc(addressLine)}</p>` : ''}
+      ${contactSubLine ? `<p style="font-size:${z.line}px;color:#475569;margin:0${large ? ` 0 ${z.lineGap}px` : ''}">${_esc(contactSubLine)}</p>` : ''}
+      ${cover.schoolWebsite ? `<p style="font-size:${z.line}px;color:#475569;margin:0">${_esc(cover.schoolWebsite)}</p>` : ''}
     </div>
   </div>`;
 }
@@ -817,20 +865,25 @@ function _schoolHeaderHtml(cover, logoHtml) {
 function _renderCoverHtml(s) {
   const cover = s.cover;
   const logoHtml = cover.logoUrl
-    ? `<img src="${_esc(cover.logoUrl)}" style="height:100px;width:100px;object-fit:contain;border-radius:8px" />`
-    : `<div style="width:100px;height:100px;background:#e2e8f0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:bold;color:#94a3b8">${_esc((cover.schoolName?.[0] ?? 'S').toUpperCase())}</div>`;
+    ? `<img src="${_esc(cover.logoUrl)}" style="height:150px;width:150px;flex:none;object-fit:contain;border-radius:8px" />`
+    : `<div style="width:150px;height:150px;flex:none;background:#e2e8f0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:58px;font-weight:bold;color:#94a3b8">${_esc((cover.schoolName?.[0] ?? 'S').toUpperCase())}</div>`;
   const photoHtml = cover.studentPhotoUrl
-    ? `<img src="${_esc(cover.studentPhotoUrl)}" style="width:110px;height:135px;object-fit:cover;border:1px solid #cbd5e1;border-radius:4px" />`
-    : `<div style="width:110px;height:135px;background:#e2e8f0;border:1px solid #cbd5e1;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#94a3b8">PHOTO</div>`;
+    ? `<img src="${_esc(cover.studentPhotoUrl)}" style="width:160px;height:200px;object-fit:cover;border:1px solid #cbd5e1;border-radius:6px" />`
+    : `<div style="width:160px;height:200px;background:#e2e8f0;border:1px solid #cbd5e1;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;color:#94a3b8">PHOTO</div>`;
 
   const infoRows = [
     ['Student Name', cover.studentName], ['Admission No.', cover.admissionNo],
     ['Class', cover.className], ['Stream', cover.streamName || '—'], ['House', cover.houseName || '—'],
     ['Class Teacher', cover.classTeacherName || '—'], [cover.principalLabel || 'Principal', cover.principalName || '—'],
   ].map(([label, value]) => `
-    <tr><td style="padding:7px 14px;border:1px solid #e2e8f0;font-weight:600;background:#f8fafc;width:40%">${_esc(label)}</td>
-        <td style="padding:7px 14px;border:1px solid #e2e8f0;font-weight:700">${_esc(value)}</td></tr>`).join('');
+    <tr><td style="padding:12px 18px;border:1px solid #e2e8f0;font-weight:600;background:#f8fafc;width:40%">${_esc(label)}</td>
+        <td style="padding:12px 18px;border:1px solid #e2e8f0;font-weight:700">${_esc(value)}</td></tr>`).join('');
 
+  // v5.311.0 — everything on this cover ~1.5x larger (logo 150px, name
+  // 30px, title 20px, photo 160x200, table 85% wide at 16px) so it fills
+  // about 75-80% of the page instead of under half. Still one page:
+  // checked by printing with a long school name, a long tagline and all
+  // contact lines. page-break-inside:avoid keeps it together regardless.
   // No "Generated by Msingi..." line, and min-height:260mm not 277mm —
   // see _renderLegacyTabularHtml's identical cover for the full
   // reasoning on both (redundant text line; 277mm exceeds the 267mm
@@ -839,16 +892,16 @@ function _renderCoverHtml(s) {
   // Header redesigned per a shared reference layout — see
   // _schoolHeaderHtml's own comment.
   return `
-<div style="min-height:260mm;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center">
-  ${_schoolHeaderHtml(cover, logoHtml)}
+<div style="min-height:260mm;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px;text-align:center;page-break-inside:avoid;break-inside:avoid">
+  ${_schoolHeaderHtml(cover, logoHtml, true)}
   <div>
-    <div style="display:inline-block;background:${BRAND};color:#fff;padding:8px 28px;border-radius:6px;font-size:14px;font-weight:700;letter-spacing:1.5px">
+    <div style="display:inline-block;background:${BRAND};color:#fff;padding:12px 40px;border-radius:8px;font-size:20px;font-weight:700;letter-spacing:2px">
       ${_esc(cover.title)}
     </div>
-    <p style="font-size:11px;color:#64748b;margin:8px 0 0">Academic Year ${_esc(cover.academicYear)} &middot; ${cover.reportLabel ? _esc(cover.reportLabel) : `Term ${_esc(cover.termNumber ?? '—')}`}</p>
+    <p style="font-size:15px;color:#64748b;margin:12px 0 0">Academic Year ${_esc(cover.academicYear)} &middot; ${cover.reportLabel ? _esc(cover.reportLabel) : `Term ${_esc(cover.termNumber ?? '—')}`}</p>
   </div>
   ${photoHtml}
-  <table style="border-collapse:collapse;width:440px;font-size:12px">${infoRows}</table>
+  <table style="border-collapse:collapse;width:85%;font-size:16px">${infoRows}</table>
 </div>`;
 }
 
@@ -1377,41 +1430,35 @@ function _renderSubjectPairedPdf(doc, s, images, isFirstPage) {
     rowY = _drawObservationRatingsPdf(doc, s, X, PAGE_WIDTH, rowY) + 10;
   }
 
-  /* SIGN-OFFS — the RC8 report-remark chain if configured (its own
-     flexible N-remark shape doesn't map to a single-signer block, so it
-     keeps its original flow-box presentation, just in the new palette);
-     otherwise the Class Teacher's General Comment and the Principal's
+  /* SIGN-OFFS — the Class Teacher's General Comment and the Principal's
      Comment each render as their own atomic sign-off block — distinct
-     comment types, per the approved design (never silently merged). */
-  if (s.comments.reportRemarks.length > 0) {
-    s.comments.reportRemarks.forEach(r => {
-      const blocks = [{ text: r.text, font: FONTS.sansRegular, fontSize: 9, color: INK }];
-      const h = _measureFlowBox(doc, PAGE_WIDTH, blocks);
-      ensureSpaceAfterResults(12 + h + 6);
-      doc.fillColor(INK_SOFT).font(FONTS.sansSemibold).fontSize(9).text(r.label.toUpperCase() + ':', X, rowY);
-      rowY += 12;
-      _drawFlowBox(doc, X, rowY, PAGE_WIDTH, blocks);
-      rowY += h + 6;
-    });
-  } else {
-    // show* gates ONLY the comment banner + text (showRemark) — the name/
-    // signature row shows whenever there's a name to attribute it to.
-    if (s.comments.showClassTeacherRemark || s.cover.classTeacherName) {
-      ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.classTeacherRemark, s.comments.showClassTeacherRemark));
-      rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
-        roleLabel: s.signatures.classTeacherLabel, personName: s.cover.classTeacherName,
-        remarkText: s.comments.classTeacherRemark, signatureImg: null, stampImg: null,
-        signDate: s.footer.signDate, showRemark: s.comments.showClassTeacherRemark,
-      }) + 10;
-    }
-    if (s.comments.showPrincipalRemark || s.cover.principalName || images.principalSignature) {
-      ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.principalRemark, s.comments.showPrincipalRemark));
-      rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
-        roleLabel: s.signatures.principalLabel, personName: s.cover.principalName,
-        remarkText: s.comments.principalRemark, signatureImg: images.principalSignature || null,
-        stampImg: images.schoolStamp || null, signDate: s.footer.signDate, showRemark: s.comments.showPrincipalRemark,
-      }) + 10;
-    }
+     comment types, per the approved design (never silently merged) —
+     then one block per leadership comment slot (v5.315.0). */
+  // show* gates ONLY the comment banner + text (showRemark) — the name/
+  // signature row shows whenever there's a name to attribute it to.
+  if (s.comments.showClassTeacherRemark || s.cover.classTeacherName) {
+    ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.classTeacherRemark, s.comments.showClassTeacherRemark));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: s.signatures.classTeacherLabel, personName: s.cover.classTeacherName,
+      remarkText: s.comments.classTeacherRemark, signatureImg: null, stampImg: null,
+      signDate: s.footer.signDate, showRemark: s.comments.showClassTeacherRemark,
+    }) + 10;
+  }
+  if (s.comments.showPrincipalRemark || s.cover.principalName || images.principalSignature) {
+    ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.principalRemark, s.comments.showPrincipalRemark));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: s.signatures.principalLabel, personName: s.cover.principalName,
+      remarkText: s.comments.principalRemark, signatureImg: images.principalSignature || null,
+      stampImg: images.schoolStamp || null, signDate: s.footer.signDate, showRemark: s.comments.showPrincipalRemark,
+    }) + 10;
+  }
+  // Leadership comment slots (v5.315.0), after the two above.
+  for (const r of (s.comments.reportRemarks || [])) {
+    ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, r.text, true));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: r.label, personName: r.personName, remarkText: r.text,
+      signatureImg: null, stampImg: null, signDate: s.footer.signDate, showRemark: true,
+    }) + 10;
   }
 
   /* FOOTER — see _drawFooterInPlace: keeping PDFKit's normal bottom margin
@@ -1558,14 +1605,7 @@ function _renderSubjectPairedHtml(s) {
   // to the wrong person's comment. Stacking both signers full-width, one
   // below the other, keeps each one's own signature unambiguously
   // directly under its own comment.
-  const signOffHtml = s.comments.reportRemarks.length > 0 ? `
-  <div style="margin:16px 0;page-break-inside:avoid;break-inside:avoid">
-    ${s.comments.reportRemarks.map(r => `
-    <div style="margin-bottom:12px">
-      <p style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#475569;margin:0 0 4px">${_esc(r.label)}</p>
-      <div style="border:1px solid #e2e8f0;border-radius:4px;padding:8px 12px;min-height:50px;font-size:11px;color:#475569">${_esc(r.text)}</div>
-    </div>`).join('')}
-  </div>` : `
+  const signOffHtml = `
   <div style="display:flex;flex-direction:column;gap:16px;margin:16px 0;page-break-inside:avoid;break-inside:avoid">
     ${(s.comments.showClassTeacherRemark || s.comments.classTeacherName) ? _remarkSignOffHtml({
       roleLabel: s.signatures.classTeacherLabel, personName: s.comments.classTeacherName,
@@ -1578,6 +1618,7 @@ function _renderSubjectPairedHtml(s) {
       stampUrl: s.signatures.schoolStampUrl, signDate: s.footer.signDate,
       showRemark: s.comments.showPrincipalRemark,
     }) : ''}
+    ${_leadershipSignOffsHtml(s)}
   </div>`;
 
   const academicHtml = `
@@ -1827,38 +1868,34 @@ function _renderMarksThenCommentsPdf(doc, s, images, isFirstPage) {
     rowY += 44 + 10;
   }
 
-  /* SIGN-OFFS — RC8 chain if configured, else the Class Teacher's
-     General Comment and the Principal's Comment as their own atomic
-     sign-off blocks, same as subject_paired. */
-  if (s.comments.reportRemarks.length > 0) {
-    s.comments.reportRemarks.forEach(r => {
-      const blocks = [{ text: r.text, font: FONTS.sansRegular, fontSize: 9, color: INK }];
-      const h = _measureFlowBox(doc, PAGE_WIDTH, blocks);
-      ensureCommentsSpace(12 + h + 6);
-      doc.fillColor(INK_SOFT).font(FONTS.sansSemibold).fontSize(9).text(r.label.toUpperCase() + ':', X, rowY);
-      rowY += 12;
-      _drawFlowBox(doc, X, rowY, PAGE_WIDTH, blocks);
-      rowY += h + 6;
-    });
-  } else {
-    // show* gates ONLY the comment banner + text (showRemark) — the name/
-    // signature row shows whenever there's a name to attribute it to.
-    if (s.comments.showClassTeacherRemark || s.cover.classTeacherName) {
-      ensureCommentsSpace(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.classTeacherRemark, s.comments.showClassTeacherRemark));
-      rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
-        roleLabel: s.signatures.classTeacherLabel, personName: s.cover.classTeacherName,
-        remarkText: s.comments.classTeacherRemark, signatureImg: null, stampImg: null,
-        signDate: s.footer.signDate, showRemark: s.comments.showClassTeacherRemark,
-      }) + 10;
-    }
-    if (s.comments.showPrincipalRemark || s.cover.principalName || images.principalSignature) {
-      ensureCommentsSpace(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.principalRemark, s.comments.showPrincipalRemark));
-      rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
-        roleLabel: s.signatures.principalLabel, personName: s.cover.principalName,
-        remarkText: s.comments.principalRemark, signatureImg: images.principalSignature || null,
-        stampImg: images.schoolStamp || null, signDate: s.footer.signDate, showRemark: s.comments.showPrincipalRemark,
-      }) + 10;
-    }
+  /* SIGN-OFFS — the Class Teacher's General Comment and the Principal's
+     Comment as their own atomic sign-off blocks, then the leadership
+     comment slots (v5.315.0), same as subject_paired. */
+  // show* gates ONLY the comment banner + text (showRemark) — the name/
+  // signature row shows whenever there's a name to attribute it to.
+  if (s.comments.showClassTeacherRemark || s.cover.classTeacherName) {
+    ensureCommentsSpace(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.classTeacherRemark, s.comments.showClassTeacherRemark));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: s.signatures.classTeacherLabel, personName: s.cover.classTeacherName,
+      remarkText: s.comments.classTeacherRemark, signatureImg: null, stampImg: null,
+      signDate: s.footer.signDate, showRemark: s.comments.showClassTeacherRemark,
+    }) + 10;
+  }
+  if (s.comments.showPrincipalRemark || s.cover.principalName || images.principalSignature) {
+    ensureCommentsSpace(_measureSignOffPdf(doc, PAGE_WIDTH, s.comments.principalRemark, s.comments.showPrincipalRemark));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: s.signatures.principalLabel, personName: s.cover.principalName,
+      remarkText: s.comments.principalRemark, signatureImg: images.principalSignature || null,
+      stampImg: images.schoolStamp || null, signDate: s.footer.signDate, showRemark: s.comments.showPrincipalRemark,
+    }) + 10;
+  }
+  // Leadership comment slots (v5.315.0), after the two above.
+  for (const r of (s.comments.reportRemarks || [])) {
+    ensureCommentsSpace(_measureSignOffPdf(doc, PAGE_WIDTH, r.text, true));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: r.label, personName: r.personName, remarkText: r.text,
+      signatureImg: null, stampImg: null, signDate: s.footer.signDate, showRemark: true,
+    }) + 10;
   }
 
   /* FOOTER — same _drawFooterInPlace fix as the other PDF layouts. */
@@ -1957,14 +1994,7 @@ function _renderMarksThenCommentsHtml(s) {
   // above. A side-by-side 2-column grid let a short column (e.g. no
   // comment shown) sit next to the OTHER signer's comment banner,
   // reading as if it belonged there. Stacked full-width instead.
-  const remarksSectionHtml = s.comments.reportRemarks.length > 0 ? `
-  <div style="margin-bottom:16px">
-    ${s.comments.reportRemarks.map(r => `
-    <div style="margin-bottom:12px">
-      <p style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#475569;margin:0 0 4px">${_esc(r.label)}</p>
-      <div style="border:1px solid #e2e8f0;border-radius:4px;padding:8px 12px;min-height:50px;font-size:11px;color:#475569">${_esc(r.text)}</div>
-    </div>`).join('')}
-  </div>` : `
+  const remarksSectionHtml = `
   <div style="display:flex;flex-direction:column;gap:16px;margin-bottom:16px;page-break-inside:avoid;break-inside:avoid">
     ${(s.comments.showClassTeacherRemark || s.comments.classTeacherName) ? _remarkSignOffHtml({
       roleLabel: s.signatures.classTeacherLabel, personName: s.comments.classTeacherName,
@@ -1977,6 +2007,7 @@ function _renderMarksThenCommentsHtml(s) {
       stampUrl: s.signatures.schoolStampUrl, signDate: s.footer.signDate,
       showRemark: s.comments.showPrincipalRemark,
     }) : ''}
+    ${_leadershipSignOffsHtml(s)}
   </div>`;
 
   const beh = s.behaviour;
@@ -2218,6 +2249,14 @@ function _renderKindergartenPdf(doc, s, images, isFirstPage) {
       stampImg: images.schoolStamp || null, signDate: s.footer.signDate, showRemark: s.comments.showPrincipalRemark,
     }) + 10;
   }
+  // Leadership comment slots (v5.315.0), after the two above.
+  for (const r of (s.comments.reportRemarks || [])) {
+    ensureSpaceAfterResults(_measureSignOffPdf(doc, PAGE_WIDTH, r.text, true));
+    rowY = _drawSignOffPdf(doc, X, rowY, PAGE_WIDTH, {
+      roleLabel: r.label, personName: r.personName, remarkText: r.text,
+      signatureImg: null, stampImg: null, signDate: s.footer.signDate, showRemark: true,
+    }) + 10;
+  }
 
   const footerY = doc.page.height - 56;
   _drawFooterInPlace(doc, () => {
@@ -2288,19 +2327,27 @@ function _renderKindergartenHtml(s) {
   // Settings concept (who the principal is, their signature) and should
   // keep showing regardless. The block itself shows whenever there's a
   // name to attribute it to.
-  const remarkBlock = (roleLabel, personName, remarkText, signDate, show) => (!show && !personName) ? '' : `
-    <div style="border:1px solid #d8d6d0;border-radius:5px;margin-bottom:12px;overflow:hidden">
+  // signatureUrl / stampUrl (v5.309.0): the principal's signature and the
+  // school stamp, from School Settings — drawn only on the principal's
+  // block, same as every other layout. Before this the KG HTML never
+  // showed them (only the PDFKit fallback did).
+  const remarkBlock = (roleLabel, personName, remarkText, signDate, show, signatureUrl = null, stampUrl = null) => (!show && !personName && !signatureUrl) ? '' : `
+    <div style="position:relative;border:1px solid #d8d6d0;border-radius:5px;margin-bottom:12px;overflow:hidden;page-break-inside:avoid;break-inside:avoid">
+      ${stampUrl ? `<img src="${_esc(stampUrl)}" alt="" style="position:absolute;bottom:8px;right:110px;height:54px;width:54px;object-fit:contain;opacity:0.85" />` : ''}
       ${show ? `
       <div style="background:#1f2d3d;color:#fff;font-weight:600;font-size:10px;text-align:center;padding:7px;text-transform:uppercase">${_esc(roleLabel)}'s General Comment</div>
-      <div style="padding:12px 16px;font-size:11px;color:#5b5f68">${_esc(remarkText)}</div>` : ''}
+      <div style="padding:12px 16px;font-size:11px;color:#5b5f68;white-space:pre-line">${_esc(remarkText)}</div>` : ''}
       <div style="display:flex;justify-content:space-between;padding:${show ? '0' : '10px'} 16px 12px;font-size:10px;color:#5b5f68">
-        <span>${_esc(personName || '—')}<br/><span style="font-size:8.5px;color:#9195a0">${_esc(roleLabel)}</span></span>
+        <span>${signatureUrl ? `<img src="${_esc(signatureUrl)}" alt="" style="height:32px;max-width:160px;object-fit:contain;display:block;margin-bottom:2px" />` : ''}${_esc(personName || '—')}<br/><span style="font-size:8.5px;color:#9195a0">${_esc(roleLabel)}</span></span>
         <span style="color:#9195a0">Date: ${_esc(signDate)}</span>
       </div>
     </div>`;
   const remarksHtml =
     remarkBlock(s.signatures.classTeacherLabel, s.cover.classTeacherName, s.comments.classTeacherRemark, s.footer.signDate, s.comments.showClassTeacherRemark) +
-    remarkBlock(s.signatures.principalLabel, s.cover.principalName, s.comments.principalRemark, s.footer.signDate, s.comments.showPrincipalRemark);
+    remarkBlock(s.signatures.principalLabel, s.cover.principalName, s.comments.principalRemark, s.footer.signDate, s.comments.showPrincipalRemark,
+      s.signatures.principalSignatureUrl || null, s.signatures.schoolStampUrl || null) +
+    // Leadership comment slots (v5.315.0), after the two above.
+    (s.comments.reportRemarks || []).map(r => remarkBlock(r.label, r.personName, r.text, s.footer.signDate, true)).join('');
 
   const footerHtml = `
     <div style="text-align:center;font-size:9px;color:#9195a0;margin-top:14px">

@@ -17,6 +17,8 @@
 const express  = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { z }    = require('zod');
+const { patchOf } = require('../utils/zod-patch');
+const { csvCell } = require('../utils/csv');
 
 const { authMiddleware } = require('../middleware/auth');
 const { moduleGate }     = require('../middleware/module-gate');
@@ -53,6 +55,7 @@ async function _kgClassIds(schoolId, classIds) {
 }
 
 const { studentClassProblems } = require('../utils/mark-students');
+const { movedAway } = require('../utils/stream-class-move');
 
 const router = express.Router();
 const PLAN   = planGate('grades');
@@ -809,7 +812,7 @@ router.put('/grade-scales/:id', authMiddleware, PLAN, MODGATE, rbac('assessment'
     const existing = await Scales.findOne({ id: req.params.id, schoolId }).lean();
     if (!existing) return E.notFound(res, 'Grade scale not found');
 
-    const parsed = GradeScaleSchema.partial().safeParse(req.body);
+    const parsed = patchOf(GradeScaleSchema).safeParse(req.body);
     if (!parsed.success) {
       return _err(res, parsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; '));
     }
@@ -1131,12 +1134,9 @@ router.get('/mark-list', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
  * computation above — never its own, separately-written query — so the
  * downloaded file can't drift from what the screen just showed.
  */
-function _csvEscape(v) {
-  const s = String(v ?? '');
-  return (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r'))
-    ? '"' + s.replace(/"/g, '""') + '"'
-    : s;
-}
+/* Shared csvCell (utils/csv.js) — identical cell semantics to every
+   other export writer (audit finding 7). */
+const _csvEscape = csvCell;
 
 router.get('/mark-list/export', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), scopeMiddleware, async (req, res) => {
   try {
@@ -1196,6 +1196,9 @@ router.post('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), a
     // same as classId, so reads can be scoped the same way later.
     const markStudent = await tenantModel('students', tenantContext(req))
       .findOne({ schoolId, id: d.studentId }).select('streamId').lean();
+
+    const gone = await movedAway(tenantContext(req), [d]);
+    if (gone) return _err(res, gone, 409);
 
     // Guard: the student exists here and is (or was) in this class.
     const [studentProblem] = await studentClassProblems(tenantContext(req), schoolId, [{ studentId: d.studentId, classId: d.classId }]);
@@ -1387,6 +1390,8 @@ router.post('/marks/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
 
     // Guard: every student exists here and is (or was) in the mark's class.
     // The whole batch is refused, as for the curriculum check, naming the students.
+    const gone = await movedAway(tenantContext(req), marks);
+    if (gone) return _err(res, gone, 409);
     const studentProblems = await studentClassProblems(tenantContext(req), schoolId, [...new Map(marks.map(d => [`${d.studentId}|${d.classId}`, { studentId: d.studentId, classId: d.classId }])).values()]);
     if (studentProblems.length) {
       const missing = studentProblems.filter(p => p.problem === 'not_found').map(p => p.studentId);
@@ -3094,6 +3099,8 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
     const teachers = await tenantModel('users', tenantContext(req)).find({ schoolId, role: 'teacher' }).limit(200).lean();
 
     let notified = 0;
+    /* One quota probe per request, however many teachers/schedules there are. */
+    let quotaBlockedProbe = null;
     for (const sched of schedules) {
       const status =
         sched.dateTo < today    ? 'overdue'  :
@@ -3122,7 +3129,7 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
 
         // Send email if teacher has email
         if (teacher.email && email.sendAssessmentReminder) {
-          await email.sendAssessmentReminder({
+          const sent = await email.sendAssessmentReminder({
             name:        teacher.name,
             email:       teacher.email,
             assessment:  sched.label,
@@ -3133,7 +3140,26 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
             schoolName:  school?.name || schoolId,
             schoolEmail: school?.systemEmail || '',
             schoolId,
-          }).catch(e => console.error('[assessment/reminders/notify] email failed:', e.message));
+          }).catch(e => { console.error('[assessment/reminders/notify] email failed:', e.message); return false; });
+
+          /* Quota fallback: if the platform-sender allowance is out the
+             email is refused by design — push the reminder on the app
+             instead (the in-app notification above already exists for
+             the teacher to land on). */
+          if (sent === false) {
+            if (!quotaBlockedProbe) {
+              const { _platformQuotaBlocked } = require('../utils/notify-dispatch');
+              quotaBlockedProbe = _platformQuotaBlocked(schoolId);
+            }
+            if (await quotaBlockedProbe) {
+              const push = require('../utils/push');
+              await push.sendToUsers({
+                schoolId, userIds: [teacher.id],
+                title: `Assessment Reminder — ${sched.label}`, body: statusMsg,
+                data: { type: 'notification', eventKey: 'assessment_reminder', quotaFallback: 'true' },
+              }).catch(() => {});
+            }
+          }
         }
         notified++;
       }

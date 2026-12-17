@@ -5,6 +5,7 @@
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
+const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
@@ -26,7 +27,15 @@ const DeptSchema = z.object({
 });
 
 function _v(data) {
-  const r = DeptSchema.partial().required({ name: true, code: true }).safeParse(data);
+  const r = patchOf(DeptSchema).required({ name: true, code: true }).safeParse(data);
+  return r.success ? { data: r.data } : { error: r.error.issues.map(i => i.message).join('; ') };
+}
+
+/* POST creates a row, so it runs the FULL schema: .default()s fire
+   (color '#6366F1', order 0). _v (patchOf) strips defaults by design -
+   right for PUT merges, wrong for creation (zod-4 reviewer #3). */
+function _vCreate(data) {
+  const r = DeptSchema.safeParse(data);
   return r.success ? { data: r.data } : { error: r.error.issues.map(i => i.message).join('; ') };
 }
 
@@ -74,7 +83,7 @@ router.get('/:id', authMiddleware, async (req, res) => { // rbac: intentionally 
 router.post('/', authMiddleware, rbac('subjects', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _v(req.body);
+    const { data, error } = _vCreate(req.body);
     if (error) return E.badRequest(res, error);
 
     const Dept = tenantModel('departments', tenantContext(req));
@@ -85,9 +94,13 @@ router.post('/', authMiddleware, rbac('subjects', 'create'), async (req, res) =>
     // the same department back with the new details instead — subjects that
     // pointed at it reconnect, nothing is duplicated.
     if (dup && dup.isActive === false) {
+      /* Restore merges into the EXISTING row: re-parse with _v (patchOf) so
+         create-defaults (color/order from _vCreate) never clobber stored
+         values the request omitted (adversarial review F3). */
+      const { data: patchData } = _v(req.body);
       const restored = await Dept.findOneAndUpdate(
         { id: dup.id, schoolId },
-        { ...data, isActive: true, updatedBy: userId },
+        { ...patchData, isActive: true, updatedBy: userId },
         { new: true },
       ).lean();
       return ok(res, { ...restored, restored: true });
