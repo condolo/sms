@@ -1159,18 +1159,23 @@ async function sendOutreach({ to, subject, html, text, fromName, replyTo, header
     return false;
   }
 
-  const sent = await _send(to, subject, html, {
-    fromName: fromName || settings?.fromName || 'Msingi Schools Team',
-    replyTo: replyTo || settings?.replyTo,
-    text,
-    headers,
-    onSuccess,
-  });
-
-  /* A refused send must not keep the slot — otherwise a provider outage
-     silently burns the day's allowance. */
-  if (!sent) await _releaseBucket(GLOBAL_QUOTA_SCOPE, day);
-  return sent;
+  /* A refused send — or one that throws before the transport runs — must not
+     keep the slot, otherwise a provider outage or a settings read failure
+     silently burns the day's allowance. Finally, not an `if`: a rejection
+     out of _send() would skip a plain release and leak the reservation. */
+  let sent = false;
+  try {
+    sent = await _send(to, subject, html, {
+      fromName: fromName || settings?.fromName || 'Msingi Schools Team',
+      replyTo: replyTo || settings?.replyTo,
+      text,
+      headers,
+      onSuccess,
+    });
+    return sent;
+  } finally {
+    if (!sent) await _releaseBucket(GLOBAL_QUOTA_SCOPE, day);
+  }
 }
 
 /* ── School email sender ────────────────────────────────────

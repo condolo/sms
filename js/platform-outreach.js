@@ -395,7 +395,7 @@ async function renderOutreachTemplates() {
 async function openOutreachTemplate(id) {
   try {
     const template = id ? (await api('GET', '/outreach/templates/' + encodeURIComponent(id))).data : {
-      id: '', name: '', description: '', category: 'initial', subject: '', preheader: '', headline: '', intro: '', benefits: [{ title: '', body: '' }], ctaLabel: 'Book a 30-minute demo', ctaUrl: '{{demo_url}}', closing: '',
+      id: '', name: '', description: '', category: 'initial', subject: '', preheader: '', headline: '', intro: '', benefits: [{ title: '', body: '' }], panelTitle: '', ctaLabel: 'Book a demo', ctaUrl: '{{demo_url}}', closing: '',
     };
     const benefits = [0, 1, 2].map(index => {
       const benefit = template.benefits?.[index] || { title: '', body: '' };
@@ -410,9 +410,10 @@ async function openOutreachTemplate(id) {
         <div class="pa-field"><label>Headline</label><input name="headline" required maxlength="200" value="${_esc(template.headline)}"></div>
         <div class="pa-field"><label>Introduction</label><textarea name="intro" required rows="4" maxlength="3000" class="pa-input" style="resize:vertical;">${_esc(template.intro)}</textarea></div>
         <div style="display:grid;gap:10px;">${benefits}</div>
+        <div class="pa-field"><label>CTA panel heading</label><input name="panelTitle" maxlength="120" placeholder="Ready when you are." value="${_esc(template.panelTitle || '')}"></div>
         <div class="pa-form-row"><div class="pa-field"><label>CTA label</label><input name="ctaLabel" required maxlength="80" value="${_esc(template.ctaLabel)}"></div><div class="pa-field"><label>CTA URL</label><input name="ctaUrl" required maxlength="500" value="${_esc(template.ctaUrl)}"></div></div>
         <div class="pa-field"><label>Closing</label><textarea name="closing" required rows="3" maxlength="2000" class="pa-input" style="resize:vertical;">${_esc(template.closing)}</textarea></div>
-        <p style="font-size:11px;color:var(--faint);line-height:1.6;margin:10px 0 0;">Placeholders: {{first_name}}, {{school_name}}, {{city}}, {{country}}, {{curriculum}}, {{sender_name}}, {{demo_url}}, {{platform_url}}.</p>
+        <p style="font-size:11px;color:var(--faint);line-height:1.6;margin:10px 0 0;">Placeholders: {{greeting}}, {{first_name}}, {{school_name}}, {{city}}, {{country}}, {{curriculum}}, {{sender_name}}, {{demo_url}}, {{platform_url}}.</p>
         <div style="display:flex;justify-content:space-between;gap:8px;margin-top:18px;flex-wrap:wrap;">${id ? `<button type="button" class="pa-btn" onclick="outreachPreviewTemplate('${_esc(template.id)}')"><i class="fas fa-eye"></i> Preview saved</button>` : '<span></span>'}<div style="display:flex;gap:8px;"><button type="button" class="pa-btn" onclick="closeModal()">Cancel</button><button class="pa-btn primary" type="submit"><i class="fas fa-save"></i> Save template</button></div></div>
       </form>`, true);
   } catch (error) {

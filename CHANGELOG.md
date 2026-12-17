@@ -19,8 +19,16 @@ The seeded outreach templates were written for a brochure, not an inbox: a 180-w
 - **The pricing footer states the real range** (`KSh 250–350 per student, per term`) instead of quoting the base tier as if it were the price.
 - **`DEFAULT_TEMPLATE_VERSION` is 3**, so the seeder replaces system templates still on an older version while leaving any template a human has edited (`isSystemEdited`) untouched.
 
+### Fixed
+- **Prospect outreach now reserves from the platform-wide allowance** (shared `__platform__` bucket) before sending, and releases the slot if the transport refuses or throws. Without this a campaign could consume the whole 250/day allowance and every school notification was refused for the rest of the day. It never touches a school's 10/day allowance.
+- **Logo has an explicit `height` attribute** (`200x95`, was `width` only with `height:auto`): Outlook's Word engine ignores `height:auto`, so the 2000×945 logo could render at natural size and break the header.
+- **Header reduced to 129px** (from 165px, 24%→18% of a 700px first screen) and the type scale collapsed from seven sizes to five (36/22/16/14/12). The CTA panel heading is 22px, no longer competing with the 36px headline.
+- **The WhatsApp number stays on one line** at 320px (`white-space:nowrap`), and the three benefit titles are `<h2>` rather than styled `<p>` so screen readers can jump between features.
+- **`panelTitle` is editable** — added to `cleanTemplateInput`, the template PATCH schema and the template editor form (it had been renderer-only).
+
 ### Tests
 - `outreach-email-template.test.js`: an empty contact name renders `Hello,` and never `Hello ,`; a present name renders `Hello Grace,`; the follow-up subject assertion follows the new copy. 108 tests pass across the five outreach suites.
+- `email-alert-failure-forwarding.test.js`: outreach is refused when the platform bucket is full (transport not called); a successful send increments the global counter and creates no school bucket; a failed send releases the reserved slot. 131 tests pass across `server/__tests__/email`.
 
 ## [v5.315.3] - 2026-12-17 - fix(report-cards): the class teacher saw "—" for every subject they do not teach
 

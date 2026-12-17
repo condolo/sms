@@ -554,6 +554,7 @@ function cleanTemplateInput(input = {}) {
       title: String(item.title || '').trim().slice(0, 120),
       body: String(item.body || '').trim().slice(0, 500),
     })) : [],
+    panelTitle: String(input.panelTitle || '').trim().slice(0, 120),
     ctaLabel: String(input.ctaLabel || 'Book a Demo').trim().slice(0, 80),
     ctaUrl: String(input.ctaUrl || '{{demo_url}}').trim().slice(0, 500),
     closing: String(input.closing || '').trim().slice(0, 2000),

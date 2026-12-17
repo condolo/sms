@@ -69,6 +69,14 @@ function mockQuotaCollection() {
     updateOne: async (filter, update) => {
       const key = keyOf(filter);
       if (!rows.has(key) && update.$setOnInsert) rows.set(key, { count: 0, transactional: 0 });
+      const row = rows.get(key);
+      if (!row) return { matchedCount: 0 };
+      /* Honour the $gt guard the real _releaseBucket relies on: without it
+         the mock would let a release push a count below zero and hide a
+         missing-guard regression. */
+      const guard = filter.count && typeof filter.count.$gt === 'number' ? filter.count.$gt : null;
+      if (guard !== null && !(row.count > guard)) return { matchedCount: 0 };
+      if (update.$inc) for (const [k, v] of Object.entries(update.$inc)) row[k] = (row[k] || 0) + v;
       return { matchedCount: 1 };
     },
     findOne: (filter) => {
@@ -229,6 +237,24 @@ describe('the alert failure chain - every hop forwards the transport error', () 
 
     expect(sent).toBe(false);
     expect(mockSendMail).not.toHaveBeenCalled();
+  });
+
+  /* Contract 2: a refused send must not keep the slot, or a provider outage
+     would silently burn the day's allowance. */
+  test('a failed outreach send releases the reserved slot', async () => {
+    const { email } = loadModules();
+    const day = new Date().toISOString().slice(0, 10);
+    mockSendMail.mockRejectedValueOnce(new Error('550 provider down'));
+
+    const sent = await email.sendOutreach({
+      to: ['someone@example.test'],
+      subject: 'Outreach',
+      html: '<p>hi</p>',
+      settings: { enabled: true, replyTo: 'team@msingi.io' },
+    });
+
+    expect(sent).toBe(false);
+    expect(mockQuotaRows.get(`__platform__|${day}`).count).toBe(0);
   });
 
   test('outreach takes a platform-wide slot and never a school slot', async () => {
