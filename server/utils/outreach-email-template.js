@@ -195,7 +195,10 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
       <table role="presentation" class="email-container" width="640" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:640px;background:${COLORS.paper};border:1px solid ${COLORS.line};border-radius:14px;overflow:hidden;box-shadow:0 14px 36px rgba(20,35,29,.10);">
         <tr><td class="email-pad" bgcolor="${COLORS.green950}" style="padding:22px 34px;background:${COLORS.green950};border-bottom:3px solid ${COLORS.gold};">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
-            <td align="left" style="vertical-align:middle;"><img src="${escapeHtml(logoUrl)}" width="250" alt="Msingi — School Management Platform" style="display:block;width:250px;max-width:100%;height:auto;border:0;"></td>
+            <td align="left" style="vertical-align:middle;"><!-- width AND height: Outlook's Word engine ignores height:auto and falls
+             back to the attributes, so a missing height renders the 2000x945
+             logo at natural size and breaks the header. -->
+            <img src="${escapeHtml(logoUrl)}" width="250" height="118" alt="Msingi — School Management Platform" style="display:block;width:250px;max-width:100%;height:auto;border:0;"></td>
             <td class="email-site" align="right" style="vertical-align:middle;"><a href="https://msingi.io" style="font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.4;font-weight:700;color:${COLORS.softWhite};text-decoration:none;">msingi.io &nbsp;&rarr;</a></td>
           </tr></table>
         </td></tr>
