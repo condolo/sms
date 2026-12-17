@@ -13,7 +13,7 @@ const DEFAULT_PLATFORM_URL = 'https://msingi.io/platform-overview';
 const DEFAULT_LOGO_URL = 'https://msingi.io/api/public/platform-asset/logo';
 const DEFAULT_PHONE = '+254 769 024 153';
 const SUPPORTED_PLACEHOLDERS = new Set([
-  'first_name', 'school_name', 'city', 'country', 'curriculum', 'role',
+  'greeting', 'first_name', 'school_name', 'city', 'country', 'curriculum', 'role',
   'sender_name', 'sender_role', 'reply_to', 'phone', 'trust_line',
   'pricing_line', 'legal_name', 'postal_address', 'demo_url', 'platform_url', 'unsubscribe_url',
 ]);
@@ -63,7 +63,7 @@ function unresolvedPlaceholders(value) {
 
 function validateTemplate(template) {
   const errors = [];
-  const fields = ['subject', 'preheader', 'headline', 'intro', 'closing', 'ctaLabel', 'ctaUrl'];
+  const fields = ['subject', 'preheader', 'headline', 'intro', 'closing', 'ctaLabel', 'ctaUrl', 'panelTitle'];
   for (const field of fields) {
     const unknown = unresolvedPlaceholders(template[field]).filter(key => !SUPPORTED_PLACEHOLDERS.has(key));
     if (unknown.length) errors.push(`Unknown placeholder(s) in ${field}: ${unknown.join(', ')}.`);
@@ -109,7 +109,13 @@ function buildContext({ lead = {}, campaign = {}, sender = {}, unsubscribeUrl, s
   if (campaign.id) demoUrl.searchParams.set('utm_campaign', campaign.id);
   demoUrl.searchParams.set('utm_content', `step-${stepIndex + 1}`);
 
+  /* A cold email that opens "Hello ," reads as a mail-merge accident and
+     costs the reply. The greeting is resolved here, once, so every template
+     gets the same fallback instead of each one inventing its own. */
+  const contactName = String(lead.contactName || '').trim();
+
   return {
+    greeting: contactName ? `Hello ${contactName},` : 'Hello,',
     first_name: lead.contactName || '',
     school_name: lead.schoolName || 'your school',
     city: lead.city || '',
@@ -121,7 +127,7 @@ function buildContext({ lead = {}, campaign = {}, sender = {}, unsubscribeUrl, s
     reply_to: sender.replyTo || '',
     phone: sender.phone || DEFAULT_PHONE,
     trust_line: sender.trustLine || 'Tenant-isolated records • Audited operator actions',
-    pricing_line: sender.pricingLine || 'Starting at KSh 250 / student / term',
+    pricing_line: sender.pricingLine || 'KSh 250–350 per student, per term',
     legal_name: sender.legalName || 'Msingi',
     postal_address: sender.postalAddress || '',
     demo_url: demoUrl.toString(),
@@ -139,6 +145,10 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
   const intro = interpolate(template.intro, context, true).replace(/\n/g, '<br>');
   const closing = interpolate(template.closing, context, true).replace(/\n/g, '<br>');
   const ctaLabel = interpolate(template.ctaLabel || 'Book a Demo', context, true);
+  /* The panel used to hardcode "See how Msingi fits <school>" directly above
+     the button, so the reader got the same sentence twice in a row. The
+     heading is now template-driven with a neutral default. */
+  const panelTitle = interpolate(template.panelTitle || 'Ready when you are.', context, true);
   const ctaUrl = safeUrl(interpolate(template.ctaUrl || '{{demo_url}}', context));
   const logoUrl = safeUrl(sender.logoUrl || DEFAULT_LOGO_URL, DEFAULT_LOGO_URL);
   const phone = context.phone;
@@ -150,7 +160,7 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
           <tr>
             <td width="4" bgcolor="${COLORS.gold}" style="width:4px;background:${COLORS.gold};font-size:0;line-height:0;">&nbsp;</td>
             <td style="padding:17px 20px;">
-              <p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.4;font-weight:700;color:${COLORS.ink};">${interpolate(benefit.title, context, true)}</p>
+              <h2 style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.4;font-weight:700;color:${COLORS.ink};">${interpolate(benefit.title, context, true)}</h2>
               <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.65;color:${COLORS.muted};">${interpolate(benefit.body, context, true)}</p>
             </td>
           </tr>
@@ -171,7 +181,7 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
       .email-container { width:100% !important; max-width:100% !important; }
       .email-pad { padding-left:22px !important; padding-right:22px !important; }
       .email-headline { font-size:30px !important; line-height:1.12 !important; }
-      .email-panel-title { font-size:25px !important; line-height:1.18 !important; }
+      .email-panel-title { font-size:20px !important; line-height:1.25 !important; }
       .email-cta { display:block !important; width:100% !important; box-sizing:border-box !important; text-align:center !important; }
       .email-site { display:none !important; }
     }
@@ -183,29 +193,32 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
     <tr><td align="center" style="padding:28px 12px;">
       <!--[if mso]><table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" align="center"><tr><td><![endif]-->
       <table role="presentation" class="email-container" width="640" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:640px;background:${COLORS.paper};border:1px solid ${COLORS.line};border-radius:14px;overflow:hidden;box-shadow:0 14px 36px rgba(20,35,29,.10);">
-        <tr><td class="email-pad" bgcolor="${COLORS.green950}" style="padding:22px 34px;background:${COLORS.green950};border-bottom:3px solid ${COLORS.gold};">
+        <tr><td class="email-pad" bgcolor="${COLORS.green950}" style="padding:16px 34px;background:${COLORS.green950};border-bottom:3px solid ${COLORS.gold};">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
-            <td align="left" style="vertical-align:middle;"><img src="${escapeHtml(logoUrl)}" width="250" alt="Msingi — School Management Platform" style="display:block;width:250px;max-width:100%;height:auto;border:0;"></td>
+            <td align="left" style="vertical-align:middle;"><!-- width AND height: Outlook's Word engine ignores height:auto and falls
+             back to the attributes, so a missing height renders the 2000x945
+             logo at natural size and breaks the header. -->
+            <img src="${escapeHtml(logoUrl)}" width="200" height="95" alt="Msingi — School Management Platform" style="display:block;width:200px;max-width:100%;height:auto;border:0;"></td>
             <td class="email-site" align="right" style="vertical-align:middle;"><a href="https://msingi.io" style="font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.4;font-weight:700;color:${COLORS.softWhite};text-decoration:none;">msingi.io &nbsp;&rarr;</a></td>
           </tr></table>
         </td></tr>
         <tr><td class="email-pad" style="padding:34px 34px 30px;">
-          <p style="margin:0 0 18px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:${COLORS.muted};">Hello ${escapeHtml(lead.schoolName || 'there')} team,</p>
+          <p style="margin:0 0 18px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.6;color:${COLORS.muted};">${escapeHtml(context.greeting)}</p>
           <h1 class="email-headline" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.1;font-weight:700;letter-spacing:-.9px;color:${COLORS.ink};">${headline}</h1>
           <p style="margin:0 0 26px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.7;color:${COLORS.muted};">${intro}</p>
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${benefits}</table>
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${COLORS.green950}" style="margin-top:12px;background:${COLORS.green950};border-radius:12px;">
             <tr><td align="center" style="padding:30px 26px;">
-              <h2 class="email-panel-title" style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:28px;line-height:1.2;font-weight:700;color:#ffffff;">See how Msingi fits ${escapeHtml(lead.schoolName || 'your school')}</h2>
+              <h2 class="email-panel-title" style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.25;font-weight:700;color:#ffffff;">${panelTitle}</h2>
               <p style="margin:0 auto 22px;max-width:440px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:${COLORS.softWhite};">${closing}</p>
-              <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${escapeHtml(ctaUrl)}" style="height:50px;v-text-anchor:middle;width:300px;" arcsize="16%" strokecolor="${COLORS.gold}" fillcolor="${COLORS.gold}"><w:anchorlock/><center style="color:${COLORS.green950};font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;">${ctaLabel}</center></v:roundrect><![endif]-->
-              <!--[if !mso]><!--><a class="email-cta" href="${escapeHtml(ctaUrl)}" style="display:inline-block;background:${COLORS.gold};color:${COLORS.green950};text-decoration:none;padding:16px 26px;border-radius:8px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.2;font-weight:700;">${ctaLabel} &nbsp;&rarr;</a><!--<![endif]-->
-              ${waUrl ? `<p style="margin:18px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:${COLORS.softWhite};">Or call / WhatsApp directly: <a href="${escapeHtml(waUrl)}" style="color:${COLORS.gold};text-decoration:underline;font-weight:700;">${escapeHtml(phone)}</a></p>` : ''}
+              <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${escapeHtml(ctaUrl)}" style="height:50px;v-text-anchor:middle;width:300px;" arcsize="16%" strokecolor="${COLORS.gold}" fillcolor="${COLORS.gold}"><w:anchorlock/><center style="color:${COLORS.green950};font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;">${ctaLabel}</center></v:roundrect><![endif]-->
+              <!--[if !mso]><!--><a class="email-cta" href="${escapeHtml(ctaUrl)}" style="display:inline-block;background:${COLORS.gold};color:${COLORS.green950};text-decoration:none;padding:16px 26px;border-radius:8px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.2;font-weight:700;">${ctaLabel} &nbsp;&rarr;</a><!--<![endif]-->
+              ${waUrl ? `<p style="margin:18px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:${COLORS.softWhite};">Or call / WhatsApp directly: <a href="${escapeHtml(waUrl)}" style="color:${COLORS.gold};text-decoration:underline;font-weight:700;white-space:nowrap;">${escapeHtml(phone)}</a></p>` : ''}
             </td></tr>
           </table>
           <p style="margin:24px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:${COLORS.ink};font-weight:700;">${escapeHtml(sender.name || 'The Msingi team')}</p>
-          <p style="margin:2px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:${COLORS.muted};">${escapeHtml(sender.role || 'Schools Team')} · Msingi</p>
-          ${sender.replyTo ? `<p style="margin:2px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:${COLORS.muted};">${escapeHtml(sender.replyTo)}</p>` : ''}
+          <p style="margin:2px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:${COLORS.muted};">${escapeHtml(sender.role || 'Schools Team')} · Msingi</p>
+          ${sender.replyTo ? `<p style="margin:2px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:${COLORS.muted};">${escapeHtml(sender.replyTo)}</p>` : ''}
         </td></tr>
         <tr><td class="email-pad" bgcolor="${COLORS.cream}" style="padding:22px 34px;background:${COLORS.cream};border-top:1px solid ${COLORS.line};">
           <p style="margin:0 0 7px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:${COLORS.green700};font-weight:700;">${escapeHtml(context.trust_line)}</p>
@@ -223,7 +236,7 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
 
   const benefitText = (template.benefits || []).map(benefit => `${interpolate(benefit.title, context)}\n${interpolate(benefit.body, context)}`).join('\n\n');
   const text = [
-    `Hello ${lead.schoolName || 'there'} team,`,
+    context.greeting,
     '',
     interpolate(template.headline, context),
     '',
@@ -231,7 +244,7 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
     '',
     benefitText,
     '',
-    `See how Msingi fits ${lead.schoolName || 'your school'}`,
+    panelTitle,
     interpolate(template.closing, context),
     '',
     `${interpolate(template.ctaLabel || 'Book a Demo', context)}: ${ctaUrl}`,
@@ -246,7 +259,11 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
     `${context.legal_name} · Nairobi, Kenya${context.postal_address ? ` · ${context.postal_address}` : ''} · https://msingi.io · https://msingi.io/privacy`,
     `We believe Msingi may be relevant to ${lead.schoolName || 'your school'}. If it is not, use the link below and we will not contact this address again.`,
     `Unsubscribe: ${unsubscribeUrl || ''}`,
-  ].filter(Boolean).join('\n');
+  /* NOT .filter(Boolean): that removed every '' separator, so the plain-text
+     alternative arrived as one unbroken wall of text. Clients that show the
+     text part (and every spam filter that scores it) read that as bulk mail.
+     Collapse runs of blank lines instead, and trim the edges. */
+  ].join('\n').replace(/\n{3,}/g, '\n\n').trim();
 
   return { subject: displaySubject, html, text };
 }

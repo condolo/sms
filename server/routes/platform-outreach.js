@@ -65,6 +65,7 @@ const TemplateSchema = z.object({
   headline: z.string().trim().min(1).max(200),
   intro: z.string().trim().min(1).max(3000),
   benefits: z.array(z.object({ title: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(500) })).min(1).max(3),
+  panelTitle: z.string().trim().max(120).optional(),
   ctaLabel: z.string().trim().min(1).max(80).optional(),
   ctaUrl: z.string().trim().min(1).max(500).optional(),
   closing: z.string().trim().min(1).max(2000),

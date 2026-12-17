@@ -38,8 +38,35 @@ describe('outreach email renderer', () => {
       template: DEFAULT_TEMPLATES[4], lead, campaign: { id: 'camp_1' },
       sender: { name: 'Amina' }, unsubscribeUrl: 'https://example.test/unsubscribe', stepIndex: 1,
     });
-    expect(result.subject).toBe('One part of Msingi that may help Kivuli <Academy>');
+    expect(result.subject).toBe('Re: Kivuli <Academy> — Term 1');
     expect(result.html).toContain('https://msingi.io/contact');
+  });
+
+  /* A missing contact name used to render "Hello ," — the single most
+     obvious tell that an email is a mail merge. The greeting is resolved
+     once in buildContext so every template inherits the fallback. */
+  test('an empty contact name renders "Hello," not "Hello ,"', () => {
+    const result = renderOutreachEmail({
+      template: DEFAULT_TEMPLATES[0],
+      lead: { schoolName: 'Kivuli Academy', contactName: '' },
+      campaign: { id: 'camp_1' },
+      sender: { name: 'Amina' },
+      unsubscribeUrl: 'https://example.test/unsubscribe',
+    });
+    expect(result.html).not.toContain('Hello ,');
+    expect(result.text).not.toContain('Hello ,');
+    expect(result.text).toContain('Hello,');
+  });
+
+  test('a present contact name is used in the greeting', () => {
+    const result = renderOutreachEmail({
+      template: DEFAULT_TEMPLATES[0],
+      lead: { schoolName: 'Kivuli Academy', contactName: 'Grace' },
+      campaign: { id: 'camp_1' },
+      sender: { name: 'Amina' },
+      unsubscribeUrl: 'https://example.test/unsubscribe',
+    });
+    expect(result.text).toContain('Hello Grace,');
   });
 
   test('rejects unsafe CTA protocols', () => {

@@ -6,6 +6,30 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.316.0] - 2026-12-17 - feat(outreach): a shorter, plainer cold-email sequence with one ask
+
+The seeded outreach templates were written for a brochure, not an inbox: a 180-word first email, three dense benefit cards, jargon ("QR-verifiable", "STK Push"), and a CTA that asked for a **30-minute Discovery Session**. The renderer also ignored the contact name and greeted the school instead, and the plain-text alternative lost every paragraph break.
+
+### Changed
+- **All six seeded templates rewritten** around one idea each, 90–130 words of body copy, concrete numbers (48 hours, fifteen minutes) and no marketing vocabulary. The sequence is now: the term-end scramble → "how long does setup take?" → a short close-the-loop.
+- **The CTA panel no longer repeats the button.** It hardcoded `See how Msingi fits <school>` directly above `Book a demo`, so the reader got the same sentence twice where they decide. The heading is now template-driven (`panelTitle`), with a different line per template — "Ready when you are.", "Worth fifteen minutes?", "If the timing changes." — and a neutral default.
+- **The CTA is "Book a demo" everywhere.** It replaces "Book a 30-Min Discovery Session", "Request a discovery session" and "See the academic workflow", so the button says the same thing in every template and every follow-up.
+- **The greeting uses the contact, not the school.** The renderer hardcoded `Hello <school> team,` and never read `contactName`. It now renders `Hello Grace,` and falls back to `Hello,` — never `Hello ,` — when the CSV has no name. A `{{greeting}}` placeholder is available to templates for the same reason.
+- **The plain-text part keeps its paragraph breaks.** `.filter(Boolean)` removed every `''` separator, so the text alternative arrived as one unbroken wall of text; runs of blank lines are now collapsed instead of deleted.
+- **The pricing footer states the real range** (`KSh 250–350 per student, per term`) instead of quoting the base tier as if it were the price.
+- **`DEFAULT_TEMPLATE_VERSION` is 3**, so the seeder replaces system templates still on an older version while leaving any template a human has edited (`isSystemEdited`) untouched.
+
+### Fixed
+- **Prospect outreach now reserves from the platform-wide allowance** (shared `__platform__` bucket) before sending, and releases the slot if the transport refuses or throws. Without this a campaign could consume the whole 250/day allowance and every school notification was refused for the rest of the day. It never touches a school's 10/day allowance.
+- **Logo has an explicit `height` attribute** (`200x95`, was `width` only with `height:auto`): Outlook's Word engine ignores `height:auto`, so the 2000×945 logo could render at natural size and break the header.
+- **Header reduced to 129px** (from 165px, 24%→18% of a 700px first screen) and the type scale collapsed from seven sizes to five (36/22/16/14/12). The CTA panel heading is 22px, no longer competing with the 36px headline.
+- **The WhatsApp number stays on one line** at 320px (`white-space:nowrap`), and the three benefit titles are `<h2>` rather than styled `<p>` so screen readers can jump between features.
+- **`panelTitle` is editable** — added to `cleanTemplateInput`, the template PATCH schema and the template editor form (it had been renderer-only).
+
+### Tests
+- `outreach-email-template.test.js`: an empty contact name renders `Hello,` and never `Hello ,`; a present name renders `Hello Grace,`; the follow-up subject assertion follows the new copy. 108 tests pass across the five outreach suites.
+- `email-alert-failure-forwarding.test.js`: outreach is refused when the platform bucket is full (transport not called); a successful send increments the global counter and creates no school bucket; a failed send releases the reserved slot. 131 tests pass across `server/__tests__/email`.
+
 ## [v5.315.3] - 2026-12-17 - fix(report-cards): the class teacher saw "—" for every subject they do not teach
 
 **Reported live (Mascit, 2026-12-17, with a screenshot):** the 9A class teacher said marks "keep disappearing". On a 9A student's report card, every subject she does not teach (Biology, English, Global Perspective, Kiswahili) showed "—" in every assessment column, with only the average filled in. Her own subjects (Chemistry, Computing, Mathematics) showed every column. No mark was lost: all of them are in the database.
