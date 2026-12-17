@@ -1141,13 +1141,36 @@ async function sendOutreach({ to, subject, html, text, fromName, replyTo, header
     _logEmailFailure({ subject, to, via: 'outreach-disabled', error }).catch(() => {});
     return false;
   }
-  return _send(to, subject, html, {
+  /* Outreach is bulk mail sent from the SAME platform account that carries
+     school notifications. Without a reservation a 200-lead campaign can eat
+     the whole daily allowance, and every school's notification is refused for
+     the rest of the day. Reserve from the global bucket only: outreach has no
+     school, so it must not touch any school's 10/day allowance. */
+  const day = _utcDayKey();
+  const reservation = await _reserveBucket({
+    schoolId: GLOBAL_QUOTA_SCOPE,
+    day,
+    limit: PLATFORM_GLOBAL_DAILY_LIMIT,
+    kind: 'global',
+  });
+  if (!reservation.allowed) {
+    const error = new Error(reservation.reason || 'The platform-wide email limit is exhausted.');
+    _logEmailFailure({ subject, to, via: reservation.via || 'platform-global-quota', error }).catch(() => {});
+    return false;
+  }
+
+  const sent = await _send(to, subject, html, {
     fromName: fromName || settings?.fromName || 'Msingi Schools Team',
     replyTo: replyTo || settings?.replyTo,
     text,
     headers,
     onSuccess,
   });
+
+  /* A refused send must not keep the slot — otherwise a provider outage
+     silently burns the day's allowance. */
+  if (!sent) await _releaseBucket(GLOBAL_QUOTA_SCOPE, day);
+  return sent;
 }
 
 /* ── School email sender ────────────────────────────────────

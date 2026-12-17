@@ -49,7 +49,39 @@ function mockCollection() {
   };
   return chain;
 }
-jest.mock('../utils/model', () => ({ _model: jest.fn(() => mockCollection()) }));
+/* sendOutreach now reserves a slot from the platform-wide bucket before it
+   sends, so the quota collection needs a real counter here. The generic
+   chain returns null from findOneAndUpdate, which the reservation reads as
+   "the cap is full" — every outreach send would look refused. */
+const mockQuotaRows = new Map();
+function mockQuotaCollection() {
+  const rows = mockQuotaRows;
+  const keyOf = (f) => `${f.schoolId}|${f.day}`;
+  return {
+    findOneAndUpdate: async (filter, update) => {
+      const key = keyOf(filter);
+      const row = rows.get(key) || { count: 0, transactional: 0 };
+      if (filter.count && typeof filter.count.$lt === 'number' && !(row.count < filter.count.$lt)) return null;
+      if (update.$inc) for (const [k, v] of Object.entries(update.$inc)) row[k] = (row[k] || 0) + v;
+      rows.set(key, row);
+      return { ...row };
+    },
+    updateOne: async (filter, update) => {
+      const key = keyOf(filter);
+      if (!rows.has(key) && update.$setOnInsert) rows.set(key, { count: 0, transactional: 0 });
+      return { matchedCount: 1 };
+    },
+    findOne: (filter) => {
+      const doc = rows.get(keyOf(filter)) || null;
+      return { lean: () => Promise.resolve(doc), then: (res, rej) => Promise.resolve(doc).then(res, rej) };
+    },
+    countDocuments: async () => 0,
+  };
+}
+
+jest.mock('../utils/model', () => ({
+  _model: jest.fn((col) => (col === 'email_quota' ? mockQuotaCollection() : mockCollection())),
+}));
 jest.mock('../utils/smtpEncrypt', () => ({ decrypt: jest.fn(), smtpEncryptReady: jest.fn(() => true) }));
 jest.mock('../utils/notificationTemplates', () => ({
   resolveMessageTemplate: jest.fn(async () => ({ subject: 'Welcome', bodyHtml: '<p>hi</p>' })),
@@ -74,6 +106,7 @@ function loadModules({ smtpReady = true } = {}) {
 describe('the alert failure chain - every hop forwards the transport error', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockQuotaRows.clear();
   });
 
   test('HOP 1: email.sendServerErrorAlert forwards opts.onFailure to the transport failure', async () => {
@@ -176,6 +209,48 @@ describe('the alert failure chain - every hop forwards the transport error', () 
     })()).resolves.toBeUndefined();
 
     expect(sent).toBe(false);
+  });
+
+  /* Outreach is bulk mail from the same platform account that carries school
+     notifications. Before this reservation a 200-lead campaign could consume
+     the whole daily allowance and every school's notification was refused for
+     the rest of the day. */
+  test('outreach is refused when the platform-wide bucket is full', async () => {
+    const { email } = loadModules();
+    const day = new Date().toISOString().slice(0, 10);
+    mockQuotaRows.set(`__platform__|${day}`, { count: 250, transactional: 0 });
+
+    const sent = await email.sendOutreach({
+      to: ['someone@example.test'],
+      subject: 'Outreach',
+      html: '<p>hi</p>',
+      settings: { enabled: true, replyTo: 'team@msingi.io' },
+    });
+
+    expect(sent).toBe(false);
+    expect(mockSendMail).not.toHaveBeenCalled();
+  });
+
+  test('outreach takes a platform-wide slot and never a school slot', async () => {
+    const { email } = loadModules();
+    const day = new Date().toISOString().slice(0, 10);
+    /* Pin the transport result: an earlier test can leave a queued
+       mockRejectedValueOnce behind, which would make this send fail for a
+       reason that has nothing to do with the quota. */
+    mockSendMail.mockResolvedValueOnce({ messageId: 'msg_outreach_1' });
+
+    const sent = await email.sendOutreach({
+      to: ['someone@example.test'],
+      subject: 'Outreach',
+      html: '<p>hi</p>',
+      settings: { enabled: true, replyTo: 'team@msingi.io' },
+    });
+
+    expect(sent).toBe(true);
+    expect(mockQuotaRows.get(`__platform__|${day}`).count).toBe(1);
+    /* No school bucket may be created by an outreach send. */
+    const schoolKeys = [...mockQuotaRows.keys()].filter(k => !k.startsWith('__platform__|'));
+    expect(schoolKeys).toEqual([]);
   });
 
   test('a THROWING onSuccess callback cannot turn a delivered mail into a reported failure', async () => {
