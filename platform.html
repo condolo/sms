@@ -3233,7 +3233,11 @@ async function renderBranding() {
 function _renderSmtpState(s) {
   const status = document.getElementById('ps-smtp-status');
   if (!status) return;
-  const configured = Boolean(s && s.smtpConfigured);
+  /* The PUT response returns the raw settings doc (smtpHost/smtpUser/
+     smtpPassEnc) without the computed smtpConfigured flag, so derive it
+     when the flag is absent - otherwise the badge stayed "Not
+     configured" right after a successful save. */
+  const configured = Boolean(s && (s.smtpConfigured ?? (s.smtpHost && s.smtpUser && (s.smtpPassSaved || s.smtpPassEnc))));
   status.textContent = configured ? 'Configured' : 'Not configured';
   status.style.background = configured ? '#dcfce7' : '#f3f4f6';
   status.style.color = configured ? '#166534' : '#6b7280';
