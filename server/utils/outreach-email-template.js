@@ -63,7 +63,7 @@ function unresolvedPlaceholders(value) {
 
 function validateTemplate(template) {
   const errors = [];
-  const fields = ['subject', 'preheader', 'headline', 'intro', 'closing', 'ctaLabel', 'ctaUrl'];
+  const fields = ['subject', 'preheader', 'headline', 'intro', 'closing', 'ctaLabel', 'ctaUrl', 'panelTitle'];
   for (const field of fields) {
     const unknown = unresolvedPlaceholders(template[field]).filter(key => !SUPPORTED_PLACEHOLDERS.has(key));
     if (unknown.length) errors.push(`Unknown placeholder(s) in ${field}: ${unknown.join(', ')}.`);
@@ -145,6 +145,10 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
   const intro = interpolate(template.intro, context, true).replace(/\n/g, '<br>');
   const closing = interpolate(template.closing, context, true).replace(/\n/g, '<br>');
   const ctaLabel = interpolate(template.ctaLabel || 'Book a Demo', context, true);
+  /* The panel used to hardcode "See how Msingi fits <school>" directly above
+     the button, so the reader got the same sentence twice in a row. The
+     heading is now template-driven with a neutral default. */
+  const panelTitle = interpolate(template.panelTitle || 'Ready when you are.', context, true);
   const ctaUrl = safeUrl(interpolate(template.ctaUrl || '{{demo_url}}', context));
   const logoUrl = safeUrl(sender.logoUrl || DEFAULT_LOGO_URL, DEFAULT_LOGO_URL);
   const phone = context.phone;
@@ -202,7 +206,7 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${benefits}</table>
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${COLORS.green950}" style="margin-top:12px;background:${COLORS.green950};border-radius:12px;">
             <tr><td align="center" style="padding:30px 26px;">
-              <h2 class="email-panel-title" style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:28px;line-height:1.2;font-weight:700;color:#ffffff;">See how Msingi fits ${escapeHtml(lead.schoolName || 'your school')}</h2>
+              <h2 class="email-panel-title" style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:28px;line-height:1.2;font-weight:700;color:#ffffff;">${panelTitle}</h2>
               <p style="margin:0 auto 22px;max-width:440px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:${COLORS.softWhite};">${closing}</p>
               <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${escapeHtml(ctaUrl)}" style="height:50px;v-text-anchor:middle;width:300px;" arcsize="16%" strokecolor="${COLORS.gold}" fillcolor="${COLORS.gold}"><w:anchorlock/><center style="color:${COLORS.green950};font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;">${ctaLabel}</center></v:roundrect><![endif]-->
               <!--[if !mso]><!--><a class="email-cta" href="${escapeHtml(ctaUrl)}" style="display:inline-block;background:${COLORS.gold};color:${COLORS.green950};text-decoration:none;padding:16px 26px;border-radius:8px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.2;font-weight:700;">${ctaLabel} &nbsp;&rarr;</a><!--<![endif]-->
@@ -237,7 +241,7 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
     '',
     benefitText,
     '',
-    `See how Msingi fits ${lead.schoolName || 'your school'}`,
+    panelTitle,
     interpolate(template.closing, context),
     '',
     `${interpolate(template.ctaLabel || 'Book a Demo', context)}: ${ctaUrl}`,

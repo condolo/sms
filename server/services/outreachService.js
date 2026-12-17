@@ -57,6 +57,7 @@ const DEFAULT_TEMPLATES = [
     ],
     ctaLabel: 'Book a demo',
     ctaUrl: '{{demo_url}}',
+    panelTitle: 'Ready when you are.',
     closing: 'Prefer to reply? Tell me a day this week and I will send a link.',
   },
   {
@@ -75,6 +76,7 @@ const DEFAULT_TEMPLATES = [
     ],
     ctaLabel: 'Book a demo',
     ctaUrl: '{{demo_url}}',
+    panelTitle: 'See it on your own workflow.',
     closing: 'Fifteen minutes is enough to see it on {{school_name}}’s own workflow.',
   },
   {
@@ -93,6 +95,7 @@ const DEFAULT_TEMPLATES = [
     ],
     ctaLabel: 'Book a demo',
     ctaUrl: '{{demo_url}}',
+    panelTitle: 'See it on your own numbers.',
     closing: 'If collections are a priority this term, fifteen minutes will show you where the gaps are.',
   },
   {
@@ -111,6 +114,7 @@ const DEFAULT_TEMPLATES = [
     ],
     ctaLabel: 'Book a demo',
     ctaUrl: '{{demo_url}}',
+    panelTitle: 'See it with your curriculum.',
     closing: 'Would a fifteen-minute walkthrough using {{school_name}}’s own workflow be useful?',
   },
   {
@@ -129,6 +133,7 @@ const DEFAULT_TEMPLATES = [
     ],
     ctaLabel: 'Book a demo',
     ctaUrl: '{{demo_url}}',
+    panelTitle: 'Worth fifteen minutes?',
     closing: 'Worth a look before Term 1 starts?',
   },
   {
@@ -147,6 +152,7 @@ const DEFAULT_TEMPLATES = [
     ],
     ctaLabel: 'Book a demo',
     ctaUrl: '{{demo_url}}',
+    panelTitle: 'If the timing changes.',
     closing: 'Either way, thank you for the time.',
   },
 ];

@@ -47,6 +47,7 @@ The seeded outreach templates were written for a brochure, not an inbox: a 180-w
 
 ### Changed
 - **All six seeded templates rewritten** around one idea each, 90–130 words of body copy, concrete numbers (48 hours, fifteen minutes) and no marketing vocabulary. The sequence is now: the term-end scramble → "how long does setup take?" → a short close-the-loop.
+- **The CTA panel no longer repeats the button.** It hardcoded `See how Msingi fits <school>` directly above `Book a demo`, so the reader got the same sentence twice where they decide. The heading is now template-driven (`panelTitle`), with a different line per template — "Ready when you are.", "Worth fifteen minutes?", "If the timing changes." — and a neutral default.
 - **The CTA is "Book a demo" everywhere.** It replaces "Book a 30-Min Discovery Session", "Request a discovery session" and "See the academic workflow", so the button says the same thing in every template and every follow-up.
 - **The greeting uses the contact, not the school.** The renderer hardcoded `Hello <school> team,` and never read `contactName`. It now renders `Hello Grace,` and falls back to `Hello,` — never `Hello ,` — when the CSV has no name. A `{{greeting}}` placeholder is available to templates for the same reason.
 - **The plain-text part keeps its paragraph breaks.** `.filter(Boolean)` removed every `''` separator, so the text alternative arrived as one unbroken wall of text; runs of blank lines are now collapsed instead of deleted.
