@@ -41,6 +41,21 @@ The platform sender (used for schools with **no SMTP of their own**, and for pla
 
 ---
 
+## [v5.316.0] - 2026-12-17 - feat(outreach): a shorter, plainer cold-email sequence with one ask
+
+The seeded outreach templates were written for a brochure, not an inbox: a 180-word first email, three dense benefit cards, jargon ("QR-verifiable", "STK Push"), and a CTA that asked for a **30-minute Discovery Session**. The renderer also ignored the contact name and greeted the school instead, and the plain-text alternative lost every paragraph break.
+
+### Changed
+- **All six seeded templates rewritten** around one idea each, 90–130 words of body copy, concrete numbers (48 hours, fifteen minutes) and no marketing vocabulary. The sequence is now: the term-end scramble → "how long does setup take?" → a short close-the-loop.
+- **The CTA is "Book a demo" everywhere.** It replaces "Book a 30-Min Discovery Session", "Request a discovery session" and "See the academic workflow", so the button says the same thing in every template and every follow-up.
+- **The greeting uses the contact, not the school.** The renderer hardcoded `Hello <school> team,` and never read `contactName`. It now renders `Hello Grace,` and falls back to `Hello,` — never `Hello ,` — when the CSV has no name. A `{{greeting}}` placeholder is available to templates for the same reason.
+- **The plain-text part keeps its paragraph breaks.** `.filter(Boolean)` removed every `''` separator, so the text alternative arrived as one unbroken wall of text; runs of blank lines are now collapsed instead of deleted.
+- **The pricing footer states the real range** (`KSh 250–350 per student, per term`) instead of quoting the base tier as if it were the price.
+- **`DEFAULT_TEMPLATE_VERSION` is 3**, so the seeder replaces system templates still on an older version while leaving any template a human has edited (`isSystemEdited`) untouched.
+
+### Tests
+- `outreach-email-template.test.js`: an empty contact name renders `Hello,` and never `Hello ,`; a present name renders `Hello Grace,`; the follow-up subject assertion follows the new copy. 108 tests pass across the five outreach suites.
+
 ## [v5.315.2] - 2026-12-17 - fix(markbook): saved marks looked missing and typed marks vanished
 
 Reported live (Mascit Lab Academy, 2026-12-15): a teacher said marks she entered "disappear, it's empty, and keeps on adding"; a leader opening Year 10 English in the Markbook saw an empty sheet. Every mark was in the database and the Mark List showed them. The fault was the Markbook screen (`client/src/pages/exams/ExamsPage.jsx`), in three places:

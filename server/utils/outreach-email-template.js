@@ -13,7 +13,7 @@ const DEFAULT_PLATFORM_URL = 'https://msingi.io/platform-overview';
 const DEFAULT_LOGO_URL = 'https://msingi.io/api/public/platform-asset/logo';
 const DEFAULT_PHONE = '+254 769 024 153';
 const SUPPORTED_PLACEHOLDERS = new Set([
-  'first_name', 'school_name', 'city', 'country', 'curriculum', 'role',
+  'greeting', 'first_name', 'school_name', 'city', 'country', 'curriculum', 'role',
   'sender_name', 'sender_role', 'reply_to', 'phone', 'trust_line',
   'pricing_line', 'legal_name', 'postal_address', 'demo_url', 'platform_url', 'unsubscribe_url',
 ]);
@@ -109,7 +109,13 @@ function buildContext({ lead = {}, campaign = {}, sender = {}, unsubscribeUrl, s
   if (campaign.id) demoUrl.searchParams.set('utm_campaign', campaign.id);
   demoUrl.searchParams.set('utm_content', `step-${stepIndex + 1}`);
 
+  /* A cold email that opens "Hello ," reads as a mail-merge accident and
+     costs the reply. The greeting is resolved here, once, so every template
+     gets the same fallback instead of each one inventing its own. */
+  const contactName = String(lead.contactName || '').trim();
+
   return {
+    greeting: contactName ? `Hello ${contactName},` : 'Hello,',
     first_name: lead.contactName || '',
     school_name: lead.schoolName || 'your school',
     city: lead.city || '',
@@ -121,7 +127,7 @@ function buildContext({ lead = {}, campaign = {}, sender = {}, unsubscribeUrl, s
     reply_to: sender.replyTo || '',
     phone: sender.phone || DEFAULT_PHONE,
     trust_line: sender.trustLine || 'Tenant-isolated records • Audited operator actions',
-    pricing_line: sender.pricingLine || 'Starting at KSh 250 / student / term',
+    pricing_line: sender.pricingLine || 'KSh 250–350 per student, per term',
     legal_name: sender.legalName || 'Msingi',
     postal_address: sender.postalAddress || '',
     demo_url: demoUrl.toString(),
@@ -190,7 +196,7 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
           </tr></table>
         </td></tr>
         <tr><td class="email-pad" style="padding:34px 34px 30px;">
-          <p style="margin:0 0 18px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:${COLORS.muted};">Hello ${escapeHtml(lead.schoolName || 'there')} team,</p>
+          <p style="margin:0 0 18px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:${COLORS.muted};">${escapeHtml(context.greeting)}</p>
           <h1 class="email-headline" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.1;font-weight:700;letter-spacing:-.9px;color:${COLORS.ink};">${headline}</h1>
           <p style="margin:0 0 26px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.7;color:${COLORS.muted};">${intro}</p>
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${benefits}</table>
@@ -223,7 +229,7 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
 
   const benefitText = (template.benefits || []).map(benefit => `${interpolate(benefit.title, context)}\n${interpolate(benefit.body, context)}`).join('\n\n');
   const text = [
-    `Hello ${lead.schoolName || 'there'} team,`,
+    context.greeting,
     '',
     interpolate(template.headline, context),
     '',
@@ -246,7 +252,11 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
     `${context.legal_name} · Nairobi, Kenya${context.postal_address ? ` · ${context.postal_address}` : ''} · https://msingi.io · https://msingi.io/privacy`,
     `We believe Msingi may be relevant to ${lead.schoolName || 'your school'}. If it is not, use the link below and we will not contact this address again.`,
     `Unsubscribe: ${unsubscribeUrl || ''}`,
-  ].filter(Boolean).join('\n');
+  /* NOT .filter(Boolean): that removed every '' separator, so the plain-text
+     alternative arrived as one unbroken wall of text. Clients that show the
+     text part (and every spam filter that scores it) read that as bulk mail.
+     Collapse runs of blank lines instead, and trim the edges. */
+  ].join('\n').replace(/\n{3,}/g, '\n\n').trim();
 
   return { subject: displaySubject, html, text };
 }
