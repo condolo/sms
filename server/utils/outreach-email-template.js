@@ -160,7 +160,7 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
           <tr>
             <td width="4" bgcolor="${COLORS.gold}" style="width:4px;background:${COLORS.gold};font-size:0;line-height:0;">&nbsp;</td>
             <td style="padding:17px 20px;">
-              <p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.4;font-weight:700;color:${COLORS.ink};">${interpolate(benefit.title, context, true)}</p>
+              <h2 style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.4;font-weight:700;color:${COLORS.ink};">${interpolate(benefit.title, context, true)}</h2>
               <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.65;color:${COLORS.muted};">${interpolate(benefit.body, context, true)}</p>
             </td>
           </tr>
@@ -213,7 +213,7 @@ function renderOutreachEmail({ template, lead = {}, campaign = {}, sender = {}, 
               <p style="margin:0 auto 22px;max-width:440px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:${COLORS.softWhite};">${closing}</p>
               <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${escapeHtml(ctaUrl)}" style="height:50px;v-text-anchor:middle;width:300px;" arcsize="16%" strokecolor="${COLORS.gold}" fillcolor="${COLORS.gold}"><w:anchorlock/><center style="color:${COLORS.green950};font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;">${ctaLabel}</center></v:roundrect><![endif]-->
               <!--[if !mso]><!--><a class="email-cta" href="${escapeHtml(ctaUrl)}" style="display:inline-block;background:${COLORS.gold};color:${COLORS.green950};text-decoration:none;padding:16px 26px;border-radius:8px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.2;font-weight:700;">${ctaLabel} &nbsp;&rarr;</a><!--<![endif]-->
-              ${waUrl ? `<p style="margin:18px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:${COLORS.softWhite};">Or call / WhatsApp directly: <a href="${escapeHtml(waUrl)}" style="color:${COLORS.gold};text-decoration:underline;font-weight:700;">${escapeHtml(phone)}</a></p>` : ''}
+              ${waUrl ? `<p style="margin:18px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:${COLORS.softWhite};">Or call / WhatsApp directly: <a href="${escapeHtml(waUrl)}" style="color:${COLORS.gold};text-decoration:underline;font-weight:700;white-space:nowrap;">${escapeHtml(phone)}</a></p>` : ''}
             </td></tr>
           </table>
           <p style="margin:24px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:${COLORS.ink};font-weight:700;">${escapeHtml(sender.name || 'The Msingi team')}</p>
