@@ -40,6 +40,7 @@ import { TypePill, Toast, Skeleton } from '../grades/components/GradesPrimitives
 import { DEFAULT_CUSTOM_TYPES, _pct, _scoreColor } from '../grades/constants.js';
 import useAuthStore from '@/store/auth.js';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
+import { mergeServerMarks, collectMarksToSave, remainingEdits, cellKey } from './markbookSync.js';
 
 const LIMIT = 20;
 
@@ -1032,42 +1033,67 @@ function MarkbookTab({ years }) {
     retry: 2,
   });
 
+  /* ── Saved marks → screen (v5.315.2) ──
+     One effect for both "a different sheet was picked" and "saved marks
+     arrived". They used to be two effects, and the reset one was declared
+     after the sync one: going back to a sheet whose marks were already in
+     the query cache (any sheet opened in the last few minutes) ran both in
+     the same commit, the reset won, and the grid stayed blank, because the
+     cached marks never changed again to re-fill it. Switching the stream
+     did the same, since the stream is not part of the marks query.
+     Typed-but-unsaved cells (editedRef) keep the teacher's value when the
+     saved marks arrive; see markbookSync.js. */
+  const sheetKey = `${classId}|${streamId}|${subjectId}|${scheduleId}`;
+  const lastSheetKeyRef = useRef(null);
+  // cell key -> edit number, for every cell typed into since its last successful save.
+  const editedRef = useRef(new Map());
+  const editSeqRef = useRef(0);
+  const scoresRef = useRef(scores);
+  const markStatesRef = useRef(markStates);
+  scoresRef.current = scores;
+  markStatesRef.current = markStates;
   useEffect(() => {
-    if (!existingData?.data) return;
-    const vMap = {};
-    const sMap = {};
-    setScores(prev => {
-      // BUG-003 (live endpoint) — a cell still showing an unresolved
-      // conflict keeps the teacher's typed value; every other cell syncs
-      // to the fresh server value as before. Versions always sync,
-      // conflicted or not, so the next save compares against reality.
-      const map = {};
-      for (const m of existingData.data) {
-        const colId = m.instance > 1 ? `${m.assessmentType}_${m.instance}` : m.assessmentType;
-        map[m.studentId] ??= {};
-        vMap[m.studentId] ??= {};
-        sMap[m.studentId] ??= {};
-        vMap[m.studentId][colId] = m._v ?? 0;
-        sMap[m.studentId][colId] = m.markState ?? 'present';
-        const key = `${m.studentId}|${colId}`;
-        map[m.studentId][colId] = conflictedCellKeys.has(key)
-          ? (prev[m.studentId]?.[colId] ?? m.rawScore)
-          : m.rawScore;
-      }
-      return map;
+    const switched = lastSheetKeyRef.current !== sheetKey;
+    lastSheetKeyRef.current = sheetKey;
+    if (switched) {
+      editedRef.current = new Map();
+      setConflicts([]); setPendingComments({}); setCommentErrors({}); setSavingIds({});
+    }
+    if (!existingData?.data) {
+      if (switched) { setScores({}); setVersions({}); setMarkStates({}); setDirty(false); }
+      return;
+    }
+    // A conflicted cell keeps the teacher's typed value (BUG-003). After a
+    // switch nothing typed belongs to the new sheet, so nothing is kept.
+    const keepKeys = switched ? [] : [...new Set([...editedRef.current.keys(), ...conflictedCellKeys])];
+    const merged = mergeServerMarks({
+      serverMarks: existingData.data,
+      prevScores:  switched ? {} : scoresRef.current,
+      prevStates:  switched ? {} : markStatesRef.current,
+      keepKeys,
     });
-    setVersions(vMap);
-    setMarkStates(sMap);
-    setDirty(conflictedCellKeys.size > 0);
+    setScores(merged.scores);
+    setVersions(merged.versions);
+    setMarkStates(merged.markStates);
+    // A cell typed into and emptied again shows the saved mark and is no longer unsaved.
+    const keptSet = new Set(merged.kept);
+    const stillEdited = new Map([...editedRef.current].filter(([k]) => keptSet.has(k)));
+    editedRef.current = stillEdited;
+    setDirty(stillEdited.size > 0 || conflictedCellKeys.size > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [existingData]);
-
-  useEffect(() => { setScores({}); setVersions({}); setMarkStates({}); setConflicts([]); setDirty(false); setPendingComments({}); setCommentErrors({}); setSavingIds({}); }, [classId, streamId, subjectId, scheduleId]);
+  }, [existingData, sheetKey]);
 
   // Cells saved in this session and not edited since. Drives the green tick.
   const [savedKeys, setSavedKeys] = useState(() => new Set());
   const pendingSaveRef = useRef([]);
+  // edit numbers of the cells in the save on its way (see remainingEdits).
+  const sentEditsRef = useRef(new Map());
+  const markEdited = useCallback((studentId, colId) => {
+    editSeqRef.current += 1;
+    editedRef.current.set(cellKey(studentId, colId), editSeqRef.current);
+  }, []);
   const setCell = useCallback((studentId, colId, value) => {
+    markEdited(studentId, colId);
     setScores(prev => ({ ...prev, [studentId]: { ...(prev[studentId] ?? {}), [colId]: value } }));
     setSavedKeys(prev => {
       const key = `${studentId}|${colId}`;
@@ -1075,9 +1101,10 @@ function MarkbookTab({ years }) {
       const next = new Set(prev); next.delete(key); return next;
     });
     setDirty(true);
-  }, []);
+  }, [markEdited]);
 
   const setCellState = useCallback((studentId, colId, state) => {
+    markEdited(studentId, colId);
     setMarkStates(prev => ({ ...prev, [studentId]: { ...(prev[studentId] ?? {}), [colId]: state } }));
     // Switching away from 'present' clears any typed score so a stale
     // number can never be silently sent alongside a non-present state.
@@ -1085,7 +1112,7 @@ function MarkbookTab({ years }) {
       setScores(prev => ({ ...prev, [studentId]: { ...(prev[studentId] ?? {}), [colId]: undefined } }));
     }
     setDirty(true);
-  }, []);
+  }, [markEdited]);
 
   const navigate = useCallback((rowIdx, colIdx, dc, dr) => {
     const el = cellRefs.current[`${Math.max(0, Math.min(students.length - 1, rowIdx + dr))}_${Math.max(0, Math.min(cols.length - 1, colIdx + dc))}`];
@@ -1251,59 +1278,49 @@ function MarkbookTab({ years }) {
         const cIdx = startCol + dc;
         if (cIdx >= cols.length) return;
         const v = parseFloat(cell.replace(',', '.'));
-        if (!isNaN(v) && v >= 0 && v <= 100) newScores[sid][cols[cIdx].colId] = v;
+        if (!isNaN(v) && v >= 0 && v <= 100) { newScores[sid][cols[cIdx].colId] = v; markEdited(sid, cols[cIdx].colId); }
       });
     });
     setScores(newScores);
     setDirty(true);
-  }, [scores, students, cols]);
+  }, [scores, students, cols, markEdited]);
 
   /* ── Save ── */
   const { mutate: saveAll, mutateAsync: saveAllAsync, isPending: saving } = useMutation({
-    mutationFn: () => {
-      const marksToSave = [];
-      for (const s of students) {
-        const sid = s.id ?? s._id;
-        for (const col of cols) {
-          // A column locked by a published report (e.g. HW 1 after the
-          // Mid-Term report) is read-only — never resend it while the
-          // teacher fills in the next instance (HW 2).
-          if (isInstanceReadOnly(col.instance)) continue;
-          const v = scores[sid]?.[col.colId];
-          const markState = markStates[sid]?.[col.colId] ?? 'present';
-          // A truly untouched cell (no score, still the default 'present')
-          // has nothing to save. A cell explicitly set to a non-present
-          // state (Absent/Missing/Exempt/Incomplete) IS saved even with no
-          // numeric score — that state is itself the value being recorded.
-          if (v == null && markState === 'present') continue;
-          const existingV = versions[sid]?.[col.colId];
-          marksToSave.push({
-            studentId: sid, subjectId, classId,
-            // Academic Year & Term Dependency Map, finding #2 — the
-            // schedule entry this column belongs to already carries the
-            // real academicYearId (it was fetched filtered by yearId);
-            // previously this was never sent, so every CA mark saved was
-            // untagged and effectively unscoped by year on the read side.
-            academicYearId: selectedEntry.academicYearId || undefined,
-            termNumber:     selectedEntry.termNumber,
-            assessmentType: col.typeKey,
-            instance:       col.instance,
-            markState,
-            ...(markState === 'present' ? { rawScore: v } : {}),
-            // BUG-003 (live endpoint) — only send _v for a cell that has a
-            // known prior version (editing something that already
-            // exists). A brand-new cell has nothing to conflict with;
-            // omitting _v is exactly how the server knows to skip the
-            // version check for it.
-            ...(existingV !== undefined ? { _v: existingV } : {}),
-          });
-        }
-      }
+    mutationFn: async () => {
+      // A column locked by a published report (e.g. HW 1 after the Mid-Term
+      // report) is read-only and never resent. Untouched cells are skipped.
+      // academicYearId comes from the schedule entry (Academic Year & Term
+      // Dependency Map, finding #2). _v only for cells that already exist
+      // (BUG-003). See collectMarksToSave in markbookSync.js.
+      const marksToSave = collectMarksToSave({
+        students, cols, scores, markStates, versions,
+        isReadOnly: isInstanceReadOnly,
+        base: { subjectId, classId, academicYearId: selectedEntry.academicYearId, termNumber: selectedEntry.termNumber },
+      });
       pendingSaveRef.current = marksToSave.map(m => ({ sid: m.studentId, typeKey: m.assessmentType, instance: m.instance }));
+      // v5.315.2 — nothing new on the sheet: say so instead of sending an
+      // empty save the server rejects ("marks: Array must contain at least
+      // 1 element(s)"), which teachers read as their marks being lost.
+      if (marksToSave.length === 0) return { nothingToSave: true, data: { conflicts: [] } };
+      sentEditsRef.current = new Map(editedRef.current);
       return assessmentApi.bulkMarks({ marks: marksToSave });
     },
     onSuccess: (res) => {
+      if (res?.nothingToSave) {
+        editedRef.current = new Map();
+        setDirty(false);
+        setToast({ msg: 'Nothing new to save — every mark on this sheet is already saved.', type: 'success' });
+        return;
+      }
       const newConflicts = res?.data?.conflicts ?? [];
+      // Accepted cells are no longer unsaved, unless typed into again meanwhile.
+      editedRef.current = remainingEdits({
+        edited: editedRef.current,
+        sent: sentEditsRef.current,
+        conflictKeys: new Set(newConflicts.map(c => cellKey(c.studentId, `${c.assessmentType}${c.instance > 1 ? `_${c.instance}` : ''}`))),
+      });
+      sentEditsRef.current = new Map();
       qc.invalidateQueries({ queryKey: ['assessment', 'marks'] });
       qc.invalidateQueries({ queryKey: ['assessment', 'report'] });
       setConflicts(newConflicts);
@@ -1326,7 +1343,8 @@ function MarkbookTab({ years }) {
         // dirty stays true — the conflicted cells are still unsaved. The
         // existingData-sync effect will flip it back once fresh data lands.
       } else {
-        setDirty(false);
+        // Still unsaved only if a cell was typed into while this save was on its way.
+        setDirty(editedRef.current.size > 0);
         setToast({ msg: 'Marks saved successfully.', type: 'success' });
       }
     },
@@ -1357,15 +1375,18 @@ function MarkbookTab({ years }) {
     const commentsOk = doComments ? await savePendingComments() : true;
     let marksOk = true;
     let marksConflicts = 0;
+    let marksNothing = false;
     if (doMarks) {
       try {
         const res = await saveAllAsync();
         marksConflicts = (res?.data?.conflicts ?? []).length;
+        marksNothing = !!res?.nothingToSave;
       } catch { marksOk = false; }
     }
     // The marks save and each comment save already report their own errors.
     if (!marksOk || !commentsOk || marksConflicts > 0) return;
-    if (doMarks && doComments) setToast({ msg: 'Marks and comments saved.', type: 'success' });
+    if (marksNothing && doComments) setToast({ msg: 'Comments saved. No new marks to save.', type: 'success' });
+    else if (doMarks && doComments) setToast({ msg: 'Marks and comments saved.', type: 'success' });
     else if (doComments)       setToast({ msg: 'Comments saved.', type: 'success' });
   }
 
@@ -1640,6 +1661,26 @@ function MarkbookTab({ years }) {
           // competency entry coexist instead of overwriting each other.
           cycle={selectedEntry.assessmentType}
         />
+      ) : !existingData?.data ? (
+        /* v5.315.2 — the grid waits for the saved marks. It used to be drawn
+           blank and typeable first, which read as "my marks are gone", and
+           anything typed in that gap was wiped when the marks arrived. If
+           the fetch failed, the red banner above has the Retry button. */
+        <div className="bg-white border border-slate-200 rounded-xl p-12 flex flex-col items-center gap-2 text-center" data-testid="markbook-loading-saved">
+          {marksLoadError ? (
+            <>
+              <AlertTriangle size={26} className="text-red-400" />
+              <p className="text-sm font-medium text-slate-700">Saved marks have not loaded yet</p>
+              <p className="text-xs text-slate-500 max-w-md">The sheet opens once they load, so nothing can be typed over marks that are already saved. Press Retry above.</p>
+            </>
+          ) : (
+            <>
+              <Loader2 size={26} className="text-indigo-400 animate-spin" />
+              <p className="text-sm font-medium text-slate-700">Loading saved marks…</p>
+              <p className="text-xs text-slate-500 max-w-md">The sheet opens once the marks already saved for {selectedClassName || 'this class'} · {selectedSubjectName || 'this subject'} have loaded.</p>
+            </>
+          )}
+        </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           {/* Locked banner */}

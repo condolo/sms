@@ -6,6 +6,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.315.2] - 2026-12-17 - fix(markbook): saved marks looked missing and typed marks vanished
+
+Reported live (Mascit Lab Academy, 2026-12-15): a teacher said marks she entered "disappear, it's empty, and keeps on adding"; a leader opening Year 10 English in the Markbook saw an empty sheet. Every mark was in the database and the Mark List showed them. The fault was the Markbook screen (`client/src/pages/exams/ExamsPage.jsx`), in three places:
+
+### Fixed
+- **Blank sheet before the saved marks arrived.** The grid was drawn, empty and typeable ("Marks 0/8"), before the saved marks loaded, and filled in seconds later, or not at all on a slow connection. The grid now waits: "Loading saved marks…" until they arrive, and if the fetch fails, a "Saved marks have not loaded yet" panel beside the existing red Retry banner. Nothing can be typed over saved marks that have not loaded.
+- **Typing wiped when saved marks arrived.** Saved marks used to replace every cell on screen, including what had just been typed. Each typed cell is now tracked until it is saved, and keeps the teacher's value when saved marks arrive (new pure helper `mergeServerMarks` in `client/src/pages/exams/markbookSync.js`). A cell typed into and emptied again shows the saved mark. A cell typed into again while a save is on its way stays unsaved (`remainingEdits`).
+- **Going back to a recently opened sheet could leave it blank.** "A different sheet was picked" and "saved marks arrived" were two effects, the reset declared after the fill. Returning to a sheet whose marks were still in the query cache (opened in the last few minutes) ran both in one commit; the reset won and nothing re-filled the grid. Switching the stream did the same, since the stream is not part of the marks query. They are now one effect keyed on the sheet (class, stream, subject, assessment) and the marks.
+- **Empty save.** A Save with nothing new on the sheet sent an empty list, which the server rejects ("marks: Array must contain at least 1 element(s)"; four such 400s were logged on 2026-12-15). It now sends nothing and says "Nothing new to save — every mark on this sheet is already saved." What one Save sends is built by `collectMarksToSave` (same rules as before: untouched cells and locked columns skipped, `_v` only for saved cells).
+
+No data was changed and no server route changed.
+
+### Tests
+- New `server/__tests__/client/markbook-sync.test.js` (13 tests): loads the real `markbookSync.js` and checks the merge (typed cells kept, emptied cells show the saved mark, versions always from the server), the save list (nothing to send when nothing is entered; states, locks and `_v`), `remainingEdits`, and the ExamsPage wiring (grid waits for marks; one effect for switch and fill; no empty save; typing marks the cell edited).
+
+---
+
 ## [v5.315.1] - 2026-12-15 - feat(platform): fold the engineering console into Live Analytics; deep links
 
 The React `/platform/console` duplicated the Live Analytics view that `/platform` already renders (same overview, security and backups panels) and split platform health across two surfaces. Its remaining sections — operational verdict, Health checks, Integrity rules, Compliance checks, Release history and the pre-release smoke checklist — now render inside `/platform` → Live Analytics, and the console is retired.

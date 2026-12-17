@@ -670,6 +670,10 @@ const SECTIONS = [
         a: "Teachers, Exams Officers and admins, as before. Any other role can once its row is ticked in Settings → Roles & Permissions: \"Create / Edit Exam\" (Edit) to start or complete an exam, \"Delete Exam\" (Delete) to cancel one. Cancelled and Completed are final.",
       },
       {
+        q: 'My saved marks look missing in the Markbook. Do I enter them again?',
+        a: 'No. When you open a sheet the Markbook shows "Loading saved marks…" until the marks already saved are on screen, then opens the grid. If a red "Couldn\'t load your saved marks" banner appears, press Retry rather than re-entering. You can also check what is saved in the Mark List. If Save says "Nothing new to save", every mark on the sheet is already saved.',
+      },
+      {
         q: 'How are exam marks locked or approved now?',
         a: 'Through the Markbook. A teacher submits marks for a class and subject, a reviewer approves or rejects them, and approved marks are locked. Locked marks cannot be changed until an unlock is approved. Publishing a report card is blocked while any mark for that class and term is not yet approved, unless an administrator records a documented bypass. See the Grades help for the steps.',
       },

@@ -575,6 +575,8 @@ Scheduled → In Progress → Completed
 4. Publishing the report card (§9a) locks every mark entry for that class/term automatically — the grid shows a plain **Locked** pill and can no longer be edited by the teacher.
 5. If a mark needs correcting after publishing, ask an admin to unlock it from the **Review** tab (a reason is required). The unlock is temporary — it automatically re-locks 24 hours later unless an admin acts again first. After correcting the mark, an admin re-publishes to update the report card.
 
+> **Saved marks load first** *(v5.315.2)*: when you open a sheet, the Markbook shows "Loading saved marks…" until the marks already saved are on screen, then opens the grid. If they fail to load, press **Retry** in the red banner; do not re-enter them. If you type while marks are being refreshed, what you typed stays on screen until you save. Pressing Save with nothing new on the sheet now says "Nothing new to save" instead of an error.
+
 > **Note**: Subject comments are never blocked by any of this — see §9a below. A teacher can write the comment and enter marks in either order, before or after publishing.
 
 > **Who writes subject comments** *(v5.303.0)*: subject teachers write them in the Markbook, next to the marks. Anyone allowed to enter marks for a subject can write its comment, including roles your school created (such as Co-Teacher, Intern or Coach). On the Report Cards screen these comments are shown read-only, with "Subject teachers enter these in the Markbook", except to management and anyone given Edit on "View Whole-School Mark List", who can still correct them there. The class teacher's remark is still written on the report card.
