@@ -8180,3 +8180,9 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 - Why: the Report Cards screen's per-assessment columns read `/assessment/marks`, while its averages come from generation (every subject). Narrowing the class teacher to taught subjects showed "—" in every column of every other subject.
 - Reading only. Writes still go through `canWriteSubject`; being a class teacher gives no right to edit another subject's marks.
 - Known limit: a student whose `streamId` is empty is not in any stream, so this does not reach them; give them a stream.
+
+## Marks follow a stream change in the same class (v5.315.4, 2026-12-18)
+
+- `assessment_marks.streamId` is stamped from the student when the mark is saved. Stream-aware reads (`applyToFilter`, `restrictToTaught`, the class-teacher view) depend on it.
+- `PUT /api/students/:id` now calls `moveMarksToNewStream` (`server/utils/marks-follow-stream.js`) after a successful save when `doc.streamId` is set, differs from the old one, and `classId` is unchanged. It sets `streamId` on that student's marks in that class whose stream is the old one, null, "" or missing. Nothing else on the mark changes.
+- Not covered: bulk import or any other path that rewrites `students.streamId` without this route. Class moves deliberately leave marks where they are.

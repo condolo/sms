@@ -34,6 +34,7 @@ const { recordClassHistory, yearForClass, yearIdOf } = require('../utils/class-h
 const { resolveCurrentPeriod } = require('./academic-config');
 
 const { staleStreamChoice } = require('../utils/stream-class-move');
+const { moveMarksToNewStream } = require('../utils/marks-follow-stream');
 
 const router = express.Router();
 const PLAN   = planGate('students');
@@ -1162,6 +1163,23 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
 
     if (conflict) return E.conflict(res, 'This student record was edited by someone else. Please refresh and try again.');
     if (!doc)     return E.notFound(res, 'Student not found');
+
+    // v5.315.4 — a new stream in the SAME class: the student's marks for
+    // this class follow them (see utils/marks-follow-stream.js). Without
+    // this, older marks stayed under the old or empty stream and dropped
+    // out of the new stream's teacher and class-teacher views. Non-fatal:
+    // the profile edit itself has already been saved.
+    if (doc.streamId && doc.streamId !== existing.streamId && String(doc.classId) === String(existing.classId)) {
+      try {
+        const moved = await moveMarksToNewStream(tenantContext(req), {
+          schoolId, studentId: existing.id || String(existing._id), classId: doc.classId,
+          oldStreamId: existing.streamId || null, newStreamId: doc.streamId,
+        });
+        if (moved) console.info(`[students] ${moved} mark(s) moved to stream ${doc.streamId} for student ${existing.id}`);
+      } catch (err) {
+        console.error('[students] moving marks to the new stream failed (non-fatal):', err.message);
+      }
+    }
 
     // Reported directly: an admin corrected a guardian's name here, but
     // the parent's own portal account kept showing the old one — this

@@ -575,6 +575,8 @@ Scheduled → In Progress → Completed
 4. Publishing the report card (§9a) locks every mark entry for that class/term automatically — the grid shows a plain **Locked** pill and can no longer be edited by the teacher.
 5. If a mark needs correcting after publishing, ask an admin to unlock it from the **Review** tab (a reason is required). The unlock is temporary — it automatically re-locks 24 hours later unless an admin acts again first. After correcting the mark, an admin re-publishes to update the report card.
 
+> **Changing a student's stream** *(v5.315.4)*: when you move a student to another stream of the same class (or give them a stream for the first time), the marks already entered for them in that class move with them, so the new stream's teachers and class teacher see them. Changing a student's class does not move their marks.
+
 > **Class teachers see every subject** *(v5.315.3)*: on the Report Cards screen and on a student's profile, the class teacher (and assistant class teacher) of a stream now sees every subject's marks for that stream, not only the subjects they teach. Before this, other subjects showed "—" in each assessment column with only the average filled in. Class teachers still cannot change another teacher's marks.
 
 > **Saved marks load first** *(v5.315.2)*: when you open a sheet, the Markbook shows "Loading saved marks…" until the marks already saved are on screen, then opens the grid. If they fail to load, press **Retry** in the red banner; do not re-enter them. If you type while marks are being refreshed, what you typed stays on screen until you save. Pressing Save with nothing new on the sheet now says "Nothing new to save" instead of an error.

@@ -6,6 +6,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.315.4] - 2026-12-18 - fix(students): a student's marks follow a stream change in the same class
+
+**Reported live (Mascit, 2026-12-17):** Maluak Madhieu (Year 8) had no stream; the school then put him in 8A. Marks entered after that were filed under 8A, but his earlier Physics End-Term stayed under an empty stream, so it dropped out of the 8A class teacher's view (v5.315.3). Every mark records the student's stream when it is saved, and nothing updated older marks when the stream changed.
+
+**Fix.** `PUT /api/students/:id`: when the student gets a new stream **in the same class**, their marks for that class that are still under the old stream, or under none (null, "" or missing), move to the new stream (`server/utils/marks-follow-stream.js`). Only `streamId` changes: scores, mark states, locks and authorship are untouched. Marks under some other stream are left alone. A class change moves nothing: marks stay with the class they were earned in. Non-fatal: the profile save already succeeded. Indicator marks need nothing: they read the student's current stream.
+
+**Data:** Maluak's one Physics End-Term mark was set to 8A directly (backed up first).
+
+**Tests:** `server/__tests__/routes/students-stream-change-moves-marks-real-mongo.test.js` (4, in-memory MongoDB).
+
 ## [v5.316.0] - 2026-12-17 - feat(outreach): a shorter, plainer cold-email sequence with one ask
 
 The seeded outreach templates were written for a brochure, not an inbox: a 180-word first email, three dense benefit cards, jargon ("QR-verifiable", "STK Push"), and a CTA that asked for a **30-minute Discovery Session**. The renderer also ignored the contact name and greeted the school instead, and the plain-text alternative lost every paragraph break.

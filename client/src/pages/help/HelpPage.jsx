@@ -670,6 +670,10 @@ const SECTIONS = [
         a: "Teachers, Exams Officers and admins, as before. Any other role can once its row is ticked in Settings → Roles & Permissions: \"Create / Edit Exam\" (Edit) to start or complete an exam, \"Delete Exam\" (Delete) to cancel one. Cancelled and Completed are final.",
       },
       {
+        q: 'I moved a student to another stream. Do their marks move too?',
+        a: 'Yes, from v5.315.4. When a student moves to another stream of the same class, or gets a stream for the first time, the marks already entered for them in that class move with them. Changing the student\'s class does not move marks: they stay with the class they were earned in.',
+      },
+      {
         q: 'I am a class teacher. Why did other subjects show "—" on my class\'s report cards?',
         a: 'Before v5.315.3 a class teacher only saw the assessment columns for the subjects they teach; other subjects showed "—" with only the average. The marks were never lost. Now the class teacher (and assistant class teacher) of a stream sees every subject\'s marks for that stream on Report Cards and on a student\'s profile. Changing those marks is still for the subject teacher, in the Markbook.',
       },
