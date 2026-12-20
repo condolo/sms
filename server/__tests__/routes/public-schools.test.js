@@ -3,9 +3,14 @@
    and per-school landing page
 
    Proves the contract that matters:
-     · the directory only queries opted-in, active/listed schools
-       and returns the card fields ONLY (never admissionConfig,
-       admin emails, addresses or internal ids)
+     · the directory lists active/listed schools that have not opted
+       out (`$ne:false`, not opt-in) and returns the card fields ONLY
+       (never admissionConfig, admin emails, addresses or internal ids)
+     · demo tenants, expired demo tenants and the shared demo template
+       are excluded from both the directory and the landing page
+     · the directory filter and the landing-page resolver agree on
+       every admissionConfig shape: missing config is listed, an
+       explicit false is not
      · search text is regex-escaped and lives in $and, so it can
        neither inject a pattern nor clobber the status $or
      · page/limit parse safely (garbage → defaults, clamped ranges)
@@ -97,8 +102,34 @@ const gate      = require('../../middleware/module-gate');
 const tenant    = require('../../utils/tenant-model');
 const model     = require('../../utils/model');
 const publicSchoolCache = require('../../utils/public-school-cache');
+const { resolvePublicProfileConfig } = require('../../utils/admission-requirements');
+const { isDemoSchoolDoc } = require('../../utils/demo');
 
 const PUBLIC_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
+
+/* Mirrors the directory query: `notDemoSchoolFilter()` plus
+   `{'admissionConfig.publicProfile.enabled': {$ne:false}}`.
+   - Demo exclusion is the canonical isDemoSchoolDoc() negation: isDemo:true
+     (demo tenant, expired demo tenant) OR slug 'demo' (shared template).
+   - A school matches the profile clause unless some value at that path
+     equals false. A missing path (no admissionConfig, no publicProfile, or
+     a scalar publicProfile) matches; array elements are collected like
+     Mongo's multikey match. */
+function directoryWouldList(doc) {
+  if (isDemoSchoolDoc(doc)) return false;
+  const values = [];
+  const collect = (node) => {
+    if (Array.isArray(node)) {
+      node.forEach(collect);
+    } else if (node && typeof node === 'object') {
+      values.push(node.enabled);
+    } else {
+      values.push(undefined);
+    }
+  };
+  collect(doc?.admissionConfig?.publicProfile);
+  return !values.includes(false);
+}
 
 function app() {
   const a = express();
@@ -281,15 +312,17 @@ describe('GET /api/public/schools', () => {
     expect(model._model.mock.calls.length).toBeGreaterThan(afterLimit);
   });
 
-  test('filters to opted-in schools that are active/listed', async () => {
+  test('lists all active/listed schools unless they opted out', async () => {
     mockState.total = 0;
     await supertest(app()).get('/api/public/schools');
 
     const filter = mockState.captured.countFilter;
-    // Object-shaped config only: an array-shaped publicProfile matches the
-    // dotted `enabled` query but the landing-page resolver reads it as off.
-    expect(filter['admissionConfig.publicProfile']).toEqual({ $type: 'object' });
-    expect(filter['admissionConfig.publicProfile.enabled']).toBe(true);
+    // Default-on: `$ne:false` matches a missing config and excludes an
+    // explicit false. No opt-in `true` and no object-only `$type` guard.
+    expect(filter['admissionConfig.publicProfile.enabled']).toEqual({ $ne: false });
+    expect(filter['admissionConfig.publicProfile']).toBeUndefined();
+    // Canonical demo negation, not a hand-rolled isDemo/slug $ne pair.
+    expect(filter.$nor).toEqual([{ isDemo: true }, { slug: 'demo' }]);
     expect(filter.isActive).toEqual({ $ne: false });
     expect(filter.$or).toEqual(expect.arrayContaining([
       { status: 'active' },
@@ -300,6 +333,38 @@ describe('GET /api/public/schools', () => {
     expect(filter.$and).toBeUndefined();
     // The same filter object feeds the page query.
     expect(mockState.captured.findFilter).toEqual(filter);
+  });
+
+  test.each([
+    ['no admissionConfig at all', {}],
+    ['empty admissionConfig', { admissionConfig: {} }],
+    ['empty publicProfile', { admissionConfig: { publicProfile: {} } }],
+    ['explicitly enabled', { admissionConfig: { publicProfile: { enabled: true } } }],
+    ['enabled as a non-boolean', { admissionConfig: { publicProfile: { enabled: 'yes' } } }],
+    ['scalar publicProfile', { admissionConfig: { publicProfile: 'on' } }],
+    ['array with no false entry', { admissionConfig: { publicProfile: [{ enabled: true }] } }],
+    ['explicitly disabled', { admissionConfig: { publicProfile: { enabled: false } } }],
+    ['array containing false', { admissionConfig: { publicProfile: [{ enabled: false }] } }],
+    ['array mixing false and true', { admissionConfig: { publicProfile: [{ enabled: false }, { enabled: true }] } }],
+  ])('%s: directory filter and landing resolver agree', (_label, doc) => {
+    expect(directoryWouldList(doc)).toBe(resolvePublicProfileConfig(doc.admissionConfig).enabled);
+  });
+
+  test('missing config is listed by default; an explicit false is excluded', () => {
+    expect(directoryWouldList({})).toBe(true);
+    expect(directoryWouldList({ admissionConfig: { publicProfile: {} } })).toBe(true);
+    expect(directoryWouldList({ admissionConfig: { publicProfile: { enabled: false } } })).toBe(false);
+  });
+
+  test.each([
+    ['a real school', { slug: 'greenwood', isDemo: false }],
+    ['a real school with no slug', { isDemo: false }],
+    ['a real school with no demo fields', {}],
+    ['a demo tenant', { slug: 'demo-acme-x1', isDemo: true }],
+    ['an expired demo tenant', { slug: 'demo-old-x2', isDemo: true, demoExpired: true, expiresAt: '2020-01-01T00:00:00.000Z' }],
+    ['the shared demo template', { slug: 'demo', isDemo: false }],
+  ])('%s: directory listing decision', (_label, doc) => {
+    expect(directoryWouldList(doc)).toBe(!isDemoSchoolDoc(doc));
   });
 
   test('an empty directory reports zero pages', async () => {
@@ -440,12 +505,28 @@ describe('GET /api/public/schools/:slug', () => {
     expect(res.body.data.school.about).toHaveLength(1200);
   });
 
+  test('a school with no publicProfile config is published by default', async () => {
+    mockState.schoolDoc = {
+      ...baseSchoolDoc,
+      admissionConfig: { publicEnquiry: { enabled: true } },
+    };
+    mockState.classes = [{ id: 'cls_1', name: 'Form 1' }];
+
+    const res = await supertest(app()).get('/api/public/schools/greenwood');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.school.about).toBe('');
+    expect(res.body.data.classes).toEqual([{ id: 'cls_1', name: 'Form 1' }]);
+  });
+
   test.each([
     ['unknown slug', null],
-    ['unlisted school (opt-in missing)', { ...baseSchoolDoc, admissionConfig: { publicEnquiry: { enabled: true } } }],
-    ['unlisted school (explicitly off)', { ...baseSchoolDoc, admissionConfig: { publicProfile: { enabled: false, about: 'x' } } }],
+    ['explicitly off', { ...baseSchoolDoc, admissionConfig: { publicProfile: { enabled: false, about: 'x' } } }],
+    ['array-shaped config containing false', { ...baseSchoolDoc, admissionConfig: { publicProfile: [{ enabled: false }] } }],
     ['inactive school', { ...baseSchoolDoc, isActive: false }],
     ['suspended school', { ...baseSchoolDoc, status: 'pending' }],
+    ['demo tenant', { ...baseSchoolDoc, isDemo: true }],
+    ['expired demo tenant', { ...baseSchoolDoc, isDemo: true, demoExpired: true, expiresAt: '2020-01-01T00:00:00.000Z' }],
   ])('%s gets the same generic 404', async (_label, doc) => {
     mockState.schoolDoc = doc;
     const res = await supertest(app()).get('/api/public/schools/greenwood');
@@ -454,6 +535,18 @@ describe('GET /api/public/schools/:slug', () => {
     expect(res.body.data).toBeUndefined();
     // Only successful public payloads are cacheable.
     expect(res.headers['cache-control']).toBeUndefined();
+  });
+
+  test('the shared demo template is never served, even with a profile config', async () => {
+    mockState.schoolDoc = {
+      ...baseSchoolDoc,
+      slug: 'demo',
+      isDemo: false,
+      admissionConfig: { publicProfile: { enabled: true, about: 'template' } },
+    };
+    const res = await supertest(app()).get('/api/public/schools/demo');
+    expect(res.status).toBe(404);
+    expect(res.body.error).toMatchObject({ code: 'NOT_FOUND', message: 'School page not available.' });
   });
 
   test('an invalid slug 404s without touching the database', async () => {

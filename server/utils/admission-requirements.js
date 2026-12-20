@@ -98,19 +98,26 @@ function resolvePublicEnquiryConfig(admissionConfig) {
 /**
  * resolvePublicProfileConfig(admissionConfig)
  * The public school page (and its directory listing at /schools) is
- * OPT-IN per school (2026-12), the same posture as the public enquiry
- * form above: absent config means OFF, and only an explicit
- * `admissionConfig.publicProfile.enabled === true` publishes the school.
+ * ON BY DEFAULT for active schools (2026-12): a school is published
+ * unless it explicitly opts out with
+ * `admissionConfig.publicProfile.enabled === false`. Only an explicit
+ * false disables it — absent, null, a string, a number or an array with
+ * no false entry all stay enabled, matching the directory's
+ * `{ $ne: false }` query so a listed card can never 404 when opened.
+ * An array-shaped publicProfile containing an object with
+ * `enabled: false` disables it too: Mongo's `$ne: false` on an array
+ * path matches only when NO element equals false.
  * `about` is the school's own public description, capped at 1200 chars
  * (the Settings textarea enforces the same cap client-side). CRLF is
  * normalised to LF so the page's whitespace-pre-line rendering is
  * identical however the text was pasted in.
  */
 function resolvePublicProfileConfig(admissionConfig) {
-  const p = admissionConfig?.publicProfile || {};
+  const p = admissionConfig?.publicProfile;
+  const entries = Array.isArray(p) ? p : [p];
   return {
-    enabled: p.enabled === true,
-    about: typeof p.about === 'string' ? p.about.replace(/\r\n/g, '\n').trim().slice(0, 1200) : '',
+    enabled: !entries.some((entry) => entry && typeof entry === 'object' && entry.enabled === false),
+    about: typeof p?.about === 'string' ? p.about.replace(/\r\n/g, '\n').trim().slice(0, 1200) : '',
   };
 }
 

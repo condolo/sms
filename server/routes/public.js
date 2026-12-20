@@ -14,6 +14,7 @@ const { tenantModel } = require('../utils/tenant-model');
 const { sendContactEnquiry, sendContactConfirmation } = require('../utils/email');
 const { ok, E, strParam } = require('../utils/response');
 const { resolvePublicEnquiryConfig, resolvePublicProfileConfig } = require('../utils/admission-requirements');
+const { isDemoSchoolDoc, notDemoSchoolFilter } = require('../utils/demo');
 const { isModuleEnabled } = require('../middleware/module-gate');
 
 const router = express.Router();
@@ -340,11 +341,13 @@ router.get('/schools/search', async (req, res) => {
 /* ──────────────────────────────────────────────────────────────
    Public schools directory + per-school landing page (2026-12)
 
-   Both routes are OPT-IN per school: only a school whose
-   admissionConfig.publicProfile.enabled === true is listed or has a
-   page. Unknown, unlisted, inactive and suspended slugs all get the
-   SAME generic 404, so the listing status of any school cannot be
-   enumerated by guessing slugs.
+   Both routes are ON BY DEFAULT for active schools: a school is
+   listed and has a page unless it explicitly opts out with
+   admissionConfig.publicProfile.enabled === false. Demo tenants and
+   the shared demo template are never public (notDemoSchoolFilter /
+   isDemoSchoolDoc in utils/demo.js). Unknown, inactive, suspended,
+   opted-out and demo slugs all get the SAME generic 404, so the
+   listing status of any school cannot be enumerated by guessing slugs.
 
    ORDER MATTERS: these are registered after /schools/search above,
    so the login-page school finder keeps winning over /schools/:slug.
@@ -480,8 +483,8 @@ function _mapDirectoryCard(s, classNames = []) {
 
 /* GET /api/public/schools
    Query: ?q=&page=1&limit=12
-   The public directory: only schools that opted into a public profile
-   AND are active/listed. Search matches name/shortName/tagline/city/
+   The public directory: every active/listed school that has not opted
+   out of a public profile. Search matches name/shortName/tagline/city/
    country, case-insensitively; the query is regex-escaped so a visitor
    can neither inject a pattern nor force a catastrophic one. */
 router.get('/schools', async (req, res) => {
@@ -499,17 +502,26 @@ router.get('/schools', async (req, res) => {
       return ok(res, cached);
     }
 
-    // Kept exactly in sync with the public enquiry form's school filter:
-    // opted in, not deactivated, and status active-or-absent. The search
-    // clause goes in $and so it can never clobber the status $or.
+    // Kept exactly in sync with the landing page's resolver: not opted
+    // out, not a demo, not deactivated, and status active-or-absent. The
+    // search clause goes in $and so it can never clobber the status $or.
     //
-    // $type: 'object' matters: a dotted match on publicProfile.enabled also
-    // matches an ARRAY-shaped publicProfile ([{enabled:true}]), which the
-    // landing page's resolver reads as disabled. Filtering here keeps a
-    // listed card from ever 404ing when opened.
+    // $ne: false (not `true`) is what makes the directory default-on:
+    // a school with no publicProfile config matches, an explicit
+    // `enabled: false` does not. It also excludes an ARRAY-shaped
+    // publicProfile containing `{enabled:false}`, which the landing
+    // page's resolver reads as disabled — so a listed card can never
+    // 404 when opened.
+    //
+    // notDemoSchoolFilter() is the canonical negation of
+    // isDemoSchoolDoc(): $nor [{isDemo:true}, {slug:'demo'}] excludes
+    // demo tenants, expired demo tenants (they keep isDemo:true until
+    // purge) and the shared template (slug 'demo', written with
+    // isDemo:false). $nor (not $ne) so a real school with isDemo:false
+    // and a document with no slug at all are not dragged in.
     const filter = {
-      'admissionConfig.publicProfile': { $type: 'object' },
-      'admissionConfig.publicProfile.enabled': true,
+      ...notDemoSchoolFilter(),
+      'admissionConfig.publicProfile.enabled': { $ne: false },
       isActive: { $ne: false },
       $or: PUBLIC_ACTIVE_STATUS,
     };
@@ -559,8 +571,9 @@ router.get('/schools', async (req, res) => {
 
 /* GET /api/public/schools/:slug
    The school's public landing page: branding, about, contact details,
-   class choices and whether the enquiry CTA can be shown. Same opt-in
-   and active checks as the directory; everything else 404s identically. */
+   class choices and whether the enquiry CTA can be shown. Same
+   default-on (explicit opt-out) and active checks as the directory;
+   everything else 404s identically. */
 router.get('/schools/:slug', async (req, res) => {
   try {
     const slug = String(req.params.slug || '').trim().toLowerCase();
@@ -582,6 +595,7 @@ router.get('/schools/:slug', async (req, res) => {
 
     const profile = resolvePublicProfileConfig(school?.admissionConfig);
     const listed = Boolean(school)
+      && !isDemoSchoolDoc(school)
       && school.isActive !== false
       && (!school.status || school.status === 'active')
       && profile.enabled;
