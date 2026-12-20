@@ -7,9 +7,10 @@
    EnquiryPage, because visitors here are prospective parents, not
    signed-in staff.
 
-   Only schools that opted in (Settings → Public School Page) and are
-   active resolve; everything else is the same generic 404, so the page
-   never reveals whether a slug exists but is merely hidden.
+   Every active school resolves by default (Settings → Public School
+   Page is on unless the school opts out); everything else is the same
+   generic 404, so the page never reveals whether a slug exists but is
+   merely hidden.
    ============================================================ */
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';

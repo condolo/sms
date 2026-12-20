@@ -1,11 +1,12 @@
 /* ============================================================
    Public schools directory — /schools
 
-   The marketing-site index of schools that opted into a public
-   profile (Settings → Public School Page). Only listed, active
-   schools appear; the server never exposes more than the card
-   fields, and this page never asks it to. Each card leads to the
-   school's own branded landing page, which carries the enquiry CTA.
+   The marketing-site index of active schools. Schools appear by
+   default (Settings → Public School Page is on unless a school opts
+   out), and demo schools are never listed. The server never exposes
+   more than the card fields, and this page never asks it to. Each
+   card leads to the school's own branded landing page, which carries
+   the enquiry CTA.
 
    Search and page live in the URL (?q=&page=) so a result is
    shareable; the text input is debounced and every request is
@@ -418,8 +419,8 @@ export default function PublicSchoolsPage() {
             ) : (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 px-6 py-14 text-center">
                 <SchoolIcon size={26} aria-hidden="true" className="mx-auto text-slate-400" />
-                <p className="mt-3 text-sm font-semibold text-slate-700">No schools are listed yet</p>
-                <p className="mt-1 text-xs text-slate-500">Schools appear here once they publish a public page.</p>
+                <p className="mt-3 text-sm font-semibold text-slate-700">No schools to show yet</p>
+                <p className="mt-1 text-xs text-slate-500">Active schools appear here automatically; a school can hide its page in Settings.</p>
                 <Link
                   to="/onboard"
                   className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-slate-900"

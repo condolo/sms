@@ -35,6 +35,7 @@ import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
 import { BUILTIN_STAFF_RESPONSIBILITIES } from '@/config/staffResponsibilities.js';
 import { resizeImageToDataUrl } from '@/utils/imageResize.js';
 import { detectSchool } from '@/utils/schoolDetect.js';
+import { isPublicProfileEnabled, publicProfileObject } from '@/utils/publicProfile.js';
 
 /* ── Extracted tab components + shared primitives ────────────────
    The Users and Audit Log tabs were split into ./components/ (2026-10)
@@ -920,19 +921,20 @@ function PublicEnquirySection({ form: f, set, saved }) {
 
 /* ══════════════════════════════════════════════════════════════
    PUBLIC SCHOOL PAGE (2026-12)
-   Opt-in switch for the school-branded /schools/:slug landing page and
-   its listing in the public /schools directory. Off by default: a page
-   that publishes the school's name, contact details and description
-   must never appear for a school that did not ask for it. Same slug
-   detection and copy-link pattern as PublicEnquirySection above.
+   On/off switch for the school-branded /schools/:slug landing page and
+   its listing in the public /schools directory. ON by default for
+   active schools: a page that publishes the school's name, contact
+   details and description is part of being listed, and a school that
+   wants privacy opts out here. Same slug detection and copy-link
+   pattern as PublicEnquirySection above.
    ══════════════════════════════════════════════════════════════ */
 function PublicSchoolPageSection({ form: f, set, saved }) {
   const detected = detectSchool();
   const schoolSlug = f.slug || detected.slug || '';
   const ac = f.admissionConfig ?? {};
-  const profile = ac.publicProfile || {};
-  const enabled = profile.enabled === true;
-  const savedEnabled = saved?.admissionConfig?.publicProfile?.enabled === true;
+  const profile = publicProfileObject(ac.publicProfile);
+  const enabled = isPublicProfileEnabled(ac.publicProfile);
+  const savedEnabled = isPublicProfileEnabled(saved?.admissionConfig?.publicProfile);
   const about = typeof profile.about === 'string' ? profile.about : '';
   const savedAbout = typeof saved?.admissionConfig?.publicProfile?.about === 'string'
     ? saved.admissionConfig.publicProfile.about
@@ -946,14 +948,14 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
   function toggle(value) {
     set('admissionConfig', {
       ...ac,
-      publicProfile: { ...(ac.publicProfile || {}), enabled: value },
+      publicProfile: { ...publicProfileObject(ac.publicProfile), enabled: value },
     });
   }
 
   function setAbout(value) {
     set('admissionConfig', {
       ...ac,
-      publicProfile: { ...profile, about: value.slice(0, 1200) },
+      publicProfile: { ...publicProfileObject(ac.publicProfile), about: value.slice(0, 1200) },
     });
   }
 
@@ -978,9 +980,9 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
       </div>
       <p className="text-[11px] text-slate-500 leading-relaxed">
         Your own page on the public Msingi site showing your school name, logo, tagline, location, contact details and
-        description, with a link visitors can follow to your Public Enquiry Form. Listed schools also appear in the
-        public directory at <span className="font-medium text-slate-600">/schools</span>. Off by default: nothing is
-        public until you switch it on, and unknown or disabled schools get a plain 404.
+        description, with a link visitors can follow to your Public Enquiry Form. It is on by default for active schools,
+        and listed schools appear in the public directory at <span className="font-medium text-slate-600">/schools</span>.
+        Switch it off to remove your school from the directory and take your page offline.
       </p>
 
       <div className="flex items-start justify-between gap-4 py-1">
@@ -988,8 +990,8 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
           <p className="text-sm font-medium text-slate-700">Public school page is {enabled ? 'on' : 'off'}</p>
           <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
             {enabled
-              ? 'Parents can find you in the directory and open your page. Unknown or disabled schools get a plain 404.'
-              : 'Turn this on to publish your page at the link below.'}
+              ? 'Parents can find you in the directory and open your page. Switch this off to remove your school from both.'
+              : 'Your school is hidden from the public directory and your page is offline. Switch this on to publish it again.'}
           </p>
         </div>
         <Toggle checked={enabled} onChange={toggle} label="Public school page" />

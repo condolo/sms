@@ -170,7 +170,8 @@ export const router = createBrowserRouter([
   // Public admissions enquiry form — school-branded, no auth required
   { path: '/enquire/:slug', element: <EnquiryPage /> },
 
-  // Public schools directory + per-school landing page (opt-in per school)
+  // Public schools directory + per-school landing page (on by default;
+  // a school can opt out in Settings)
   { path: '/schools', element: <PublicSchoolsPage /> },
   { path: '/schools/:slug', element: <PublicSchoolPage /> },
 

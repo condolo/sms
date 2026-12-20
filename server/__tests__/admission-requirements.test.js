@@ -80,18 +80,36 @@ describe('validateRequiredAdmissionFields', () => {
 });
 
 describe('resolvePublicProfileConfig', () => {
-  test('defaults to off with an empty about when nothing is configured', () => {
-    expect(resolvePublicProfileConfig(undefined)).toEqual({ enabled: false, about: '' });
-    expect(resolvePublicProfileConfig(null)).toEqual({ enabled: false, about: '' });
-    expect(resolvePublicProfileConfig({})).toEqual({ enabled: false, about: '' });
-    expect(resolvePublicProfileConfig({ publicProfile: {} })).toEqual({ enabled: false, about: '' });
+  test('defaults to on with an empty about when nothing is configured', () => {
+    expect(resolvePublicProfileConfig(undefined)).toEqual({ enabled: true, about: '' });
+    expect(resolvePublicProfileConfig(null)).toEqual({ enabled: true, about: '' });
+    expect(resolvePublicProfileConfig({})).toEqual({ enabled: true, about: '' });
+    expect(resolvePublicProfileConfig({ publicProfile: {} })).toEqual({ enabled: true, about: '' });
   });
 
-  test('only an explicit boolean true enables it', () => {
-    expect(resolvePublicProfileConfig({ publicProfile: { enabled: true } }).enabled).toBe(true);
-    expect(resolvePublicProfileConfig({ publicProfile: { enabled: 'true' } }).enabled).toBe(false);
-    expect(resolvePublicProfileConfig({ publicProfile: { enabled: 1 } }).enabled).toBe(false);
+  test('only an explicit boolean false disables it', () => {
     expect(resolvePublicProfileConfig({ publicProfile: { enabled: false } }).enabled).toBe(false);
+    expect(resolvePublicProfileConfig({ publicProfile: { enabled: true } }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: { enabled: 'false' } }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: { enabled: 'true' } }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: { enabled: 0 } }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: { enabled: 1 } }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: { enabled: null } }).enabled).toBe(true);
+  });
+
+  test('non-object shapes stay enabled unless they carry a false entry', () => {
+    expect(resolvePublicProfileConfig({ publicProfile: 'yes' }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: 42 }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: null }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: [] }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: [{ enabled: true }] }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: ['x', 1] }).enabled).toBe(true);
+  });
+
+  test('an array-shaped profile containing enabled:false disables it (matches $ne:false)', () => {
+    expect(resolvePublicProfileConfig({ publicProfile: [{ enabled: false }] }).enabled).toBe(false);
+    expect(resolvePublicProfileConfig({ publicProfile: [{ enabled: false }, { enabled: true }] }).enabled).toBe(false);
+    expect(resolvePublicProfileConfig({ publicProfile: [{ other: 1 }, { enabled: false }] }).enabled).toBe(false);
   });
 
   test('about is trimmed and CRLF is normalised to LF', () => {

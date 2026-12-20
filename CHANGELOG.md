@@ -6,6 +6,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.317.1] - 2026-12-20 - feat(schools): the public school page and directory are on by default, with an opt-out
+
+The directory and landing page shipped in v5.317.0 as opt-in, so `/schools` was empty until each school found the Settings switch. The public page is now part of being listed: every active school is published unless it explicitly opts out.
+
+### Changed
+- **Default-on for active schools.** `resolvePublicProfileConfig(admissionConfig)` in `server/utils/admission-requirements.js` now returns `enabled: true` unless the config explicitly disables it. Only `admissionConfig.publicProfile.enabled === false` opts out; absent, null, string, number or array-shaped values without a false entry stay enabled. An array containing `{ enabled: false }` disables it too, matching Mongo's `$ne: false` semantics. `about` normalisation is unchanged.
+- **The directory filter is `{'admissionConfig.publicProfile.enabled': { $ne: false }}`** (`server/routes/public.js`) instead of `enabled: true` plus an object-only `$type` guard. A school with no `publicProfile` config now matches; an explicit false does not. Active/listed status, search, pagination, classes and caching are unchanged.
+- **Demo schools are never public.** Both the directory query (`...notDemoSchoolFilter()`) and the landing route (`!isDemoSchoolDoc(school)`) use the canonical demo rule from `server/utils/demo.js`: `$nor [{isDemo:true}, {slug:'demo'}]`. That excludes demo tenants, expired demo tenants (they keep `isDemo:true` until purge) and the shared template (`slug:'demo'`, written with `isDemo:false`), while `$nor` leaves real schools with `isDemo:false` or no slug untouched.
+- **Settings → School → Admissions & Payments → Public School Page** opens with the switch on, states that it is on by default for active schools, and offers the opt-out: turning it off removes the school from the public directory and takes `/schools/<slug>` offline after saving. The About textarea, share link and unsaved-change warnings are unchanged.
+- **`/schools` now populates automatically.** The landing page uses the same resolver, so every active school is reachable at its slug unless it opted out.
+
+### Docs
+- `docs/ADMISSIONS_GUIDE.md`: the public page/directory section now describes the default-on behaviour and the opt-out instead of an opt-in switch.
+
+### Tests
+- `server/__tests__/admission-requirements.test.js`: default true, explicit false off, array false off, non-object shapes on, and unchanged `about` sanitisation.
+- `server/__tests__/routes/public-schools.test.js`: the directory filter is `$ne: false` (no `enabled: true`/`$type`), the filter and resolver agree across config shapes (missing config listed, explicit false excluded), and the landing page serves a school with no `publicProfile` config while an explicit false (object or array) still 404s.
+
 ## [v5.317.0] - 2026-12-19 - feat(schools): a public schools directory and an opt-in landing page per school
 
 A school could already take enquiries from a public form at `/enquire/:slug`, but a parent had to be handed the link. Nothing helped them *find* a school, and a school had no public page of its own to share. Both exist now, and both are opt-in per school, off by default.

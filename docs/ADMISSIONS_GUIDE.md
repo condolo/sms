@@ -154,13 +154,14 @@ Operational rules: the endpoint is unauthenticated but rate-limited and honeypot
 
 ### Public school page and directory (2026-12)
 
-A school can also publish a public landing page at `/schools/<slug>` and be listed in the public directory at `/schools`. It is **off by default**, independent of the enquiry form, and shows only public branding: school name, logo, tagline, location, contact details (address, phone, website), an optional description and, when the enquiry form is open, class chips and an **Enquire now** button that leads to it.
+A school also has a public landing page at `/schools/<slug>` and is listed in the public directory at `/schools`. This is **on by default for active schools** and independent of the enquiry form: the directory lists every active school unless the school opts out (demo schools are never listed). The page shows only public branding: school name, logo, tagline, location, contact details (address, phone, website), an optional description and, when the enquiry form is open, class chips and an **Enquire now** button that leads to it.
 
-1. Open **Settings → School → Admissions & Payments → Public School Page** and switch it on.
+1. To review or change it, open **Settings → School → Admissions & Payments → Public School Page**.
 2. Optionally write a short **About your school** description (up to 1200 characters) and click **Save settings**.
-3. Copy the link shown (`https://<your-school>/schools/<slug>`) and share it; the school also appears in the `/schools` directory for anyone searching by name, town or country.
+3. Copy the link shown (`https://<your-school>/schools/<slug>`) and share it; the school is also in the `/schools` directory for anyone searching by name, town or country.
+4. To opt out, switch **Public school page** off and click **Save settings**. The page and directory listing disappear; nothing else about the school changes.
 
-The page never exposes staff, student or settings data. If the enquiry form is off (or the Admissions module is disabled), the page still publishes but shows "Online enquiries aren't open for this school yet" instead of a dead link. Unknown, unlisted, inactive and suspended schools all return the same plain 404, so a slug cannot be used to discover whether a school exists. Turning the switch off and saving removes the page and the directory listing.
+The page never exposes staff, student or settings data. If the enquiry form is off (or the Admissions module is disabled), the page still publishes but shows "Online enquiries aren't open for this school yet" instead of a dead link. Unknown, inactive and suspended schools all return the same plain 404, so a slug cannot be used to discover whether a school exists.
 
 ### Follow-up routine (suggested)
 
