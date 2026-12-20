@@ -10,6 +10,7 @@ const COLS = [
     heading: 'Product',
     links: [
       { label: 'Platform',          href: '/platform-overview' },
+      { label: 'Schools Directory', href: '/schools'        },
       { label: 'Pricing',           href: '/pricing'        },
       { label: 'Security',          href: '/security'       },
       { label: 'Implementation',    href: '/implementation' },

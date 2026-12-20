@@ -23,6 +23,11 @@ const NAV = [
     href: '/platform-overview',
     children: [
       { label: 'Platform Overview',    href: '/platform-overview'        },
+      // Kept under Platform rather than top-level: at the lg breakpoint
+      // (~1024px) the top-level row already wraps its longest labels, and
+      // one more item crowds it further. The footer and the landing-page
+      // CTA still link straight to /schools.
+      { label: 'Schools Directory',    href: '/schools'                  },
       { label: 'For Principals',       href: '/solutions/principal'   },
       { label: 'For Teachers',         href: '/solutions/teacher'     },
       { label: 'For Finance',          href: '/solutions/finance'     },

@@ -482,6 +482,16 @@ export default function Landing() {
                 <p className="text-slate-500 text-base leading-relaxed">
                   We are actively onboarding partner schools for the 2026 academic year. Early schools have direct input into the product roadmap.
                 </p>
+                <Link
+                  to="/schools"
+                  className="group mt-4 inline-flex flex-col items-start gap-0.5 rounded focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-amber-600"
+                >
+                  <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900 transition-colors group-hover:text-amber-700">
+                    Browse the schools directory
+                    <ArrowRight size={13} className="transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                  <span className="text-xs text-slate-500">Find a school and enquire directly.</span>
+                </Link>
               </motion.div>
               <motion.div variants={fadeUp} className="flex-shrink-0">
                 <Link to="/contact"
