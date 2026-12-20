@@ -26,6 +26,7 @@ async function _settingsAdmin(req, sub, action) {
 const { planGate }       = require('../middleware/plan');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const publicSchoolCache = require('../utils/public-school-cache');
 const { ok, E }          = require('../utils/response');
 
 const router = express.Router();
@@ -952,6 +953,13 @@ router.patch('/school-profile', authMiddleware, async (req, res) => { // rbac: a
       { new: true }
     ).lean();
     if (!school) return E.notFound(res, 'School not found');
+
+    // These fields are rendered by the public directory/profile (name,
+    // contact, branding): drop its 60s payload cache after a real write.
+    const PUBLIC_PROFILE_FIELDS = ['name', 'shortName', 'phone', 'address', 'logoUrl', 'website', 'primaryColor', 'accentColor'];
+    if (PUBLIC_PROFILE_FIELDS.some(f => update[f] !== undefined)) {
+      publicSchoolCache.clear();
+    }
 
     const profile = {};
     SCHOOL_PROFILE_FIELDS.forEach(f => { profile[f] = school[f] ?? null; });

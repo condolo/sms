@@ -44,6 +44,7 @@ jest.mock('../../utils/model', () => ({
 const express   = require('express');
 const supertest = require('supertest');
 const { sign }  = require('../../utils/jwt');
+const publicSchoolCache = require('../../utils/public-school-cache');
 
 function buildApp() {
   const settingsRouter = require('../../routes/settings');
@@ -60,6 +61,7 @@ function authCookie() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  publicSchoolCache.clear();
   mockSchoolDocs = { [SCHOOL_A]: { id: SCHOOL_A, name: 'Test School', modulePermissions: {} } };
 });
 
@@ -123,5 +125,47 @@ describe('PUT /api/settings/school — branding colours', () => {
     expect(res.status).toBe(400);
     // the rejected request writes nothing — same-request fields do not partially save
     expect(mockSchoolsUpdateOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('PUT /api/settings/school — public page cache invalidation', () => {
+  test('a save that touches a public field clears the public school cache', async () => {
+    publicSchoolCache.set('profile:greenwood', { stale: true });
+    publicSchoolCache.set('classes:school_A', [{ id: 'cls_1', name: 'Form 1' }]);
+
+    const res = await supertest(buildApp())
+      .put('/api/settings/school')
+      .set('Cookie', authCookie())
+      .send({ tagline: 'A new tagline' });
+
+    expect(res.status).toBe(200);
+    expect(publicSchoolCache.get('profile:greenwood')).toBeUndefined();
+    expect(publicSchoolCache.get('classes:school_A')).toBeUndefined();
+  });
+
+  test('a moduleConfig-only save clears the public school cache', async () => {
+    // moduleConfig gates Admissions, which decides the public profile's
+    // enquiryEnabled flag even though no "public" field changed.
+    publicSchoolCache.set('profile:greenwood', { stale: true });
+
+    const res = await supertest(buildApp())
+      .put('/api/settings/school')
+      .set('Cookie', authCookie())
+      .send({ moduleConfig: { admissions: { enabled: false } } });
+
+    expect(res.status).toBe(200);
+    expect(publicSchoolCache.get('profile:greenwood')).toBeUndefined();
+  });
+
+  test('a save that touches no public field keeps the cache', async () => {
+    publicSchoolCache.set('profile:greenwood', { keep: true });
+
+    const res = await supertest(buildApp())
+      .put('/api/settings/school')
+      .set('Cookie', authCookie())
+      .send({ currency: 'KES' });
+
+    expect(res.status).toBe(200);
+    expect(publicSchoolCache.get('profile:greenwood')).toEqual({ keep: true });
   });
 });

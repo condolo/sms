@@ -270,6 +270,14 @@ export const publicApi = {
     .then((res) => (res && res.data !== undefined ? res.data : res)),
   submitEnquiry: (slug, data) => _post(`/public/enquiry/${encodeURIComponent(slug)}`, data)
     .then((res) => (res && res.data !== undefined ? res.data : res)),
+  /** Public schools directory + per-school landing page (opt-in per
+      school) — no auth required. Same { success, data } envelope as the
+      enquiry helpers, so unwrap here. A 404 still throws APIError with
+      status 404 (callers distinguish "not published" from a real error). */
+  schoolsDirectory: ({ q, page, limit } = {}) => _get('/public/schools', { q, page, limit })
+    .then((res) => (res && res.data !== undefined ? res.data : res)),
+  schoolProfile: (slug) => _get(`/public/schools/${encodeURIComponent(slug)}`)
+    .then((res) => (res && res.data !== undefined ? res.data : res)),
 };
 
 export const platformSettings = {

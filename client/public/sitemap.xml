@@ -119,6 +119,14 @@
     <priority>0.6</priority>
   </url>
 
+  <!-- Public schools directory (data-driven; not prerendered) -->
+  <url>
+    <loc>https://msingi.io/schools</loc>
+    <lastmod>2026-12-19</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+
   <!-- Legal -->
   <url>
     <loc>https://msingi.io/privacy</loc>

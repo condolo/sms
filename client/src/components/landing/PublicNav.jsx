@@ -157,7 +157,9 @@ export default function PublicNav() {
           <button
             onClick={() => setMobileOpen(o => !o)}
             aria-label="Toggle menu"
-            className="lg:hidden w-9 h-9 rounded-lg flex items-center justify-center text-slate-600 hover:bg-white/60 transition-colors">
+            aria-expanded={mobileOpen}
+            aria-controls="public-mobile-menu"
+            className="lg:hidden w-10 h-10 rounded-lg flex items-center justify-center text-slate-600 hover:bg-white/60 transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
             {mobileOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
           <Link to="/login"
@@ -176,11 +178,14 @@ export default function PublicNav() {
         {mobileOpen && (
           <motion.div
             key="mobile"
+            id="public-mobile-menu"
+            role="region"
+            aria-label="Mobile menu"
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.2, ease: EASE }}
-            className="lg:hidden overflow-hidden border-t border-indigo-100 bg-indigo-50/95 backdrop-blur-md"
+            className="lg:hidden max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-indigo-100 bg-indigo-50/95 backdrop-blur-md"
           >
             <div className="px-5 py-4 flex flex-col gap-1">
               {NAV.map(item => (

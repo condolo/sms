@@ -68,6 +68,7 @@ jest.mock('mongoose', () => {
 
 const express   = require('express');
 const supertest = require('supertest');
+const publicSchoolCache = require('../../utils/public-school-cache');
 
 function app() {
   const a = express();
@@ -78,6 +79,7 @@ function app() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  publicSchoolCache.clear();
   mockSchoolDoc = {
     _id: 'mongo_id_1', id: 'sch_trinitas', slug: 'trinitas-tis',
     name: 'Trinitas International School', adminEmail: 'admin@trinitas-tis.example',
@@ -90,8 +92,11 @@ beforeEach(() => {
 
 describe('DELETE /api/platform/schools/:id', () => {
   test('successful delete writes an AuditService.log entry for platform.school_deleted', async () => {
+    publicSchoolCache.set('profile:trinitas-tis', { stale: true });
+
     const res = await supertest(app()).delete('/api/platform/schools/mongo_id_1');
     expect(res.status).toBe(200);
+    expect(publicSchoolCache.get('profile:trinitas-tis')).toBeUndefined();
     expect(mockAuditLog).toHaveBeenCalledTimes(1);
     /* And the deleted school's cached SMTP transporter is invalidated. A
        cache that outlived the school kept it sending through its orphaned
@@ -107,17 +112,23 @@ describe('DELETE /api/platform/schools/:id', () => {
 
   test('the demo school guard still blocks deletion and does NOT log (nothing happened)', async () => {
     mockSchoolDoc = { _id: 'mongo_demo', id: 'sch_demo', slug: 'demo', name: 'Demo School' };
+    publicSchoolCache.set('profile:demo', { keep: true });
     const res = await supertest(app()).delete('/api/platform/schools/mongo_demo');
     expect(res.status).toBe(403);
     expect(mockAuditLog).not.toHaveBeenCalled();
+    // A refused delete changes nothing, so the public cache is untouched.
+    expect(publicSchoolCache.get('profile:demo')).toEqual({ keep: true });
   });
 });
 
 describe('DELETE /api/platform/schools/all', () => {
   test('bulk wipe writes one AuditService.log entry PER school, not a single opaque one', async () => {
+    publicSchoolCache.set('directory:12:1:', { stale: true });
+
     const res = await supertest(app()).delete('/api/platform/schools/all');
     expect(res.status).toBe(200);
     expect(res.body.deleted).toBe(2);
+    expect(publicSchoolCache.get('directory:12:1:')).toBeUndefined();
 
     expect(mockAuditLog).toHaveBeenCalledTimes(2);
     const actions = mockAuditLog.mock.calls.map(c => c[0].action);

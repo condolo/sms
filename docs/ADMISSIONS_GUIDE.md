@@ -152,6 +152,16 @@ Staff can edit the same facts from an applicant's detail panel (**Enquiry Follow
 
 Operational rules: the endpoint is unauthenticated but rate-limited and honeypot-protected, classes are school-scoped, and unknown or disabled schools return a plain 404 so slugs cannot be enumerated. Disabling the form (or the Admissions module itself) takes it offline immediately.
 
+### Public school page and directory (2026-12)
+
+A school can also publish a public landing page at `/schools/<slug>` and be listed in the public directory at `/schools`. It is **off by default**, independent of the enquiry form, and shows only public branding: school name, logo, tagline, location, contact details (address, phone, website), an optional description and, when the enquiry form is open, class chips and an **Enquire now** button that leads to it.
+
+1. Open **Settings → School → Admissions & Payments → Public School Page** and switch it on.
+2. Optionally write a short **About your school** description (up to 1200 characters) and click **Save settings**.
+3. Copy the link shown (`https://<your-school>/schools/<slug>`) and share it; the school also appears in the `/schools` directory for anyone searching by name, town or country.
+
+The page never exposes staff, student or settings data. If the enquiry form is off (or the Admissions module is disabled), the page still publishes but shows "Online enquiries aren't open for this school yet" instead of a dead link. Unknown, unlisted, inactive and suspended schools all return the same plain 404, so a slug cannot be used to discover whether a school exists. Turning the switch off and saving removes the page and the directory listing.
+
 ### Follow-up routine (suggested)
 
 - **Reply within one working day.** New enquiries notify staff who hold Admissions permissions; someone should own the first call or message the same day.
