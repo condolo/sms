@@ -68,6 +68,7 @@ jest.mock('mongoose', () => {
 
 const express   = require('express');
 const supertest = require('supertest');
+const publicSchoolCache = require('../../utils/public-school-cache');
 
 function app() {
   const a = express();
@@ -77,6 +78,7 @@ function app() {
 }
 
 beforeEach(() => {
+  publicSchoolCache.clear();
   mockSchoolDoc = { id: 'sch_1', _id: 'sch_1', name: 'Old School Name', slug: 'old-school', plan: 'family' };
   mockOrgDoc    = { id: 'org_1', name: 'Old Org Name', slug: 'old-org' };
 });
@@ -103,6 +105,20 @@ describe('PATCH /api/platform/schools/:id — rename', () => {
   test('404s for unknown school', async () => {
     const res = await supertest(app()).patch('/api/platform/schools/does-not-exist').send({ name: 'X' });
     expect(res.status).toBe(404);
+  });
+
+  test('a rename clears the public school cache', async () => {
+    publicSchoolCache.set('profile:old-school', { stale: true });
+    const res = await supertest(app()).patch('/api/platform/schools/sch_1').send({ name: 'New School Name' });
+    expect(res.status).toBe(200);
+    expect(publicSchoolCache.get('profile:old-school')).toBeUndefined();
+  });
+
+  test('a deactivate clears the public school cache', async () => {
+    publicSchoolCache.set('directory:12:1:', { stale: true });
+    const res = await supertest(app()).patch('/api/platform/schools/sch_1').send({ isActive: false });
+    expect(res.status).toBe(200);
+    expect(publicSchoolCache.get('directory:12:1:')).toBeUndefined();
   });
 });
 

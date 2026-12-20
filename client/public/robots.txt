@@ -13,6 +13,7 @@ Allow: /solutions/
 Allow: /plans
 Allow: /knowledge
 Allow: /contact
+Allow: /schools
 Allow: /privacy
 Allow: /terms
 

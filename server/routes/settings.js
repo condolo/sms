@@ -27,6 +27,7 @@ const { revokeUserTokens, revokeIdentityTokens } = require('../utils/token-versi
 const emailUtil             = require('../utils/email');
 const demo                  = require('../utils/demo');
 const schoolAssetCache      = require('../utils/school-asset-cache');
+const publicSchoolCache     = require('../utils/public-school-cache');
 const { encrypt, smtpEncryptReady } = require('../utils/smtpEncrypt');
 const { DEFAULTS: NOTIF_DEFAULTS, EVENT_REGISTRY, GROUPS: NOTIF_GROUPS } = require('../utils/notif-settings');
 const { listTemplatesForSchool, setTemplateOverride, resetTemplateOverride } = require('../utils/notificationTemplates');
@@ -291,6 +292,15 @@ const SCHOOL_UPDATABLE = [
   'admissionConfig',     // object — prefix, padding, yearInPrefix for admission numbers
   'staffResponsibilities', // [{value,label}] — configurable HR responsibility options per school
   'loginBgUrl',           // login page background image URL
+];
+
+/* School fields the public directory/profile renders. A save touching any
+   of them must drop the 60s public payload cache so an opt-in toggle, an
+   About edit or a branding change is visible on the very next request. */
+const PUBLIC_SCHOOL_CACHE_FIELDS = [
+  'admissionConfig', 'name', 'shortName', 'tagline', 'logoUrl', 'faviconUrl',
+  'primaryColor', 'accentColor', 'city', 'country', 'address', 'phone',
+  'website', 'type',
 ];
 
 /* ── GET /api/settings/modules — return the full module registry ─
@@ -714,6 +724,13 @@ router.put('/school', authMiddleware, rbac('settings', 'update'), async (req, re
     if (update.moduleConfig !== undefined) {
       invalidateModuleConfigCache(req.jwtUser.schoolId);
     }
+    // moduleConfig gates modules (e.g. Admissions) whose enabled state is
+    // part of the public profile's enquiryEnabled flag, so it must drop the
+    // public payload cache alongside the module-config cache above.
+    if (update.moduleConfig !== undefined
+        || PUBLIC_SCHOOL_CACHE_FIELDS.some((k) => update[k] !== undefined)) {
+      publicSchoolCache.clear();
+    }
 
     // Sync role_permissions — using the pre-validated, ceiling-capped
     // values computed above, never the raw request body.
@@ -827,6 +844,7 @@ router.put('/school/logo', authMiddleware, rbac('settings', 'update', 'school'),
     );
     emailUtil.invalidateLogoCache(req.jwtUser.schoolId);
     schoolAssetCache.invalidate(req.jwtUser.schoolId, 'logo');
+    publicSchoolCache.clear();
     AuditService.log({
       action: 'settings.school_updated', actor: req.jwtUser, schoolId: req.jwtUser.schoolId,
       target: { type: 'school', id: req.jwtUser.schoolId },
@@ -849,6 +867,7 @@ router.delete('/school/logo', authMiddleware, rbac('settings', 'update', 'school
     );
     emailUtil.invalidateLogoCache(req.jwtUser.schoolId);
     schoolAssetCache.invalidate(req.jwtUser.schoolId, 'logo');
+    publicSchoolCache.clear();
     AuditService.log({
       action: 'settings.school_updated', actor: req.jwtUser, schoolId: req.jwtUser.schoolId,
       target: { type: 'school', id: req.jwtUser.schoolId },
@@ -875,6 +894,7 @@ router.put('/school/favicon', authMiddleware, rbac('settings', 'update', 'school
       { $set: { faviconBase64, faviconUrl, updatedAt: new Date().toISOString() } }
     );
     schoolAssetCache.invalidate(req.jwtUser.schoolId, 'favicon');
+    publicSchoolCache.clear();
     AuditService.log({
       action: 'settings.school_updated', actor: req.jwtUser, schoolId: req.jwtUser.schoolId,
       target: { type: 'school', id: req.jwtUser.schoolId },
@@ -896,6 +916,7 @@ router.delete('/school/favicon', authMiddleware, rbac('settings', 'update', 'sch
       { $unset: { faviconBase64: '', faviconUrl: '' }, $set: { updatedAt: new Date().toISOString() } }
     );
     schoolAssetCache.invalidate(req.jwtUser.schoolId, 'favicon');
+    publicSchoolCache.clear();
     AuditService.log({
       action: 'settings.school_updated', actor: req.jwtUser, schoolId: req.jwtUser.schoolId,
       target: { type: 'school', id: req.jwtUser.schoolId },

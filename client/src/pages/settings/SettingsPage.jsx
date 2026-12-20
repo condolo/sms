@@ -812,6 +812,7 @@ function PublicEnquirySection({ form: f, set, saved }) {
   const enabled = ac.publicEnquiry?.enabled === true;
   const savedEnabled = saved?.admissionConfig?.publicEnquiry?.enabled === true;
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const link = schoolSlug ? `${window.location.origin}/enquire/${schoolSlug}` : '';
 
   function toggle(value) {
@@ -824,10 +825,13 @@ function PublicEnquirySection({ form: f, set, saved }) {
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(link);
+      setCopyFailed(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Clipboard access can be blocked; the input stays selectable.
+      // Clipboard access can be blocked; say so instead of failing silently.
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 4000);
     }
   }
 
@@ -852,7 +856,7 @@ function PublicEnquirySection({ form: f, set, saved }) {
               : 'Turn this on to publish the form at the link below.'}
           </p>
         </div>
-        <Toggle checked={enabled} onChange={toggle} />
+        <Toggle checked={enabled} onChange={toggle} label="Public enquiry form" />
       </div>
 
       {enabled && link && (
@@ -862,6 +866,7 @@ function PublicEnquirySection({ form: f, set, saved }) {
             <input
               readOnly
               value={link}
+              aria-label="Public enquiry form link"
               onFocus={(e) => e.target.select()}
               className="flex-1 min-w-0 text-xs border border-slate-200 rounded-lg px-3 py-2 bg-slate-50 text-slate-600 font-mono"
             />
@@ -881,6 +886,11 @@ function PublicEnquirySection({ form: f, set, saved }) {
               <ExternalLink size={12} /> Open
             </a>
           </div>
+          {copyFailed && (
+            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+              Couldn’t copy automatically — select the link and copy it.
+            </p>
+          )}
           {enabled && !savedEnabled && (
             <p className="text-[11px] font-medium text-amber-600 mt-1.5">
               Not live yet — click Save settings below to publish.
@@ -902,6 +912,171 @@ function PublicEnquirySection({ form: f, set, saved }) {
         <p className="text-[11px] text-slate-400 leading-relaxed">
           New enquiries notify staff who hold Admissions permissions. The form refuses a submission with no name, phone or
           email — there must be someone to call back.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════
+   PUBLIC SCHOOL PAGE (2026-12)
+   Opt-in switch for the school-branded /schools/:slug landing page and
+   its listing in the public /schools directory. Off by default: a page
+   that publishes the school's name, contact details and description
+   must never appear for a school that did not ask for it. Same slug
+   detection and copy-link pattern as PublicEnquirySection above.
+   ══════════════════════════════════════════════════════════════ */
+function PublicSchoolPageSection({ form: f, set, saved }) {
+  const detected = detectSchool();
+  const schoolSlug = f.slug || detected.slug || '';
+  const ac = f.admissionConfig ?? {};
+  const profile = ac.publicProfile || {};
+  const enabled = profile.enabled === true;
+  const savedEnabled = saved?.admissionConfig?.publicProfile?.enabled === true;
+  const about = typeof profile.about === 'string' ? profile.about : '';
+  const savedAbout = typeof saved?.admissionConfig?.publicProfile?.about === 'string'
+    ? saved.admissionConfig.publicProfile.about
+    : '';
+  const aboutDirty = about !== savedAbout;
+  const enquiryOn = ac.publicEnquiry?.enabled === true;
+  const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const link = schoolSlug ? `${window.location.origin}/schools/${schoolSlug}` : '';
+
+  function toggle(value) {
+    set('admissionConfig', {
+      ...ac,
+      publicProfile: { ...(ac.publicProfile || {}), enabled: value },
+    });
+  }
+
+  function setAbout(value) {
+    set('admissionConfig', {
+      ...ac,
+      publicProfile: { ...profile, about: value.slice(0, 1200) },
+    });
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopyFailed(false);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard access can be blocked; say so instead of failing silently.
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 4000);
+    }
+  }
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+        <Globe size={14} className="text-indigo-500" />
+        <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Public School Page</h3>
+      </div>
+      <p className="text-[11px] text-slate-500 leading-relaxed">
+        Your own page on the public Msingi site showing your school name, logo, tagline, location, contact details and
+        description, with a link visitors can follow to your Public Enquiry Form. Listed schools also appear in the
+        public directory at <span className="font-medium text-slate-600">/schools</span>. Off by default: nothing is
+        public until you switch it on, and unknown or disabled schools get a plain 404.
+      </p>
+
+      <div className="flex items-start justify-between gap-4 py-1">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-slate-700">Public school page is {enabled ? 'on' : 'off'}</p>
+          <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+            {enabled
+              ? 'Parents can find you in the directory and open your page. Unknown or disabled schools get a plain 404.'
+              : 'Turn this on to publish your page at the link below.'}
+          </p>
+        </div>
+        <Toggle checked={enabled} onChange={toggle} label="Public school page" />
+      </div>
+
+      {(enabled || savedEnabled) && link && (
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Share this link</p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+            <input
+              readOnly
+              value={link}
+              aria-label="Public school page link"
+              onFocus={(e) => e.target.select()}
+              className="w-full min-w-0 flex-1 text-xs border border-slate-200 rounded-lg px-3 py-2 bg-slate-50 text-slate-600 font-mono"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={copyLink}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium px-3 py-2 rounded-lg transition-colors sm:flex-none"
+              >
+                <Copy size={12} /> {copied ? 'Copied' : 'Copy'}
+              </button>
+              <a
+                href={link}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium px-3 py-2 rounded-lg transition-colors sm:flex-none"
+              >
+                <ExternalLink size={12} /> Open
+              </a>
+            </div>
+          </div>
+          {copyFailed && (
+            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+              Couldn’t copy automatically — select the link and copy it.
+            </p>
+          )}
+          {enabled && !savedEnabled && (
+            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+              Not live yet — click Save settings below to publish.
+            </p>
+          )}
+          {!enabled && savedEnabled && (
+            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+              Still live until you save this change.
+            </p>
+          )}
+          <p className="text-[11px] text-slate-500 mt-1.5">
+            The page is public; only the fields above are shown. Your staff, students and settings are never exposed.
+          </p>
+        </div>
+      )}
+
+      {enabled && (
+        <div>
+          <label htmlFor="public-school-about" className="block">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              About your school (optional)
+            </span>
+            <textarea
+              id="public-school-about"
+              value={about}
+              onChange={(e) => setAbout(e.target.value)}
+              maxLength={1200}
+              rows={4}
+              placeholder="What makes your school unique? Tell parents about your mission, programmes and what to expect."
+              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 resize-y"
+            />
+          </label>
+          <div className="flex items-center justify-between mt-1 gap-3">
+            <p className="text-[11px] text-slate-500">Shown on your public page. Line breaks are kept.</p>
+            <span className="text-[11px] text-slate-500 shrink-0">{about.length}/1200</span>
+          </div>
+          {aboutDirty && (
+            <p className="text-[11px] font-medium text-amber-600 mt-1">Unsaved changes to your description.</p>
+          )}
+        </div>
+      )}
+
+      <div className="flex items-start gap-2 bg-slate-50 rounded-lg p-3 border border-slate-100">
+        <Info size={13} className="text-slate-400 mt-0.5 shrink-0" />
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          {enquiryOn
+            ? 'Visitors can jump straight from your page to your enquiry form. Enquiries land in Admissions → Enquiry.'
+            : 'Turn on the Public Enquiry Form above to add an Enquire button to your page.'}
         </p>
       </div>
     </div>
@@ -1705,6 +1880,9 @@ function SchoolTab() {
         <AdmissionRequirementsSection form={f} set={set} />
         <PublicEnquirySection form={f} set={set} saved={school} />
       </div>
+
+      {/* ── Row 7: Public School Page (directory listing + landing page) ── */}
+      <PublicSchoolPageSection form={f} set={set} saved={school} />
       </>
       )}
 
@@ -1717,6 +1895,10 @@ function SchoolTab() {
       <div className={schoolTab === 'email' ? undefined : 'hidden'}>
         <SmtpCard school={school} onSaved={() => qc.invalidateQueries({ queryKey: ['settings','school'] })} />
       </div>
+
+      {/* Spacer: the sticky Save bar is ~64px tall, so on small screens it
+          otherwise sat on the last card's helper text (UI review, 2026-12). */}
+      <div aria-hidden="true" className="h-16 lg:h-4" />
 
       {/* ── Sticky Save Bar (school profile tabs only — SMTP saves itself) ── */}
       {schoolTab !== 'email' && (

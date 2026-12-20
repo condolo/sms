@@ -95,9 +95,29 @@ function resolvePublicEnquiryConfig(admissionConfig) {
   return { enabled: configured.enabled === true };
 }
 
+/**
+ * resolvePublicProfileConfig(admissionConfig)
+ * The public school page (and its directory listing at /schools) is
+ * OPT-IN per school (2026-12), the same posture as the public enquiry
+ * form above: absent config means OFF, and only an explicit
+ * `admissionConfig.publicProfile.enabled === true` publishes the school.
+ * `about` is the school's own public description, capped at 1200 chars
+ * (the Settings textarea enforces the same cap client-side). CRLF is
+ * normalised to LF so the page's whitespace-pre-line rendering is
+ * identical however the text was pasted in.
+ */
+function resolvePublicProfileConfig(admissionConfig) {
+  const p = admissionConfig?.publicProfile || {};
+  return {
+    enabled: p.enabled === true,
+    about: typeof p.about === 'string' ? p.about.replace(/\r\n/g, '\n').trim().slice(0, 1200) : '',
+  };
+}
+
 module.exports = {
   DEFAULT_REQUIRED_FIELDS,
   resolveRequiredFields,
   validateRequiredAdmissionFields,
   resolvePublicEnquiryConfig,
+  resolvePublicProfileConfig,
 };

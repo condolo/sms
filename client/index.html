@@ -4,21 +4,26 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Msingi | School Management Platform Built for Africa</title>
-    <meta name="description" content="The school management platform built for Africa. CBC, CAIE, IB, M-Pesa, attendance, grades, admissions, and parent portals — 24 connected modules, one institutional record." />
+    <meta name="description" content="The school management platform built for Africa. CBC, CAIE, IB, M-Pesa, attendance, grades, admissions, and parent portals — 24 connected modules, one institutional record." data-rh="true" />
 
-    <!-- Open Graph — fallback for crawlers that don't execute JS (WhatsApp, LinkedIn, Facebook) -->
-    <meta property="og:type"        content="website" />
-    <meta property="og:url"         content="https://msingi.io/" />
-    <meta property="og:title"       content="Msingi | School Management Platform Built for Africa" />
-    <meta property="og:description" content="The school management platform built for Africa — not adapted for it. CBC, CAIE, IB, M-Pesa, attendance, grades, and parent portals in one connected system." />
-    <meta property="og:image"       content="https://msingi.io/images/og-landing.png" />
-    <meta property="og:site_name"   content="Msingi" />
+    <!-- Open Graph / Twitter fallbacks for crawlers that don't execute JS
+         (WhatsApp, LinkedIn, Facebook). They carry data-rh so that once a
+         page renders its own Helmet tags, Helmet REPLACES them instead of
+         leaving duplicates ahead of the page-specific values (a school page
+         must not inherit the homepage's og:title/og:url). No-JS crawlers
+         still read these from the served HTML. -->
+    <meta property="og:type"        content="website" data-rh="true" />
+    <meta property="og:url"         content="https://msingi.io/" data-rh="true" />
+    <meta property="og:title"       content="Msingi | School Management Platform Built for Africa" data-rh="true" />
+    <meta property="og:description" content="The school management platform built for Africa — not adapted for it. CBC, CAIE, IB, M-Pesa, attendance, grades, and parent portals in one connected system." data-rh="true" />
+    <meta property="og:image"       content="https://msingi.io/images/og-landing.png" data-rh="true" />
+    <meta property="og:site_name"   content="Msingi" data-rh="true" />
 
     <!-- Twitter Card — fallback -->
-    <meta name="twitter:card"        content="summary_large_image" />
-    <meta name="twitter:title"       content="Msingi | School Management Platform Built for Africa" />
-    <meta name="twitter:description" content="CBC, CAIE, IB, M-Pesa, attendance, grades, report cards, and parent portals in one connected school platform." />
-    <meta name="twitter:image"       content="https://msingi.io/images/og-landing.png" />
+    <meta name="twitter:card"        content="summary_large_image" data-rh="true" />
+    <meta name="twitter:title"       content="Msingi | School Management Platform Built for Africa" data-rh="true" />
+    <meta name="twitter:description" content="CBC, CAIE, IB, M-Pesa, attendance, grades, report cards, and parent portals in one connected school platform." data-rh="true" />
+    <meta name="twitter:image"       content="https://msingi.io/images/og-landing.png" data-rh="true" />
 
     <!-- hreflang — East African markets + global English -->
     <link rel="alternate" hreflang="en"    href="https://msingi.io/" />

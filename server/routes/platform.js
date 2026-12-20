@@ -26,6 +26,7 @@ const errorAlerts = require('../utils/error-alerts');
    hand-rolled query filter elsewhere), and each one disagreed with the
    shared rule in utils/demo.js about what counts as a demo. */
 const demo     = require('../utils/demo');
+const publicSchoolCache = require('../utils/public-school-cache');
 const { dispatchNotification } = require('../utils/notify-dispatch');
 const { tenantModel, platformModel } = require('../utils/tenant-model');
 const { appUrl, RAW_APP_URL, APP_URL } = require('../utils/app-url');
@@ -1884,6 +1885,10 @@ router.post('/schools/:id/approve', async (req, res) => {
     ).lean();
     if (!school) return res.status(404).json({ error: 'School not found' });
 
+    // Approval can put a school back into the public directory: drop the
+    // 60s public payload cache so it is visible on the next request.
+    publicSchoolCache.clear();
+
     /* Locate the superadmin: try schoolId (custom id field) first, fall back to email */
     const userQuery = { role: 'superadmin',
       $or: [
@@ -1933,6 +1938,9 @@ router.post('/schools/:id/reject', async (req, res) => {
       { new: true }
     ).lean();
     if (!school) return res.status(404).json({ error: 'School not found' });
+
+    // Rejection deactivates the school: never serve its cached public page.
+    publicSchoolCache.clear();
 
     await email.sendRejectionEmail({
       adminName:  school.adminName || school.name,
@@ -1994,6 +2002,10 @@ router.patch('/schools/:id', async (req, res) => {
 
     const doc = await School.findOneAndUpdate(query, { $set: update }, { new: true }).lean();
     if (!doc) return res.status(404).json({ error: 'School not found' });
+    // Name and isActive are rendered by the public directory/profile.
+    if (update.name !== undefined || update.isActive !== undefined) {
+      publicSchoolCache.clear();
+    }
     // Bust plan cache immediately so active sessions see the new plan right
     // away — the cache stores the plan only, but an expiry/entitlement
     // change must not keep serving a stale derived view either.
@@ -2484,6 +2496,9 @@ router.delete('/schools/all', async (req, res) => {
 
     await Promise.all(ops);
 
+    // Same public-cache invalidation as DELETE /schools/:id.
+    publicSchoolCache.clear();
+
     /* Same cache invalidation as DELETE /schools/:id: a wiped school's
        cached SMTP transporter would otherwise keep sending through its
        orphaned credentials for up to an hour. */
@@ -2561,6 +2576,10 @@ router.delete('/schools/:id', async (req, res) => {
     }
 
     await Promise.all(ops);
+
+    // The deleted school must vanish from the public directory/profile
+    // immediately, not after the 60s TTL.
+    publicSchoolCache.clear();
 
     /* The cached SMTP transporter (utils/email.js, 60-minute TTL) and
        the cached demo state both outlive the school document. Without

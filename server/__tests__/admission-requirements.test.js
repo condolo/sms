@@ -15,6 +15,7 @@ const {
   DEFAULT_REQUIRED_FIELDS,
   resolveRequiredFields,
   validateRequiredAdmissionFields,
+  resolvePublicProfileConfig,
 } = require('../utils/admission-requirements');
 
 describe('resolveRequiredFields', () => {
@@ -75,5 +76,37 @@ describe('validateRequiredAdmissionFields', () => {
   test('both turned off — an empty row passes', () => {
     const requiredFields = resolveRequiredFields({ requiredFields: { dateOfBirth: false, gender: false } });
     expect(validateRequiredAdmissionFields({}, requiredFields)).toBeNull();
+  });
+});
+
+describe('resolvePublicProfileConfig', () => {
+  test('defaults to off with an empty about when nothing is configured', () => {
+    expect(resolvePublicProfileConfig(undefined)).toEqual({ enabled: false, about: '' });
+    expect(resolvePublicProfileConfig(null)).toEqual({ enabled: false, about: '' });
+    expect(resolvePublicProfileConfig({})).toEqual({ enabled: false, about: '' });
+    expect(resolvePublicProfileConfig({ publicProfile: {} })).toEqual({ enabled: false, about: '' });
+  });
+
+  test('only an explicit boolean true enables it', () => {
+    expect(resolvePublicProfileConfig({ publicProfile: { enabled: true } }).enabled).toBe(true);
+    expect(resolvePublicProfileConfig({ publicProfile: { enabled: 'true' } }).enabled).toBe(false);
+    expect(resolvePublicProfileConfig({ publicProfile: { enabled: 1 } }).enabled).toBe(false);
+    expect(resolvePublicProfileConfig({ publicProfile: { enabled: false } }).enabled).toBe(false);
+  });
+
+  test('about is trimmed and CRLF is normalised to LF', () => {
+    expect(resolvePublicProfileConfig({ publicProfile: { about: '  We teach.\r\nWe care.  ' } }).about)
+      .toBe('We teach.\nWe care.');
+    expect(resolvePublicProfileConfig({ publicProfile: { about: 'a\rb' } }).about).toBe('a\rb');
+  });
+
+  test('about is capped at 1200 characters', () => {
+    const about = resolvePublicProfileConfig({ publicProfile: { about: 'x'.repeat(1300) } }).about;
+    expect(about).toHaveLength(1200);
+  });
+
+  it('ignores a non-string about', () => {
+    expect(resolvePublicProfileConfig({ publicProfile: { about: 42 } }).about).toBe('');
+    expect(resolvePublicProfileConfig({ publicProfile: { about: ['x'] } }).about).toBe('');
   });
 });

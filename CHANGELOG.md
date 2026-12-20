@@ -6,6 +6,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.317.0] - 2026-12-19 - feat(schools): a public schools directory and an opt-in landing page per school
+
+A school could already take enquiries from a public form at `/enquire/:slug`, but a parent had to be handed the link. Nothing helped them *find* a school, and a school had no public page of its own to share. Both exist now, and both are opt-in per school, off by default.
+
+### Added
+- **Public schools directory at `/schools`.** A searchable, paginated list of schools that have published a public page: cards with the school's logo (or its uploaded favicon, then initials), name, tagline, location, curriculum chips and a one-line class preview, searchable by name, short name, tagline, town or country. Query text is regex-escaped server-side, so a visitor can neither inject a pattern nor force a catastrophic one. Only active/listed schools appear; the API returns card fields only (never `admissionConfig`, admin emails, addresses or internal ids).
+- **A branded landing page per school at `/schools/:slug`.** Logo, name, tagline, location, curriculum chips, optional "about" description, class chips, contact details (address, phone, website) and a prominent CTA into the existing enquiry form. Classes are public information in their own right, so they show even when online enquiries are off; if the enquiry form is off, the page says so instead of linking to a dead form. Unknown, unlisted, inactive and suspended slugs all return the same generic 404, so listing status cannot be enumerated.
+- **Settings → School → Admissions & Payments → Public School Page.** A new card below the Public Enquiry Form: the on/off switch (`admissionConfig.publicProfile.enabled`), the shareable link with copy/open, and a 1200-character "About your school" textarea. Both values travel through the existing school-profile save; no new endpoint.
+
+### Changed
+- `resolvePublicProfileConfig(admissionConfig)` in `server/utils/admission-requirements.js` is the one place that decides the opt-in default and normalises `about` (CRLF → LF, trim, 1200-char cap) — same pattern as `resolvePublicEnquiryConfig`.
+- The directory and landing page are registered after `/api/public/schools/search`, so the login-page school finder keeps winning over `/schools/:slug`.
+- `/schools` is in the sitemap and robots allow-list. It is deliberately NOT prerendered (`client/scripts/prerender.mjs`): the page is data-driven, and prerendering would freeze a loading state into the static HTML.
+- The `/schools` hero uses a bundled Pexels photo (#8500353, free to use, no attribution required) at `client/public/images/schools-directory-hero.jpg` (1920×1280, ~368 KB), never hotlinked. The page and the per-school landing page share one visual language: full-bleed hero, equal-height cards with a brand-colour accent, and a dark CTA band.
+- **Caching without a stale-visibility window.** Directory pages and school profiles are cached in-process for 60s (`server/utils/public-school-cache.js`, keyed per query/page and per slug, with the class list shared per school), but the HTTP response is `Cache-Control: public, max-age=0, must-revalidate`: browsers and CDNs revalidate with ETag (cheap 304s) instead of serving a deactivated or opted-out school for minutes. Settings saves (including module toggles), platform approve/reject/deactivate/delete and academic-profile edits clear the cache.
+
+### Tests
+- New `server/__tests__/routes/public-schools.test.js`: directory card mapping and pagination, filter shape (opt-in + active status), regex escaping and page/limit clamping, landing-page payload (about normalisation, class scoping, enquiry flag), every 404 case, and the unchanged `/schools/search` route.
+- `server/__tests__/admission-requirements.test.js`: `resolvePublicProfileConfig` defaults, strict `enabled === true`, and `about` normalisation/truncation.
+
 ## [v5.315.4] - 2026-12-18 - fix(students): a student's marks follow a stream change in the same class
 
 **Reported live (Mascit, 2026-12-17):** Maluak Madhieu (Year 8) had no stream; the school then put him in 8A. Marks entered after that were filed under 8A, but his earlier Physics End-Term stayed under an empty stream, so it dropped out of the 8A class teacher's view (v5.315.3). Every mark records the student's stream when it is saved, and nothing updated older marks when the stream changed.

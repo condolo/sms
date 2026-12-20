@@ -33,6 +33,7 @@ jest.mock('../../utils/model', () => ({
 const express = require('express');
 const supertest = require('supertest');
 const academicConfigRouter = require('../../routes/academic-config');
+const publicSchoolCache = require('../../utils/public-school-cache');
 
 function buildApp() {
   const app = express();
@@ -45,6 +46,7 @@ function buildApp() {
 const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
 beforeEach(() => {
+  publicSchoolCache.clear();
   mockSchoolDoc = { id: SCHOOL_ID, schoolId: SCHOOL_ID, name: 'Test School' };
 });
 
@@ -104,6 +106,26 @@ describe('PATCH /api/academic-config/school-profile — signature/stamp validati
     expect(res.status).toBe(400);
   });
 
+});
+
+describe('PATCH /api/academic-config/school-profile — public cache invalidation', () => {
+  test('a public-field update clears the public school cache', async () => {
+    publicSchoolCache.set('profile:test-school', { stale: true });
+    const res = await supertest(buildApp())
+      .patch('/api/academic-config/school-profile')
+      .send({ name: 'Renamed School' });
+    expect(res.status).toBe(200);
+    expect(publicSchoolCache.get('profile:test-school')).toBeUndefined();
+  });
+
+  test('a non-public field update keeps the cache', async () => {
+    publicSchoolCache.set('profile:test-school', { keep: true });
+    const res = await supertest(buildApp())
+      .patch('/api/academic-config/school-profile')
+      .send({ reportCardWatermarkOpacity: 0.1 });
+    expect(res.status).toBe(200);
+    expect(publicSchoolCache.get('profile:test-school')).toEqual({ keep: true });
+  });
 });
 
 describe('PATCH /api/academic-config/school-profile — report-card watermark (2026-10-25)', () => {

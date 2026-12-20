@@ -8,9 +8,13 @@ const express   = require('express');
 const rateLimit = require('express-rate-limit');
 const { z }     = require('zod');
 const assetCache = require('../utils/school-asset-cache');
+const publicSchoolCache = require('../utils/public-school-cache');
 const { _model } = require('../utils/model');
+const { tenantModel } = require('../utils/tenant-model');
 const { sendContactEnquiry, sendContactConfirmation } = require('../utils/email');
-const { ok, E } = require('../utils/response');
+const { ok, E, strParam } = require('../utils/response');
+const { resolvePublicEnquiryConfig, resolvePublicProfileConfig } = require('../utils/admission-requirements');
+const { isModuleEnabled } = require('../middleware/module-gate');
 
 const router = express.Router();
 
@@ -330,6 +334,300 @@ router.get('/schools/search', async (req, res) => {
   } catch (err) {
     console.error('[public/schools/search]', err.message);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+/* ──────────────────────────────────────────────────────────────
+   Public schools directory + per-school landing page (2026-12)
+
+   Both routes are OPT-IN per school: only a school whose
+   admissionConfig.publicProfile.enabled === true is listed or has a
+   page. Unknown, unlisted, inactive and suspended slugs all get the
+   SAME generic 404, so the listing status of any school cannot be
+   enumerated by guessing slugs.
+
+   ORDER MATTERS: these are registered after /schools/search above,
+   so the login-page school finder keeps winning over /schools/:slug.
+   ────────────────────────────────────────────────────────────── */
+
+// Card shape ONLY for the directory index. Explicitly mapped, never
+// spread: the school doc also holds admissionConfig, admin emails,
+// settings, addresses and internal ids, none of which belong on a
+// public listing. `id` is selected only to scope the tenant class
+// lookup and is never returned.
+const PUBLIC_DIRECTORY_FIELDS = 'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country type curriculum';
+
+// Everything the landing page renders, plus the non-public fields
+// (_school checks admissionConfig/isActive/status; enquiry needs id).
+const PUBLIC_PROFILE_FIELDS =
+  'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country address phone website type curriculum admissionConfig isActive status';
+
+// Same active-status semantics as the public enquiry form's _school():
+// no status at all means active; anything but 'active' is not listed.
+const PUBLIC_ACTIVE_STATUS = [
+  { status: 'active' },
+  { status: { $exists: false } },
+  { status: null },
+  { status: '' },
+];
+
+// An unbounded ?page= (e.g. 1e21) is echoed back and produces a nonsense
+// skip. Real directories are nowhere near this; clamp well above any of them.
+const MAX_DIRECTORY_PAGE = 100000;
+
+// Anonymous, read-only payloads: the SERVER keeps them for 60s, but
+// browsers/CDNs must revalidate every time (ETag → cheap 304). A positive
+// max-age or stale-while-revalidate here would let a client keep serving a
+// school that was just deactivated or opted out, long after the origin
+// cache was invalidated. Only set on SUCCESSFUL directory/profile responses.
+const PUBLIC_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
+
+// Namespaced keys: a query string, page, limit or school can never collide
+// with another entry (or with the classes:<schoolId> family).
+function _cacheKeyDirectory(q, page, limit) {
+  return `directory:${limit}:${page}:${q}`;
+}
+function _cacheKeyProfile(slug) {
+  return `profile:${slug}`;
+}
+function _cacheKeyClasses(schoolId) {
+  return `classes:${schoolId}`;
+}
+
+function _setPublicCacheHeaders(res) {
+  res.set('Cache-Control', PUBLIC_CACHE_CONTROL);
+}
+
+function _escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function _intParam(value, fallback) {
+  const n = parseInt(strParam(value), 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+// Curriculum codes stored on the school doc (e.g. ['cbc', '8-4-4']) are
+// free-form, so treat them as untrusted display text: strings only,
+// trimmed, empties dropped, capped so a bad doc cannot flood a card.
+function _sanitizeCurriculum(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') continue;
+    const code = entry.trim();
+    const key = code.toLowerCase();
+    if (!code || seen.has(key)) continue;
+    seen.add(key);
+    out.push(code);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
+// Active classes for one school, tenant-scoped and cached for 60s: the
+// directory's bounded per-school lookups and that school's own landing page
+// share the same classes:<schoolId> entry. Returns [{ id, name }].
+// A FAILED query is never cached; it just degrades to "no classes" so a
+// classes outage can't take the listing or the school page down.
+async function _classRowsForSchool(schoolId) {
+  if (!schoolId) return [];
+  const key = _cacheKeyClasses(schoolId);
+  const cached = publicSchoolCache.get(key);
+  if (cached) return cached;
+
+  const rows = await tenantModel('classes', { schoolId })
+    .find({ status: { $ne: 'inactive' } })
+    .sort({ order: 1, name: 1 })
+    .select('id name')
+    .limit(50)
+    .lean()
+    .catch(() => null);
+  if (!rows) return [];
+
+  const classes = (rows || [])
+    .filter(c => c && typeof c.name === 'string' && c.name.trim())
+    .map(c => ({ id: c.id, name: c.name.trim() }));
+  publicSchoolCache.set(key, classes);
+  return classes;
+}
+
+async function _classNamesForSchool(schoolId) {
+  return (await _classRowsForSchool(schoolId)).map((c) => c.name);
+}
+
+function _mapDirectoryCard(s, classNames = []) {
+  return {
+    slug:         s.slug,
+    name:         s.name         || 'School',
+    shortName:    s.shortName    || s.name || 'School',
+    logoUrl:      s.logoUrl      || null,
+    // The uploaded favicon is often the only square brand image a school
+    // has; the directory falls back to it when there is no logo.
+    faviconUrl:   s.faviconUrl   || null,
+    primaryColor: s.primaryColor || '#4f46e5',
+    accentColor:  s.accentColor  || '#7c3aed',
+    tagline:      s.tagline      || null,
+    city:         s.city         || null,
+    country:      s.country      || null,
+    schoolType:   s.type         || null,
+    curriculum:   _sanitizeCurriculum(s.curriculum),
+    classes:      classNames,
+    classCount:   classNames.length,
+  };
+}
+
+/* GET /api/public/schools
+   Query: ?q=&page=1&limit=12
+   The public directory: only schools that opted into a public profile
+   AND are active/listed. Search matches name/shortName/tagline/city/
+   country, case-insensitively; the query is regex-escaped so a visitor
+   can neither inject a pattern nor force a catastrophic one. */
+router.get('/schools', async (req, res) => {
+  try {
+    const q     = (strParam(req.query.q) || '').trim().slice(0, 80);
+    const page  = Math.min(MAX_DIRECTORY_PAGE, Math.max(1, _intParam(req.query.page, 1)));
+    const limit = Math.min(48, Math.max(1, _intParam(req.query.limit, 12)));
+
+    // Full response payload per (q, page, limit): a hit skips Mongo and
+    // every per-school class lookup. Only successful payloads are stored.
+    const cacheKey = _cacheKeyDirectory(q, page, limit);
+    const cached = publicSchoolCache.get(cacheKey);
+    if (cached) {
+      _setPublicCacheHeaders(res);
+      return ok(res, cached);
+    }
+
+    // Kept exactly in sync with the public enquiry form's school filter:
+    // opted in, not deactivated, and status active-or-absent. The search
+    // clause goes in $and so it can never clobber the status $or.
+    //
+    // $type: 'object' matters: a dotted match on publicProfile.enabled also
+    // matches an ARRAY-shaped publicProfile ([{enabled:true}]), which the
+    // landing page's resolver reads as disabled. Filtering here keeps a
+    // listed card from ever 404ing when opened.
+    const filter = {
+      'admissionConfig.publicProfile': { $type: 'object' },
+      'admissionConfig.publicProfile.enabled': true,
+      isActive: { $ne: false },
+      $or: PUBLIC_ACTIVE_STATUS,
+    };
+    if (q) {
+      const regex = new RegExp(_escapeRegex(q), 'i');
+      filter.$and = [{
+        $or: [
+          { name: regex },
+          { shortName: regex },
+          { tagline: regex },
+          { city: regex },
+          { country: regex },
+        ],
+      }];
+    }
+
+    const School = _model('schools');
+    const total  = await School.countDocuments(filter);
+    const rows   = await School.find(filter)
+      .sort({ name: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .select(PUBLIC_DIRECTORY_FIELDS)
+      .lean();
+
+    // One tenant-scoped class lookup per row, bounded by the page size
+    // (max 48) and never allowed to fail the listing.
+    const schools = await Promise.all((rows || []).map(async (s) => (
+      _mapDirectoryCard(s, await _classNamesForSchool(s?.id))
+    )));
+
+    const payload = {
+      schools,
+      total,
+      page,
+      limit,
+      pages: total ? Math.ceil(total / limit) : 0,
+    };
+    publicSchoolCache.set(cacheKey, payload);
+    _setPublicCacheHeaders(res);
+    return ok(res, payload);
+  } catch (err) {
+    console.error('[public/schools]', err.message);
+    return E.serverError(res);
+  }
+});
+
+/* GET /api/public/schools/:slug
+   The school's public landing page: branding, about, contact details,
+   class choices and whether the enquiry CTA can be shown. Same opt-in
+   and active checks as the directory; everything else 404s identically. */
+router.get('/schools/:slug', async (req, res) => {
+  try {
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]{1,80}$/.test(slug)) return E.notFound(res, 'School page not available.');
+
+    // Per-slug payload cache: a hit skips the school read, the module gate
+    // and the class lookup. 404s are never stored.
+    const cacheKey = _cacheKeyProfile(slug);
+    const cached = publicSchoolCache.get(cacheKey);
+    if (cached) {
+      _setPublicCacheHeaders(res);
+      return ok(res, cached);
+    }
+
+    const school = await _model('schools')
+      .findOne({ slug })
+      .select(PUBLIC_PROFILE_FIELDS)
+      .lean();
+
+    const profile = resolvePublicProfileConfig(school?.admissionConfig);
+    const listed = Boolean(school)
+      && school.isActive !== false
+      && (!school.status || school.status === 'active')
+      && profile.enabled;
+    if (!listed) return E.notFound(res, 'School page not available.');
+
+    // The CTA only leads to a form that actually opens: enquiry opt-in AND
+    // the admissions module switched on (same pair public-enquiry checks).
+    const enquiryEnabled = resolvePublicEnquiryConfig(school.admissionConfig).enabled
+      && (await isModuleEnabled(school.id, 'admissions'));
+
+    // Available classes are public information in their own right (the
+    // school chose to publish this page), so they are returned even when
+    // online enquiries are closed. Shared with the directory via
+    // classes:<schoolId>; a lookup failure must not take the page down.
+    const classes = await _classRowsForSchool(school.id);
+
+    // Explicitly mapped. admissionConfig, academicYear, isActive/status,
+    // emails and every internal id stay on the server.
+    const payload = {
+      school: {
+        slug:         school.slug,
+        name:         school.name         || 'School',
+        shortName:    school.shortName    || school.name || 'School',
+        logoUrl:      school.logoUrl      || null,
+        faviconUrl:   school.faviconUrl   || null,
+        primaryColor: school.primaryColor || '#4f46e5',
+        accentColor:  school.accentColor  || '#7c3aed',
+        tagline:      school.tagline      || null,
+        about:        profile.about,
+        city:         school.city         || null,
+        country:      school.country      || null,
+        address:      school.address      || null,
+        phone:        school.phone        || null,
+        website:      school.website      || null,
+        schoolType:   school.type         || null,
+        curriculum:   _sanitizeCurriculum(school.curriculum),
+      },
+      classes,
+      enquiryEnabled,
+    };
+    publicSchoolCache.set(cacheKey, payload);
+    _setPublicCacheHeaders(res);
+    return ok(res, payload);
+  } catch (err) {
+    console.error('[public/schools/:slug]', err.message);
+    return E.serverError(res);
   }
 });
 
