@@ -7,7 +7,6 @@ const express  = require('express');
 const { z }    = require('zod');
 const { patchOf } = require('../utils/zod-patch');
 const mongoose = require('mongoose');
-const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware }  = require('../middleware/auth');
 const { moduleGate }     = require('../middleware/module-gate');
@@ -15,11 +14,10 @@ const { rbac, hasPermission } = require('../middleware/rbac');
 const { planGate }        = require('../middleware/plan');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { _model } = require('../utils/model');
-const { nextStaffId }     = require('../utils/counters');
 const { ok, created, fail, paginate, parsePagination, E } = require('../utils/response');
 const { applyOptimisticLock } = require('../utils/optimistic-lock');
 const { revokeUserTokens } = require('../utils/token-version');
-const { BUILTIN_EXTRA_ROLE_VALUES } = require('../config/staffResponsibilities');
+const { TeacherCreateSchema, validateExtraRoles, createStaffRecord } = require('../utils/staff-record');
 const AuditService = require('../services/audit');
 const { teacherName, findStaffLogin, removalProblem, endStaffLogin } = require('../utils/staff-removal');
 
@@ -28,78 +26,11 @@ const PLAN   = planGate('teachers');
 const MODGATE = moduleGate('teachers');
 
 /* ── Validation schemas ─────────────────────────────────────── */
-const TeacherCreateSchema = z.object({
-  firstName:      z.string().min(1).max(100).trim(),
-  lastName:       z.string().min(1).max(100).trim(),
-  middleName:     z.string().max(100).trim().optional(),
-  email:          z.string().email(),
-  phone:          z.string().max(30).optional(),
-  dateOfBirth:    z.string().optional(),
-  gender:         z.enum(['male', 'female', 'other', 'prefer_not_to_say']).optional(),
-  title:          z.string().max(20).optional(),           // Mr, Mrs, Dr, etc.
-  qualifications: z.string().max(500).optional(),
-  specialization: z.string().max(200).optional(),
-  subjects:       z.array(z.string()).optional(),          // subject IDs
-  classes:        z.array(z.string()).optional(),          // class IDs assigned
-  houseId:        z.string().optional(),                   // house tutor
-  address:        z.string().max(500).optional(),
-  photo:          z.string().optional(),
-  joinDate:       z.string().optional(),
-  contractType:   z.enum(['full_time', 'part_time', 'supply', 'volunteer']).optional(),
-  status:         z.enum(['active', 'inactive', 'on_leave', 'terminated']).default('active'),
-  customFields:   z.record(z.unknown()).optional(),
-  // Employment / HR classification — matches system role keys (built-in or custom)
-  staffType:    z.string().max(60).optional(),
-  departmentId: z.string().optional(),
-  formClassId:  z.string().optional(),
-  // Shape-only here — the 6 built-ins are always valid, but a school can
-  // also define its own custom responsibilities (Settings → Staff Roles &
-  // Responsibilities, school.staffResponsibilities), so a hardcoded enum
-  // would reject those outright. _validateExtraRoles() below does the real
-  // check, live against that school's own list.
-  extraRoles:   z.array(z.string().min(1).max(60)).optional(),
-  // Sensitive HR fields (stored on profile, visible to HR/Admin only)
-  nationalId:   z.string().max(50).optional(),
-  nssfNo:       z.string().max(50).optional(),
-  shaNo:        z.string().max(50).optional(),
-  kraPinNo:     z.string().max(50).optional(),
-  nextOfKin:    z.object({
-    name:         z.string().max(100).optional(),
-    phone:        z.string().max(30).optional(),
-    relationship: z.string().max(50).optional(),
-  }).optional(),
-});
-
+/* TeacherCreateSchema lives in utils/staff-record.js so the recruitment
+   hire flow validates staff with the exact same contract as this route. */
 const TeacherUpdateSchema = patchOf(TeacherCreateSchema).omit({ email: true }).extend({
   email: z.string().email().optional(),
 });
-
-// Sourced from server/config/staffResponsibilities.js — the single list
-// this, import-export.js, and every client picker (StaffFormModal.jsx,
-// HRPage.jsx, SettingsPage.jsx) all share, instead of five independent
-// hardcoded copies. These 6 are always valid regardless of what a school
-// has customized.
-const BUILTIN_EXTRA_ROLES = BUILTIN_EXTRA_ROLE_VALUES;
-
-/**
- * Validates extraRoles values against the built-in 6 PLUS whatever custom
- * responsibilities this school has defined (Settings → Staff Roles &
- * Responsibilities, school.staffResponsibilities — e.g. "KS3 Academic
- * Coordinator"). A hardcoded enum here would reject every custom one
- * outright, breaking the entire save (not just that field) the moment an
- * admin ticked a responsibility their own school had added.
- * Returns { ok: true } or { ok: false, invalid: [...] }.
- */
-async function _validateExtraRoles(schoolId, extraRoles) {
-  if (!extraRoles || extraRoles.length === 0) return { ok: true };
-  const unknown = extraRoles.filter(r => !BUILTIN_EXTRA_ROLES.has(r));
-  if (unknown.length === 0) return { ok: true };
-
-  const school = await _model('schools').findOne({ id: schoolId }).select('staffResponsibilities').lean();
-  const customValues = new Set((school?.staffResponsibilities ?? []).map(r => r.value));
-  const invalid = unknown.filter(r => !customValues.has(r));
-  return invalid.length ? { ok: false, invalid } : { ok: true };
-}
 
 function _validate(schema, data) {
   const result = schema.safeParse(data);
@@ -400,62 +331,23 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('teachers', 'create'), asyn
     const { data, error } = _validate(TeacherCreateSchema, req.body);
     if (error) return E.validation(res, error);
 
-    const extraRolesCheck = await _validateExtraRoles(schoolId, data.extraRoles);
-    if (!extraRolesCheck.ok) {
-      return E.validation(res, [{ field: 'extraRoles', message: `Unknown responsibility: ${extraRolesCheck.invalid.join(', ')}` }]);
+    /* Shared with HR recruitment's create-and-hire path so the two can
+       never produce different staff documents (see utils/staff-record.js).
+       'staff member', not 'teacher' in the duplicate message: this
+       collection is the whole-staff directory. */
+    const result = await createStaffRecord({ schoolId, userId, data });
+    if (!result.ok) {
+      if (result.code === 'EXTRA_ROLES') {
+        return E.validation(res, [{ field: 'extraRoles', message: `Unknown responsibility: ${result.invalid.join(', ')}` }]);
+      }
+      if (result.code === 'DUPLICATE') {
+        return E.conflict(res, `A staff member with email '${data.email}' already exists`);
+      }
     }
 
-    // Check for duplicate email within the school
-    const Teachers = tenantModel('teachers', tenantContext(req));
-    const existing = await Teachers.findOne({ schoolId, email: data.email }).lean();
-    // 'staff member', not 'teacher' — this collection is the whole-staff
-    // directory (staffType is a free-form field, not restricted to actual
-    // teaching roles), so an HR/finance/admin staff record with a
-    // colliding email would otherwise get a misleading "already exists as
-    // a teacher" message despite never having been one.
-    if (existing) return E.conflict(res, `A staff member with email '${data.email}' already exists`);
-
-    const staffId = await nextStaffId(schoolId);
-
-    // Bind userId from the linked user account (if an ACTIVE user with this
-    // email already exists). This is required for timetable slot resolution
-    // and meeting-link lookups. isActive is deliberately checked: a
-    // soft-deleted (DELETE /settings/users/:id) account's email is never
-    // purged, so an unfiltered match here silently bound a brand-new staff
-    // record to a dead login — the record looked "active" in HR while the
-    // person it belonged to couldn't sign in at all, with nothing surfacing
-    // the mismatch. Leaving linkedUserId null (same as today's "no match at
-    // all" case) means the admin explicitly grants login via HR's own
-    // "Create Login Account" flow instead.
-    let linkedUserId = null;
-    if (data.email) {
-      const userDoc = await tenantModel('users', tenantContext(req))
-        .findOne({ schoolId, email: data.email, isActive: { $ne: false } }).select('id').lean();
-      if (userDoc) linkedUserId = userDoc.id;
-    }
-
-    const doc = await Teachers.create({
-      ...data,
-      id:         uuidv4(),
-      schoolId,
-      staffId,
-      userId:     linkedUserId,
-      createdBy:  userId,
-      updatedBy:  userId,
-    });
-
-    const docObj = doc.toObject ? doc.toObject() : doc;
-
-    // staffType/role separation audit (2026-08): removed the same
-    // implicit staffType-as-role-key cascade PUT /:id had — see that
-    // route's comment for the full rationale. Here it was arguably even
-    // riskier: `linkedUserId` is resolved purely by an EMAIL match
-    // against the users collection, so creating a new staff record whose
-    // email happened to coincide with an unrelated existing account could
-    // silently overwrite that account's role too. Role assignment now
-    // happens only through the explicit, validated Settings -> Users path.
-
-    return created(res, docObj);
+    // staffType/role separation audit (2026-08): no implicit
+    // staffType-as-role-key cascade here (see PUT /:id's comment).
+    return created(res, result.doc);
   } catch (err) {
     if (err.code === 11000) return E.conflict(res, 'A staff member with those details already exists');
     console.error('[teachers POST]', err);
@@ -471,7 +363,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'update'), as
     const { data, error } = _validate(TeacherUpdateSchema, req.body);
     if (error) return E.validation(res, error);
 
-    const extraRolesCheck = await _validateExtraRoles(schoolId, data.extraRoles);
+    const extraRolesCheck = await validateExtraRoles(schoolId, data.extraRoles);
     if (!extraRolesCheck.ok) {
       return E.validation(res, [{ field: 'extraRoles', message: `Unknown responsibility: ${extraRolesCheck.invalid.join(', ')}` }]);
     }

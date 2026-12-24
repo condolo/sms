@@ -10,9 +10,10 @@
      onSave      fn(formData)
      saving      bool
    ============================================================ */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Save, Loader2, User, Briefcase, Shield, Lock } from 'lucide-react';
 import { BUILTIN_STAFF_RESPONSIBILITIES } from '@/config/staffResponsibilities.js';
+import useFocusTrap from '@/hooks/useFocusTrap.js';
 
 // staffRoles is passed in from HRPage (built-in roles + school custom roles)
 // so the Staff Type dropdown stays in sync with the Roles & Permissions system
@@ -47,9 +48,17 @@ function Section({ icon: Icon, title, children }) {
   );
 }
 
-export default function StaffFormModal({ mode, teacher, prefill, departments = [], subjects = [], responsibilities, staffRoles = [], isHR, onClose, onSave, saving }) {
+export default function StaffFormModal({ mode, teacher, prefill, departments = [], subjects = [], responsibilities, staffRoles = [], isHR, serverError = null, onClose, onSave, saving }) {
   const roleOptions = (Array.isArray(responsibilities) && responsibilities.length > 0) ? responsibilities : DEFAULT_RESPONSIBILITIES;
   const isEdit = mode === 'edit';
+  const dialogRef = useFocusTrap(true);
+  const downOnBackdrop = useRef(false);
+
+  useEffect(() => {
+    function onKey(e) { if (e.key === 'Escape') onClose(); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   // "Activate Existing User" flow (HRPage's unlinked-accounts picker): a
   // NEW staff record (mode:'add'), but the person already has a real
   // login — name/email come pre-filled from that account, and email is
@@ -64,15 +73,15 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
     lastName:       teacher?.lastName       ?? prefill?.lastName  ?? '',
     middleName:     teacher?.middleName     ?? '',
     email:          teacher?.email          ?? prefill?.email     ?? '',
-    phone:          teacher?.phone          ?? '',
+    phone:          teacher?.phone          ?? prefill?.phone     ?? '',
     gender:         teacher?.gender         ?? '',
     dateOfBirth:    teacher?.dateOfBirth    ?? '',
     address:        teacher?.address        ?? '',
-    staffType:      teacher?.staffType      ?? 'teacher',
-    contractType:   teacher?.contractType   ?? 'full_time',
+    staffType:      teacher?.staffType      ?? prefill?.staffType      ?? 'teacher',
+    contractType:   teacher?.contractType   ?? prefill?.contractType   ?? 'full_time',
     joinDate:       teacher?.joinDate       ?? '',
     status:         teacher?.status         ?? 'active',
-    departmentId:   teacher?.departmentId   ?? '',
+    departmentId:   teacher?.departmentId   ?? prefill?.departmentId   ?? '',
     specialization: teacher?.specialization ?? '',
     qualifications: teacher?.qualifications ?? '',
     subjects:       teacher?.subjects       ?? [],
@@ -110,30 +119,50 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
     }));
   }
 
-  const fCls = 'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400/40 bg-white';
+  const fCls = 'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:border-violet-700 focus:ring-2 focus:ring-violet-700 bg-white';
   const lbl  = 'block text-xs font-semibold text-slate-600 mb-1';
+  const btnFocus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700';
+  const checkFocus = 'accent-violet-700 shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700';
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center p-4 bg-black/40 overflow-y-auto"
-      onClick={e => e.target === e.currentTarget && onClose()}
+      onMouseDown={e => { downOnBackdrop.current = e.target === e.currentTarget; }}
+      onClick={e => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose();
+        downOnBackdrop.current = false;
+      }}
     >
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl my-8">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="staff-form-heading"
+        tabIndex={-1}
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl my-8"
+      >
 
         {/* Header */}
         <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-slate-100">
           <div>
-            <h2 className="font-bold text-slate-900">
+            <h2 id="staff-form-heading" className="font-bold text-slate-900">
               {isEdit ? `Edit — ${teacher?.firstName} ${teacher?.lastName}` : 'Add Staff Member'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {isEdit ? 'Update profile and employment details' : 'Complete the form to register a new staff member'}
             </p>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition">
+          <button onClick={onClose} aria-label="Close staff form" className={`text-slate-500 hover:text-slate-800 p-1.5 rounded-lg hover:bg-slate-100 transition ${btnFocus}`}>
             <X size={16} />
           </button>
         </div>
+
+        {serverError && (
+          <div role="alert" aria-live="assertive"
+            className="mx-6 mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+            {serverError}
+          </div>
+        )}
 
         <form
           onSubmit={e => {
@@ -162,7 +191,7 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
             <div className="grid grid-cols-4 gap-3 mb-3">
               <div>
                 <label className={lbl}>Title</label>
-                <select value={form.title} onChange={e => set('title', e.target.value)} className={fCls}>
+                <select aria-label="Title" value={form.title} onChange={e => set('title', e.target.value)} className={fCls}>
                   <option value="">—</option>
                   {['Mr.','Mrs.','Ms.','Miss','Dr.','Prof.'].map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
@@ -170,12 +199,12 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
               <div className="col-span-3 grid grid-cols-2 gap-3">
                 <div>
                   <label className={lbl}>First Name *</label>
-                  <input required value={form.firstName} onChange={e => set('firstName', e.target.value)}
+                  <input required aria-label="First Name" data-autofocus value={form.firstName} onChange={e => set('firstName', e.target.value)}
                     className={fCls} placeholder="e.g. Agnes" />
                 </div>
                 <div>
                   <label className={lbl}>Last Name *</label>
-                  <input required value={form.lastName} onChange={e => set('lastName', e.target.value)}
+                  <input required aria-label="Last Name" value={form.lastName} onChange={e => set('lastName', e.target.value)}
                     className={fCls} placeholder="e.g. Otieno" />
                 </div>
               </div>
@@ -183,7 +212,7 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
             <div className="grid grid-cols-3 gap-3 mb-3">
               <div>
                 <label className={lbl}>Gender</label>
-                <select value={form.gender} onChange={e => set('gender', e.target.value)} className={fCls}>
+                <select aria-label="Gender" value={form.gender} onChange={e => set('gender', e.target.value)} className={fCls}>
                   <option value="">— Not specified —</option>
                   <option value="male">Male</option>
                   <option value="female">Female</option>
@@ -193,17 +222,17 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
               </div>
               <div>
                 <label className={lbl}>Date of Birth</label>
-                <input type="date" value={form.dateOfBirth} onChange={e => set('dateOfBirth', e.target.value)} className={fCls} />
+                <input type="date" aria-label="Date of Birth" value={form.dateOfBirth} onChange={e => set('dateOfBirth', e.target.value)} className={fCls} />
               </div>
               <div>
                 <label className={lbl}>Phone</label>
-                <input type="tel" value={form.phone} onChange={e => set('phone', e.target.value)}
+                <input type="tel" aria-label="Phone" value={form.phone} onChange={e => set('phone', e.target.value)}
                   className={fCls} placeholder="+254 7xx xxx xxx" />
               </div>
             </div>
             <div>
               <label className={lbl}>Address</label>
-              <input value={form.address} onChange={e => set('address', e.target.value)}
+              <input aria-label="Address" value={form.address} onChange={e => set('address', e.target.value)}
                 className={fCls} placeholder="Physical or postal address" />
             </div>
           </Section>
@@ -213,7 +242,7 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
             <div className="grid grid-cols-2 gap-3 mb-3">
               <div>
                 <label className={lbl}>Email *</label>
-                <input required type="email" value={form.email} onChange={e => set('email', e.target.value)}
+                <input required type="email" aria-label="Email" value={form.email} onChange={e => set('email', e.target.value)}
                   readOnly={emailLocked}
                   className={`${fCls} ${emailLocked ? 'bg-slate-50 text-slate-500 cursor-not-allowed' : ''}`}
                   placeholder="staff@school.com" />
@@ -222,7 +251,7 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
               </div>
               <div>
                 <label className={lbl}>Staff Type / Job Title *</label>
-                <select required value={form.staffType} onChange={e => set('staffType', e.target.value)} className={fCls}>
+                <select required aria-label="Staff Type / Job Title" value={form.staffType} onChange={e => set('staffType', e.target.value)} className={fCls}>
                   <option value="">— Select —</option>
                   {staffRoles.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
                 </select>
@@ -244,17 +273,17 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
             <div className="grid grid-cols-3 gap-3 mb-3">
               <div>
                 <label className={lbl}>Contract Type</label>
-                <select value={form.contractType} onChange={e => set('contractType', e.target.value)} className={fCls}>
+                <select aria-label="Contract Type" value={form.contractType} onChange={e => set('contractType', e.target.value)} className={fCls}>
                   {CONTRACT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </div>
               <div>
                 <label className={lbl}>Join Date</label>
-                <input type="date" value={form.joinDate} onChange={e => set('joinDate', e.target.value)} className={fCls} />
+                <input type="date" aria-label="Join Date" value={form.joinDate} onChange={e => set('joinDate', e.target.value)} className={fCls} />
               </div>
               <div>
                 <label className={lbl}>Status</label>
-                <select value={form.status} onChange={e => set('status', e.target.value)} className={fCls}>
+                <select aria-label="Status" value={form.status} onChange={e => set('status', e.target.value)} className={fCls}>
                   {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </div>
@@ -270,6 +299,7 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
                         Department{isHod ? ' *' : ''}
                       </label>
                       <select
+                        aria-label="Department"
                         value={form.departmentId}
                         onChange={e => set('departmentId', e.target.value)}
                         className={`${fCls} ${needsDept ? 'border-amber-400 ring-1 ring-amber-300 focus:ring-amber-400/40' : ''}`}
@@ -288,13 +318,13 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
               </div>
               <div>
                 <label className={lbl}>Specialization</label>
-                <input value={form.specialization} onChange={e => set('specialization', e.target.value)}
+                <input aria-label="Specialization" value={form.specialization} onChange={e => set('specialization', e.target.value)}
                   className={fCls} placeholder="e.g. Mathematics, Sciences" />
               </div>
             </div>
             <div>
               <label className={lbl}>Qualifications</label>
-              <textarea rows={2} value={form.qualifications} onChange={e => set('qualifications', e.target.value)}
+              <textarea rows={2} aria-label="Qualifications" value={form.qualifications} onChange={e => set('qualifications', e.target.value)}
                 className={`${fCls} resize-none`} placeholder="e.g. B.Ed Mathematics, PGDE" />
             </div>
           </Section>
@@ -309,7 +339,7 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
                     form.extraRoles.includes(r.value) ? 'border-violet-300 bg-violet-50' : 'border-slate-200 hover:bg-slate-50'
                   }`}>
                   <input type="checkbox" checked={form.extraRoles.includes(r.value)} onChange={() => toggleRole(r.value)}
-                    className="accent-violet-600 shrink-0" />
+                    className={checkFocus} />
                   <span className="text-sm text-slate-700 font-medium">{r.label}</span>
                 </label>
               ))}
@@ -326,7 +356,7 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
                         form.subjects.includes(s.id) ? 'bg-violet-50' : 'hover:bg-slate-50'
                       }`}>
                       <input type="checkbox" checked={form.subjects.includes(s.id)} onChange={() => toggleSubject(s.id)}
-                        className="accent-violet-600 shrink-0" />
+                        className={checkFocus} />
                       <span className="text-sm text-slate-700">{s.name}</span>
                     </label>
                   ))}
@@ -344,24 +374,24 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
               <div className="grid grid-cols-2 gap-3 mb-3">
                 <div>
                   <label className={lbl}>National ID</label>
-                  <input value={form.nationalId} onChange={e => set('nationalId', e.target.value)}
+                  <input aria-label="National ID" value={form.nationalId} onChange={e => set('nationalId', e.target.value)}
                     className={fCls} placeholder="e.g. 12345678" />
                 </div>
                 <div>
                   <label className={lbl}>KRA PIN</label>
-                  <input value={form.kraPinNo} onChange={e => set('kraPinNo', e.target.value)}
+                  <input aria-label="KRA PIN" value={form.kraPinNo} onChange={e => set('kraPinNo', e.target.value)}
                     className={fCls} placeholder="e.g. A001234567T" />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3 mb-5">
                 <div>
                   <label className={lbl}>NSSF No.</label>
-                  <input value={form.nssfNo} onChange={e => set('nssfNo', e.target.value)}
+                  <input aria-label="NSSF No." value={form.nssfNo} onChange={e => set('nssfNo', e.target.value)}
                     className={fCls} placeholder="NSSF member number" />
                 </div>
                 <div>
                   <label className={lbl}>SHA No.</label>
-                  <input value={form.shaNo} onChange={e => set('shaNo', e.target.value)}
+                  <input aria-label="SHA No." value={form.shaNo} onChange={e => set('shaNo', e.target.value)}
                     className={fCls} placeholder="Social Health Authority No." />
                 </div>
               </div>
@@ -371,17 +401,17 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
               <div className="grid grid-cols-3 gap-3 bg-slate-50 border border-slate-100 rounded-xl p-3">
                 <div>
                   <label className={lbl}>Full Name</label>
-                  <input value={form.nextOfKin.name} onChange={e => setNok('name', e.target.value)}
+                  <input aria-label="Next of Kin — Full Name" value={form.nextOfKin.name} onChange={e => setNok('name', e.target.value)}
                     className={fCls} placeholder="Name" />
                 </div>
                 <div>
                   <label className={lbl}>Phone</label>
-                  <input type="tel" value={form.nextOfKin.phone} onChange={e => setNok('phone', e.target.value)}
+                  <input type="tel" aria-label="Next of Kin — Phone" value={form.nextOfKin.phone} onChange={e => setNok('phone', e.target.value)}
                     className={fCls} placeholder="+254..." />
                 </div>
                 <div>
                   <label className={lbl}>Relationship</label>
-                  <input value={form.nextOfKin.relationship} onChange={e => setNok('relationship', e.target.value)}
+                  <input aria-label="Next of Kin — Relationship" value={form.nextOfKin.relationship} onChange={e => setNok('relationship', e.target.value)}
                     className={fCls} placeholder="e.g. Spouse, Parent" />
                 </div>
               </div>
@@ -391,11 +421,11 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
           {/* Footer */}
           <div className="flex justify-end gap-2 pt-5 border-t border-slate-100 mt-5">
             <button type="button" onClick={onClose}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition">
+              className={`rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition ${btnFocus}`}>
               Cancel
             </button>
             <button type="submit" disabled={saving}
-              className="rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white hover:bg-violet-700 flex items-center gap-1.5 disabled:opacity-50 transition">
+              className={`rounded-lg bg-violet-700 px-5 py-2 text-sm font-semibold text-white hover:bg-violet-800 flex items-center gap-1.5 disabled:opacity-50 transition ${btnFocus}`}>
               {saving
                 ? <><Loader2 size={13} className="animate-spin" /> Saving…</>
                 : <><Save size={13} /> {isEdit ? 'Save Changes' : 'Add Staff Member'}</>}

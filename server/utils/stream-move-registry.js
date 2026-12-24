@@ -101,7 +101,7 @@ const HISTORY = Object.freeze({
 /* Files, with the link on another record. Not searched: large. */
 const FILES = Object.freeze({
   user_photos: 'photos', message_attachments: 'files', assignment_attachments: 'files', staff_documents: 'files',
-  share_cards: 'files',
+  share_cards: 'files', job_application_files: 'files',
 });
 
 /* No class or stream id today. Still searched before every move. */
@@ -113,7 +113,8 @@ const NO_LINK = Object.freeze([
   'elearning_coursework_links', 'elearning_sessions', 'elearning_tokens', 'email_quota', 'entitlements', 'events', 'fee_config',
   'grade_boundaries', 'grade_entries', 'growth_activities', 'growth_aspirations', 'growth_awards', 'growth_leadership',
   'growth_projects', 'growth_recommendations', 'growth_service', 'hostel_rooms', 'hostels', 'identities', 'inventory_categories',
-  'inventory_items', 'inventory_requisitions', 'inventory_transactions', 'invoice_reminder_config', 'invoices', 'landing_content',
+  'inventory_items', 'inventory_requisitions', 'inventory_transactions', 'invoice_reminder_config', 'invoices', 'job_applications',
+  'job_vacancies', 'landing_content',
   'leave_requests', 'library_config', 'library_loans', 'login_failures', 'memberships', 'message_groups', 'mobile_app_wishlist',
   'mpesa_transactions', 'organizations', 'payments', 'payroll', 'payroll_config', 'payroll_history', 'platform_error_samples',
   'platform_health_samples', 'platform_incidents', 'platform_operators', 'platform_school_day', 'platform_school_hour',

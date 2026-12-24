@@ -12,8 +12,10 @@ import ResetPassword from '@/pages/ResetPassword.jsx';
 import Landing from '@/pages/Landing.jsx';
 import Contact       from '@/pages/Contact.jsx';
 import EnquiryPage   from '@/pages/EnquiryPage.jsx';
+import JobApplicationPage from '@/pages/JobApplicationPage.jsx';
 import PublicSchoolsPage from '@/pages/PublicSchoolsPage.jsx';
 import PublicSchoolPage  from '@/pages/PublicSchoolPage.jsx';
+import PublicSchoolCareersPage from '@/pages/PublicSchoolCareersPage.jsx';
 import DemoRequest   from '@/pages/DemoRequest.jsx';
 import ReferralProgram from '@/pages/ReferralProgram.jsx';
 import ReferralHub     from '@/pages/ReferralHub.jsx';
@@ -170,10 +172,14 @@ export const router = createBrowserRouter([
   // Public admissions enquiry form — school-branded, no auth required
   { path: '/enquire/:slug', element: <EnquiryPage /> },
 
+  // Public job vacancy + application form (HR → Recruitment shares this link)
+  { path: '/careers/:schoolSlug/:token', element: <JobApplicationPage /> },
+
   // Public schools directory + per-school landing page (on by default;
   // a school can opt out in Settings)
   { path: '/schools', element: <PublicSchoolsPage /> },
   { path: '/schools/:slug', element: <PublicSchoolPage /> },
+  { path: '/schools/:slug/careers', element: <PublicSchoolCareersPage /> },
 
   // Self-serve demo request + expiry landing (public)
   { path: '/demo', element: <DemoRequest /> },

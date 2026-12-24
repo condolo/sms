@@ -363,7 +363,7 @@ const PUBLIC_DIRECTORY_FIELDS = 'id slug name shortName logoUrl faviconUrl prima
 // Everything the landing page renders, plus the non-public fields
 // (_school checks admissionConfig/isActive/status; enquiry needs id).
 const PUBLIC_PROFILE_FIELDS =
-  'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country address phone website type curriculum admissionConfig isActive status';
+  'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country address phone website type curriculum admissionConfig isActive status isDemo';
 
 // Same active-status semantics as the public enquiry form's _school():
 // no status at all means active; anything but 'active' is not listed.
@@ -565,6 +565,158 @@ router.get('/schools', async (req, res) => {
     return ok(res, payload);
   } catch (err) {
     console.error('[public/schools]', err.message);
+    return E.serverError(res);
+  }
+});
+
+/* ── Public school careers index ──────────────────────────────
+   GET /api/public/schools/:slug/careers
+
+   The school website's Careers section: same school eligibility and
+   generic 404 as /schools/:slug, then open non-expired vacancies as
+   public-safe cards. Module-gated like every other public HR surface:
+   with HR switched off the page still loads (empty jobs,
+   careersEnabled:false) so the school site never breaks. No cache
+   here — vacancy changes show up immediately. ──────────────── */
+
+// Fields needed for eligibility + branding + timezone. admissionConfig and
+// isDemo are read for the gates and never returned (explicit mapper below).
+const PUBLIC_CAREERS_SCHOOL_FIELDS =
+  'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country address phone website type admissionConfig isActive status isDemo timezone';
+
+// Public-safe vacancy card fields ONLY: never applicant counts, ids,
+// requirements, descriptions or any other internal vacancy field.
+const PUBLIC_CAREERS_VACANCY_FIELDS =
+  'id publicToken title departmentId staffType contractType location positions closingDate createdAt';
+const PUBLIC_CAREERS_MAX = 50;
+
+/* Today's date in the school's own timezone, YYYY-MM-DD — identical rule
+   to public-recruitment.js: a vacancy closes at the end of its closing
+   date wherever the school is. */
+function _todayInTz(tz) {
+  const fmt = (zone) => new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  try {
+    return fmt(tz || 'Africa/Nairobi');
+  } catch {
+    return fmt('Africa/Nairobi');
+  }
+}
+
+function _mapCareersSchool(s) {
+  return {
+    slug:         s.slug,
+    name:         s.name         || 'School',
+    shortName:    s.shortName    || s.name || 'School',
+    logoUrl:      s.logoUrl      || null,
+    faviconUrl:   s.faviconUrl   || null,
+    primaryColor: s.primaryColor || '#4f46e5',
+    accentColor:  s.accentColor  || '#7c3aed',
+    tagline:      s.tagline      || null,
+    city:         s.city         || null,
+    country:      s.country      || null,
+    address:      s.address      || null,
+    phone:        s.phone        || null,
+    website:      s.website      || null,
+    schoolType:   s.type         || null,
+  };
+}
+
+router.get('/schools/:slug/careers', async (req, res) => {
+  try {
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]{1,80}$/.test(slug)) return E.notFound(res, 'School page not available.');
+
+    const school = await _model('schools')
+      .findOne({ slug })
+      .select(PUBLIC_CAREERS_SCHOOL_FIELDS)
+      .lean();
+
+    const profile = resolvePublicProfileConfig(school?.admissionConfig);
+    const listed = Boolean(school)
+      && !isDemoSchoolDoc(school)
+      && school.isActive !== false
+      && (!school.status || school.status === 'active')
+      && profile.enabled;
+    if (!listed) return E.notFound(res, 'School page not available.');
+
+    const enquiryEnabled = resolvePublicEnquiryConfig(school.admissionConfig).enabled
+      && (await isModuleEnabled(school.id, 'admissions'));
+    const careersEnabled = await isModuleEnabled(school.id, 'hr');
+    const branding = _mapCareersSchool(school);
+
+    if (!careersEnabled) {
+      return ok(res, { school: branding, jobs: [], enquiryEnabled, careersEnabled: false });
+    }
+
+    // Tenant-scoped read. A lookup failure degrades to no jobs (never a 500
+    // that takes the school's site down); only open vacancies are queried.
+    let rows = [];
+    try {
+      // Tenant-scoped read. Bound the scan (newest 200 by createdAt; the
+      // response itself caps at 50 and hides past closing dates below). A
+      // lookup failure degrades to no jobs (never a 500 that takes the
+      // school's site down); only open vacancies are queried.
+      rows = await tenantModel('job_vacancies', { schoolId: school.id })
+        .find({ status: 'open' })
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .select(PUBLIC_CAREERS_VACANCY_FIELDS)
+        .lean();
+    } catch (err) {
+      console.error('[public/schools/:slug/careers] vacancies lookup failed:', err.message);
+      rows = [];
+    }
+
+    const today = _todayInTz(school.timezone);
+    const open = (Array.isArray(rows) ? rows : [])
+      .filter((v) => v && typeof v === 'object'
+        && (v.status === undefined || v.status === 'open')
+        && typeof v.publicToken === 'string' && v.publicToken.trim()
+        && typeof v.title === 'string' && v.title.trim()
+        // closingDate is inclusive (closes at end of the day); a past one is hidden.
+        && !(typeof v.closingDate === 'string' && v.closingDate && v.closingDate < today))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .slice(0, PUBLIC_CAREERS_MAX);
+
+    // Department names resolved in one tenant-scoped lookup; a failure just
+    // leaves departmentName null rather than hiding the vacancy.
+    const deptIds = [...new Set(open.map((v) => v.departmentId).filter((id) => typeof id === 'string' && id))].sort();
+    const deptNames = new Map();
+    if (deptIds.length) {
+      try {
+        const depts = await tenantModel('departments', { schoolId: school.id })
+          .find({ id: { $in: deptIds } })
+          .select('id name')
+          .lean();
+        for (const d of (Array.isArray(depts) ? depts : [])) {
+          if (d && typeof d.id === 'string' && typeof d.name === 'string' && d.name.trim()) {
+            deptNames.set(d.id, d.name.trim());
+          }
+        }
+      } catch (err) {
+        console.error('[public/schools/:slug/careers] departments lookup failed:', err.message);
+      }
+    }
+
+    const jobs = open.map((v) => {
+      const n = Number(v.positions);
+      return {
+        token:          v.publicToken.trim(),
+        title:          v.title.trim(),
+        departmentName: (typeof v.departmentId === 'string' && deptNames.get(v.departmentId)) || null,
+        staffType:      typeof v.staffType === 'string' && v.staffType ? v.staffType : null,
+        contractType:   typeof v.contractType === 'string' && v.contractType ? v.contractType : null,
+        location:       typeof v.location === 'string' && v.location ? v.location : null,
+        positions:      Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1,
+        closingDate:    typeof v.closingDate === 'string' && v.closingDate ? v.closingDate : null,
+      };
+    });
+
+    return ok(res, { school: branding, jobs, enquiryEnabled, careersEnabled: true });
+  } catch (err) {
+    console.error('[public/schools/:slug/careers]', err.message);
     return E.serverError(res);
   }
 });

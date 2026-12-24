@@ -11,7 +11,8 @@
 3. [Leave](#3-leave)
 4. [Payroll](#4-payroll)
 5. [Documents](#5-documents)
-6. [Everyone's Own Self-Service View](#6-everyones-own-self-service-view)
+6. [Recruitment](#6-recruitment)
+7. [Everyone's Own Self-Service View](#7-everyones-own-self-service-view)
 
 ---
 
@@ -94,7 +95,46 @@ Go to **HR → Documents**. Upload per-staff files under one of four types: **Co
 
 ---
 
-## 6. Everyone's Own Self-Service View
+## 6. Recruitment
+
+Go to **HR → Recruitment**. This is where a vacancy becomes a hire: create the vacancy, share its public link, and work the applications that come in.
+
+### Creating a vacancy
+
+1. Click **New vacancy** and fill in the job title (required), department, staff type/job family, contract type, location, number of positions, closing date, description and responsibilities.
+2. Add the **requirements** a candidate should meet. Each one can be marked **mandatory**. A vacancy needs at least one requirement and supports up to 20.
+3. Save. The vacancy is published as **Open** and gets a public application link. Use **Copy link** or **Open** on the vacancy card to share it (for example on social media or your website). The link looks like `/careers/<your-school>/<random token>` and needs no Msingi account to open. Open vacancies also appear automatically on your school's public careers page at `/schools/<your-school>/careers` and in the Careers section of your school page (`/schools/<your-school>#careers`), so families and candidates can find every role from one place.
+4. **Edit** changes the vacancy later; **Close** stops accepting applications immediately (the public page then says the job is not available), and **Reopen** starts it again. Closing a vacancy never deletes applications. A vacancy also closes itself to applicants once its closing date has passed (in the school's timezone).
+
+### What applicants see
+
+The public page shows your school's branding, the job details and requirements, and a form: name, email, phone, cover letter, an optional resume (PDF, Word `.doc` or `.docx`, max 2 MB; the filename extension must match the file's content) and a Yes/No answer for every requirement. They never see their score or whether they were shortlisted — just a reference number like `JOB-2026-A1B2C3`.
+
+Every public recruitment page shares your school's website header and footer: the school logo and name, links to Home, About, Classes, Careers and Contact, an **Enquire now** button when your public enquiry form is open, and on mobile an accessible menu. The job page has a back link to **All careers at <your school>** (`/schools/<your-school>/careers`), which lists every open vacancy; the school page shows a preview of up to three open roles. If you switch the HR module off, the school page and careers index still load but show no vacancies ("Careers are not open right now"); individual public job pages return 404 "Job not available".
+
+### How automatic shortlisting works
+
+Every application is scored against the requirements **as they were when the applicant applied**:
+
+- **Match score (0–100%)** = the share of all requirements answered "Yes".
+- **Shortlisted** only when **every mandatory requirement** was answered "Yes". Missing a mandatory requirement means **Not shortlisted**, even with a high score.
+- The school can still override the decision by hand: **Shortlist**, **Not shortlisted** or **Reject**. Once someone is hired their status can no longer be changed this way.
+
+### Interviews
+
+Open an applicant and click **Schedule interview**: date and time, mode (in person, video or phone), location or meeting link, optional title, duration and notes. Rounds are numbered in order (up to 10), and scheduling moves the applicant to **Interviewing**. After each round record the outcome (**Passed, Failed, No-show** or back to Pending) and feedback. A **Failed** round automatically rejects the applicant. Once an applicant is **Hired**, their status can no longer be overridden and their interview rounds become read-only (the controls are hidden in the panel and the server refuses further changes).
+
+### Hiring
+
+When a candidate is successful, click **Hire as staff** in their panel. It opens the normal staff form prefilled with their name, email and phone (plus the vacancy's department, staff type and contract type when set); saving creates a real staff record (the same record HR → Staff lists, with the same validation as any staff member) and links it back to the application, which is marked **Hired**. The applicant's email is locked and is authoritative for the staff record.
+
+If a staff record with the same email already exists, Msingi does not create a duplicate: it shows the existing record and offers **Link this staff record** instead (it only links when that record's email matches the applicant's). Hiring does not create a login account by itself — use **Create Login Account** from the staff record when the new employee needs system access.
+
+**Permissions:** viewing recruitment needs *View Recruitment* (`hr__recruitment_view`); creating/editing vacancies, overriding status, scheduling interviews and hiring need *Manage Recruitment* (`hr__recruitment_manage`). The built-in HR and Admin roles have both. These two are checked strictly: holding only the general HR permission (for example as a leave approver) does not grant recruitment or applicant data.
+
+---
+
+## 7. Everyone's Own Self-Service View
 
 Staff without HR-class management access see a self-service **My Leaves** view, scoped to their own requests, with any pending request for an approval step assigned to them also visible. The page may show **My Payslip** when the user is in the self-service view; users granted payroll-view access see the Payroll management tab instead. Payslip access and the visible tabs therefore depend on role/grants. A leave-view grant can allow an authorized role to see all leave requests; approvers may also see requests awaiting their step. Do not assume every HR-page list is self-scoped—use the tab and access level shown for your role.
 

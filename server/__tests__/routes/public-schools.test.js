@@ -88,6 +88,44 @@ jest.mock('../../utils/tenant-model', () => ({
         },
       };
     }
+    if (collection === 'job_vacancies') {
+      const chain = {
+        sort:   (arg) => { mockState.captured.vacancySort = arg; return chain; },
+        limit:  (arg) => { mockState.captured.vacancyLimit = arg; return chain; },
+        select: (arg) => { mockState.captured.vacancySelect = arg; return chain; },
+        lean:   () => (mockState.vacanciesError
+          ? Promise.reject(mockState.vacanciesError)
+          // Tenant-scoped like the real tenantModel: rows carrying another
+          // schoolId never come back for this context.
+          : Promise.resolve((mockState.vacancies || []).filter(
+            (v) => !v.schoolId || v.schoolId === ctx.schoolId,
+          ))),
+      };
+      return {
+        find: (filter) => {
+          mockState.captured.vacancyFilter = filter;
+          mockState.captured.vacancyCtx = ctx;
+          return chain;
+        },
+      };
+    }
+    if (collection === 'departments') {
+      const chain = {
+        select: (arg) => { mockState.captured.deptSelect = arg; return chain; },
+        lean:   () => (mockState.departmentsError
+          ? Promise.reject(mockState.departmentsError)
+          : Promise.resolve((mockState.departments || []).filter(
+            (d) => !d.schoolId || d.schoolId === ctx.schoolId,
+          ))),
+      };
+      return {
+        find: (filter) => {
+          mockState.captured.deptFilter = filter;
+          mockState.captured.deptCtx = ctx;
+          return chain;
+        },
+      };
+    }
     return { find: () => ({ lean: () => Promise.resolve([]) }) };
   }),
 }));
@@ -157,6 +195,7 @@ const baseSchoolDoc = {
   curriculum: ['cbc', ' igcse ', ''],
   isActive: true,
   status: 'active',
+  timezone: 'Africa/Nairobi',
   admissionConfig: {
     publicEnquiry: { enabled: true },
     publicProfile: { enabled: true, about: ' We teach.\r\nWe care. ' },
@@ -176,6 +215,10 @@ beforeEach(() => {
     schoolDoc: null,
     classes: [],
     classesError: null,
+    vacancies: [],
+    vacanciesError: null,
+    departments: [],
+    departmentsError: null,
     captured: {},
     tenantCtxs: [],
   };
@@ -591,6 +634,229 @@ describe('GET /api/public/schools/:slug', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.enquiryEnabled).toBe(true);
     expect(res.body.data.classes).toEqual([]);
+  });
+});
+
+/* ── Per-school careers index ───────────────────────────────── */
+
+const CAREERS_BRANDING = {
+  slug: 'greenwood',
+  name: 'Greenwood Academy',
+  shortName: 'Greenwood',
+  logoUrl: 'https://cdn.example/logo.png',
+  faviconUrl: 'https://cdn.example/fav.ico',
+  primaryColor: '#123456',
+  accentColor: '#654321',
+  tagline: 'A place to learn',
+  city: 'Nairobi',
+  country: 'Kenya',
+  address: '1 School Road',
+  phone: '+254 700 000000',
+  website: 'https://greenwood.example',
+  schoolType: 'private',
+};
+
+function vacancyFixture(overrides = {}) {
+  return {
+    id: 'vac_1',
+    schoolId: 'sch_a',
+    publicToken: 'a'.repeat(24),
+    title: 'Mathematics Teacher',
+    departmentId: 'dept_1',
+    staffType: 'teacher',
+    contractType: 'full_time',
+    location: 'Nairobi',
+    positions: 2,
+    closingDate: '2999-12-31',
+    createdAt: '2026-01-10T08:00:00.000Z',
+    status: 'open',
+    // Private fields on the fixture on purpose: none may reach the response.
+    description: 'PRIVATE DESCRIPTION',
+    responsibilities: 'PRIVATE DUTIES',
+    requirements: [{ id: 'req_1', label: 'PRIVATE REQUIREMENT', mandatory: true }],
+    applicationsCount: 17,
+    applicantCount: 9,
+    applications: ['app-1'],
+    ...overrides,
+  };
+}
+
+describe('GET /api/public/schools/:slug/careers', () => {
+  test('returns open non-expired public-safe job cards, newest first, plus branding and flags', async () => {
+    mockState.schoolDoc = baseSchoolDoc;
+    mockState.vacancies = [
+      vacancyFixture({
+        id: 'vac_old', publicToken: 'a'.repeat(24), title: 'Older Role',
+        departmentId: 'dept_1', closingDate: '2999-12-01', createdAt: '2026-01-01T00:00:00.000Z',
+      }),
+      vacancyFixture({
+        id: 'vac_new', publicToken: 'b'.repeat(24), title: 'Newer Role',
+        departmentId: 'dept_2', contractType: 'part_time', location: null, positions: 1,
+        closingDate: null, createdAt: '2026-02-01T00:00:00.000Z',
+      }),
+      vacancyFixture({ id: 'vac_closed', publicToken: 'c'.repeat(24), title: 'Closed Role', status: 'closed', createdAt: '2026-03-01T00:00:00.000Z' }),
+      vacancyFixture({ id: 'vac_past', publicToken: 'd'.repeat(24), title: 'Past Role', closingDate: '2000-01-01', createdAt: '2026-03-01T00:00:00.000Z' }),
+      vacancyFixture({ id: 'vac_other_school', schoolId: 'sch_other', publicToken: 'e'.repeat(24), title: 'Other School Role', createdAt: '2026-03-01T00:00:00.000Z' }),
+      vacancyFixture({ id: 'vac_no_title', publicToken: 'f'.repeat(24), title: '   ', createdAt: '2026-03-01T00:00:00.000Z' }),
+      vacancyFixture({ id: 'vac_no_token', publicToken: '', title: 'No token', createdAt: '2026-03-01T00:00:00.000Z' }),
+    ];
+    mockState.departments = [
+      { id: 'dept_1', schoolId: 'sch_a', name: 'Mathematics' },
+      { id: 'dept_2', schoolId: 'sch_a', name: 'Science' },
+    ];
+
+    const res = await supertest(app()).get('/api/public/schools/greenwood/careers');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({
+      school: CAREERS_BRANDING,
+      enquiryEnabled: true,
+      careersEnabled: true,
+      jobs: [
+        {
+          token: 'b'.repeat(24), title: 'Newer Role', departmentName: 'Science',
+          staffType: 'teacher', contractType: 'part_time', location: null,
+          positions: 1, closingDate: null,
+        },
+        {
+          token: 'a'.repeat(24), title: 'Older Role', departmentName: 'Mathematics',
+          staffType: 'teacher', contractType: 'full_time', location: 'Nairobi',
+          positions: 2, closingDate: '2999-12-01',
+        },
+      ],
+    });
+
+    // Tenant-scoped open-vacancy query and department lookup, explicit select.
+    expect(mockState.captured.findOneFilter).toEqual({ slug: 'greenwood' });
+    expect(mockState.captured.vacancyCtx).toEqual({ schoolId: 'sch_a' });
+    expect(mockState.captured.vacancyFilter).toEqual({ status: 'open' });
+    expect(mockState.captured.vacancySort).toEqual({ createdAt: -1 });
+    expect(mockState.captured.vacancyLimit).toBe(200);
+    expect(mockState.captured.vacancySelect)
+      .toBe('id publicToken title departmentId staffType contractType location positions closingDate createdAt');
+    expect(mockState.captured.deptCtx).toEqual({ schoolId: 'sch_a' });
+    expect(mockState.captured.deptFilter).toEqual({ id: { $in: ['dept_1', 'dept_2'] } });
+    expect(mockState.captured.deptSelect).toBe('id name');
+
+    // Never any private fields, ids, applicants or counts in the response.
+    const serialized = JSON.stringify(res.body);
+    for (const hidden of [
+      'vac_', 'PRIVATE', 'applicationsCount', 'applicantCount', 'applications',
+      'admissionConfig', 'hmacSecret', 'adminEmail', 'isActive', '"status"',
+      'sch_a', 'requirements', 'createdAt',
+    ]) {
+      expect(serialized).not.toContain(hidden);
+    }
+    // No caching on this route: vacancy changes show up immediately.
+    expect(res.headers['cache-control']).toBeUndefined();
+  });
+
+  test('keeps the closing date inclusive on its last day in the school timezone', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date());
+    mockState.schoolDoc = baseSchoolDoc;
+    mockState.vacancies = [vacancyFixture({ closingDate: today })];
+    const res = await supertest(app()).get('/api/public/schools/greenwood/careers');
+    expect(res.status).toBe(200);
+    expect(res.body.data.jobs).toHaveLength(1);
+  });
+
+  test('caps the index at 50 open roles', async () => {
+    mockState.schoolDoc = baseSchoolDoc;
+    mockState.vacancies = Array.from({ length: 55 }, (_, i) => vacancyFixture({
+      id: `vac_${i}`,
+      publicToken: i.toString(16).padStart(24, '0'),
+      title: `Role ${i}`,
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+    }));
+    const res = await supertest(app()).get('/api/public/schools/greenwood/careers');
+    expect(res.status).toBe(200);
+    expect(res.body.data.jobs).toHaveLength(50);
+  });
+
+  test.each([
+    ['unknown slug', null],
+    ['explicitly off', { ...baseSchoolDoc, admissionConfig: { publicProfile: { enabled: false, about: 'x' } } }],
+    ['array-shaped config containing false', { ...baseSchoolDoc, admissionConfig: { publicProfile: [{ enabled: false }] } }],
+    ['inactive school', { ...baseSchoolDoc, isActive: false }],
+    ['suspended school', { ...baseSchoolDoc, status: 'pending' }],
+    ['demo tenant', { ...baseSchoolDoc, isDemo: true }],
+    ['expired demo tenant', { ...baseSchoolDoc, isDemo: true, demoExpired: true, expiresAt: '2020-01-01T00:00:00.000Z' }],
+    ['shared demo template', { ...baseSchoolDoc, slug: 'demo', isDemo: false }],
+  ])('%s gets the same generic 404', async (_label, doc) => {
+    mockState.schoolDoc = doc;
+    mockState.vacancies = [vacancyFixture()];
+    const res = await supertest(app()).get('/api/public/schools/greenwood/careers');
+    expect(res.status).toBe(404);
+    expect(res.body.error).toMatchObject({ code: 'NOT_FOUND', message: 'School page not available.' });
+    expect(res.body.data).toBeUndefined();
+    expect(res.headers['cache-control']).toBeUndefined();
+    expect(mockState.captured.vacancyFilter).toBeUndefined();
+  });
+
+  test('an invalid slug 404s without touching the database', async () => {
+    const res = await supertest(app()).get('/api/public/schools/bad_slug!/careers');
+    expect(res.status).toBe(404);
+    expect(res.body.error.message).toBe('School page not available.');
+    expect(mockState.captured.findOneFilter).toBeUndefined();
+  });
+
+  test('HR module disabled returns empty jobs with careersEnabled false, keeping branding and enquiry flag', async () => {
+    mockState.schoolDoc = baseSchoolDoc;
+    mockState.vacancies = [vacancyFixture()];
+    gate.isModuleEnabled.mockImplementation((_id, mod) => Promise.resolve(mod !== 'hr'));
+
+    const res = await supertest(app()).get('/api/public/schools/greenwood/careers');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({
+      school: CAREERS_BRANDING,
+      jobs: [],
+      enquiryEnabled: true,
+      careersEnabled: false,
+    });
+    expect(mockState.captured.vacancyFilter).toBeUndefined();
+  });
+
+  test('enquiryEnabled is false when the enquiry form is off or admissions is disabled', async () => {
+    mockState.schoolDoc = {
+      ...baseSchoolDoc,
+      admissionConfig: { ...baseSchoolDoc.admissionConfig, publicEnquiry: { enabled: false } },
+    };
+    const off = await supertest(app()).get('/api/public/schools/greenwood/careers');
+    expect(off.status).toBe(200);
+    expect(off.body.data.enquiryEnabled).toBe(false);
+    expect(off.body.data.careersEnabled).toBe(true);
+
+    mockState.schoolDoc = baseSchoolDoc;
+    gate.isModuleEnabled.mockImplementation((_id, mod) => Promise.resolve(mod !== 'admissions'));
+    const noModule = await supertest(app()).get('/api/public/schools/greenwood/careers');
+    expect(noModule.status).toBe(200);
+    expect(noModule.body.data.enquiryEnabled).toBe(false);
+    expect(noModule.body.data.careersEnabled).toBe(true);
+  });
+
+  test('a failing vacancy or department lookup degrades gracefully', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockState.schoolDoc = baseSchoolDoc;
+      mockState.vacanciesError = new Error('vacancies down');
+      const noJobs = await supertest(app()).get('/api/public/schools/greenwood/careers');
+      expect(noJobs.status).toBe(200);
+      expect(noJobs.body.data.jobs).toEqual([]);
+      expect(noJobs.body.data.careersEnabled).toBe(true);
+
+      mockState.vacanciesError = null;
+      mockState.vacancies = [vacancyFixture()];
+      mockState.departmentsError = new Error('departments down');
+      const noDept = await supertest(app()).get('/api/public/schools/greenwood/careers');
+      expect(noDept.status).toBe(200);
+      expect(noDept.body.data.jobs).toHaveLength(1);
+      expect(noDept.body.data.jobs[0].departmentName).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 

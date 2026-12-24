@@ -325,6 +325,7 @@ console.log('[Security] rate limiting active — general: 10000/15min per user (
 
 /* ── API Routes ─────────────────────────────────────────────── */
 app.use('/api/public/enquiry', require('./routes/public-enquiry')); // no auth - school enquiry form
+app.use('/api/public/jobs',    require('./routes/public-recruitment')); // no auth - public job application form
 app.use('/api/public',      require('./routes/public'));   // no auth - school branding
 app.use('/api/outreach',    require('./routes/outreach-public')); // no auth - signed unsubscribe links
 app.use('/api/demo',        require('./routes/demo'));     // no auth - self-serve demo requests
@@ -369,6 +370,7 @@ app.use('/api/class-subjects',    require('./routes/class-subjects'));
 app.use('/api/subject-rules',     require('./routes/subject-rules'));
 app.use('/api/student-subjects',  require('./routes/student-subjects'));
 app.use('/api/events',            require('./routes/events'));
+app.use('/api/hr/recruitment',    require('./routes/hr-recruitment')); // before /api/hr
 app.use('/api/hr',                require('./routes/hr'));
 app.use('/api/mpesa',             require('./routes/mpesa'));
 app.use('/api/rooms',                 require('./routes/rooms'));
