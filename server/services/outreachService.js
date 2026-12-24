@@ -662,7 +662,19 @@ async function senderConfig() {
 
 async function outreachReady() {
   const settings = await getOutreachSettings();
-  return !!(email.outreachReady && email.outreachReady(settings));
+  if (typeof email.outreachReady !== 'function') return false;
+  /* Readiness needs BOTH halves: the outreach switch + monitored Reply-To,
+     AND a configured platform sender (Platform Console DB SMTP, or the env
+     fallback). The email helper takes both as arguments — calling it with
+     only `settings` left platformReady undefined, so this returned false
+     no matter what was saved: the console showed outreach as not ready and
+     every test/live send was refused. The platformSenderReady export
+     resolves the sender half; test mocks that only stub outreachReady
+     (no platformSenderReady) keep their own return value. */
+  const platformReady = typeof email.platformSenderReady === 'function'
+    ? await email.platformSenderReady()
+    : true;
+  return !!(email.outreachReady(settings, platformReady));
 }
 
 async function previewTemplate({ templateId, leadId }) {

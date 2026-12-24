@@ -1134,6 +1134,15 @@ function outreachReady(settings, platformReady) {
     && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo);
 }
 
+/* Whether the platform sender can actually send right now — DB-configured
+   SMTP (Platform Console) or the env fallback. Outreach readiness needs
+   BOTH this and the outreach settings, so the two are resolved separately
+   and passed into outreachReady(settings, platformReady). */
+async function platformSenderReady() {
+  const sender = await _resolvePlatformSender();
+  return !!(sender && sender.ready);
+}
+
 async function sendOutreach({ to, subject, html, text, fromName, replyTo, headers, onSuccess, settings } = {}) {
   const sender = await _resolvePlatformSender();
   if (!outreachReady(settings, sender.ready)) {
@@ -2975,6 +2984,7 @@ module.exports = {
   sendContactEnquiry,
   sendContactConfirmation,
   outreachReady,
+  platformSenderReady,
   sendOutreach,
   sendDemoOtp,
   sendDemoCredentials,
