@@ -3,6 +3,7 @@ jest.mock('../utils/job-queue', () => ({ enqueueJob: jest.fn().mockResolvedValue
 jest.mock('../services/audit', () => ({ log: jest.fn() }));
 jest.mock('../utils/email', () => ({
   outreachReady: jest.fn(() => true),
+  platformSenderReady: jest.fn(() => Promise.resolve(true)),
   sendOutreach: jest.fn().mockResolvedValue(true),
 }));
 
@@ -17,6 +18,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   process.env = { ...ORIGINAL_ENV, PLATFORM_JWT_SECRET: 'test-platform-secret' };
   email.outreachReady.mockReturnValue(true);
+  email.platformSenderReady.mockResolvedValue(true);
   email.sendOutreach.mockResolvedValue(true);
 });
 
@@ -166,6 +168,34 @@ describe('outreach settings', () => {
       updateOne: jest.fn(),
     } : {});
     await expect(outreach.updateOutreachSettings({ input: { enabled: true, replyTo: 'not-an-email' } })).rejects.toThrow(/valid monitored Reply-To/);
+  });
+
+  test('readiness checks BOTH the outreach settings and the platform sender', async () => {
+    /* Regression: outreachReady() called email.outreachReady(settings) with
+       no platformReady argument, so the sender half was undefined and
+       readiness was ALWAYS false — the console showed outreach as not ready
+       and every test send was refused even with enabled:true and a valid
+       Reply-To. */
+    const setSettings = (outreachDoc) => platformModel.mockImplementation(name => name === 'platform_settings' ? {
+      findOne: jest.fn(() => ({ lean: jest.fn().mockResolvedValue({ id: 'global', outreach: outreachDoc }) })),
+      updateOne: jest.fn(),
+    } : {});
+    email.outreachReady.mockImplementation((settings, platformReady) =>
+      platformReady === true && settings.enabled === true && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.replyTo));
+
+    setSettings({ enabled: true, replyTo: 'support@msingi.io' });
+    email.platformSenderReady.mockResolvedValue(true);
+    await expect(outreach.outreachReady()).resolves.toBe(true);
+    expect(email.outreachReady).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }), true);
+
+    /* Outreach enabled, but the platform sender is not configured: not ready. */
+    email.platformSenderReady.mockResolvedValue(false);
+    await expect(outreach.outreachReady()).resolves.toBe(false);
+
+    /* Platform sender ready, but the outreach switch is off: not ready. */
+    email.platformSenderReady.mockResolvedValue(true);
+    setSettings({ enabled: false, replyTo: 'support@msingi.io' });
+    await expect(outreach.outreachReady()).resolves.toBe(false);
   });
 });
 
