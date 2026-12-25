@@ -322,6 +322,14 @@ const EVENT_REGISTRY = {
     channels:    { email: true, inApp: true, push: true },
     implemented: true,
   },
+  interview_reminder: {
+    label:       'Interview Reminder',
+    desc:        'Sent to the interviewers selected on an interview round at 16:00 the day before and 07:00 on the day of the interview',
+    group:       'hr',
+    audience:    ['staff'],
+    channels:    { email: true, inApp: true, push: true },
+    implemented: true,
+  },
 
   /* ── Account / Security ──────────────────────────────────── */
   welcome_user: {

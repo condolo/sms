@@ -39,6 +39,7 @@ function makeStore(seed = []) {
       if (v instanceof RegExp) return v.test(String(doc[k] ?? ''));
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         if ('$in' in v) return v.$in.includes(doc[k]);
+        if ('$nin' in v) return !v.$nin.includes(doc[k]);
         if ('$ne' in v) return doc[k] !== v.$ne;
         if ('$type' in v) return typeof doc[k] === v.$type;
       }
@@ -106,6 +107,9 @@ jest.mock('../../middleware/plan', () => ({ planGate: () => (_req, _res, next) =
 jest.mock('../../middleware/module-gate', () => ({ moduleGate: () => (_req, _res, next) => next() }));
 jest.mock('../../utils/model', () => ({ _model: jest.fn(() => mockStores.schools) }));
 jest.mock('../../utils/counters', () => ({ nextStaffId: jest.fn(async () => 'STF-TEST-00001') }));
+jest.mock('../../utils/email', () => ({
+  sendRecruitmentInterview: jest.fn(async () => true),
+}));
 jest.mock('../../utils/tenant-model', () => ({
   tenantModel: jest.fn((col, ctx) => {
     mockTenantCalls.push([col, ctx]);
@@ -128,6 +132,7 @@ jest.mock('../../utils/tenant-model', () => ({
 const express   = require('express');
 const supertest = require('supertest');
 const router    = require('../../routes/hr-recruitment');
+const emailUtil = require('../../utils/email');
 
 /* Guards are attached once, when the router module loads. Snapshot them
    here so beforeEach can reset the live recorder (keeping each test's
@@ -161,7 +166,7 @@ beforeEach(() => {
     job_vacancies: makeStore([{ ...VACANCY }]),
     job_applications: makeStore([
       { id: 'app_low',  schoolId: SCHOOL, vacancyId: 'vac_1', firstName: 'Low',  lastName: 'Score', email: 'low@x.io',  status: 'not_shortlisted', matchScore: 40, createdAt: '2026-12-03T00:00:00.000Z', answers: [], interviews: [] },
-      { id: 'app_high', schoolId: SCHOOL, vacancyId: 'vac_1', firstName: 'High', lastName: 'Score', email: 'high@x.io', status: 'shortlisted',     matchScore: 90, createdAt: '2026-12-02T00:00:00.000Z', answers: [], interviews: [{ id: 'int_1', round: 1, title: 'Round 1', outcome: 'pending' }] },
+      { id: 'app_high', schoolId: SCHOOL, vacancyId: 'vac_1', vacancyTitle: 'Maths Teacher', reference: 'JOB-2026-HIGH01', firstName: 'High', lastName: 'Score', email: 'high@x.io', status: 'shortlisted',     matchScore: 90, createdAt: '2026-12-02T00:00:00.000Z', answers: [], interviews: [{ id: 'int_1', round: 1, title: 'Round 1', outcome: 'pending', remindUserIds: [] }] },
       { id: 'app_hired', schoolId: SCHOOL, vacancyId: 'vac_1', firstName: 'Hired', lastName: 'One', email: 'hired@x.io', status: 'hired', matchScore: 100, createdAt: '2026-12-04T00:00:00.000Z', answers: [], interviews: [] },
       { id: 'app_other_school', schoolId: OTHER, vacancyId: 'vac_other', firstName: 'Other', lastName: 'School', email: 'other@x.io', status: 'shortlisted', matchScore: 50, createdAt: '2026-12-05T00:00:00.000Z', answers: [], interviews: [] },
     ]),
@@ -172,7 +177,14 @@ beforeEach(() => {
       { id: 'staff_1', schoolId: SCHOOL, staffId: 'MS-001', firstName: 'New', lastName: 'Hire', email: 'new@x.io', staffType: 'teacher' },
       { id: 'staff_high', schoolId: SCHOOL, staffId: 'MS-002', firstName: 'High', lastName: 'Score', email: 'high@x.io', staffType: 'teacher' },
     ]),
-    users: makeStore([]),
+    users: makeStore([
+      { id: 'usr_teacher', schoolId: SCHOOL, name: 'Ada Teacher', email: 'ada@x.io', role: 'teacher', isActive: true },
+      { id: 'usr_hr', schoolId: SCHOOL, name: 'Zed HR', email: 'zhr@x.io', role: 'hr', isActive: true },
+      { id: 'usr_parent', schoolId: SCHOOL, name: 'Parent One', email: 'p@x.io', role: 'parent', isActive: true },
+      { id: 'usr_guardian', schoolId: SCHOOL, name: 'Guardian One', email: 'g@x.io', role: 'guardian', isActive: true },
+      { id: 'usr_inactive', schoolId: SCHOOL, name: 'Inactive Teacher', email: 'i@x.io', role: 'teacher', isActive: false },
+      { id: 'usr_other', schoolId: OTHER, name: 'Other School Teacher', email: 'o@x.io', role: 'teacher', isActive: true },
+    ]),
   };
 });
 
@@ -445,6 +457,124 @@ describe('interviews', () => {
   });
 });
 
+/* ── Interview emails + reminder recipients ────────────────── */
+
+describe('interview emails and reminder recipients', () => {
+  test('GET /remindable returns only this school’s active non-parent/student staff, sorted, and needs recruitment view', async () => {
+    const res = await supertest(buildApp()).get('/api/hr/recruitment/remindable');
+    expect(res.status).toBe(200);
+    expect(res.body.data.map(u => u.id)).toEqual(['usr_teacher', 'usr_hr']);
+    expect(res.body.data[0]).toEqual({ id: 'usr_teacher', name: 'Ada Teacher', email: 'ada@x.io', role: 'teacher' });
+
+    mockCurrentUser = { userId: 'usr_dep', schoolId: SCHOOL, role: 'deputy_principal', roles: [], email: 'd@x.io' };
+    mockSubGrants = {};
+    expect((await supertest(buildApp()).get('/api/hr/recruitment/remindable')).status).toBe(403);
+    mockSubGrants = { 'hr__recruitment_view:read': true };
+    expect((await supertest(buildApp()).get('/api/hr/recruitment/remindable')).status).toBe(200);
+  });
+
+  test('POST stores valid remindUserIds, emails the applicant an invitation and reports emailSent', async () => {
+    const res = await supertest(buildApp()).post('/api/hr/recruitment/applications/app_high/interviews')
+      .send({
+        title: 'Panel interview', scheduledAt: '2026-12-22T10:30', durationMinutes: 45, mode: 'video',
+        location: 'https://meet.example/abc', notes: 'Bring your portfolio', remindUserIds: ['usr_teacher', 'usr_teacher'],
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.data.emailSent).toBe(true);
+    const round = res.body.data.interviews[1];
+    expect(round.remindUserIds).toEqual(['usr_teacher']);
+
+    expect(emailUtil.sendRecruitmentInterview).toHaveBeenCalledTimes(1);
+    expect(emailUtil.sendRecruitmentInterview.mock.calls[0][0]).toMatchObject({
+      to: 'high@x.io',
+      name: 'High Score',
+      jobTitle: 'Maths Teacher',
+      reference: 'JOB-2026-HIGH01',
+      isUpdate: false,
+      interview: expect.objectContaining({
+        title: 'Panel interview', scheduledAt: '2026-12-22T10:30', mode: 'video',
+        location: 'https://meet.example/abc', durationMinutes: 45, notes: 'Bring your portfolio',
+      }),
+    });
+  });
+
+  test('POST refuses unknown, cross-school, inactive or parent/guardian/student reminder ids without writing or emailing', async () => {
+    const before = mockStores.job_applications._docs().find(a => a.id === 'app_high').interviews.length;
+    for (const bad of [['usr_parent'], ['usr_guardian'], ['usr_other'], ['usr_inactive'], ['nope']]) {
+      const res = await supertest(buildApp()).post('/api/hr/recruitment/applications/app_high/interviews')
+        .send({ scheduledAt: '2026-12-22T10:30', mode: 'phone', location: 'Call', remindUserIds: bad });
+      expect(res.status).toBe(422);
+      expect(res.body.error.details?.[0]?.field ?? JSON.stringify(res.body)).toContain('remindUserIds');
+    }
+    expect(emailUtil.sendRecruitmentInterview).not.toHaveBeenCalled();
+    expect(mockStores.job_applications._docs().find(a => a.id === 'app_high').interviews).toHaveLength(before);
+
+    const tooMany = await supertest(buildApp()).post('/api/hr/recruitment/applications/app_high/interviews')
+      .send({ scheduledAt: '2026-12-22T10:30', mode: 'phone', location: 'Call', remindUserIds: Array.from({ length: 21 }, (_, i) => `u${i}`) });
+    expect(tooMany.status).toBe(422);
+  });
+
+  test('a refused invitation email does not undo the scheduled round (emailSent false)', async () => {
+    emailUtil.sendRecruitmentInterview.mockResolvedValueOnce(false);
+    const res = await supertest(buildApp()).post('/api/hr/recruitment/applications/app_high/interviews')
+      .send({ scheduledAt: '2026-12-22T10:30', mode: 'phone', location: 'Call' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.emailSent).toBe(false);
+    expect(res.body.data.interviews).toHaveLength(2);
+  });
+
+  test('PATCH reminding people or recording an outcome never emails; a real schedule change emails an update', async () => {
+    const remind = await supertest(buildApp()).patch('/api/hr/recruitment/applications/app_high/interviews/int_1')
+      .send({ remindUserIds: ['usr_teacher', 'usr_hr'] });
+    expect(remind.status).toBe(200);
+    expect(remind.body.data.interviews[0].remindUserIds).toEqual(['usr_teacher', 'usr_hr']);
+    expect(remind.body.data.emailSent).toBeUndefined();
+    expect(emailUtil.sendRecruitmentInterview).not.toHaveBeenCalled();
+
+    const outcome = await supertest(buildApp()).patch('/api/hr/recruitment/applications/app_high/interviews/int_1')
+      .send({ outcome: 'passed', feedback: 'Strong' });
+    expect(outcome.status).toBe(200);
+    expect(outcome.body.data.emailSent).toBeUndefined();
+    expect(emailUtil.sendRecruitmentInterview).not.toHaveBeenCalled();
+
+    const moved = await supertest(buildApp()).patch('/api/hr/recruitment/applications/app_high/interviews/int_1')
+      .send({ scheduledAt: '2026-12-23T11:00', mode: 'in_person', location: 'Staff room' });
+    expect(moved.status).toBe(200);
+    expect(moved.body.data.emailSent).toBe(true);
+    expect(emailUtil.sendRecruitmentInterview).toHaveBeenCalledTimes(1);
+    expect(emailUtil.sendRecruitmentInterview.mock.calls[0][0]).toMatchObject({
+      to: 'high@x.io', isUpdate: true,
+      interview: expect.objectContaining({ scheduledAt: '2026-12-23T11:00', mode: 'in_person', location: 'Staff room' }),
+    });
+
+    // Sending the same values again is not a change, so no second email.
+    const same = await supertest(buildApp()).patch('/api/hr/recruitment/applications/app_high/interviews/int_1')
+      .send({ scheduledAt: '2026-12-23T11:00', mode: 'in_person', location: 'Staff room' });
+    expect(same.status).toBe(200);
+    expect(same.body.data.emailSent).toBeUndefined();
+    expect(emailUtil.sendRecruitmentInterview).toHaveBeenCalledTimes(1);
+  });
+
+  test('PATCH refuses an ineligible reminder id without persisting schedule changes or emailing', async () => {
+    const res = await supertest(buildApp()).patch('/api/hr/recruitment/applications/app_high/interviews/int_1')
+      .send({ scheduledAt: '2026-12-24T10:00', mode: 'phone', location: 'Call', remindUserIds: ['usr_guardian'] });
+    expect(res.status).toBe(422);
+    expect(emailUtil.sendRecruitmentInterview).not.toHaveBeenCalled();
+    const stored = mockStores.job_applications._docs().find(a => a.id === 'app_high').interviews[0];
+    expect(stored.scheduledAt).toBeUndefined();
+    expect(stored.remindUserIds).toEqual([]);
+  });
+
+  test('PATCH that fails a round rejects the applicant and sends no update email even if the schedule changed', async () => {
+    const res = await supertest(buildApp()).patch('/api/hr/recruitment/applications/app_high/interviews/int_1')
+      .send({ outcome: 'failed', scheduledAt: '2026-12-24T10:00', mode: 'phone', location: 'Call' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.status).toBe('rejected');
+    expect(res.body.data.emailSent).toBeUndefined();
+    expect(emailUtil.sendRecruitmentInterview).not.toHaveBeenCalled();
+  });
+});
+
 /* ── Hire ──────────────────────────────────────────────────── */
 
 describe('hire', () => {
@@ -620,7 +750,7 @@ describe('recruitment permissions', () => {
 
   test('every route is registered with a recognised rbac() guard', () => {
     expect(mockRbacCalls).toHaveLength(0); // reset by beforeEach; the snapshot below is the evidence
-    expect(REGISTERED_GUARDS.filter(k => k === 'hr:read:recruitment_view')).toHaveLength(4);
+    expect(REGISTERED_GUARDS.filter(k => k === 'hr:read:recruitment_view')).toHaveLength(5);
     expect(REGISTERED_GUARDS.filter(k => k === 'hr:create:recruitment_manage')).toHaveLength(1);
     expect(REGISTERED_GUARDS.filter(k => k === 'hr:update:recruitment_manage')).toHaveLength(5);
   });

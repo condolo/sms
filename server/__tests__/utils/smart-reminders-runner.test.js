@@ -106,6 +106,79 @@ test('a rule with nothing to say sends nothing', async () => {
   expect(dispatchNotification).not.toHaveBeenCalled();
 });
 
+test('interview_upcoming previews/sends to selected staff, one window each for today and tomorrow', async () => {
+  const makeApp = (id, scheduledAt, remindUserIds) => ({
+    id, schoolId: SCHOOL, firstName: 'Jane', lastName: 'Wanjiku',
+    vacancyTitle: 'Maths Teacher', status: 'interviewing',
+    interviews: [{ id: `int_${id}`, round: 1, title: 'Round 1', scheduledAt, mode: 'video', location: 'Meet', outcome: 'pending', remindUserIds }],
+  });
+  const users = [
+    { id: 'u1', schoolId: SCHOOL, name: 'Ada Teacher', email: 'ada@x', isActive: true },
+    { id: 'u2', schoolId: SCHOOL, name: 'Zed HR', email: 'zed@x', isActive: true },
+  ];
+  // One shared runs table for both windows (the real dedupe store).
+  const runs = install({
+    job_applications: [
+      makeApp('today', '2026-12-22T10:30', ['u1']),
+      makeApp('tomorrow', '2026-12-23T09:00', ['u2']),
+    ],
+    users,
+  });
+
+  const morning = new Date('2026-12-22T07:05:00Z');
+  const preview = await previewRule('interview_upcoming', { schoolId: SCHOOL, now: morning, tz: 'UTC' });
+  expect(preview.total).toBe(1);
+  expect(preview.recipients[0].userId).toBe('u1');
+
+  const first = await runRule('interview_upcoming', { schoolId: SCHOOL, now: morning, tz: 'UTC' });
+  expect(first.skipped).toBe(false);
+  expect(first.sent).toBe(1);
+  expect(dispatchNotification).toHaveBeenCalledTimes(1);
+  expect(dispatchNotification.mock.calls[0][0].eventKey).toBe('interview_reminder');
+  expect(dispatchNotification.mock.calls[0][0].recipients[0].userId).toBe('u1');
+
+  const again = await runRule('interview_upcoming', { schoolId: SCHOOL, now: morning, tz: 'UTC' });
+  expect(again.skipped).toBe(true);
+  expect(dispatchNotification).toHaveBeenCalledTimes(1);
+
+  // The 16:00 window looks at tomorrow and is a separate window in the SAME runs table.
+  const evening = await runRule('interview_upcoming', { schoolId: SCHOOL, now: new Date('2026-12-22T16:05:00Z'), tz: 'UTC' });
+  expect(evening.skipped).toBe(false);
+  expect(evening.sent).toBe(1);
+  expect(dispatchNotification).toHaveBeenCalledTimes(2);
+  expect(dispatchNotification.mock.calls[1][0].recipients[0].userId).toBe('u2');
+  expect(runs.map(r => r.windowKey).sort()).toEqual(['2026-12-22:am', '2026-12-22:pm']);
+});
+
+test('a manual Run now before 16:00 does not consume or block the scheduled 16:00 window', async () => {
+  const makeApp = (id, scheduledAt, remindUserIds) => ({
+    id, schoolId: SCHOOL, firstName: 'Jane', lastName: 'Wanjiku', vacancyTitle: 'Maths Teacher', status: 'interviewing',
+    interviews: [{ id: `int_${id}`, round: 1, title: 'Round 1', scheduledAt, mode: 'video', location: 'Meet', outcome: 'pending', remindUserIds }],
+  });
+  const users = [
+    { id: 'u1', schoolId: SCHOOL, name: 'Ada Teacher', email: 'ada@x', isActive: true },
+    { id: 'u2', schoolId: SCHOOL, name: 'Zed HR', email: 'zed@x', isActive: true },
+  ];
+  const runs = install({
+    job_applications: [makeApp('today', '2026-12-22T10:30', ['u1']), makeApp('tomorrow', '2026-12-23T09:00', ['u2'])],
+    users,
+  });
+
+  await runRule('interview_upcoming', { schoolId: SCHOOL, now: new Date('2026-12-22T07:05:00Z'), tz: 'UTC' });
+  const manual = await runRule('interview_upcoming', { schoolId: SCHOOL, now: new Date('2026-12-22T13:05:00Z'), tz: 'UTC' });
+  expect(manual.skipped).toBe(false);
+  expect(manual.windowKey).toBe('2026-12-22:manual-13');
+  const manualAgain = await runRule('interview_upcoming', { schoolId: SCHOOL, now: new Date('2026-12-22T13:20:00Z'), tz: 'UTC' });
+  expect(manualAgain.skipped).toBe(true);
+
+  const scheduled = await runRule('interview_upcoming', { schoolId: SCHOOL, now: new Date('2026-12-22T16:05:00Z'), tz: 'UTC' });
+  expect(scheduled.skipped).toBe(false);
+  expect(scheduled.sent).toBe(1);
+  expect(scheduled.windowKey).toBe('2026-12-22:pm');
+  expect(runs.map(r => r.windowKey).sort()).toEqual(['2026-12-22:am', '2026-12-22:manual-13', '2026-12-22:pm']);
+  expect(dispatchNotification).toHaveBeenCalledTimes(3);
+});
+
 test('a rule that runs elsewhere cannot be triggered from the console', async () => {
   install();
   const out = await runRule('lesson_plan_due', { schoolId: SCHOOL, now: NOW, tz: 'UTC' });

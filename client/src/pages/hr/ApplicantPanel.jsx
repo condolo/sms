@@ -10,10 +10,10 @@
      onChanged     fn  (refetch the applicant list)
    ============================================================ */
 import { useEffect, useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   X, Check, CalendarPlus, Download, Mail, Phone,
-  Loader2, CheckCircle2, XCircle, Clock, UserCheck, Briefcase, FileText,
+  Loader2, CheckCircle2, XCircle, Clock, UserCheck, Briefcase, FileText, Bell, Pencil,
 } from 'lucide-react';
 import { hr as hrApi } from '@/api/client.js';
 import { useToast } from '@/hooks/useToast.jsx';
@@ -56,11 +56,184 @@ function Badge({ cls, children }) {
   return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls}`}>{children}</span>;
 }
 
+/* ── Reminder recipient picker ──────────────────────────────── */
+function RemindPeoplePicker({ staff, loading, error, selected, onChange }) {
+  const [q, setQ] = useState('');
+  const selectedArr = Array.isArray(selected) ? selected : [];
+  const selectedSet = new Set(selectedArr);
+  const list = Array.isArray(staff) ? staff : [];
+  const knownIds = new Set(list.map(u => u.id));
+  const staleIds = selectedArr.filter(id => !knownIds.has(id));
+  const query = q.trim().toLowerCase();
+  const filtered = query
+    ? list.filter(u => `${u.name || ''} ${u.email || ''}`.toLowerCase().includes(query))
+    : list;
+
+  function toggle(userId) {
+    if (selectedSet.has(userId)) onChange(selected.filter(x => x !== userId));
+    else if (selectedSet.size < 20) onChange([...selected, userId]);
+  }
+
+  return (
+    <fieldset className="rounded-lg border border-slate-200 bg-white p-2.5">
+      <legend className="px-1 text-[11px] font-semibold text-slate-600">Remind these people</legend>
+      <p className="text-[11px] text-slate-500 mb-2">
+        They get a system reminder at 16:00 the day before and 07:00 on the day (school time).
+        Leave empty for no staff reminder.
+      </p>
+      {loading ? (
+        <p className="text-xs text-slate-500">Loading staff…</p>
+      ) : error ? (
+        <p className="text-xs text-amber-800">
+          The staff list could not be loaded. You can still save the round and edit it later to pick who to remind.
+        </p>
+      ) : list.length === 0 ? (
+        <p className="text-xs text-slate-500">No staff accounts are available to remind.</p>
+      ) : (
+        <>
+          {list.length > 6 && (
+            <label className="block mb-1.5">
+              <span className="sr-only">Search staff to remind</span>
+              <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search staff by name or email…"
+                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-violet-700 focus:ring-2 focus:ring-violet-700" />
+            </label>
+          )}
+          <div className="max-h-36 overflow-y-auto rounded-md border border-slate-100 p-1 space-y-0.5">
+            {/* A person deactivated / moved to a parent role after the round
+                was saved is not in /remindable any more. Show them so the
+                user can remove them (saving also drops them), instead of
+                submitting a hidden stale id the server would refuse. */}
+            {staleIds.map(id => (
+              <label key={`stale-${id}`} className="flex items-center gap-2 rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-900 cursor-pointer">
+                <input type="checkbox" checked onChange={() => onChange(selected.filter(x => x !== id))}
+                  className="h-4 w-4 shrink-0 accent-amber-700" />
+                <span className="min-w-0 flex-1 truncate">No longer eligible</span>
+                <span className="shrink-0 text-[10px] text-amber-800">removed on save</span>
+              </label>
+            ))}
+            {filtered.length === 0 && !staleIds.length && <p className="px-2 py-1.5 text-xs text-slate-500">No staff match “{q.trim()}”.</p>}
+            {filtered.map(u => (
+              <label key={u.id} className="flex items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer">
+                <input type="checkbox" checked={selectedSet.has(u.id)} onChange={() => toggle(u.id)}
+                  className="h-4 w-4 shrink-0 accent-violet-700" />
+                <span className="min-w-0 flex-1 truncate">{u.name}</span>
+                <span className="shrink-0 text-[10px] text-slate-500 capitalize">{(u.role || '').replace(/_/g, ' ')}</span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[10px] text-slate-500">{selectedSet.size}/20 selected</p>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+/* ── Shared schedule fields (create + edit) ─────────────────── */
+function RoundFields({ value, onChange, staff, staffLoading, staffError }) {
+  const set = (key, val) => onChange({ ...value, [key]: val });
+  return (
+    <>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <label className="block">
+          <span className="block text-[11px] font-semibold text-slate-600 mb-1">Date & time *</span>
+          <input required type="datetime-local" value={value.scheduledAt}
+            onChange={e => set('scheduledAt', e.target.value)}
+            className={fieldCls} />
+        </label>
+        <label className="block">
+          <span className="block text-[11px] font-semibold text-slate-600 mb-1">Mode *</span>
+          <select value={value.mode}
+            onChange={e => set('mode', e.target.value)}
+            className={fieldCls}>
+            <option value="in_person">In person</option>
+            <option value="video">Video call</option>
+            <option value="phone">Phone</option>
+          </select>
+        </label>
+      </div>
+      <label className="block">
+        <span className="block text-[11px] font-semibold text-slate-600 mb-1">Location / meeting link *</span>
+        <input required maxLength={300} value={value.location}
+          onChange={e => set('location', e.target.value)}
+          placeholder="e.g. Staff room, or a video meeting URL"
+          className={fieldCls} />
+      </label>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <label className="block">
+          <span className="block text-[11px] font-semibold text-slate-600 mb-1">Title (optional)</span>
+          <input maxLength={120} value={value.title}
+            onChange={e => set('title', e.target.value)}
+            placeholder="Defaults to “Round N”"
+            className={fieldCls} />
+        </label>
+        <label className="block">
+          <span className="block text-[11px] font-semibold text-slate-600 mb-1">Duration (minutes)</span>
+          <input type="number" min={5} max={480} value={value.durationMinutes}
+            onChange={e => set('durationMinutes', e.target.value)}
+            className={fieldCls} />
+        </label>
+      </div>
+      <label className="block">
+        <span className="block text-[11px] font-semibold text-slate-600 mb-1">Notes</span>
+        <textarea rows={2} maxLength={2000} value={value.notes}
+          onChange={e => set('notes', e.target.value)}
+          className={`${fieldCls} resize-none`} />
+      </label>
+      <RemindPeoplePicker staff={staff} loading={staffLoading} error={staffError}
+        selected={value.remindUserIds || []} onChange={ids => set('remindUserIds', ids)} />
+    </>
+  );
+}
+
 /* ── One interview round ────────────────────────────────────── */
-function InterviewCard({ round, canManage, onSave, saving }) {
+function InterviewCard({ round, canManage, onSave, saving, staff = [], staffLoading = false, staffError = false }) {
   const [outcome, setOutcome] = useState(round.outcome || 'pending');
   const [feedback, setFeedback] = useState(round.feedback || '');
+  const [editing, setEditing] = useState(false);
+  const [editForm, setEditForm] = useState(null);
   const dirty = outcome !== (round.outcome || 'pending') || feedback !== (round.feedback || '');
+
+  const staffById = new Map((staff || []).map(u => [u.id, u]));
+  const remindNames = (Array.isArray(round.remindUserIds) ? round.remindUserIds : [])
+    .map(id => staffById.get(id)?.name || 'Unavailable staff member');
+
+  function startEdit() {
+    setEditForm({
+      title: round.title || '',
+      scheduledAt: round.scheduledAt || '',
+      durationMinutes: round.durationMinutes ?? '',
+      mode: round.mode || 'in_person',
+      location: round.location || '',
+      notes: round.notes || '',
+      remindUserIds: Array.isArray(round.remindUserIds) ? [...round.remindUserIds] : [],
+    });
+    setEditing(true);
+  }
+
+  async function saveEdit(e) {
+    e.preventDefault();
+    if (!editForm || saving) return;
+    // Once /remindable has loaded, drop any id that is no longer an active
+    // eligible staff account (it is shown as "No longer eligible" in the
+    // picker and would otherwise 422 the whole edit). While the list is
+    // still loading or failed, keep what was saved and let the server decide.
+    const staffReady = !staffLoading && !staffError;
+    const knownStaffIds = new Set((staff || []).map(u => u.id));
+    const remindUserIds = staffReady
+      ? (editForm.remindUserIds || []).filter(id => knownStaffIds.has(id))
+      : (editForm.remindUserIds || []);
+    const payload = {
+      title: String(editForm.title || '').trim(),
+      scheduledAt: editForm.scheduledAt,
+      durationMinutes: editForm.durationMinutes === '' ? null : Number(editForm.durationMinutes),
+      mode: editForm.mode,
+      location: String(editForm.location || '').trim(),
+      notes: editForm.notes || '',
+      remindUserIds,
+    };
+    const ok = await onSave(round.id, payload);
+    if (ok) setEditing(false);
+  }
 
   return (
     <li className="rounded-xl border border-slate-200 p-3.5">
@@ -77,13 +250,45 @@ function InterviewCard({ round, canManage, onSave, saving }) {
           </p>
           <p className="text-xs text-slate-600 truncate">{round.location}</p>
           {round.notes && <p className="text-xs text-slate-500 mt-1 whitespace-pre-line">{round.notes}</p>}
+          <p className="text-xs text-slate-600 mt-1 flex items-start gap-1.5">
+            <Bell size={11} className="mt-0.5 shrink-0 text-slate-400" />
+            <span className="min-w-0 break-words">
+              {remindNames.length ? `Reminders: ${remindNames.join(', ')}` : 'No staff reminders set'}
+            </span>
+          </p>
         </div>
-        <Badge cls={OUTCOME_STYLE[round.outcome] || OUTCOME_STYLE.pending}>
-          {(round.outcome || 'pending').replace('_', ' ')}
-        </Badge>
+        <div className="flex flex-col items-end gap-1.5 shrink-0">
+          <Badge cls={OUTCOME_STYLE[round.outcome] || OUTCOME_STYLE.pending}>
+            {(round.outcome || 'pending').replace('_', ' ')}
+          </Badge>
+          {canManage && !editing && (
+            <button type="button" onClick={startEdit}
+              className={`inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 ${btnFocus}`}>
+              <Pencil size={11} /> Edit details
+            </button>
+          )}
+        </div>
       </div>
 
-      {canManage && (
+      {editing && editForm && (
+        <form onSubmit={saveEdit} className="mt-3 rounded-lg border border-violet-200 bg-violet-50/40 p-3 space-y-3">
+          <RoundFields value={editForm} onChange={setEditForm} staff={staff}
+            staffLoading={staffLoading} staffError={staffError} />
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setEditing(false)} disabled={saving}
+              className={`flex-1 rounded-lg border border-slate-200 py-1.5 text-xs font-medium text-slate-600 hover:bg-white disabled:opacity-50 ${btnFocus}`}>
+              Cancel
+            </button>
+            <button type="submit" disabled={saving}
+              className={`flex-1 rounded-lg bg-violet-700 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50 inline-flex items-center justify-center gap-1.5 ${btnFocus}`}>
+              {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+              Save details
+            </button>
+          </div>
+        </form>
+      )}
+
+      {canManage && !editing && (
         <div className="mt-3 grid sm:grid-cols-[140px_minmax(0,1fr)_auto] gap-2 items-end">
           <label className="block">
             <span className="block text-[11px] font-semibold text-slate-600 mb-1">Outcome</span>
@@ -119,7 +324,7 @@ export default function ApplicantPanel({
   useEffect(() => setApp(application), [application]);
 
   const [interviewForm, setInterviewForm] = useState({
-    title: '', scheduledAt: '', durationMinutes: 30, mode: 'in_person', location: '', notes: '',
+    title: '', scheduledAt: '', durationMinutes: 30, mode: 'in_person', location: '', notes: '', remindUserIds: [],
   });
   const [showInterviewForm, setShowInterviewForm] = useState(false);
   const [savingRound, setSavingRound] = useState(null);
@@ -134,6 +339,14 @@ export default function ApplicantPanel({
 
   const isHired = app.status === 'hired';
   const canEditProcess = canManage && !isHired;
+
+  const remindableQuery = useQuery({
+    queryKey: ['hr', 'recruitment', 'remindable'],
+    queryFn: () => hrApi.recruitment.remindable(),
+    select: r => r?.data ?? (Array.isArray(r) ? r : []),
+    staleTime: 5 * 60_000,
+  });
+  const remindableStaff = remindableQuery.data ?? [];
 
   /* The panel's own trap steps aside while the nested staff form is open
      (without restoring focus to the page), and the nested form's trap takes
@@ -184,8 +397,10 @@ export default function ApplicantPanel({
       setActionError('');
       applyUpdated(res);
       setShowInterviewForm(false);
-      setInterviewForm({ title: '', scheduledAt: '', durationMinutes: 30, mode: 'in_person', location: '', notes: '' });
-      toast.success('Interview scheduled.');
+      setInterviewForm({ title: '', scheduledAt: '', durationMinutes: 30, mode: 'in_person', location: '', notes: '', remindUserIds: [] });
+      const sent = (res?.data ?? res)?.emailSent;
+      if (sent === false) toast.error('Interview scheduled, but the invitation email could not be sent.');
+      else toast.success(sent === true ? 'Interview scheduled — invitation emailed.' : 'Interview scheduled.');
     },
     onError: err => reportActionError(err, 'Failed to schedule the interview.'),
   });
@@ -195,11 +410,24 @@ export default function ApplicantPanel({
     onSuccess: (res) => {
       setActionError('');
       applyUpdated(res);
-      toast.success('Interview round saved.');
+      const sent = (res?.data ?? res)?.emailSent;
+      if (sent === true) toast.success('Interview updated — applicant emailed the new details.');
+      else if (sent === false) toast.error('Interview saved, but the update email could not be sent.');
+      else toast.success('Interview round saved.');
     },
     onError: err => reportActionError(err, 'Failed to save the interview round.'),
     onSettled: () => setSavingRound(null),
   });
+
+  async function saveRound(interviewId, data) {
+    setSavingRound(interviewId);
+    try {
+      await updateInterview.mutateAsync({ interviewId, data });
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   const hire = useMutation({
     mutationFn: (payload) => hrApi.recruitment.applications.hire(app.id, payload),
@@ -424,10 +652,10 @@ export default function ApplicantPanel({
                   round={r}
                   canManage={canEditProcess}
                   saving={savingRound === r.id && updateInterview.isPending}
-                  onSave={(interviewId, data) => {
-                    setSavingRound(interviewId);
-                    updateInterview.mutate({ interviewId, data });
-                  }}
+                  onSave={saveRound}
+                  staff={remindableStaff}
+                  staffLoading={remindableQuery.isLoading}
+                  staffError={remindableQuery.isError}
                 />
               ))}
             </ul>
@@ -437,52 +665,10 @@ export default function ApplicantPanel({
                 className="mt-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3.5 space-y-3"
                 onSubmit={e => { e.preventDefault(); addInterview.mutate(interviewForm); }}
               >
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <label className="block">
-                    <span className="block text-[11px] font-semibold text-slate-600 mb-1">Date & time *</span>
-                    <input required type="datetime-local" value={interviewForm.scheduledAt}
-                      onChange={e => setInterviewForm(f => ({ ...f, scheduledAt: e.target.value }))}
-                      className={fieldCls} />
-                  </label>
-                  <label className="block">
-                    <span className="block text-[11px] font-semibold text-slate-600 mb-1">Mode *</span>
-                    <select value={interviewForm.mode}
-                      onChange={e => setInterviewForm(f => ({ ...f, mode: e.target.value }))}
-                      className={fieldCls}>
-                      <option value="in_person">In person</option>
-                      <option value="video">Video call</option>
-                      <option value="phone">Phone</option>
-                    </select>
-                  </label>
-                </div>
-                <label className="block">
-                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">Location / meeting link *</span>
-                  <input required maxLength={300} value={interviewForm.location}
-                    onChange={e => setInterviewForm(f => ({ ...f, location: e.target.value }))}
-                    placeholder="e.g. Staff room, or a video meeting URL"
-                    className={fieldCls} />
-                </label>
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <label className="block">
-                    <span className="block text-[11px] font-semibold text-slate-600 mb-1">Title (optional)</span>
-                    <input maxLength={120} value={interviewForm.title}
-                      onChange={e => setInterviewForm(f => ({ ...f, title: e.target.value }))}
-                      placeholder="Defaults to “Round N”"
-                      className={fieldCls} />
-                  </label>
-                  <label className="block">
-                    <span className="block text-[11px] font-semibold text-slate-600 mb-1">Duration (minutes)</span>
-                    <input type="number" min={5} max={480} value={interviewForm.durationMinutes}
-                      onChange={e => setInterviewForm(f => ({ ...f, durationMinutes: e.target.value }))}
-                      className={fieldCls} />
-                  </label>
-                </div>
-                <label className="block">
-                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">Notes</span>
-                  <textarea rows={2} maxLength={2000} value={interviewForm.notes}
-                    onChange={e => setInterviewForm(f => ({ ...f, notes: e.target.value }))}
-                    className={`${fieldCls} resize-none`} />
-                </label>
+                <RoundFields value={interviewForm} onChange={setInterviewForm}
+                  staff={remindableStaff}
+                  staffLoading={remindableQuery.isLoading}
+                  staffError={remindableQuery.isError} />
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setShowInterviewForm(false)}
                     className={`flex-1 rounded-lg border border-slate-200 py-1.5 text-xs font-medium text-slate-600 hover:bg-white ${btnFocus}`}>

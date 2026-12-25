@@ -108,7 +108,7 @@ Go to **HR → Recruitment**. This is where a vacancy becomes a hire: create the
 
 ### What applicants see
 
-The public page shows your school's branding, the job details and requirements, and a form: name, email, phone, cover letter, an optional resume (PDF, Word `.doc` or `.docx`, max 2 MB; the filename extension must match the file's content) and a Yes/No answer for every requirement. They never see their score or whether they were shortlisted — just a reference number like `JOB-2026-A1B2C3`.
+The public page shows your school's branding, the job details and requirements, and a form: name, email, phone, cover letter, an optional resume (PDF, Word `.doc` or `.docx`, max 2 MB; the filename extension must match the file's content) and a Yes/No answer for every requirement. On submit the applicant sees a reference number like `JOB-2026-A1B2C3` and receives a school-branded **Application received** email with that reference; they never see their score or whether they were shortlisted.
 
 Every public recruitment page shares your school's website header and footer: the school logo and name, links to Home, About, Classes, Careers and Contact, an **Enquire now** button when your public enquiry form is open, and on mobile an accessible menu. The job page has a back link to **All careers at <your school>** (`/schools/<your-school>/careers`), which lists every open vacancy; the school page shows a preview of up to three open roles. If you switch the HR module off, the school page and careers index still load but show no vacancies ("Careers are not open right now"); individual public job pages return 404 "Job not available".
 
@@ -122,7 +122,12 @@ Every application is scored against the requirements **as they were when the app
 
 ### Interviews
 
-Open an applicant and click **Schedule interview**: date and time, mode (in person, video or phone), location or meeting link, optional title, duration and notes. Rounds are numbered in order (up to 10), and scheduling moves the applicant to **Interviewing**. After each round record the outcome (**Passed, Failed, No-show** or back to Pending) and feedback. A **Failed** round automatically rejects the applicant. Once an applicant is **Hired**, their status can no longer be overridden and their interview rounds become read-only (the controls are hidden in the panel and the server refuses further changes).
+Open an applicant and click **Schedule interview**: date and time, mode (in person, video or phone), location or meeting link, optional title, duration, notes, and **Remind these people** (pick up to 20 staff accounts from your school). Rounds are numbered in order (up to 10), and scheduling moves the applicant to **Interviewing**.
+
+- **Emails to the candidate:** scheduling sends a school-branded **Interview invitation** with the date and time (school time), duration, mode, title, location or clickable meeting link, notes and reference. Saving a change to any of those details from **Edit details** sends an **Interview updated** email. Recording an outcome/feedback, changing the reminder people, or editing a rejected applicant's round sends no email. If the school's email cannot be sent (no SMTP configured, the daily platform allowance is used up, or a demo school), the round is still saved and the panel warns that the email could not be sent.
+- **System reminders:** selected staff receive a reminder at **16:00 the day before** and **07:00 on the day** (school time) for each pending interview round — in-app, email and push according to **Settings → Notifications → HR & Payroll → Interview Reminder** (all three are on by default). Parent, guardian and student accounts are not eligible to be selected, and only the first 20 selections count. A manual **Run now** at another hour sends an immediate copy without consuming the scheduled 16:00/07:00 window. If a selected person is later deactivated, the edit form shows them as **No longer eligible** and removes them when you save. The **Settings → Smart Reminders** list shows the **Upcoming interviews** rule with Preview and Run now. Rounds with nobody selected, completed outcomes, rejected/hired applicants or deactivated users are skipped.
+
+After each round record the outcome (**Passed, Failed, No-show** or back to Pending) and feedback. A **Failed** round automatically rejects the applicant. Once an applicant is **Hired**, their status can no longer be overridden and their interview rounds become read-only (the controls are hidden in the panel and the server refuses further changes).
 
 ### Hiring
 
@@ -130,7 +135,7 @@ When a candidate is successful, click **Hire as staff** in their panel. It opens
 
 If a staff record with the same email already exists, Msingi does not create a duplicate: it shows the existing record and offers **Link this staff record** instead (it only links when that record's email matches the applicant's). Hiring does not create a login account by itself — use **Create Login Account** from the staff record when the new employee needs system access.
 
-**Permissions:** viewing recruitment needs *View Recruitment* (`hr__recruitment_view`); creating/editing vacancies, overriding status, scheduling interviews and hiring need *Manage Recruitment* (`hr__recruitment_manage`). The built-in HR and Admin roles have both. These two are checked strictly: holding only the general HR permission (for example as a leave approver) does not grant recruitment or applicant data.
+**Permissions:** viewing recruitment needs *View Recruitment* (`hr__recruitment_view`); creating/editing vacancies, overriding status, scheduling interviews, picking reminder recipients and hiring need *Manage Recruitment* (`hr__recruitment_manage`). The built-in HR and Admin roles have both. These two are checked strictly: holding only the general HR permission (for example as a leave approver) does not grant recruitment or applicant data. The reminder email/in-app/push channels are school-wide settings under **Settings → Notifications** (the `interview_reminder` event).
 
 ---
 

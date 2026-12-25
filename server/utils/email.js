@@ -2634,6 +2634,79 @@ async function sendCouncilUpdate({
   return _sendAsSchool(recipientEmail, `[${ref}] Student Council update`, html, { schoolName, schoolEmail, schoolId });
 }
 
+/* 25c. Recruitment — application acknowledgement and interview
+   invitation / update. Sent to the applicant from the school (never the
+   platform identity). Neither email carries a shortlist result or score:
+   the first confirms receipt with the reference, the second is the one
+   place the interview slot, format and location/link are disclosed. */
+function _prettySchoolSlot(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(value || ''));
+  if (!m) return _escapeHtml(value || '');
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  const day = d.toLocaleDateString('en-GB', {
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  });
+  return `${day} at ${m[4]}:${m[5]} (school time)`;
+}
+const RECRUITMENT_MODE_LABEL = { in_person: 'In person', video: 'Video call', phone: 'Phone' };
+
+async function sendRecruitmentApplicationReceived({
+  to, name, jobTitle, reference, schoolName, schoolEmail, schoolId = null,
+}) {
+  const title = _hdr(jobTitle || 'the role', 120);
+  const safeRef = _hdr(reference || '', 60);
+  const html = await _wrap(`
+    <h2>Application received</h2>
+    <p>Hi ${_escapeHtml(name || 'there')},</p>
+    <p>Thank you for applying for <strong>${_escapeHtml(title)}</strong> at <strong>${_escapeHtml(schoolName || 'the school')}</strong>. Your application has been received.</p>
+    <div class="info">
+      <p><strong>Reference:</strong> ${_escapeHtml(safeRef)}</p>
+      <p><strong>Role:</strong> ${_escapeHtml(title)}</p>
+    </div>
+    <p>The school will review your application against the role's requirements and contact shortlisted candidates by email or phone to arrange an interview. Keep your reference number for any follow-up.</p>
+  `, schoolName, schoolId);
+  return _sendAsSchool(to, `Application received — ${title} (${safeRef})`, html, { schoolName, schoolEmail, schoolId });
+}
+
+async function sendRecruitmentInterview({
+  to, name, jobTitle, reference, interview, isUpdate = false,
+  schoolName, schoolEmail, schoolId = null,
+}) {
+  const title = _hdr(jobTitle || 'the role', 120);
+  const safeRef = _hdr(reference || '', 60);
+  const roundTitle = _hdr(interview?.title || '', 120);
+  const when = _prettySchoolSlot(interview?.scheduledAt);
+  const mode = RECRUITMENT_MODE_LABEL[interview?.mode] || 'Interview';
+  const location = String(interview?.location || '');
+  const isUrl = /^https?:\/\//i.test(location);
+  const locationHtml = isUrl
+    ? `<a href="${_escapeHtml(location)}" style="color:#4f46e5">${_escapeHtml(location)}</a>`
+    : _escapeHtml(location || '—');
+  const heading = isUpdate ? 'Interview updated' : 'Interview invitation';
+  const lead = isUpdate
+    ? `The details of your interview for <strong>${_escapeHtml(title)}</strong> have been updated:`
+    : `You are invited to interview for <strong>${_escapeHtml(title)}</strong> at <strong>${_escapeHtml(schoolName || 'the school')}</strong>:`;
+  const html = await _wrap(`
+    <h2>${heading}</h2>
+    <p>Hi ${_escapeHtml(name || 'there')},</p>
+    <p>${lead}</p>
+    <div class="info">
+      <p><strong>Interview:</strong> ${_escapeHtml(roundTitle || (isUpdate ? 'Updated round' : 'Interview'))}</p>
+      <p><strong>When:</strong> ${when}</p>
+      ${interview?.durationMinutes ? `<p><strong>Duration:</strong> ${Number(interview.durationMinutes)} minutes</p>` : ''}
+      <p><strong>Format:</strong> ${_escapeHtml(mode)}</p>
+      <p><strong>Location/link:</strong> ${locationHtml}</p>
+      ${interview?.notes ? `<p><strong>Notes:</strong> ${_escapeHtml(interview.notes)}</p>` : ''}
+      <p><strong>Reference:</strong> ${_escapeHtml(safeRef)}</p>
+    </div>
+    <p>Please reply to this email if these details don't work for you or you need to reschedule.</p>
+  `, schoolName, schoolId);
+  const subject = isUpdate
+    ? `Interview updated — ${title} (${safeRef})`
+    : `Interview invitation — ${title} (${safeRef})`;
+  return _sendAsSchool(to, subject, html, { schoolName, schoolEmail, schoolId });
+}
+
 /* ══════════════════════════════════════════════════════════════
    DEMO TENANT EMAILS — request OTP, credentials, lifecycle
    ══════════════════════════════════════════════════════════════ */
@@ -3022,6 +3095,8 @@ module.exports = {
   sendAbsenteeStaffAlert,
   sendPayrollStatusEmail,
   sendCouncilUpdate,
+  sendRecruitmentApplicationReceived,
+  sendRecruitmentInterview,
   sendPlatformOperatorInvite,
   sendReferralPartnerWelcome,
   sendReferralConversion,

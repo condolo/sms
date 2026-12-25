@@ -10,7 +10,7 @@
 
    This file pins the fixed contract, roster included:
 
-     a. the invariant — the 28 events that deliver push each carry a
+     a. the invariant — the 29 events that deliver push each carry a
         boolean `push`, so a future entry cannot silently re-open the
         hole; the 5 events that do NOT deliver push carry no push key
         at all, so no toggle is ever promised for a dead option;
@@ -64,6 +64,7 @@ const PUSH_EVENTS = [
   'council_safety_alert',
   'medical_visit_logged',
   'payroll_status_changed',
+  'interview_reminder',
   'platform_impersonation',
 ];
 
@@ -78,14 +79,14 @@ const NO_PUSH_EVENTS = [
 beforeEach(() => { mockSchoolDoc = null; });
 
 describe('the invariant: the push roster is exactly the events that deliver push', () => {
-  test('the declared-push roster is exactly PUSH_EVENTS — 28 events, no extras, none missing', () => {
+  test('the declared-push roster is exactly PUSH_EVENTS — 29 events, no extras, none missing', () => {
     const declared = Object.keys(EVENT_REGISTRY)
       .filter(key => typeof EVENT_REGISTRY[key].channels.push === 'boolean')
       .sort();
     const expected = [...PUSH_EVENTS].sort();
 
     expect(declared).toEqual(expected);
-    expect(declared).toHaveLength(28);
+    expect(declared).toHaveLength(29);
   });
 
   test('the five non-push events carry NO push key at all', () => {

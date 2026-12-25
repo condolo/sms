@@ -43,6 +43,7 @@ const { _model }         = require('../utils/model');
 const { ok, created, fail, E } = require('../utils/response');
 const { escapeRegex }    = require('../utils/escape-regex');
 const { TeacherCreateSchema, createStaffRecord } = require('../utils/staff-record');
+const mailer             = require('../utils/email');
 
 const router = express.Router();
 
@@ -55,6 +56,8 @@ const INTERVIEW_MODES = ['in_person', 'video', 'phone'];
 const INTERVIEW_OUTCOMES = ['pending', 'passed', 'failed', 'no_show'];
 const OVERRIDE_STATUSES = ['shortlisted', 'not_shortlisted', 'rejected'];
 const MAX_INTERVIEW_ROUNDS = 10;
+const NON_STAFF_ROLES = ['parent', 'guardian', 'student'];
+const INTERVIEW_SCHEDULE_KEYS = ['title', 'scheduledAt', 'durationMinutes', 'mode', 'location', 'notes'];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SCHEDULED_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -134,6 +137,10 @@ const StatusOverrideSchema = z.object({
   status: z.enum(OVERRIDE_STATUSES),
 });
 
+const RemindUserIdsSchema = z.array(
+  z.string().trim().min(1).max(80)
+).max(20, 'Select at most 20 people to remind');
+
 const InterviewCreateSchema = z.object({
   title:           z.string().trim().max(120).optional(),
   scheduledAt:     RealDateTime,
@@ -141,6 +148,7 @@ const InterviewCreateSchema = z.object({
   mode:            z.enum(INTERVIEW_MODES),
   location:        z.string().trim().min(1, 'Location or meeting link is required').max(300),
   notes:           z.string().max(2000).optional().default(''),
+  remindUserIds:   RemindUserIdsSchema.optional(),
 });
 
 const InterviewUpdateSchema = z.object({
@@ -150,6 +158,7 @@ const InterviewUpdateSchema = z.object({
   mode:            z.enum(INTERVIEW_MODES).optional(),
   location:        z.string().trim().min(1).max(300).optional(),
   notes:           z.string().max(2000).optional(),
+  remindUserIds:   RemindUserIdsSchema.optional(),
   outcome:         z.enum(INTERVIEW_OUTCOMES).optional(),
   feedback:        z.string().max(3000).optional(),
 });
@@ -182,9 +191,82 @@ function recruitmentAccess(subKey, action) {
   };
 }
 /* ── Small helpers ─────────────────────────────────────────── */
+/* One _model('schools') call site (keeps the tenant ratchet flat): every
+   caller that needs the slug, the sender name or the school email reads
+   the same row through here. */
+async function _schoolRow(schoolId) {
+  return _model('schools').findOne({ id: schoolId })
+    .select('slug name systemEmail timezone')
+    .lean();
+}
 async function _schoolSlug(schoolId) {
-  const school = await _model('schools').findOne({ id: schoolId }).select('slug').lean();
+  const school = await _schoolRow(schoolId);
   return school?.slug || null;
+}
+
+function _isStaffUser(user) {
+  return !!user && !NON_STAFF_ROLES.includes(String(user.role || '').toLowerCase());
+}
+
+/* Active staff accounts the recruitment panel can pick as reminder
+   recipients. Parent/student accounts are excluded (they are not
+   interviewers), and the list is tenant-scoped by tenantModel. */
+async function _remindableUsers(ctx, limit = 500) {
+  const rows = await tenantModel('users', ctx)
+    .find({ isActive: { $ne: false }, role: { $nin: NON_STAFF_ROLES } })
+    .select('id name email role')
+    .limit(limit)
+    .lean();
+  return (rows || [])
+    .filter(_isStaffUser)
+    .map(u => ({
+      id: u.id,
+      name: u.name || u.email || 'Staff member',
+      email: u.email || '',
+      role: u.role || '',
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/* Every selected id must be an active staff account in THIS school. The
+   write routes refuse anything else rather than storing a dangling or
+   cross-tenant id the reminder rule would then try to resolve. */
+async function _validateRemindUserIds(ctx, raw) {
+  const ids = [...new Set((Array.isArray(raw) ? raw : []).map(v => String(v || '').trim()).filter(Boolean))];
+  if (!ids.length) return { ok: true, ids: [] };
+  const rows = await tenantModel('users', ctx)
+    .find({ id: { $in: ids }, isActive: { $ne: false }, role: { $nin: NON_STAFF_ROLES } })
+    .select('id role')
+    .lean();
+  const valid = new Set((rows || []).filter(_isStaffUser).map(u => u.id));
+  if (ids.some(id => !valid.has(id))) return { ok: false, ids: [] };
+  return { ok: true, ids };
+}
+
+/* Best-effort school-branded email to the applicant. Returns true only
+   when the mailer reports delivery; a refused send is never an error for
+   the API write that already succeeded. */
+async function _sendInterviewMail(schoolId, app, interview, isUpdate) {
+  if (!app?.email) return false;
+  try {
+    const school = await _schoolRow(schoolId);
+    const name = [app.firstName, app.lastName].filter(Boolean).join(' ').trim() || 'there';
+    const sent = await mailer.sendRecruitmentInterview({
+      to: app.email,
+      name,
+      jobTitle: app.vacancyTitle || 'the role',
+      reference: app.reference || '',
+      interview,
+      isUpdate: !!isUpdate,
+      schoolName: school?.name || '',
+      schoolEmail: school?.systemEmail || null,
+      schoolId,
+    });
+    return sent === true;
+  } catch (err) {
+    console.error('[hr/recruitment interview email]', err.message || err);
+    return false;
+  }
 }
 
 function _publicPath(slug, token) {
@@ -210,6 +292,19 @@ function _withPublicPath(vacancy, slug) {
   if (!vacancy) return vacancy;
   return { ...vacancy, publicPath: _publicPath(slug, vacancy.publicToken) };
 }
+
+/* ── GET /remindable ───────────────────────────────────────── */
+/* Active staff accounts the interview scheduling form can select as
+   reminder recipients (id + name + email + role only). */
+router.get('/remindable', rbac('hr', 'read', 'recruitment_view'), recruitmentAccess('recruitment_view', 'read'), async (req, res) => {
+  try {
+    const staff = await _remindableUsers(tenantContext(req));
+    return ok(res, staff);
+  } catch (err) {
+    console.error('[hr/recruitment GET /remindable]', err);
+    return E.serverError(res);
+  }
+});
 
 /* ── GET /vacancies ────────────────────────────────────────── */
 router.get('/vacancies', rbac('hr', 'read', 'recruitment_view'), recruitmentAccess('recruitment_view', 'read'), async (req, res) => {
@@ -400,6 +495,7 @@ router.patch('/applications/:id/status', rbac('hr', 'update', 'recruitment_manag
 /* ── POST /applications/:id/interviews ────────────────────── */
 router.post('/applications/:id/interviews', rbac('hr', 'update', 'recruitment_manage'), recruitmentAccess('recruitment_manage', 'update'), async (req, res) => {
   try {
+    const { schoolId } = req.jwtUser;
     const ctx = tenantContext(req);
     const parsed = InterviewCreateSchema.safeParse(req.body || {});
     if (!parsed.success) return E.validation(res, _validationIssues(parsed.error));
@@ -414,6 +510,11 @@ router.post('/applications/:id/interviews', rbac('hr', 'update', 'recruitment_ma
     }
 
     const data = parsed.data;
+    const remind = await _validateRemindUserIds(ctx, data.remindUserIds || []);
+    if (!remind.ok) {
+      return E.validation(res, [{ field: 'remindUserIds', message: 'Select active staff accounts to remind.' }]);
+    }
+
     const round = interviews.length + 1;
     const interview = {
       id:              uuidv4(),
@@ -424,6 +525,7 @@ router.post('/applications/:id/interviews', rbac('hr', 'update', 'recruitment_ma
       mode:            data.mode,
       location:        data.location,
       notes:           data.notes || '',
+      remindUserIds:   remind.ids,
       outcome:         'pending',
       feedback:        '',
       completedAt:     null,
@@ -439,7 +541,9 @@ router.post('/applications/:id/interviews', rbac('hr', 'update', 'recruitment_ma
 
     const updated = await tenantModel('job_applications', ctx)
       .findOne({ id: req.params.id }).select('-__v').lean();
-    return ok(res, updated);
+    const sentRound = (updated.interviews || []).find(i => i.id === interview.id) || interview;
+    const emailSent = await _sendInterviewMail(schoolId, updated, sentRound, false);
+    return ok(res, { ...updated, emailSent });
   } catch (err) {
     console.error('[hr/recruitment POST /applications/:id/interviews]', err);
     return E.serverError(res);
@@ -449,6 +553,7 @@ router.post('/applications/:id/interviews', rbac('hr', 'update', 'recruitment_ma
 /* ── PATCH /applications/:id/interviews/:interviewId ──────── */
 router.patch('/applications/:id/interviews/:interviewId', rbac('hr', 'update', 'recruitment_manage'), recruitmentAccess('recruitment_manage', 'update'), async (req, res) => {
   try {
+    const { schoolId } = req.jwtUser;
     const ctx = tenantContext(req);
     const parsed = InterviewUpdateSchema.safeParse(req.body || {});
     if (!parsed.success) return E.validation(res, _validationIssues(parsed.error));
@@ -463,9 +568,24 @@ router.patch('/applications/:id/interviews/:interviewId', rbac('hr', 'update', '
 
     const data = parsed.data;
     const round = interviews[idx];
-    for (const key of ['title', 'scheduledAt', 'durationMinutes', 'mode', 'location', 'notes', 'outcome', 'feedback']) {
-      if (data[key] !== undefined) round[key] = data[key];
+
+    let scheduleChanged = false;
+    for (const key of INTERVIEW_SCHEDULE_KEYS) {
+      if (data[key] !== undefined && round[key] !== data[key]) {
+        scheduleChanged = true;
+        round[key] = data[key];
+      }
     }
+    if (data.outcome !== undefined) round.outcome = data.outcome;
+    if (data.feedback !== undefined) round.feedback = data.feedback;
+    if (data.remindUserIds !== undefined) {
+      const remind = await _validateRemindUserIds(ctx, data.remindUserIds);
+      if (!remind.ok) {
+        return E.validation(res, [{ field: 'remindUserIds', message: 'Select active staff accounts to remind.' }]);
+      }
+      round.remindUserIds = remind.ids;
+    }
+
     const now = _now();
     if (data.outcome !== undefined) {
       round.completedAt = data.outcome === 'pending' ? null : now;
@@ -486,6 +606,16 @@ router.patch('/applications/:id/interviews/:interviewId', rbac('hr', 'update', '
 
     const updated = await tenantModel('job_applications', ctx)
       .findOne({ id: req.params.id }).select('-__v').lean();
+
+    /* Only an actual scheduling/location/notes change emails the applicant;
+       recording an outcome or editing internal feedback stays internal, and
+       a rejected applicant (including one just marked failed in this same
+       request) is never emailed an update. */
+    if (scheduleChanged && updated.status !== 'rejected') {
+      const sentRound = (updated.interviews || []).find(i => i.id === round.id) || round;
+      const emailSent = await _sendInterviewMail(schoolId, updated, sentRound, true);
+      return ok(res, { ...updated, emailSent });
+    }
     return ok(res, updated);
   } catch (err) {
     console.error('[hr/recruitment PATCH /applications/:id/interviews/:interviewId]', err);

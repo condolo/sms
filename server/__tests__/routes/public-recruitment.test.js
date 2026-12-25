@@ -96,10 +96,15 @@ jest.mock('../../middleware/module-gate', () => ({
   isModuleEnabled: jest.fn().mockResolvedValue(true),
 }));
 
+jest.mock('../../utils/email', () => ({
+  sendRecruitmentApplicationReceived: jest.fn(async () => true),
+}));
+
 const express   = require('express');
 const supertest = require('supertest');
 const router    = require('../../routes/public-recruitment');
 const moduleGate = require('../../middleware/module-gate');
+const emailUtil = require('../../utils/email');
 
 function buildApp() {
   const app = express();
@@ -337,6 +342,37 @@ describe('POST /api/public/jobs/:schoolSlug/:token/apply', () => {
       { requirementId: 'req_1', label: 'B.Ed', mandatory: true, met: true },
       { requirementId: 'req_2', label: '3 years experience', mandatory: false, met: false },
     ]);
+  });
+
+  test('sends an application-received acknowledgement without exposing the shortlist result', async () => {
+    const res = await supertest(buildApp()).post(url).send(validPayload());
+    expect(res.status).toBe(201);
+    expect(emailUtil.sendRecruitmentApplicationReceived).toHaveBeenCalledTimes(1);
+    const arg = emailUtil.sendRecruitmentApplicationReceived.mock.calls[0][0];
+    expect(arg).toMatchObject({
+      to: 'jane@example.com',
+      name: 'Jane Wanjiku',
+      jobTitle: 'Mathematics Teacher',
+      reference: res.body.data.reference,
+      schoolName: 'Trinitas International School',
+      schoolId: SCHOOL_A,
+    });
+    expect(JSON.stringify(arg)).not.toContain('matchScore');
+    expect(JSON.stringify(arg)).not.toContain('shortlisted');
+  });
+
+  test('a refused acknowledgement email never loses or fails the application', async () => {
+    emailUtil.sendRecruitmentApplicationReceived.mockResolvedValueOnce(false);
+    const res = await supertest(buildApp()).post(url).send(validPayload());
+    expect(res.status).toBe(201);
+    expect(res.body.data.reference).toMatch(/^JOB-/);
+    expect(mockApplications).toHaveLength(1);
+  });
+
+  test('invalid/failed submissions never send the acknowledgement', async () => {
+    const bad = await supertest(buildApp()).post(url).send(validPayload({ email: 'not-an-email' }));
+    expect(bad.status).toBe(422);
+    expect(emailUtil.sendRecruitmentApplicationReceived).not.toHaveBeenCalled();
   });
 
   test('a missed mandatory requirement means not_shortlisted even with a high score', async () => {

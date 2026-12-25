@@ -35,11 +35,12 @@ const { ok, created, E } = require('../utils/response');
 const { isModuleEnabled } = require('../middleware/module-gate');
 const { resolvePublicEnquiryConfig } = require('../utils/admission-requirements');
 const { isDemoSchoolDoc } = require('../utils/demo');
+const mailer = require('../utils/email');
 
 const router = express.Router();
 
 const SCHOOL_FIELDS =
-  'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country timezone isActive status isDemo admissionConfig';
+  'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country timezone isActive status isDemo admissionConfig systemEmail';
 
 const SLUG_RE  = /^[a-z0-9-]{1,80}$/;
 const TOKEN_RE = /^[a-f0-9]{16,64}$/i;
@@ -425,6 +426,24 @@ router.post('/:schoolSlug/:token/apply', submitLimiter, async (req, res) => {
       } catch (fileErr) {
         console.error('[public/jobs apply] resume store failed:', fileErr.message);
       }
+    }
+
+    /* Best-effort receipt email. A send failure (no SMTP configured, a
+       provider refusal, the demo sandbox) must never lose the application
+       or turn a successful submission into an error. */
+    try {
+      const fullName = `${data.firstName || ''} ${data.lastName || ''}`.trim();
+      await mailer.sendRecruitmentApplicationReceived({
+        to: email,
+        name: fullName,
+        jobTitle: vacancy.title,
+        reference,
+        schoolName: school.name || '',
+        schoolEmail: school.systemEmail || null,
+        schoolId: school.id,
+      });
+    } catch (mailErr) {
+      console.error('[public/jobs apply] acknowledgement email failed:', mailErr.message);
     }
 
     return created(res, { reference, submittedAt: now });

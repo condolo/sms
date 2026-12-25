@@ -7,7 +7,7 @@ Use the detailed [HR Guide](../HR_GUIDE.md) for staff records, leave approvals, 
 3. Staff submit leave through their own self-service view. Authorized approvers review the request, follow the configured approval chain, and record the outcome.
 4. For payroll, select the pay period, create/copy entries, verify salary components and statutory deductions, then save and review totals.
 5. Upload staff documents to the correct staff record and document type.
-6. To fill a role, use **HR → Recruitment**: create a vacancy with its requirements, share the public application link, then review scored applicants, schedule interview rounds and hire the successful one into a staff record. See [HR Guide → Recruitment](../HR_GUIDE.md#6-recruitment).
+6. To fill a role, use **HR → Recruitment**: create a vacancy with its requirements, share the public application link, then review scored applicants, schedule interview rounds (the applicant is emailed an invitation/update; selected interviewers get system reminders at 16:00 the day before and 07:00 on the day) and hire the successful one into a staff record. See [HR Guide → Recruitment](../HR_GUIDE.md#6-recruitment).
 7. Staff use **My Leaves** and **My Payslip** for their own information; use these dedicated views instead of generic collection access.
 
 

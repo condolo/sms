@@ -1025,6 +1025,8 @@ export const hr = {
   /* Recruitment (v5.318.0) — vacancies, applicants, interview rounds and
      the hire link. Server: server/routes/hr-recruitment.js. */
   recruitment: {
+    /** Active staff accounts selectable as interview reminder recipients. */
+    remindable: () => _get('/hr/recruitment/remindable'),
     vacancies: {
       list:   ()         => _get('/hr/recruitment/vacancies'),
       create: (data)     => _post('/hr/recruitment/vacancies', data),
