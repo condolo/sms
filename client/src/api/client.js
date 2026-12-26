@@ -166,7 +166,7 @@ async function _downloadPdf(path, filename, params) {
 // Blob-download for an arbitrary binary route (message attachments) —
 // same headers/credentials as _downloadPdf, but the server already names
 // the file in Content-Disposition, so prefer that over anything we pass.
-async function _downloadAttachment(path) {
+async function _downloadAttachment(path, fallbackName = 'attachment') {
   const { slug } = detectSchool();
   const headers = {};
   if (slug) headers['X-School-Slug'] = slug;
@@ -176,12 +176,23 @@ async function _downloadAttachment(path) {
     throw new APIError('ATTACHMENT_FAILED', json?.error?.message ?? 'Failed to download attachment', res.status);
   }
   const disposition = res.headers.get('Content-Disposition') || '';
-  const match = disposition.match(/filename="?([^";]+)"?/i);
-  const filename = match?.[1] ?? 'attachment';
+  // Prefer the RFC 5987 UTF-8 name; decode it defensively (a malformed
+  // percent sequence must not break the download). The plain filename=
+  // fallback is taken literally — it is not percent-encoded, so calling
+  // decodeURIComponent on it would throw for names like "100% report.pdf".
+  const star = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  let filename = fallbackName;
+  if (star) {
+    try { filename = decodeURIComponent(star[1]); }
+    catch { filename = fallbackName; }
+  } else {
+    const plain = disposition.match(/filename="([^"]*)"/i) || disposition.match(/filename=([^;]+)/i);
+    if (plain && plain[1].trim()) filename = plain[1].trim();
+  }
   const blob = await res.blob();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = decodeURIComponent(filename);
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -278,6 +289,17 @@ export const publicApi = {
   schoolsDirectory: ({ q, page, limit } = {}) => _get('/public/schools', { q, page, limit })
     .then((res) => (res && res.data !== undefined ? res.data : res)),
   schoolProfile: (slug) => _get(`/public/schools/${encodeURIComponent(slug)}`)
+    .then((res) => (res && res.data !== undefined ? res.data : res)),
+  /** Public school careers index (school branding + open vacancies) —
+      no auth required. 404 still throws an APIError with status 404. */
+  schoolCareers: (slug) => _get(`/public/schools/${encodeURIComponent(slug)}/careers`)
+    .then((res) => (res && res.data !== undefined ? res.data : res)),
+  /** Public job vacancy + application form at /careers/:schoolSlug/:token
+      — no auth required. Same { success, data } envelope, so unwrap here;
+      a 404/409 still throws APIError with the status preserved. */
+  jobOpening: (schoolSlug, token) => _get(`/public/jobs/${encodeURIComponent(schoolSlug)}/${encodeURIComponent(token)}`)
+    .then((res) => (res && res.data !== undefined ? res.data : res)),
+  applyForJob: (schoolSlug, token, payload) => _post(`/public/jobs/${encodeURIComponent(schoolSlug)}/${encodeURIComponent(token)}/apply`, payload)
     .then((res) => (res && res.data !== undefined ? res.data : res)),
 };
 
@@ -999,6 +1021,31 @@ export const hr = {
     create: (data)     => _post('/hr/documents', data),
     update: (id, data) => _put(`/hr/documents/${id}`, data),
     remove: (id)       => _delete(`/hr/documents/${id}`),
+  },
+  /* Recruitment (v5.318.0) — vacancies, applicants, interview rounds and
+     the hire link. Server: server/routes/hr-recruitment.js. */
+  recruitment: {
+    /** Active staff accounts selectable as interview reminder recipients. */
+    remindable: () => _get('/hr/recruitment/remindable'),
+    vacancies: {
+      list:   ()         => _get('/hr/recruitment/vacancies'),
+      create: (data)     => _post('/hr/recruitment/vacancies', data),
+      update: (id, data) => _patch(`/hr/recruitment/vacancies/${id}`, data),
+      applications: (id, params) => _get(`/hr/recruitment/vacancies/${id}/applications`, params),
+    },
+    applications: {
+      get:       (id)              => _get(`/hr/recruitment/applications/${id}`),
+      setStatus: (id, status)      => _patch(`/hr/recruitment/applications/${id}/status`, { status }),
+      addInterview: (id, data)     => _post(`/hr/recruitment/applications/${id}/interviews`, data),
+      updateInterview: (id, interviewId, data) =>
+        _patch(`/hr/recruitment/applications/${id}/interviews/${interviewId}`, data),
+      hire:      (id, payload)    => _post(
+        `/hr/recruitment/applications/${id}/hire`,
+        typeof payload === 'string' ? { staffId: payload } : payload,
+      ),
+      /** Authenticated resume download (browser GET sends the session cookie). */
+      resume:    (id)              => _downloadAttachment(`/hr/recruitment/applications/${id}/resume`, 'Resume'),
+    },
   },
 };
 

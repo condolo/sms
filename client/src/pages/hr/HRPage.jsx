@@ -10,16 +10,19 @@ import {
   AlertCircle, Calendar, FolderOpen, Trash2, Edit2, Save,
   Download, Upload, ExternalLink, Loader2, Copy, Search, ChevronRight,
   ShieldCheck, CreditCard, UserPlus, KeyRound, ShieldAlert, UserMinus, Settings,
+  Briefcase,
 } from 'lucide-react';
 import { hr as hrApi, teachers as teachersApi, departments as deptsApi, subjects as subjectsApi, settings as settingsApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import StaffFormModal   from './StaffFormModal.jsx';
 import StaffDetailPanel from './StaffDetailPanel.jsx';
 import PayrollSettingsModal from './PayrollSettingsModal.jsx';
+import RecruitmentTab   from './RecruitmentTab.jsx';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
 import { useToast } from '@/hooks/useToast.jsx';
 import { BUILTIN_STAFF_RESPONSIBILITIES } from '@/config/staffResponsibilities.js';
 import { STAFF_ROLE_KEYS, SYSTEM_ROLE_LABELS } from '@/utils/roleLabels.js';
+import { hasRecruitmentAccess } from '@/utils/recruitmentAccess.js';
 
 /* ── Constants ──────────────────────────────────────────── */
 
@@ -761,6 +764,13 @@ export default function HRPage() {
   const canViewDocuments  = isHR || can('hr', 'read',   'documents');
   const canCreateDocument = isHR || can('hr', 'create', 'documents');
   const canDeleteDocument = isHR || can('hr', 'delete', 'documents');
+  // Recruitment (v5.318.0): its own view/manage pair, checked STRICTLY the
+  // same way the server does (HR floor role, or an explicit
+  // hr__recruitment_view / hr__recruitment_manage sub-grant) — a coarse
+  // 'hr' grant from e.g. leave access must not reveal the tab or its
+  // edit/hire controls.
+  const canViewRecruitment   = hasRecruitmentAccess(user, 'read',   'recruitment_view');
+  const canManageRecruitment = hasRecruitmentAccess(user, 'update', 'recruitment_manage');
 
   const [tab, setTab]                 = useState(() => isHR ? 'staff' : 'leave');
   const [showLeaveForm, setLeaveForm] = useState(false);
@@ -1123,9 +1133,27 @@ export default function HRPage() {
       ? [{ id:'payroll', label:'Payroll', Icon: Wallet }]
       : (!isHR ? [{ id:'payslip', label:'My Payslip', Icon: Wallet }] : [])),
     ...(canViewDocuments ? [{ id:'documents', label:'Documents', Icon: FolderOpen }] : []),
+    ...(canViewRecruitment ? [{ id:'recruitment', label:'Recruitment', Icon: Briefcase }] : []),
   ];
 
   const prevPeriod = getPrevPeriod(payPeriod);
+
+  /* Roving tabindex for the HR tablist: ArrowLeft/ArrowRight wrap,
+     Home/End jump, selection follows focus (standard ARIA tabs pattern). */
+  function handleTabKeyDown(e) {
+    const idx = TABS.findIndex(t => t.id === tab);
+    if (idx < 0) return;
+    let next = null;
+    if (e.key === 'ArrowRight')     next = (idx + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + TABS.length) % TABS.length;
+    else if (e.key === 'Home')      next = 0;
+    else if (e.key === 'End')       next = TABS.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    const target = TABS[next];
+    setTab(target.id);
+    document.getElementById(`hr-tab-${target.id}`)?.focus();
+  }
 
   /* ── CSV export helper ── */
   function exportPayrollCSV() {
@@ -1171,8 +1199,8 @@ export default function HRPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">{isHR ? 'HR & Staff' : 'My HR'}</h1>
-          <p className="text-slate-500 text-sm mt-0.5">{isHR ? 'Leave management, payroll, and staff overview.' : 'Your leave requests and payslips.'}</p>
+          <h2 className="text-xl font-bold text-slate-900">{isHR ? 'HR & Staff' : 'My HR'}</h2>
+          <p className="text-slate-500 text-sm mt-0.5">{isHR ? 'Leave management, payroll, staff and recruitment.' : 'Your leave requests and payslips.'}</p>
         </div>
         <div className="flex items-center gap-2">
           {tab === 'documents' && canCreateDocument && (
@@ -1198,10 +1226,13 @@ export default function HRPage() {
       )}
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-slate-100 rounded-lg p-1 w-fit">
+      <div role="tablist" aria-label="HR sections" className="flex flex-wrap gap-1 bg-slate-100 rounded-lg p-1 w-fit max-w-full">
         {TABS.map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition ${tab === t.id ? 'bg-white text-violet-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
+          <button key={t.id} role="tab" aria-selected={tab === t.id} id={`hr-tab-${t.id}`} aria-controls={`hr-panel-${t.id}`}
+            tabIndex={tab === t.id ? 0 : -1}
+            onKeyDown={handleTabKeyDown}
+            onClick={() => setTab(t.id)}
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700 ${tab === t.id ? 'bg-white text-violet-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
             <t.Icon size={13} /> {t.label}
           </button>
         ))}
@@ -1209,7 +1240,7 @@ export default function HRPage() {
 
       {/* ── STAFF TAB ── */}
       {tab === 'staff' && isHR && (
-        <div>
+        <div role="tabpanel" id="hr-panel-staff" aria-labelledby="hr-tab-staff">
           {/* Toolbar */}
           <div className="flex items-center gap-3 mb-4 flex-wrap">
             <div className="relative flex-1 min-w-[200px] max-w-sm">
@@ -1494,7 +1525,7 @@ export default function HRPage() {
 
       {/* ── LEAVE TAB ── */}
       {tab === 'leave' && (
-        <div className="space-y-3">
+        <div role="tabpanel" id="hr-panel-leave" aria-labelledby="hr-tab-leave" className="space-y-3">
           {canManageWorkflow && (
             <div className="flex justify-end">
               <button onClick={() => setShowWorkflowConfig(true)}
@@ -1604,7 +1635,7 @@ export default function HRPage() {
 
       {/* ── PAYROLL TAB ── */}
       {tab === 'payroll' && canViewPayroll && (
-        <div className="space-y-4">
+        <div role="tabpanel" id="hr-panel-payroll" aria-labelledby="hr-tab-payroll" className="space-y-4">
           {/* Toolbar */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
             {/* Left: period picker */}
@@ -1819,7 +1850,7 @@ export default function HRPage() {
 
       {/* ── DOCUMENTS TAB ── */}
       {tab === 'documents' && canViewDocuments && (
-        <div className="space-y-4">
+        <div role="tabpanel" id="hr-panel-documents" aria-labelledby="hr-tab-documents" className="space-y-4">
           {/* Filter by staff */}
           <div className="flex items-center gap-3">
             <label className="text-sm font-medium text-slate-700">Filter by staff:</label>
@@ -1890,9 +1921,20 @@ export default function HRPage() {
         </div>
       )}
 
+      {/* ── RECRUITMENT TAB ── */}
+      {tab === 'recruitment' && canViewRecruitment && (
+        <div role="tabpanel" id="hr-panel-recruitment" aria-labelledby="hr-tab-recruitment">
+          <RecruitmentTab
+            canManage={canManageRecruitment}
+            departments={departments}
+            staffRoles={assignableStaffRoles}
+          />
+        </div>
+      )}
+
       {/* ── MY PAYSLIP TAB (non-HR staff only) ── */}
       {tab === 'payslip' && !canViewPayroll && (
-        <div className="space-y-4">
+        <div role="tabpanel" id="hr-panel-payslip" aria-labelledby="hr-tab-payslip" className="space-y-4">
           <div className="flex items-center gap-3">
             <label className="text-sm font-medium text-slate-700">Pay Period:</label>
             <input type="month" value={payPeriod} onChange={e => setPayPeriod(e.target.value)}

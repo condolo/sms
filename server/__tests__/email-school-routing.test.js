@@ -113,6 +113,8 @@ const {
   sendPlanExpiryReminder,
   sendSmartReminder,
   sendContactConfirmation,
+  sendRecruitmentApplicationReceived,
+  sendRecruitmentInterview,
   outreachReady,
   sendOutreach,
   invalidateSmtpCache,
@@ -207,6 +209,64 @@ describe('school-addressed platform mail routes through the school SMTP', () => 
     expect(ok).toBe(true);
     expect(typeof lastMail().mailOpts.html).toBe('string');
     expect(lastMail().mailOpts.html).toMatch(/Mark registers/);
+  });
+
+  test('recruitment application acknowledgement is school-branded, carries the reference and escapes input', async () => {
+    invalidateSmtpCache('sch_recruit');
+    mockSchoolDoc = { id: 'sch_recruit', name: 'Trinity School', email: 'office@trinity.example', smtpEnabled: false };
+
+    const ok = await sendRecruitmentApplicationReceived({
+      to: 'jane@example.com', name: 'Jane <Wanjiku>', jobTitle: 'Maths & Physics',
+      reference: 'JOB-2026-ABC123', schoolName: 'Trinity School',
+      schoolEmail: 'office@trinity.example', schoolId: 'sch_recruit',
+    });
+
+    expect(ok).toBe(true);
+    const mail = lastMail().mailOpts;
+    expect(mail.subject).toContain('JOB-2026-ABC123');
+    expect(mail.subject).toContain('Maths & Physics');
+    expect(mail.html).toContain('Jane &lt;Wanjiku&gt;');
+    expect(mail.html).toContain('JOB-2026-ABC123');
+    expect(mail.html).toContain('Trinity School');
+    expect(mail.html).not.toMatch(/match score|matchScore|shortlist result/i);
+  });
+
+  test('interview invitation carries the slot, format, link and escaped notes; update uses a different subject', async () => {
+    invalidateSmtpCache('sch_recruit2');
+    mockSchoolDoc = { id: 'sch_recruit2', name: 'Trinity School', email: 'office@trinity.example', smtpEnabled: false };
+
+    const interview = {
+      title: 'Panel <Round>', scheduledAt: '2026-12-25T10:30', durationMinutes: 45, mode: 'video',
+      location: 'https://meet.example/room?a=1&b=2', notes: 'Bring <portfolio> & ID',
+    };
+    const ok = await sendRecruitmentInterview({
+      to: 'jane@example.com', name: 'Jane Wanjiku', jobTitle: 'Maths & Physics', reference: 'JOB-2026-ABC123',
+      interview, schoolName: 'Trinity School', schoolEmail: 'office@trinity.example', schoolId: 'sch_recruit2',
+    });
+    expect(ok).toBe(true);
+    const invite = lastMail().mailOpts;
+    expect(invite.subject).toBe('Interview invitation — Maths & Physics (JOB-2026-ABC123)');
+    expect(invite.html).toContain('25 Dec 2026');
+    expect(invite.html).toContain('10:30 (school time)');
+    expect(invite.html).toContain('45 minutes');
+    expect(invite.html).toContain('Video call');
+    expect(invite.html).toContain('href="https://meet.example/room?a=1&amp;b=2"');
+    expect(invite.html).toContain('Bring &lt;portfolio&gt; &amp; ID');
+    expect(invite.html).toContain('Panel &lt;Round&gt;');
+
+    const updated = await sendRecruitmentInterview({
+      to: 'jane@example.com', name: 'Jane Wanjiku', jobTitle: 'Maths & Physics', reference: 'JOB-2026-ABC123',
+      interview: { ...interview, scheduledAt: '2026-12-25T14:00', mode: 'in_person', location: 'Staff room' },
+      isUpdate: true, schoolName: 'Trinity School', schoolEmail: 'office@trinity.example', schoolId: 'sch_recruit2',
+    });
+    expect(updated).toBe(true);
+    const update = lastMail().mailOpts;
+    expect(update.subject).toBe('Interview updated — Maths & Physics (JOB-2026-ABC123)');
+    expect(update.html).toContain('Interview updated');
+    expect(update.html).toContain('14:00 (school time)');
+    expect(update.html).toContain('In person');
+    expect(update.html).toContain('Staff room');
+    expect(update.html).not.toContain('href="https://meet.example');
   });
 });
 

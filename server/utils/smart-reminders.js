@@ -29,6 +29,7 @@
 
 const { v4: uuidv4 } = require('uuid');
 const { _model } = require('./model');
+const { tenantModel } = require('./tenant-model');
 const { lessonTeacherIds } = require('./lesson-audience');
 const { dispatchNotification } = require('./notify-dispatch');
 const email = require('./email');
@@ -561,11 +562,122 @@ const feeDeadlineStaff = {
   },
 };
 
-const RULES = [examUpcoming, registerMissing, noticeUnread, atRiskStudent, feeDeadlineStaff, lessonPlans];
+/* ── Rule: interviews coming up ─────────────────────────────────
+   HR selects who should be reminded on each interview round. Two
+   school-local windows: 16:00 the day before (tomorrow's interviews)
+   and 07:00 on the day. Entries only cover selected, active staff;
+   pending rounds of rejected/hired applicants never nudge anyone. */
+
+const INTERVIEW_MODE_LABEL = { in_person: 'In person', video: 'Video call', phone: 'Phone' };
+const INTERVIEW_NON_STAFF_ROLES = ['parent', 'guardian', 'student'];
+const INTERVIEW_MAX_REMINDERS = 20;
+
+const interviewUpcoming = {
+  key: 'interview_upcoming',
+  label: 'Upcoming interviews',
+  desc: 'Interviewers selected on each interview round are reminded at 16:00 the day before, and again at 07:00 on the day.',
+  group: 'hr',
+  audience: 'Selected interviewers',
+  cadence: 'daily',
+  eventKey: 'interview_reminder',
+  previewable: true,
+  hour: 7,
+  hours: [7, 16],
+  scheduleLabel: 'Daily 16:00 (tomorrow) · 07:00 (today) school time',
+  windowKey: ({ now, tz }) => {
+    const date = _localDate(now, tz);
+    const hour = _localHour(now, tz);
+    if (hour === 7) return `${date}:am`;
+    if (hour === 16) return `${date}:pm`;
+    // A manual "Run now" outside either scheduled hour gets its own key so
+    // it can never consume and silence the scheduled 07:00/16:00 window.
+    return `${date}:manual-${hour}`;
+  },
+
+  async load({ schoolId, now, tz }) {
+    const today = _localDate(now, tz);
+    const isTomorrowWindow = _localHour(now, tz) >= 12;
+    const targetDate = isTomorrowWindow ? _shiftDate(today, 1) : today;
+    const ctx = { schoolId };
+
+    const applications = await tenantModel('job_applications', ctx).find({
+      status: { $nin: ['hired', 'rejected'] },
+      'interviews.scheduledAt': { $gte: `${targetDate}T00:00`, $lte: `${targetDate}T23:59` },
+    }).select('id firstName lastName vacancyTitle status interviews').lean();
+
+    const userIds = [...new Set((applications || []).flatMap(app =>
+      (Array.isArray(app.interviews) ? app.interviews : []).flatMap(round =>
+        Array.isArray(round?.remindUserIds) ? round.remindUserIds : [])))];
+    const users = userIds.length
+      ? await tenantModel('users', ctx).find({
+          id: { $in: userIds }, isActive: { $ne: false }, role: { $nin: INTERVIEW_NON_STAFF_ROLES },
+        }).select('id name email role').lean()
+      : [];
+
+    return { targetDate, isTomorrowWindow, applications: applications || [], users: users || [] };
+  },
+
+  detect({ targetDate, isTomorrowWindow, applications, users }) {
+    // Re-check eligibility at send time too: a selected user may have been
+    // moved to a parent/guardian/student role after the round was saved.
+    const userById = new Map((users || [])
+      .filter(u => u && !INTERVIEW_NON_STAFF_ROLES.includes(String(u.role || '').toLowerCase()))
+      .map(u => [u.id, u]));
+    const byUser = new Map();
+
+    for (const app of applications || []) {
+      if (!app || app.status === 'hired' || app.status === 'rejected') continue;
+      const candidate = [app.firstName, app.lastName].filter(Boolean).join(' ').trim() || 'Candidate';
+      for (const round of Array.isArray(app.interviews) ? app.interviews : []) {
+        if (!round || String(round.scheduledAt || '').slice(0, 10) !== targetDate) continue;
+        if ((round.outcome || 'pending') !== 'pending') continue;
+        const ids = (Array.isArray(round.remindUserIds) ? round.remindUserIds : []).slice(0, INTERVIEW_MAX_REMINDERS);
+        if (!ids.length) continue;
+
+        const time = String(round.scheduledAt || '').slice(11, 16);
+        const mode = INTERVIEW_MODE_LABEL[round.mode] || 'Interview';
+        const parts = [candidate];
+        if (app.vacancyTitle) parts.push(app.vacancyTitle);
+        if (round.title) parts.push(round.title);
+        const line = `${time} — ${parts.join(' · ')} (${mode})${round.location ? ` · ${round.location}` : ''}`;
+
+        for (const userId of ids) {
+          if (!userById.has(userId)) continue;
+          if (!byUser.has(userId)) byUser.set(userId, []);
+          byUser.get(userId).push({ time, line, candidate });
+        }
+      }
+    }
+
+    const when = isTomorrowWindow ? 'tomorrow' : 'today';
+    const entries = [];
+    for (const [userId, rows] of byUser) {
+      const person = userById.get(userId);
+      rows.sort((a, b) => String(a.time).localeCompare(String(b.time)));
+      const lines = [...new Set(rows.map(r => r.line))];
+      const firstTime = rows[0]?.time || '';
+      const subject = lines.length === 1
+        ? `Interview ${when} at ${firstTime} — ${rows[0].candidate}`
+        : `${lines.length} interviews ${when} — first at ${firstTime}`;
+      entries.push({
+        userId,
+        name: person.name || person.email || '',
+        email: person.email || '',
+        subject,
+        body: lines.join('\n'),
+        lines,
+        facts: { when, count: lines.length },
+      });
+    }
+    return entries;
+  },
+};
+
+const RULES = [examUpcoming, registerMissing, noticeUnread, atRiskStudent, feeDeadlineStaff, interviewUpcoming, lessonPlans];
 
 /* ── Public shape ──────────────────────────────────────────────── */
 
-function _meta(rule) {
+function _meta(rule, tz = DEFAULT_TZ, now = new Date()) {
   return {
     key:        rule.key,
     label:      rule.label,
@@ -577,15 +689,16 @@ function _meta(rule) {
     runnable:   rule.runnable !== false && rule.previewable,
     eventKey:   rule.eventKey,
     hour:       rule.hour ?? null,
+    hours:      Array.isArray(rule.hours) ? rule.hours : (rule.hour == null ? [] : [rule.hour]),
     weekday:    rule.weekday ?? null,
-    window:     rule.windowKey ? rule.windowKey({ now: new Date(), tz: DEFAULT_TZ }) : null,
+    window:     rule.windowKey ? rule.windowKey({ now, tz }) : null,
     scheduleLabel: rule.scheduleLabel || null,
     note:       rule.note || null,
   };
 }
 
-function listRules() {
-  return RULES.map(_meta);
+function listRules(tz = DEFAULT_TZ, now = new Date()) {
+  return RULES.map(rule => _meta(rule, tz, now));
 }
 
 function getRule(key) {
@@ -597,12 +710,12 @@ async function previewRule(key, { schoolId, now = new Date(), tz = DEFAULT_TZ })
   const rule = getRule(key);
   if (!rule) return { error: 'Unknown reminder' };
   if (!rule.previewable) {
-    return { rule: _meta(rule), recipients: [], total: 0, previewable: false };
+    return { rule: _meta(rule, tz, now), recipients: [], total: 0, previewable: false };
   }
   const data = await rule.load({ schoolId, now, tz });
   const entries = rule.detect(data, { now, tz });
   return {
-    rule: _meta(rule),
+    rule: _meta(rule, tz, now),
     previewable: true,
     total: entries.length,
     recipients: entries.slice(0, 50).map(e => ({

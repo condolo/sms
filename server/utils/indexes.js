@@ -1548,6 +1548,36 @@ const INDEXES = [
       { key: { schoolId: 1, generatedAt: -1 }, name: 'wrap_recent' },
     ],
   },
+
+  /* ── Recruitment (v5.318.0) ────────────────────────────────────
+     Vacancies are listed newest-first per school and resolved publicly
+     by their token (unique per school so a token can never address two
+     vacancies). Applications are always read per vacancy, sorted by
+     match score; the UNIQUE {schoolId,vacancyId,email} index is the race
+     backstop behind the route's own friendly duplicate check. Resume
+     bytes live in their own collection, one file per application. */
+  {
+    col: 'job_vacancies',
+    indexes: [
+      { key: { schoolId: 1, status: 1, createdAt: -1 }, name: 'jobvac_school_status' },
+      { key: { schoolId: 1, publicToken: 1 },           name: 'jobvac_school_token', unique: true, sparse: true },
+      { key: { id: 1 },                                 name: 'jobvac_id', unique: true, sparse: true },
+    ],
+  },
+  {
+    col: 'job_applications',
+    indexes: [
+      { key: { schoolId: 1, vacancyId: 1, email: 1 },                 name: 'jobapp_vacancy_email', unique: true, partialFilterExpression: { email: { $type: 'string' } } },
+      { key: { schoolId: 1, vacancyId: 1, matchScore: -1, createdAt: -1 }, name: 'jobapp_vacancy_score' },
+      { key: { schoolId: 1, id: 1 },                                    name: 'jobapp_school_id', unique: true, sparse: true },
+    ],
+  },
+  {
+    col: 'job_application_files',
+    indexes: [
+      { key: { schoolId: 1, applicationId: 1 }, name: 'jobfile_application', unique: true, sparse: true },
+    ],
+  },
 ];
 
 /* ── One-time index migrations ──────────────────────────────────

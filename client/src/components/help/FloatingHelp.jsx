@@ -3,6 +3,15 @@ import { Link } from 'react-router-dom';
 import { LifeBuoy, X, BookOpen, MessageSquare } from 'lucide-react';
 import useAuthStore from '@/store/auth.js';
 
+/* Same modal convention CookieConsentBanner uses: a modal can be an
+   accessible dialog, aria-modal, or the app's fixed inset-0 z-50 overlay
+   (the older HR modals carry neither ARIA attribute). */
+const MODAL_SELECTOR = [
+  '[role="dialog"]:not([aria-label="Cookie consent"])',
+  '[aria-modal="true"]',
+  '.fixed.inset-0.z-50',
+].join(', ');
+
 /**
  * Floating help launcher — available on every authenticated screen
  * (staff shell, parent dashboard, student dashboard).
@@ -13,10 +22,26 @@ import useAuthStore from '@/store/auth.js';
 export default function FloatingHelp() {
   const role = useAuthStore(s => s.session?.user?.role);
   const [open, setOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
   const boxRef = useRef(null);
 
   const isPortal = role === 'parent' || role === 'guardian' || role === 'student';
   const faqHref  = isPortal ? '/portal-help' : '/help';
+
+  /* A modal/dialog owns the screen while it is open: keep the fixed help
+     launcher out of its way (it otherwise sits above the dialog and can
+     intercept clicks on the bottom-right content, at 390 and desktop). */
+  useEffect(() => {
+    const check = () => {
+      const hasDialog = !!document.querySelector(MODAL_SELECTOR);
+      setModalOpen(hasDialog);
+      if (hasDialog) setOpen(false);
+    };
+    check();
+    const mo = new MutationObserver(check);
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -29,6 +54,8 @@ export default function FloatingHelp() {
       document.removeEventListener('mousedown', onClick);
     };
   }, [open]);
+
+  if (modalOpen) return null;
 
   return (
     <div ref={boxRef} className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2 print:hidden">

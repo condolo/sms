@@ -42,7 +42,7 @@ router.get('/', authMiddleware, rbac('settings', 'read', 'reminders'), async (re
   try {
     const school = await _school(req);
     const history = await runHistory(school.schoolId);
-    const rules = listRules().map(rule => ({
+    const rules = listRules(school.tz).map(rule => ({
       ...rule,
       lastRun: history[rule.key]
         ? {

@@ -2400,6 +2400,9 @@ const TENANT_COLS = [
   'hostels','hostel_rooms','hostel_assignments',
   'transport_routes','transport_assignments','activities','activity_enrolments',
 
+  // HR — recruitment pipeline (applicant PII and resume bytes are tenant-owned
+  // and must be wiped with the school, not left orphaned)
+  'job_vacancies','job_applications','job_application_files',
   // HR
   'leave_requests','payroll',
 

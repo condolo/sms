@@ -46,9 +46,9 @@ Full CRUD (`hr.js`), tenant-scoped, `staffId`-keyed. `fileUrl` is a validated UR
 
 Full lifecycle (`draft → confirmed → paid`), Kenyan statutory deductions (PAYE/NSSF/SHIF/Housing Levy), school-configurable approval workflow (reusing `workflow-config.js`), payslip PDF + HTML generation, a `payroll_history` audit trail preserved whenever a locked record is edited, CSV export gated by its own dedicated permission, self-service payslip access. This is the one area of HR that's been through a full build-out (Payroll Phase 1, Steps 1-8) and it shows.
 
-### Recruitment — **Missing**
+### Recruitment — **Production Ready (v5.318.0)**
 
-Exhaustive search (server + client) for recruitment/applicant/candidate/job-posting/vacancy/interview/hiring found nothing. No routes, no models, no UI. Confirmed absent, not partial.
+Built as a complete pipeline: vacancy CRUD with requirements and a public application token (`server/routes/hr-recruitment.js`), a no-auth public job page and application endpoint (`server/routes/public-recruitment.js`, `/careers/:schoolSlug/:token`), application-received and interview invitation/update emails to the candidate, automatic shortlisting (all mandatory requirements met) with a 0–100 match score, an applicant roster with status filters, interview rounds with outcomes/feedback and selected staff reminders through the Smart Reminders `interview_upcoming` rule (`interview_reminder` notification event), resume storage in a separate `job_application_files` collection, and hire-as-staff that either links an existing (email-matched) staff record or creates one server-side through the shared `server/utils/staff-record.js` contract used by `/api/teachers`. Tenant-scoped throughout (`job_vacancies`, `job_applications`, `job_application_files` via `tenantModel`), with strict `hr__recruitment_view` / `hr__recruitment_manage` sub-permissions (no coarse HR-grant fallback) and the built-in HR/Admin role floor.
 
 ### Performance Management — **Missing**
 
@@ -94,7 +94,7 @@ Note: `teachers` is a *separate* module in `moduleRegistry.js` (`list`/`detail`/
 | Positions / Designations | Missing |
 | Staff Attendance | Missing |
 | Reports (beyond dashboard) | Missing |
-| Recruitment | Missing |
+| Recruitment | Production Ready (v5.318.0) |
 | Performance Management | Missing |
 | **Permissions** | **Broken** |
 
@@ -121,7 +121,7 @@ This is a proposed sequencing, not a commitment — per your instruction, implem
 4. **Staff Attendance.** Genuinely large, greenfield — deserves its own scoping pass (like Payroll got before Payroll Phase 1 started) before any code, including a decision on how big a first version should be (simple leave-day tracking vs. full clock-in system).
 5. **Notification standardization.** Fold Leave onto `dispatchNotification`/`notif-settings.js`; add document-expiry notifications. Depends on Employee/Attendance being stable enough that "who gets notified" is well-defined.
 6. **Reports/Dashboard expansion.** Trend reports, department breakdown, leave utilization — these aggregate across Employee/Departments/Attendance/Payroll, so they naturally come after those are correct, not before.
-7. **Recruitment** — large, greenfield, no existing foundation to build on. Per the standing customer-driven-development filter, this needs an explicit "does this unblock a customer today" check before starting, not an assumption that it should be built next just because it's on the capability list.
-8. **Performance Management** — same treatment as Recruitment: explicit go/no-go first. Independent of that decision, the "appraisal tracking" marketing copy should be corrected to match reality regardless.
+7. **Recruitment** — built in v5.318.0 (see the section above). The original recommendation still governs further additions: scope each one against a real customer need rather than the capability list.
+8. **Performance Management** — same go/no-go treatment Recruitment had before it was built: explicit decision first. Independent of that decision, the "appraisal tracking" marketing copy should be corrected to match reality regardless.
 
 Positions/Designations isn't its own phase — build it only when Recruitment or an org-chart need actually requires it, per the same "don't build ahead of demonstrated need" reasoning already applied successfully in Payroll Phase 1.

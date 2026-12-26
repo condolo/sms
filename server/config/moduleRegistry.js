@@ -357,6 +357,11 @@ const MODULE_REGISTRY = [
     // them; the roles that had them before keep them by role.
     { key: 'staff_overview',  label: 'Staff Tab & HR Overview (all staff)' },
     { key: 'payroll_release', label: 'Release Payroll (mark paid; edit or delete once confirmed)' },
+    // Recruitment (v5.318.0): view the vacancy/applicant pipeline, or manage
+    // vacancies, interview rounds and the hire link. The public application
+    // page itself needs no permission at all.
+    { key: 'recruitment_view',   label: 'View Recruitment (vacancies & applicants)' },
+    { key: 'recruitment_manage', label: 'Manage Recruitment (vacancies, interviews, hire)' },
   ]},
   { key: 'resources', label: 'Resources', section: 'Communication', icon: 'Link2', navRoute: '/resources', navOrder: 17, subs: [
     { key: 'read',   label: 'View Resources' },

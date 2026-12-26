@@ -239,3 +239,125 @@ describe('fee_deadline_staff', () => {
     expect(entries[0].body).toContain('USD 20');
   });
 });
+
+describe('interview_upcoming', () => {
+  const rule = getRule('interview_upcoming');
+  const users = [
+    { id: 'u1', name: 'Ada Teacher', email: 'ada@x' },
+    { id: 'u2', name: 'Zed HR', email: 'zed@x' },
+  ];
+  const applications = [
+    {
+      id: 'a1', firstName: 'Jane', lastName: 'Wanjiku', vacancyTitle: 'Maths Teacher', status: 'interviewing',
+      interviews: [
+        { id: 'i1', title: 'Round 1', scheduledAt: '2026-12-22T10:30', mode: 'video', location: 'https://meet.example/x', outcome: 'pending', remindUserIds: ['u1', 'u2'] },
+        { id: 'i2', title: 'Round 2', scheduledAt: '2026-12-23T09:00', mode: 'phone', location: 'Call', outcome: 'pending', remindUserIds: ['u1'] },
+      ],
+    },
+    {
+      id: 'a2', firstName: 'Done', lastName: 'Candidate', vacancyTitle: 'English Teacher', status: 'rejected',
+      interviews: [
+        { id: 'i3', title: 'Round 1', scheduledAt: '2026-12-22T11:00', mode: 'in_person', location: 'Room', outcome: 'failed', remindUserIds: ['u2'] },
+      ],
+    },
+  ];
+
+  test('morning window reminds selected staff of today’s pending rounds, grouped per person', () => {
+    const entries = rule.detect({ targetDate: '2026-12-22', isTomorrowWindow: false, applications, users }, { now: new Date(), tz: 'UTC' });
+    expect(entries.map(e => e.userId).sort()).toEqual(['u1', 'u2']);
+    const ada = entries.find(e => e.userId === 'u1');
+    expect(ada.subject).toContain('today at 10:30');
+    expect(ada.subject).toContain('Jane Wanjiku');
+    expect(ada.lines).toHaveLength(1);
+    expect(ada.lines[0]).toContain('Maths Teacher');
+    expect(ada.lines[0]).toContain('Video call');
+    expect(ada.lines[0]).toContain('https://meet.example/x');
+  });
+
+  test('evening window says tomorrow, and ignores other dates, non-pending rounds and rejected applicants', () => {
+    const entries = rule.detect({ targetDate: '2026-12-23', isTomorrowWindow: true, applications, users }, { now: new Date(), tz: 'UTC' });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].userId).toBe('u1');
+    expect(entries[0].subject).toContain('tomorrow at 09:00');
+    expect(entries[0].lines[0]).toContain('Round 2');
+  });
+
+  test('multiple interviews for one person are one message with one line each', () => {
+    const many = [{
+      id: 'a1', firstName: 'Jane', lastName: 'Wanjiku', vacancyTitle: 'Maths Teacher', status: 'interviewing',
+      interviews: [
+        { id: 'i1', title: 'Round 1', scheduledAt: '2026-12-22T10:30', mode: 'video', location: 'Meet', outcome: 'pending', remindUserIds: ['u1'] },
+        { id: 'i4', title: 'Round 2', scheduledAt: '2026-12-22T14:00', mode: 'phone', location: 'Call', outcome: 'pending', remindUserIds: ['u1'] },
+      ],
+    }];
+    const entries = rule.detect({ targetDate: '2026-12-22', isTomorrowWindow: false, applications: many, users }, { now: new Date(), tz: 'UTC' });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].lines).toHaveLength(2);
+    expect(entries[0].subject).toContain('2 interviews today');
+  });
+
+  test('rounds with no selected people, or selected people no longer in the school, nudge nobody', () => {
+    const lonely = [{
+      id: 'a1', firstName: 'Jane', lastName: 'Wanjiku', status: 'interviewing',
+      interviews: [
+        { id: 'i1', scheduledAt: '2026-12-22T10:30', mode: 'video', location: 'Meet', outcome: 'pending', remindUserIds: [] },
+        { id: 'i2', scheduledAt: '2026-12-22T11:30', mode: 'video', location: 'Meet', outcome: 'pending', remindUserIds: ['ghost'] },
+      ],
+    }];
+    expect(rule.detect({ targetDate: '2026-12-22', isTomorrowWindow: false, applications: lonely, users }, { now: new Date(), tz: 'UTC' })).toHaveLength(0);
+  });
+
+  test('the rule is registered in the console with two school-time windows', () => {
+    const { listRules } = require('../../utils/smart-reminders');
+    const meta = listRules().find(r => r.key === 'interview_upcoming');
+    expect(meta).toMatchObject({ key: 'interview_upcoming', eventKey: 'interview_reminder', previewable: true, hours: [7, 16] });
+    expect(meta.scheduleLabel).toContain('16:00');
+  });
+
+  test('listRules computes the window in the school timezone, not always Nairobi', () => {
+    const { listRules } = require('../../utils/smart-reminders');
+    const at = new Date('2026-12-22T13:05:00Z'); // 16:05 in Nairobi, 13:05 UTC
+    expect(listRules('UTC', at).find(r => r.key === 'interview_upcoming').window).toBe('2026-12-22:manual-13');
+    expect(listRules('Africa/Nairobi', at).find(r => r.key === 'interview_upcoming').window).toBe('2026-12-22:pm');
+  });
+
+  test('parent/guardian/student roles are refused at send time even if stored on the round', () => {
+    const guardedUsers = [
+      ...users,
+      { id: 'u_guardian', name: 'Guardian One', email: 'g@x', role: 'guardian' },
+      { id: 'u_student', name: 'Student One', email: 's@x', role: 'student' },
+    ];
+    const guarded = [{
+      id: 'a1', firstName: 'Jane', lastName: 'Wanjiku', vacancyTitle: 'Maths Teacher', status: 'interviewing',
+      interviews: [{
+        id: 'i1', title: 'Round 1', scheduledAt: '2026-12-22T10:30', mode: 'video', location: 'Meet',
+        outcome: 'pending', remindUserIds: ['u1', 'u_guardian', 'u_student'],
+      }],
+    }];
+    const entries = rule.detect({ targetDate: '2026-12-22', isTomorrowWindow: false, applications: guarded, users: guardedUsers }, { now: new Date(), tz: 'UTC' });
+    expect(entries.map(e => e.userId)).toEqual(['u1']);
+  });
+
+  test('more than 20 stored reminder ids are capped at 20', () => {
+    const manyUsers = Array.from({ length: 21 }, (_, i) => ({ id: `cap_${i}`, name: `Staff ${i}`, email: `s${i}@x`, role: 'teacher' }));
+    const capped = [{
+      id: 'a1', firstName: 'Jane', lastName: 'Wanjiku', vacancyTitle: 'Maths Teacher', status: 'interviewing',
+      interviews: [{
+        id: 'i1', title: 'Round 1', scheduledAt: '2026-12-22T10:30', mode: 'video', location: 'Meet',
+        outcome: 'pending', remindUserIds: manyUsers.map(u => u.id),
+      }],
+    }];
+    const entries = rule.detect({ targetDate: '2026-12-22', isTomorrowWindow: false, applications: capped, users: manyUsers }, { now: new Date(), tz: 'UTC' });
+    expect(entries).toHaveLength(20);
+    expect(entries.some(e => e.userId === 'cap_20')).toBe(false);
+  });
+
+  test('a manual-hour run gets its own window key and cannot consume the 07:00/16:00 windows', () => {
+    const keyAt = iso => rule.windowKey({ now: new Date(iso), tz: 'UTC' });
+    expect(keyAt('2026-12-22T07:05:00Z')).toBe('2026-12-22:am');
+    expect(keyAt('2026-12-22T16:05:00Z')).toBe('2026-12-22:pm');
+    expect(keyAt('2026-12-22T13:05:00Z')).toBe('2026-12-22:manual-13');
+    expect(keyAt('2026-12-22T06:05:00Z')).toBe('2026-12-22:manual-6');
+    expect(new Set([keyAt('2026-12-22T07:05:00Z'), keyAt('2026-12-22T16:05:00Z'), keyAt('2026-12-22T13:05:00Z')]).size).toBe(3);
+  });
+});

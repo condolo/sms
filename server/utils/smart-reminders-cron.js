@@ -41,7 +41,8 @@ async function runSmartReminders({ now = new Date() } = {}) {
 
     for (const rule of RULES) {
       if (rule.runnable === false || !rule.previewable) continue;
-      if (rule.hour == null || rule.hour !== hour) continue;
+      const hours = Array.isArray(rule.hours) && rule.hours.length ? rule.hours : [rule.hour];
+      if (!hours.includes(hour)) continue;
       if (rule.weekday && rule.weekday !== weekday) continue;
 
       try {
@@ -72,7 +73,11 @@ function startSmartRemindersCron() {
   }, { timezone: 'UTC' });
 
   const labelled = RULES.filter(r => r.previewable)
-    .map(r => `${r.key} @ ${String(r.hour).padStart(2, '0')}:00${r.weekday ? ` ${r.weekday}` : ''} local`)
+    .map(r => {
+      const hs = Array.isArray(r.hours) && r.hours.length ? r.hours : [r.hour];
+      const times = hs.filter(h => h != null).map(h => `${String(h).padStart(2, '0')}:00`).join('/');
+      return `${r.key} @ ${times}${r.weekday ? ` ${r.weekday}` : ''} local`;
+    })
     .join(' · ');
   console.log(`[smart-reminders] Scheduled — ${CRON_SMART_REMINDERS} UTC · ${labelled}`);
 }

@@ -3702,6 +3702,8 @@ const PERM_MODULES = [
     { key: 'payroll_export', label: 'Export Payroll (CSV)' },
     { key: 'documents',      label: 'Manage Staff Documents' },
     { key: 'workflow',      label: 'Configure Leave/Payroll Approval Workflow' }, // mirrors moduleRegistry.js — see its own comment
+    { key: 'recruitment_view',   label: 'View Recruitment (vacancies & applicants)' },
+    { key: 'recruitment_manage', label: 'Manage Recruitment (vacancies, interviews, hire)' },
   ]},
   { key: 'reports',    label: 'Reports & Analytics', subs: [
     { key: 'view',   label: 'View Reports (Overview Tab)' },
