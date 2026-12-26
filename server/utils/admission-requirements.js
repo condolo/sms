@@ -111,13 +111,35 @@ function resolvePublicEnquiryConfig(admissionConfig) {
  * (the Settings textarea enforces the same cap client-side). CRLF is
  * normalised to LF so the page's whitespace-pre-line rendering is
  * identical however the text was pasted in.
+ *
+ * `banner` is the public landing page's hero background choice:
+ *   mode     'gradient' (default) | 'image'
+ *   gradient one of PUBLIC_BANNER_GRADIENTS ('brand' uses the school's
+ *            own primary/accent colours; the rest are curated palettes)
+ * Any other value falls back to the safe default ('gradient' / 'brand'),
+ * so a malformed or legacy config can never reach the page with an
+ * arbitrary CSS value. The uploaded image itself lives on the school
+ * doc as bannerBase64/bannerUrl (mirrors login-bg) and is served by
+ * GET /api/public/school-asset/banner — never inlined here.
  */
+const PUBLIC_BANNER_MODES = new Set(['gradient', 'image']);
+const PUBLIC_BANNER_GRADIENTS = new Set(['brand', 'midnight', 'forest', 'sunset', 'ocean']);
+
+function resolvePublicProfileBanner(raw) {
+  const b = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  return {
+    mode: PUBLIC_BANNER_MODES.has(b.mode) ? b.mode : 'gradient',
+    gradient: PUBLIC_BANNER_GRADIENTS.has(b.gradient) ? b.gradient : 'brand',
+  };
+}
+
 function resolvePublicProfileConfig(admissionConfig) {
   const p = admissionConfig?.publicProfile;
   const entries = Array.isArray(p) ? p : [p];
   return {
     enabled: !entries.some((entry) => entry && typeof entry === 'object' && entry.enabled === false),
     about: typeof p?.about === 'string' ? p.about.replace(/\r\n/g, '\n').trim().slice(0, 1200) : '',
+    banner: resolvePublicProfileBanner(p?.banner),
   };
 }
 
@@ -127,4 +149,7 @@ module.exports = {
   validateRequiredAdmissionFields,
   resolvePublicEnquiryConfig,
   resolvePublicProfileConfig,
+  resolvePublicProfileBanner,
+  PUBLIC_BANNER_MODES,
+  PUBLIC_BANNER_GRADIENTS,
 };

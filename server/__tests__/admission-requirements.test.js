@@ -80,11 +80,12 @@ describe('validateRequiredAdmissionFields', () => {
 });
 
 describe('resolvePublicProfileConfig', () => {
-  test('defaults to on with an empty about when nothing is configured', () => {
-    expect(resolvePublicProfileConfig(undefined)).toEqual({ enabled: true, about: '' });
-    expect(resolvePublicProfileConfig(null)).toEqual({ enabled: true, about: '' });
-    expect(resolvePublicProfileConfig({})).toEqual({ enabled: true, about: '' });
-    expect(resolvePublicProfileConfig({ publicProfile: {} })).toEqual({ enabled: true, about: '' });
+  test('defaults to on with an empty about and brand gradient when nothing is configured', () => {
+    const defaults = { enabled: true, about: '', banner: { mode: 'gradient', gradient: 'brand' } };
+    expect(resolvePublicProfileConfig(undefined)).toEqual(defaults);
+    expect(resolvePublicProfileConfig(null)).toEqual(defaults);
+    expect(resolvePublicProfileConfig({})).toEqual(defaults);
+    expect(resolvePublicProfileConfig({ publicProfile: {} })).toEqual(defaults);
   });
 
   test('only an explicit boolean false disables it', () => {
@@ -126,5 +127,34 @@ describe('resolvePublicProfileConfig', () => {
   it('ignores a non-string about', () => {
     expect(resolvePublicProfileConfig({ publicProfile: { about: 42 } }).about).toBe('');
     expect(resolvePublicProfileConfig({ publicProfile: { about: ['x'] } }).about).toBe('');
+  });
+});
+
+describe('resolvePublicProfileConfig banner', () => {
+  const bannerOf = (publicProfile) => resolvePublicProfileConfig({ publicProfile }).banner;
+
+  test('defaults to gradient / brand for missing or malformed banner shapes', () => {
+    const defaults = { mode: 'gradient', gradient: 'brand' };
+    expect(bannerOf(undefined)).toEqual(defaults);
+    expect(bannerOf({})).toEqual(defaults);
+    expect(bannerOf({ banner: null })).toEqual(defaults);
+    expect(bannerOf({ banner: 'image' })).toEqual(defaults);
+    expect(bannerOf({ banner: ['image'] })).toEqual(defaults);
+    expect(bannerOf({ banner: { mode: 'video', gradient: 'neon' } })).toEqual(defaults);
+  });
+
+  test('accepts image mode and every curated gradient', () => {
+    expect(bannerOf({ banner: { mode: 'image', gradient: 'forest' } }))
+      .toEqual({ mode: 'image', gradient: 'forest' });
+    for (const gradient of ['brand', 'midnight', 'forest', 'sunset', 'ocean']) {
+      expect(bannerOf({ banner: { mode: 'gradient', gradient } }).gradient).toBe(gradient);
+    }
+  });
+
+  test('keeps a valid mode while falling back an unknown gradient, and vice versa', () => {
+    expect(bannerOf({ banner: { mode: 'image', gradient: 'chartreuse' } }))
+      .toEqual({ mode: 'image', gradient: 'brand' });
+    expect(bannerOf({ banner: { mode: 123, gradient: 'ocean' } }))
+      .toEqual({ mode: 'gradient', gradient: 'ocean' });
   });
 });
