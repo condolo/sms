@@ -175,7 +175,7 @@ export default function RecruitmentTab({ canManage = false, departments = [], st
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <button type="button" onClick={() => { setSelectedVacancy(null); setSelectedApplication(null); setFilter('all'); setSearch(''); }}
-              className={`inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 rounded ${btnFocus}`}>
+              className={`inline-flex min-h-[32px] -ml-1.5 items-center gap-1 rounded px-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 ${btnFocus}`}>
               <ChevronLeft size={13} /> All vacancies
             </button>
             <h2 className="text-base font-bold text-slate-900 mt-1 truncate">{selectedVacancy.title}</h2>
@@ -242,17 +242,17 @@ export default function RecruitmentTab({ canManage = false, departments = [], st
         ) : (
           <ul className="space-y-2">
             {visibleApplications.map(a => (
-              <li key={a.id} className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-wrap items-center gap-3">
+              <li key={a.id} className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-slate-800 truncate">{a.firstName} {a.lastName}</p>
-                  <p className="text-xs text-slate-500 truncate">{a.email} · applied {fmtDate(a.createdAt)}</p>
+                  <p className="break-words text-sm font-semibold text-slate-800">{a.firstName} {a.lastName}</p>
+                  <p className="break-words text-xs text-slate-500">{a.email} · applied {fmtDate(a.createdAt)}</p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                   <Badge cls="bg-indigo-100 text-indigo-800">{a.matchScore ?? 0}%</Badge>
                   <Badge cls={STATUS_STYLE[a.status] || STATUS_STYLE.not_shortlisted}>{STATUS_LABEL[a.status] || a.status}</Badge>
                   <button type="button" onClick={() => setSelectedApplication(a)}
                     aria-label={`Open application from ${a.firstName} ${a.lastName}`}
-                    className={`rounded-lg border border-violet-300 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 hover:bg-violet-100 ${btnFocus}`}>
+                    className={`ml-auto rounded-lg border border-violet-300 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 hover:bg-violet-100 sm:ml-0 ${btnFocus}`}>
                     Open
                   </button>
                 </div>

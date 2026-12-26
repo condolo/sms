@@ -573,6 +573,42 @@ describe('interview emails and reminder recipients', () => {
     expect(res.body.data.emailSent).toBeUndefined();
     expect(emailUtil.sendRecruitmentInterview).not.toHaveBeenCalled();
   });
+
+  test('POST refuses to schedule or email a rejected applicant until their status is changed back', async () => {
+    const doc = mockStores.job_applications._docs().find(a => a.id === 'app_high');
+    doc.status = 'rejected';
+    const res = await supertest(buildApp()).post('/api/hr/recruitment/applications/app_high/interviews')
+      .send({ scheduledAt: '2026-12-24T10:00', mode: 'video', location: 'https://meet.example/again', remindUserIds: ['usr_teacher'] });
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toMatch(/rejected/i);
+    expect(doc.status).toBe('rejected');
+    expect(doc.interviews).toHaveLength(1);
+    expect(emailUtil.sendRecruitmentInterview).not.toHaveBeenCalled();
+  });
+
+  test('POST loses a race with a concurrent rejection/hire instead of overwriting it or emailing', async () => {
+    const store = mockStores.job_applications;
+    const original = store.updateOne;
+    store.updateOne = async () => ({ matchedCount: 0 });
+    try {
+      const res = await supertest(buildApp()).post('/api/hr/recruitment/applications/app_high/interviews')
+        .send({ scheduledAt: '2026-12-24T10:00', mode: 'video', location: 'https://meet.example/race' });
+      expect(res.status).toBe(409);
+      expect(res.body.error.message).toMatch(/hired or rejected in the meantime/i);
+      expect(emailUtil.sendRecruitmentInterview).not.toHaveBeenCalled();
+    } finally {
+      store.updateOne = original;
+    }
+  });
+
+  test('platform school deletion wipes the recruitment collections (TENANT_COLS)', () => {
+    const fs = require('fs');
+    const platform = fs.readFileSync(require.resolve('../../routes/platform.js'), 'utf8');
+    const block = platform.slice(platform.indexOf('const TENANT_COLS'), platform.indexOf('function _tenantQuery'));
+    for (const col of ['job_vacancies', 'job_applications', 'job_application_files']) {
+      expect(block).toContain(`'${col}'`);
+    }
+  });
 });
 
 /* ── Hire ──────────────────────────────────────────────────── */
@@ -588,6 +624,7 @@ describe('hire', () => {
     expect(match.status).toBe(200);
     expect(match.body.data.application.status).toBe('hired');
     expect(match.body.data.application.hiredStaffId).toBe('staff_high');
+    expect(match.body.data.application.hiredStaffNumber).toBe('MS-002');
     expect(match.body.data.staff).toMatchObject({ id: 'staff_high', staffId: 'MS-002' });
   });
 
@@ -607,6 +644,7 @@ describe('hire', () => {
     expect(res.body.data.staff.email).toBe('low@x.io');
     expect(res.body.data.staff.staffId).toBe('STF-TEST-00001');
     expect(res.body.data.application.status).toBe('hired');
+    expect(res.body.data.application.hiredStaffNumber).toBe('STF-TEST-00001');
 
     const staff = mockStores.teachers._docs().find(t => t.email === 'low@x.io' && t.staffId === 'STF-TEST-00001');
     expect(staff).toMatchObject({ schoolId: SCHOOL, firstName: 'Low', createdBy: 'usr_1', updatedBy: 'usr_1' });

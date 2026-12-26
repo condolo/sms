@@ -314,6 +314,13 @@ describe('interview_upcoming', () => {
     expect(meta.scheduleLabel).toContain('16:00');
   });
 
+  test('listRules computes the window in the school timezone, not always Nairobi', () => {
+    const { listRules } = require('../../utils/smart-reminders');
+    const at = new Date('2026-12-22T13:05:00Z'); // 16:05 in Nairobi, 13:05 UTC
+    expect(listRules('UTC', at).find(r => r.key === 'interview_upcoming').window).toBe('2026-12-22:manual-13');
+    expect(listRules('Africa/Nairobi', at).find(r => r.key === 'interview_upcoming').window).toBe('2026-12-22:pm');
+  });
+
   test('parent/guardian/student roles are refused at send time even if stored on the round', () => {
     const guardedUsers = [
       ...users,

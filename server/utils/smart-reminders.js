@@ -677,7 +677,7 @@ const RULES = [examUpcoming, registerMissing, noticeUnread, atRiskStudent, feeDe
 
 /* ── Public shape ──────────────────────────────────────────────── */
 
-function _meta(rule) {
+function _meta(rule, tz = DEFAULT_TZ, now = new Date()) {
   return {
     key:        rule.key,
     label:      rule.label,
@@ -691,14 +691,14 @@ function _meta(rule) {
     hour:       rule.hour ?? null,
     hours:      Array.isArray(rule.hours) ? rule.hours : (rule.hour == null ? [] : [rule.hour]),
     weekday:    rule.weekday ?? null,
-    window:     rule.windowKey ? rule.windowKey({ now: new Date(), tz: DEFAULT_TZ }) : null,
+    window:     rule.windowKey ? rule.windowKey({ now, tz }) : null,
     scheduleLabel: rule.scheduleLabel || null,
     note:       rule.note || null,
   };
 }
 
-function listRules() {
-  return RULES.map(_meta);
+function listRules(tz = DEFAULT_TZ, now = new Date()) {
+  return RULES.map(rule => _meta(rule, tz, now));
 }
 
 function getRule(key) {
@@ -710,12 +710,12 @@ async function previewRule(key, { schoolId, now = new Date(), tz = DEFAULT_TZ })
   const rule = getRule(key);
   if (!rule) return { error: 'Unknown reminder' };
   if (!rule.previewable) {
-    return { rule: _meta(rule), recipients: [], total: 0, previewable: false };
+    return { rule: _meta(rule, tz, now), recipients: [], total: 0, previewable: false };
   }
   const data = await rule.load({ schoolId, now, tz });
   const entries = rule.detect(data, { now, tz });
   return {
-    rule: _meta(rule),
+    rule: _meta(rule, tz, now),
     previewable: true,
     total: entries.length,
     recipients: entries.slice(0, 50).map(e => ({

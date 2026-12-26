@@ -503,6 +503,9 @@ router.post('/applications/:id/interviews', rbac('hr', 'update', 'recruitment_ma
     const app = await tenantModel('job_applications', ctx).findOne({ id: req.params.id }).lean();
     if (!app) return E.notFound(res, 'Application not found.');
     if (app.status === 'hired') return E.conflict(res, 'This applicant has already been hired; no further interview rounds can be added.');
+    if (app.status === 'rejected') {
+      return E.conflict(res, 'This applicant was rejected. Set their status back to Shortlisted before scheduling another interview.');
+    }
 
     const interviews = Array.isArray(app.interviews) ? app.interviews : [];
     if (interviews.length >= MAX_INTERVIEW_ROUNDS) {
@@ -534,10 +537,12 @@ router.post('/applications/:id/interviews', rbac('hr', 'update', 'recruitment_ma
 
     const now = _now();
     const result = await tenantModel('job_applications', ctx).updateOne(
-      { id: req.params.id, status: { $ne: 'hired' } },
+      { id: req.params.id, status: { $nin: ['hired', 'rejected'] } },
       { $set: { interviews: [...interviews, interview], status: 'interviewing', statusUpdatedAt: now, updatedAt: now } },
     );
-    if (!result.matchedCount) return E.conflict(res, 'This applicant has already been hired.');
+    if (!result.matchedCount) {
+      return E.conflict(res, 'This applicant was hired or rejected in the meantime. Refresh and try again.');
+    }
 
     const updated = await tenantModel('job_applications', ctx)
       .findOne({ id: req.params.id }).select('-__v').lean();
@@ -657,7 +662,7 @@ router.post('/applications/:id/hire', rbac('hr', 'update', 'recruitment_manage')
       if (app.hiredStaffId && app.hiredStaffId !== staff.id) {
         return E.conflict(res, 'This application is already linked to a different staff record.');
       }
-      const updated = await _markHired(req, app.id, staff.id);
+      const updated = await _markHired(req, app.id, staff.id, staff.staffId);
       if (!updated) return E.conflict(res, 'This applicant has already been hired.');
       return ok(res, { application: updated, staff: _staffSummary(staff) });
     }
@@ -682,7 +687,7 @@ router.post('/applications/:id/hire', rbac('hr', 'update', 'recruitment_manage')
       }
     }
 
-    const updated = await _markHired(req, app.id, result.doc.id);
+    const updated = await _markHired(req, app.id, result.doc.id, result.doc.staffId);
     if (!updated) {
       return fail(res, 'CONFLICT',
         'The staff record was created, but the application was already hired by someone else. Open the staff list to review it.',
@@ -709,12 +714,15 @@ function _staffSummary(staff) {
   };
 }
 
-async function _markHired(req, applicationId, staffId) {
+async function _markHired(req, applicationId, staffId, staffNumber = null) {
   const now = _now();
   return tenantModel('job_applications', tenantContext(req))
     .findOneAndUpdate(
       { id: applicationId, status: { $ne: 'hired' } },
-      { $set: { status: 'hired', hiredStaffId: staffId, hiredAt: now, statusUpdatedAt: now, updatedAt: now } },
+      { $set: {
+        status: 'hired', hiredStaffId: staffId, hiredStaffNumber: staffNumber || null,
+        hiredAt: now, statusUpdatedAt: now, updatedAt: now,
+      } },
       { new: true },
     )
     .lean();

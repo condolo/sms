@@ -84,9 +84,24 @@ function RemindPeoplePicker({ staff, loading, error, selected, onChange }) {
       {loading ? (
         <p className="text-xs text-slate-500">Loading staff…</p>
       ) : error ? (
-        <p className="text-xs text-amber-800">
-          The staff list could not be loaded. You can still save the round and edit it later to pick who to remind.
-        </p>
+        <div>
+          <p className="text-xs text-amber-800">
+            The staff list could not be loaded. You can remove saved reminders here, or save and
+            edit again once the list loads.
+          </p>
+          {selectedArr.length > 0 && (
+            <div className="mt-1.5 max-h-28 overflow-y-auto rounded-md border border-amber-200 p-1 space-y-0.5">
+              {selectedArr.map(id => (
+                <label key={`err-${id}`} className="flex items-center gap-2 rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-900 cursor-pointer">
+                  <input type="checkbox" checked onChange={() => onChange(selectedArr.filter(x => x !== id))}
+                    className="h-4 w-4 shrink-0 accent-amber-700" />
+                  <span className="min-w-0 flex-1 truncate">Saved reminder recipient</span>
+                  <span className="shrink-0 text-[10px] text-amber-800">remove</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
       ) : list.length === 0 ? (
         <p className="text-xs text-slate-500">No staff accounts are available to remind.</p>
       ) : (
@@ -191,7 +206,17 @@ function InterviewCard({ round, canManage, onSave, saving, staff = [], staffLoad
   const [feedback, setFeedback] = useState(round.feedback || '');
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState(null);
-  const dirty = outcome !== (round.outcome || 'pending') || feedback !== (round.feedback || '');
+  const roundOutcome = round.outcome || 'pending';
+  const roundFeedback = round.feedback || '';
+  const dirty = outcome !== roundOutcome || feedback !== roundFeedback;
+
+  /* Sync from the saved round only when this round's id/outcome/feedback
+     actually change. Depending on the object identity reset unsaved inputs
+     on OTHER round cards whenever any round or status was saved. */
+  useEffect(() => {
+    setOutcome(roundOutcome);
+    setFeedback(roundFeedback);
+  }, [round.id, roundOutcome, roundFeedback]);
 
   const staffById = new Map((staff || []).map(u => [u.id, u]));
   const remindNames = (Array.isArray(round.remindUserIds) ? round.remindUserIds : [])
@@ -232,7 +257,14 @@ function InterviewCard({ round, canManage, onSave, saving, staff = [], staffLoad
       remindUserIds,
     };
     const ok = await onSave(round.id, payload);
-    if (ok) setEditing(false);
+    if (ok) {
+      /* Edit-details save replaces the round without changing outcome/
+         feedback; clear any unsaved selection so an accidentally chosen
+         "Failed" cannot survive the save and reject the applicant later. */
+      setOutcome(roundOutcome);
+      setFeedback(roundFeedback);
+      setEditing(false);
+    }
   }
 
   return (
@@ -248,7 +280,14 @@ function InterviewCard({ round, canManage, onSave, saving, staff = [], staffLoad
             {round.durationMinutes ? ` · ${round.durationMinutes} min` : ''}
             {' · '}{MODE_LABEL[round.mode] || round.mode}
           </p>
-          <p className="text-xs text-slate-600 truncate">{round.location}</p>
+          {round.location && (/^https?:\/\//i.test(round.location) ? (
+            <a href={round.location} target="_blank" rel="noopener noreferrer"
+              className={`block text-xs text-indigo-700 hover:text-indigo-900 underline break-all rounded ${btnFocus}`}>
+              {round.location}
+            </a>
+          ) : (
+            <p className="text-xs text-slate-600 break-words">{round.location}</p>
+          ))}
           {round.notes && <p className="text-xs text-slate-500 mt-1 whitespace-pre-line">{round.notes}</p>}
           <p className="text-xs text-slate-600 mt-1 flex items-start gap-1.5">
             <Bell size={11} className="mt-0.5 shrink-0 text-slate-400" />
@@ -279,13 +318,22 @@ function InterviewCard({ round, canManage, onSave, saving, staff = [], staffLoad
               className={`flex-1 rounded-lg border border-slate-200 py-1.5 text-xs font-medium text-slate-600 hover:bg-white disabled:opacity-50 ${btnFocus}`}>
               Cancel
             </button>
-            <button type="submit" disabled={saving}
+            <button type="submit" disabled={saving || staffLoading}
               className={`flex-1 rounded-lg bg-violet-700 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50 inline-flex items-center justify-center gap-1.5 ${btnFocus}`}>
               {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
               Save details
             </button>
           </div>
         </form>
+      )}
+
+      {!canManage && (
+        <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Feedback</p>
+          <p className="mt-0.5 whitespace-pre-line break-words text-xs text-slate-700">
+            {round.feedback ? round.feedback : 'No feedback recorded.'}
+          </p>
+        </div>
       )}
 
       {canManage && !editing && (
@@ -440,7 +488,9 @@ export default function ApplicantPanel({
       onChanged?.();
       onClose();
     },
-    onError: err => reportActionError(err, 'Failed to hire this applicant.'),
+    // Errors are handled once by the caller (createStaffAndHire / linkExisting):
+    // an onError here too would duplicate the toast and fight the 409-existing
+    // info branch with a red error toast.
   });
 
   async function createStaffAndHire(data) {
@@ -530,7 +580,11 @@ export default function ApplicantPanel({
           <div className="flex flex-wrap items-center gap-2">
             <Badge cls={STATUS_STYLE[app.status] || STATUS_STYLE.not_shortlisted}>{STATUS_LABEL[app.status] || app.status}</Badge>
             <Badge cls="bg-indigo-100 text-indigo-800">{app.matchScore ?? 0}% match</Badge>
-            {app.hiredStaffId && <Badge cls="bg-violet-100 text-violet-800">Staff ID {app.hiredStaffId.slice(0, 8)}…</Badge>}
+            {app.hiredStaffId && (
+              <Badge cls="bg-violet-100 text-violet-800">
+                {app.hiredStaffNumber ? `Staff ID ${app.hiredStaffNumber}` : `Staff record ${app.hiredStaffId.slice(0, 8)}…`}
+              </Badge>
+            )}
           </div>
 
           <div className="grid sm:grid-cols-2 gap-2 text-sm">
@@ -627,7 +681,7 @@ export default function ApplicantPanel({
               <h3 id="interviews-heading" className="text-xs font-bold text-slate-600 uppercase tracking-wider">
                 Interview rounds ({interviews.length})
               </h3>
-              {canEditProcess && (
+              {canEditProcess && app.status !== 'rejected' && (
                 <button type="button" onClick={() => setShowInterviewForm(v => !v)} disabled={!canSchedule}
                   className={`inline-flex items-center gap-1.5 rounded-lg border border-violet-300 bg-violet-50 px-2.5 py-1.5 text-xs font-medium text-violet-800 hover:bg-violet-100 disabled:opacity-40 ${btnFocus}`}>
                   <CalendarPlus size={13} /> Schedule interview
@@ -641,7 +695,14 @@ export default function ApplicantPanel({
               </p>
             )}
 
-            {interviews.length === 0 && !(showInterviewForm && canEditProcess) && (
+            {canEditProcess && app.status === 'rejected' && (
+              <p className="mb-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+                This applicant was rejected. Use <strong>Shortlist</strong> above before scheduling
+                another interview.
+              </p>
+            )}
+
+            {interviews.length === 0 && !(showInterviewForm && canEditProcess && app.status !== 'rejected') && (
               <p className="text-sm text-slate-500">No interview rounds yet.</p>
             )}
 
@@ -660,7 +721,7 @@ export default function ApplicantPanel({
               ))}
             </ul>
 
-            {showInterviewForm && canEditProcess && (
+            {showInterviewForm && canEditProcess && app.status !== 'rejected' && (
               <form
                 className="mt-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3.5 space-y-3"
                 onSubmit={e => { e.preventDefault(); addInterview.mutate(interviewForm); }}
@@ -689,7 +750,7 @@ export default function ApplicantPanel({
             <h3 id="hire-heading" className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">Hire as staff</h3>
             {app.status === 'hired' ? (
               <div className="flex items-center gap-2 text-sm text-violet-800">
-                <UserCheck size={16} /> Hired{app.hiredAt ? ` on ${fmtDate(app.hiredAt)}` : ''} — linked staff record {app.hiredStaffId}.
+                <UserCheck size={16} /> Hired{app.hiredAt ? ` on ${fmtDate(app.hiredAt)}` : ''} — linked staff record {app.hiredStaffNumber || app.hiredStaffId}.
               </div>
             ) : canManage ? (
               <>
