@@ -193,7 +193,9 @@ export default function AppShell() {
 
         {/* Toaster lives inside the flex root so it shares the same stacking context */}
         <Toaster />
-        <FloatingHelp />
+        {/* Settings tabs carry a sticky Save bar on small screens; lift the
+            launcher above it so it cannot cover the primary Save button. */}
+        <FloatingHelp raised={location.pathname.startsWith('/settings')} />
       </div>
     </ToastProvider>
   );

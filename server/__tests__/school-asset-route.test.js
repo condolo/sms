@@ -55,6 +55,25 @@ describe('public school asset route — cache and ETags', () => {
     expect(mockFindOne).toHaveBeenCalledTimes(1);
   });
 
+  test('serves the uploaded banner from bannerBase64 like the other assets', async () => {
+    mockSchoolDoc = {
+      id: 'sch_asset_route',
+      bannerBase64: toDataUri('banner-bytes', 'image/jpeg'),
+    };
+    const res = await supertest(app).get('/api/public/school-asset/banner?slug=sch_asset_route');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('image/jpeg');
+    expect(res.body.toString()).toBe('banner-bytes');
+    expect(res.headers.etag).toBeTruthy();
+  });
+
+  test('missing banner returns 404 and unknown asset types return 400', async () => {
+    const missing = await supertest(app).get('/api/public/school-asset/banner?slug=sch_asset_route');
+    expect(missing.status).toBe(404);
+    const badType = await supertest(app).get('/api/public/school-asset/anything?slug=sch_asset_route');
+    expect(badType.status).toBe(400);
+  });
+
   test('invalidation makes an uploaded asset visible immediately', async () => {
     const first = await supertest(app).get(URL);
     expect(first.body.toString()).toBe('first-logo');

@@ -36,6 +36,10 @@ import { BUILTIN_STAFF_RESPONSIBILITIES } from '@/config/staffResponsibilities.j
 import { resizeImageToDataUrl } from '@/utils/imageResize.js';
 import { detectSchool } from '@/utils/schoolDetect.js';
 import { isPublicProfileEnabled, publicProfileObject } from '@/utils/publicProfile.js';
+import {
+  BANNER_GRADIENTS, normalisePublicBanner, bannerConfigEqual, bannerGradientCss,
+} from '@/utils/publicBanner.js';
+import { SchoolBannerBackground } from '@/components/school/SchoolPageBanner.jsx';
 
 /* ── Extracted tab components + shared primitives ────────────────
    The Users and Audit Log tabs were split into ./components/ (2026-10)
@@ -344,9 +348,10 @@ function SectionsPanel() {
 // document carrying a multi-MB image caused real production incidents
 // on every page load that read it). Omit `resize` to upload as-is
 // (used nowhere currently, kept as an escape hatch).
-export function AssetUploader({ label, hint, currentUrl, maxKB, accept, onUpload, onDelete, uploading, square, resize }) {
+export function AssetUploader({ label, hint, currentUrl, maxKB, accept, onUpload, onDelete, uploading, square, resize, previewClassName, imgClassName }) {
   const inputRef  = useRef(null);
-  const [preview, setPreview] = useState(null);
+  const [preview, setPreview]   = useState(null);
+  const [fileError, setFileError] = useState(null);
 
   function pickFile() { inputRef.current?.click(); }
 
@@ -354,6 +359,7 @@ export function AssetUploader({ label, hint, currentUrl, maxKB, accept, onUpload
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
+    setFileError(null);
     try {
       const b64 = resize ? await resizeImageToDataUrl(file, resize) : await new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -365,34 +371,36 @@ export function AssetUploader({ label, hint, currentUrl, maxKB, accept, onUpload
       onUpload(b64);
     } catch (err) {
       console.error('[AssetUploader] resize failed:', err);
+      setFileError('Couldn’t read that image. Try a different file.');
     }
   }
 
   const src = preview || currentUrl;
 
   return (
-    <div className="flex items-start gap-4">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
       {/* Preview box */}
-      <div
-        className={`flex-shrink-0 flex items-center justify-center bg-slate-100 border-2 border-dashed border-slate-200 rounded-xl overflow-hidden ${square ? 'w-16 h-16' : 'w-24 h-16'}`}
-        style={{ cursor: 'pointer' }}
+      <button
+        type="button"
         onClick={pickFile}
+        aria-label={`${src ? 'Replace' : 'Upload'} ${label}`}
+        className={`flex-shrink-0 flex items-center justify-center bg-slate-100 border-2 border-dashed border-slate-200 rounded-xl overflow-hidden cursor-pointer transition-colors hover:border-slate-300 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${previewClassName || (square ? 'w-16 h-16' : 'w-24 h-16')}`}
       >
         {src
-          ? <img src={src} alt={label} className="w-full h-full object-contain p-1" />
+          ? <img src={src} alt="" className={`w-full h-full ${imgClassName || 'object-contain p-1'}`} />
           : <ImageIcon size={20} className="text-slate-300" />
         }
-      </div>
+      </button>
 
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-slate-700 mb-0.5">{label}</p>
-        <p className="text-xs text-slate-400 mb-2">{hint}</p>
-        <div className="flex gap-2">
+        <p className="text-xs text-slate-500 mb-2 leading-relaxed">{hint}</p>
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={pickFile}
             disabled={uploading}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-50 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-50 transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
           >
             {uploading
               ? <Loader2 size={12} className="animate-spin" />
@@ -405,12 +413,15 @@ export function AssetUploader({ label, hint, currentUrl, maxKB, accept, onUpload
               type="button"
               onClick={() => { setPreview(null); onDelete(); }}
               disabled={uploading}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 disabled:opacity-50 transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 disabled:opacity-50 transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-red-700"
             >
               <Trash2 size={12} /> Remove
             </button>
           )}
         </div>
+        {fileError && (
+          <p role="alert" className="mt-1.5 text-[11px] font-medium text-red-600">{fileError}</p>
+        )}
       </div>
 
       <input
@@ -425,7 +436,7 @@ export function AssetUploader({ label, hint, currentUrl, maxKB, accept, onUpload
 }
 
 /* ── Branding card — logo + favicon + login background ──────── */
-function BrandingCard({ schoolId, logoUrl, faviconUrl, loginBgUrl, onSaved }) {
+function BrandingCard({ schoolId, logoUrl, faviconUrl, loginBgUrl, onSaved, onOpenPublicPage }) {
   const [logoUploading,    setLogoUploading]    = useState(false);
   const [faviconUploading, setFaviconUploading] = useState(false);
   const [loginBgUploading, setLoginBgUploading] = useState(false);
@@ -558,6 +569,32 @@ function BrandingCard({ schoolId, logoUrl, faviconUrl, loginBgUrl, onSaved }) {
           resize={{ maxW: 1920, maxH: 1080, format: 'jpeg', quality: 0.8 }}
         />
       </div>
+
+      {/* The public page banner is a public-page setting (it saves with that
+          form's mode/palette), but admins look for banner images under
+          Branding — give them a direct jump to where it lives. */}
+      {onOpenPublicPage && (
+        <div className="border-t border-slate-100 pt-4">
+          <button
+            type="button"
+            onClick={onOpenPublicPage}
+            className="group flex w-full items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-left transition hover:border-indigo-200 hover:bg-indigo-50/50 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+          >
+            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-indigo-600 shadow-sm">
+              <Globe size={15} />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold text-slate-700">Public school page banner</span>
+              <span className="mt-0.5 block text-[11px] leading-relaxed text-slate-500">
+                Choose a gradient or photo for the top of your public page. Set it up in Admissions &amp; Payments → Public School Page.
+              </span>
+              <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 group-hover:text-indigo-900">
+                Open Public School Page <ArrowRight size={11} aria-hidden="true" />
+              </span>
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -888,17 +925,17 @@ function PublicEnquirySection({ form: f, set, saved }) {
             </a>
           </div>
           {copyFailed && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Couldn’t copy automatically — select the link and copy it.
             </p>
           )}
           {enabled && !savedEnabled && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Not live yet — click Save settings below to publish.
             </p>
           )}
           {!enabled && savedEnabled && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Still live until you save this change.
             </p>
           )}
@@ -940,9 +977,29 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
     ? saved.admissionConfig.publicProfile.about
     : '';
   const aboutDirty = about !== savedAbout;
+  const banner = normalisePublicBanner(profile.banner);
+  const savedBannerMode = normalisePublicBanner(saved?.admissionConfig?.publicProfile?.banner).mode;
+  const bannerDirty = !bannerConfigEqual(profile.banner, saved?.admissionConfig?.publicProfile?.banner);
   const enquiryOn = ac.publicEnquiry?.enabled === true;
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  // Banner photo uploads apply immediately via their own endpoint; null means
+  // "follow the saved school record", '' means removed until the refetch lands.
+  const [bannerSrc, setBannerSrc] = useState(null);
+  const [bannerUploading, setBannerUploading] = useState(false);
+  const [bannerStatus, setBannerStatus] = useState(null);
+  const qc = useQueryClient();
+  const uploadedBannerUrl = bannerSrc !== null ? bannerSrc : (saved?.bannerUrl || '');
+  const previewBanner = normalisePublicBanner(profile.banner, uploadedBannerUrl);
+  const previewName = typeof f.name === 'string' && f.name.trim() ? f.name.trim() : 'Your school name';
+  const previewTagline = typeof f.tagline === 'string' ? f.tagline.trim() : '';
+  const previewInitial = String(f.shortName || f.name || 'S').trim().charAt(0).toUpperCase() || 'S';
+  const previewLocation = [f.city, f.country]
+    .filter((v) => typeof v === 'string' && v.trim())
+    .map((v) => v.trim())
+    .join(', ');
+  const rawPreviewType = typeof f.type === 'string' ? f.type.replace(/[_-]+/g, ' ').trim() : '';
+  const previewType = rawPreviewType ? rawPreviewType.charAt(0).toUpperCase() + rawPreviewType.slice(1) : '';
   const link = schoolSlug ? `${window.location.origin}/schools/${schoolSlug}` : '';
 
   function toggle(value) {
@@ -959,6 +1016,56 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
     });
   }
 
+  function setBannerConfig(next) {
+    set('admissionConfig', {
+      ...ac,
+      publicProfile: {
+        ...publicProfileObject(ac.publicProfile),
+        banner: { mode: next.mode, gradient: next.gradient },
+      },
+    });
+  }
+
+  async function handleBannerUpload(b64) {
+    setBannerUploading(true);
+    setBannerStatus(null);
+    try {
+      const res = await settingsApi.school.uploadBanner(b64);
+      setBannerSrc(typeof res?.bannerUrl === 'string' ? res.bannerUrl : '');
+      setBannerStatus({
+        type: 'success',
+        msg: savedBannerMode === 'image'
+          ? 'Banner photo saved and live on your public page.'
+          : 'Banner photo saved. Click Save settings below to make Photo mode live.',
+      });
+      qc.invalidateQueries({ queryKey: ['settings', 'school'] });
+    } catch (err) {
+      setBannerStatus({ type: 'error', msg: err?.message || 'Failed to upload banner photo.' });
+    } finally {
+      setBannerUploading(false);
+    }
+  }
+
+  async function handleBannerDelete() {
+    setBannerUploading(true);
+    setBannerStatus(null);
+    try {
+      await settingsApi.school.deleteBanner();
+      setBannerSrc('');
+      setBannerStatus({
+        type: 'success',
+        msg: savedBannerMode === 'image'
+          ? 'Custom banner photo removed. The default campus photo is now live in Photo mode.'
+          : 'Custom banner photo removed.',
+      });
+      qc.invalidateQueries({ queryKey: ['settings', 'school'] });
+    } catch (err) {
+      setBannerStatus({ type: 'error', msg: err?.message || 'Failed to remove banner photo.' });
+    } finally {
+      setBannerUploading(false);
+    }
+  }
+
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(link);
@@ -973,10 +1080,16 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
   }
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+    <div
+      id="public-school-page-card"
+      tabIndex={-1}
+      role="region"
+      aria-labelledby="public-school-page-heading"
+      className="scroll-mt-4 bg-white border border-slate-200 rounded-xl p-5 space-y-4 focus:outline-none"
+    >
       <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
         <Globe size={14} className="text-indigo-500" />
-        <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Public School Page</h3>
+        <h3 id="public-school-page-heading" className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Public School Page</h3>
       </div>
       <p className="text-[11px] text-slate-500 leading-relaxed">
         Your own page on the public Msingi site showing your school name, logo, tagline, location, contact details and
@@ -1012,7 +1125,7 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
               <button
                 type="button"
                 onClick={copyLink}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium px-3 py-2 rounded-lg transition-colors sm:flex-none"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium px-3 py-2 min-h-[36px] rounded-lg transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:flex-none"
               >
                 <Copy size={12} /> {copied ? 'Copied' : 'Copy'}
               </button>
@@ -1020,30 +1133,227 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
                 href={link}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex flex-1 items-center justify-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium px-3 py-2 rounded-lg transition-colors sm:flex-none"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium px-3 py-2 min-h-[36px] rounded-lg transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:flex-none"
               >
                 <ExternalLink size={12} /> Open
               </a>
             </div>
           </div>
           {copyFailed && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Couldn’t copy automatically — select the link and copy it.
             </p>
           )}
           {enabled && !savedEnabled && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Not live yet — click Save settings below to publish.
             </p>
           )}
           {!enabled && savedEnabled && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Still live until you save this change.
             </p>
           )}
           <p className="text-[11px] text-slate-500 mt-1.5">
             The page is public; only the fields above are shown. Your staff, students and settings are never exposed.
           </p>
+        </div>
+      )}
+
+      {enabled && (
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Page banner</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+                The background behind your school name at the top of your public page.
+              </p>
+            </div>
+            {bannerDirty && (
+              <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                Unsaved style
+              </span>
+            )}
+          </div>
+
+          {/* Live preview — same background component and layout cues as the
+              public page (pills, CTA row, opaque glance card) so contrast and
+              crop are judged here, not discovered live. */}
+          <div className="relative isolate overflow-hidden rounded-xl border border-slate-200 shadow-sm">
+            <div className="relative min-h-[172px] px-4 py-4 sm:px-5 sm:py-5">
+              <SchoolBannerBackground banner={previewBanner} school={f} />
+              <div className="relative z-10 flex max-w-[90%] flex-col gap-1.5 sm:max-w-[58%]">
+                <span
+                  aria-hidden="true"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-xs font-bold text-slate-900 shadow-sm"
+                >
+                  {previewInitial}
+                </span>
+                <p className="mt-0.5 break-words font-['Crimson_Pro'] text-xl font-bold leading-tight text-white sm:text-2xl">
+                  {previewName}
+                </p>
+                <p className={`text-xs leading-relaxed ${previewTagline ? 'text-slate-100' : 'text-slate-200'}`}>
+                  {previewTagline || 'Your tagline will appear here.'}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-medium text-white">
+                  <span className="rounded-full border border-white/25 bg-white/10 px-2 py-0.5">
+                    {previewLocation || 'School location'}
+                  </span>
+                  <span className="rounded-full border border-white/25 bg-white/10 px-2 py-0.5">
+                    {previewType || 'School type'}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  {enquiryOn ? (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[10px] font-bold text-slate-900 shadow-sm">
+                      Enquire now <ArrowRight size={10} aria-hidden="true" />
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-white/25 bg-slate-950/30 px-2.5 py-1 text-[10px] font-medium text-white">
+                      Online enquiries closed
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-white/35 bg-slate-950/25 px-2.5 py-1 text-[10px] font-semibold text-white">
+                    Careers
+                  </span>
+                </div>
+              </div>
+
+              <div
+                aria-hidden="true"
+                className="absolute right-4 top-1/2 z-10 hidden w-40 -translate-y-1/2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl sm:block lg:w-44"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">School at a glance</span>
+                  <span className="h-1 w-5 shrink-0 rounded-full" style={{ backgroundColor: f.primaryColor || '#4f46e5' }} />
+                </div>
+                <dl className="mt-2 space-y-1.5 text-[10px]">
+                  <div className="flex items-start justify-between gap-2">
+                    <dt className="shrink-0 text-slate-500">Location</dt>
+                    <dd className="min-w-0 break-words text-right font-medium text-slate-800">{previewLocation || '—'}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-500">Enquiries</dt>
+                    {enquiryOn ? (
+                      <dd className="flex items-center gap-1 font-medium text-emerald-700">
+                        <span className="h-1 w-1 rounded-full bg-emerald-500" /> Open online
+                      </dd>
+                    ) : (
+                      <dd className="font-medium text-slate-700">Not open</dd>
+                    )}
+                  </div>
+                </dl>
+              </div>
+
+              <span className="absolute bottom-2 right-2 z-10 rounded-full bg-slate-950/75 px-2 py-0.5 text-[10px] font-medium text-white">
+                Preview
+              </span>
+            </div>
+          </div>
+
+          <fieldset>
+            <legend className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Banner style</legend>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              {[
+                { value: 'gradient', label: 'Gradient', hint: 'Colour blend', Icon: Palette },
+                { value: 'image', label: 'Photo', hint: 'Campus or your photo', Icon: ImageIcon },
+              ].map(({ value, label, hint, Icon }) => (
+                <label key={value} className="relative block h-full cursor-pointer">
+                  <input
+                    type="radio"
+                    name="public-banner-mode"
+                    value={value}
+                    checked={banner.mode === value}
+                    onChange={() => setBannerConfig({ mode: value, gradient: banner.gradient })}
+                    className="peer sr-only"
+                  />
+                  <span className="flex h-full items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left transition hover:border-slate-300 peer-checked:border-indigo-600 peer-checked:bg-indigo-50 peer-checked:ring-1 peer-checked:ring-indigo-600 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-600">
+                    <Icon size={15} aria-hidden="true" className="shrink-0 text-slate-500" />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-slate-800">{label}</span>
+                      <span className="block text-[10px] leading-snug text-slate-600">{hint}</span>
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          {banner.mode === 'image' && (
+            <div className="space-y-2">
+              <AssetUploader
+                label="Banner photo"
+                hint="Landscape photo shown behind your school name. Resized and compressed on upload. JPEG, PNG or WebP, max 2 MB. If none is uploaded, the default campus photo is used."
+                currentUrl={uploadedBannerUrl || null}
+                maxKB={2048}
+                accept="image/jpeg,image/webp,image/png"
+                onUpload={handleBannerUpload}
+                onDelete={handleBannerDelete}
+                uploading={bannerUploading}
+                previewClassName="w-36 h-20"
+                imgClassName="object-cover"
+                resize={{ maxW: 1920, maxH: 1080, format: 'jpeg', quality: 0.8 }}
+              />
+              <p className="text-[11px] leading-relaxed text-slate-500">
+                {uploadedBannerUrl
+                  ? 'Your custom photo is shown behind the banner text. Replacing or removing it applies immediately.'
+                  : 'No custom photo yet — the default campus photo is shown. Uploading applies immediately.'}
+              </p>
+            </div>
+          )}
+
+          {/* Shared across modes: in Photo mode this is the colour the photo
+              blends into on the left, in Gradient mode it is the whole hero. */}
+          <fieldset>
+            <legend className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              {banner.mode === 'image' ? 'Photo blend palette' : 'Gradient palette'}
+            </legend>
+            <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {BANNER_GRADIENTS.map((g) => {
+                const swatch = g.css || bannerGradientCss('brand', f);
+                return (
+                  <label key={g.key} className="relative block cursor-pointer">
+                    <input
+                      type="radio"
+                      name="public-banner-gradient"
+                      value={g.key}
+                      checked={banner.gradient === g.key}
+                      onChange={() => setBannerConfig({ mode: banner.mode, gradient: g.key })}
+                      className="peer sr-only"
+                    />
+                    <span className="flex h-full items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 transition hover:border-slate-300 peer-checked:border-indigo-600 peer-checked:ring-1 peer-checked:ring-indigo-600 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-600 sm:gap-2 sm:p-1.5 sm:pr-2">
+                      <span
+                        aria-hidden="true"
+                        className="h-7 w-9 shrink-0 rounded-md border border-black/10 sm:h-8 sm:w-11"
+                        style={{ backgroundImage: `linear-gradient(rgba(2,6,23,0.35), rgba(2,6,23,0.35)), ${swatch}` }}
+                      />
+                      <span className="min-w-0 text-[11px] font-medium leading-snug text-slate-700 sm:text-xs">{g.label}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+              {banner.mode === 'image' && 'The photo blends into this gradient behind the banner text. '}
+              {BANNER_GRADIENTS.find((g) => g.key === banner.gradient)?.hint || 'Uses your primary and accent colours.'}
+              {banner.gradient === 'brand' && ' Change them in Profile & Branding.'}
+            </p>
+          </fieldset>
+
+          {bannerStatus && (
+            <p
+              role={bannerStatus.type === 'error' ? 'alert' : 'status'}
+              className={`text-[11px] font-medium ${bannerStatus.type === 'error' ? 'text-red-700' : 'text-emerald-700'}`}
+            >
+              {bannerStatus.msg}
+            </p>
+          )}
+
+          {bannerDirty && (
+            <p className="text-[11px] font-medium text-amber-700">
+              Banner style is not live yet — click Save settings below to apply it. Photo uploads apply immediately.
+            </p>
+          )}
         </div>
       )}
 
@@ -1060,7 +1370,7 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
               maxLength={1200}
               rows={4}
               placeholder="What makes your school unique? Tell parents about your mission, programmes and what to expect."
-              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 resize-y"
+              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 resize-y"
             />
           </label>
           <div className="flex items-center justify-between mt-1 gap-3">
@@ -1068,7 +1378,7 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
             <span className="text-[11px] text-slate-500 shrink-0">{about.length}/1200</span>
           </div>
           {aboutDirty && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1">Unsaved changes to your description.</p>
+            <p className="text-[11px] font-medium text-amber-700 mt-1">Unsaved changes to your description.</p>
           )}
         </div>
       )}
@@ -1245,6 +1555,19 @@ function StaffResponsibilitiesPanel() {
 /* ══════════════════════════════════════════════════════════════
    SCHOOL SETTINGS TAB
    ══════════════════════════════════════════════════════════════ */
+/* Stable structural JSON for draft-vs-saved comparison (key order must not
+   turn an identical draft into a false "unsaved" state). */
+function _stableJson(value) {
+  if (value === undefined) return 'null';
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(_stableJson).join(',')}]`;
+  return `{${Object.keys(value)
+    .filter(k => value[k] !== undefined)
+    .sort()
+    .map(k => `${JSON.stringify(k)}:${_stableJson(value[k])}`)
+    .join(',')}}`;
+}
+
 const SCHOOL_TABS = [
   { id: 'profile',    label: 'Profile & Branding',    Icon: Building2 },
   { id: 'regional',   label: 'Regional & Houses',     Icon: Globe },
@@ -1273,6 +1596,19 @@ function SchoolTab() {
   const [form, setForm] = useState(null);
   const f = form ?? school;
   function set(k, v) { setForm(p => ({ ...(p ?? school), [k]: v })); }
+  // A draft that was edited and then returned to the saved value is NOT
+  // unsaved: compare the draft to the loaded record (stable key order) so
+  // toggling a setting back clears the dirty bar/Save button/beforeunload.
+  const hasChanges = Boolean(form) && _stableJson(form) !== _stableJson(school);
+
+  // Warn before closing/reloading the tab with an unsaved school edit (e.g.
+  // a chosen banner style that has not been saved yet).
+  useEffect(() => {
+    if (!hasChanges) return undefined;
+    const onBeforeUnload = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasChanges]);
 
   /* ── House management state ── */
   const houses    = Array.isArray(f.houses) ? f.houses : [];
@@ -1325,7 +1661,7 @@ function SchoolTab() {
 
   return (
     <form
-      onSubmit={e => { e.preventDefault(); mutate(f); }}
+      onSubmit={e => { e.preventDefault(); if (hasChanges) mutate(f); }}
       onKeyDown={e => {
         /* SMTP lives in its own tab but inside this form; Enter in an SMTP
            field must never submit (and save) the school profile. */
@@ -1341,7 +1677,9 @@ function SchoolTab() {
       </div>
 
       {/* School sub-tabs — every group is one click away instead of a long scroll. */}
-      <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto -mx-1 px-1">
+      {/* Wraps on narrow screens instead of horizontally scrolling: all six
+          tabs stay visible and reachable without a hidden scroll affordance. */}
+      <div className="flex flex-wrap items-center gap-x-1 border-b border-slate-200 -mx-1 px-1">
         {SCHOOL_TABS.map(({ id, label, Icon }) => {
           const active = schoolTab === id;
           return (
@@ -1402,7 +1740,23 @@ function SchoolTab() {
         </div>
 
         {/* Branding */}
-        <BrandingCard schoolId={school.id} logoUrl={school.logoUrl} faviconUrl={school.faviconUrl} loginBgUrl={school.loginBgUrl} onSaved={() => qc.invalidateQueries({ queryKey: ['settings', 'school'] })} />
+        <BrandingCard
+          schoolId={school.id}
+          logoUrl={school.logoUrl}
+          faviconUrl={school.faviconUrl}
+          loginBgUrl={school.loginBgUrl}
+          onSaved={() => qc.invalidateQueries({ queryKey: ['settings', 'school'] })}
+          onOpenPublicPage={() => {
+            setSchoolTab('admissions');
+            window.setTimeout(() => {
+              const card = document.getElementById('public-school-page-card');
+              card?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+              // Move focus with the jump so keyboard users continue inside the
+              // section instead of dropping back to <body> at the top.
+              card?.focus({ preventScroll: true });
+            }, 80);
+          }}
+        />
       </div>
       )}
 
@@ -1906,20 +2260,20 @@ function SchoolTab() {
       {schoolTab !== 'email' && (
       <div className="sticky bottom-0 z-10 -mx-1 px-1 pt-3 pb-4 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent">
         <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-sm">
-          {form ? (
-            <span className="text-xs text-amber-600 flex-1 font-medium">You have unsaved changes</span>
+          {hasChanges ? (
+            <span className="text-xs text-amber-700 flex-1 font-medium">You have unsaved changes</span>
           ) : (
-            <span className="text-xs text-slate-400 flex-1">All settings saved</span>
+            <span className="text-xs text-slate-500 flex-1">All settings saved</span>
           )}
-          {form && (
-            <button type="button" onClick={() => setForm(null)} className="text-sm text-slate-500 hover:text-slate-700 transition">
+          {hasChanges && (
+            <button type="button" onClick={() => setForm(null)} className="inline-flex min-h-[36px] items-center rounded-lg px-2.5 text-sm text-slate-600 hover:text-slate-900 transition focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
               Discard
             </button>
           )}
           <button
             type="submit"
-            disabled={isPending || !form}
-            className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-5 py-2 rounded-lg transition"
+            disabled={isPending || !hasChanges}
+            className="flex items-center gap-1.5 min-h-[40px] bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-5 py-2 rounded-lg transition focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
           >
             {isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
             {isPending ? 'Saving…' : 'Save settings'}

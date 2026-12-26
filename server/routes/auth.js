@@ -2637,7 +2637,7 @@ router.get('/me', authMiddleware, async (req, res) => {
     const [user, school] = await Promise.all([
       User.findOne({ id: req.jwtUser.userId, schoolId: req.jwtUser.schoolId }).select(userSelect).lean(),
       _model('schools').findOne({ id: req.jwtUser.schoolId })
-        .select('-logoBase64 -faviconBase64 -loginBgBase64').lean(),
+        .select('-logoBase64 -faviconBase64 -loginBgBase64 -bannerBase64').lean(),
     ]);
     if (!user) return res.status(404).json({ error: 'User not found' });
 

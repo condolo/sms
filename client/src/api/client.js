@@ -848,6 +848,8 @@ export const settings = {
     deleteFavicon:  ()    => _delete('/settings/school/favicon'),
     uploadLoginBg:  (b64) => _put('/settings/school/login-bg', { loginBgBase64: b64 }),
     deleteLoginBg:  ()    => _delete('/settings/school/login-bg'),
+    uploadBanner:   (b64) => _put('/settings/school/banner',  { bannerBase64: b64 }),
+    deleteBanner:   ()    => _delete('/settings/school/banner'),
     smtp: {
       save:     (data) => _post('/settings/school/smtp', data),
       test:     (data) => _post('/settings/school/smtp/test', data),

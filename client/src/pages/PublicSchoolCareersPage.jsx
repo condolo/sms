@@ -19,11 +19,14 @@ import {
   AlertCircle, ArrowLeft, ArrowRight, Briefcase,
 } from 'lucide-react';
 import { publicApi } from '@/api/client.js';
+import { normalisePublicBanner } from '@/utils/publicBanner.js';
 import {
   SchoolSiteNav, SchoolSiteFooter, SchoolJobCard, normaliseSiteSchool,
 } from '@/components/school/SchoolSiteChrome.jsx';
+import { SchoolBannerBackground } from '@/components/school/SchoolPageBanner.jsx';
 
 const FOCUS = 'focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600';
+const FOCUS_DARK = 'focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-white';
 const BTN_PRIMARY = `inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 ${FOCUS}`;
 const BTN_SECONDARY = `inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 transition hover:border-slate-400 hover:bg-slate-50 ${FOCUS}`;
 
@@ -122,6 +125,7 @@ export default function PublicSchoolCareersPage() {
   if (rawSchool) {
     const baseSchool = normaliseSiteSchool(rawSchool);
     const school = { ...baseSchool, slug: baseSchool.slug || String(slug || '') };
+    const banner = normalisePublicBanner(rawSchool.banner);
     const basePath = `/schools/${encodeURIComponent(school.slug)}`;
 
     const enquiryEnabled = typeof careers?.enquiryEnabled === 'boolean'
@@ -149,6 +153,7 @@ export default function PublicSchoolCareersPage() {
           <title>{title}</title>
           <meta name="description" content={description} />
           <link rel="canonical" href={canonical} />
+          <meta name="theme-color" content={school.primaryColor} />
           <meta property="og:type" content="website" />
           <meta property="og:title" content={title} />
           <meta property="og:description" content={description} />
@@ -158,35 +163,32 @@ export default function PublicSchoolCareersPage() {
           <meta name="twitter:description" content={description} />
         </Helmet>
 
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-slate-900 focus:shadow-lg focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600"
+        >
+          Skip to main content
+        </a>
+
         <SchoolSiteNav school={school} enquiryEnabled={enquiryEnabled} active="careers" />
 
-        <main className="flex-1">
-          <section className="border-b border-slate-200 bg-slate-50">
-            <div className="mx-auto max-w-6xl px-5 py-8 sm:px-6 sm:py-12 lg:px-8">
+        <main id="main-content" className="flex-1">
+          <section aria-labelledby="careers-hero-heading" className="relative isolate overflow-hidden">
+            <SchoolBannerBackground banner={banner} school={school} />
+            <div className="relative z-10 mx-auto max-w-6xl px-5 py-8 sm:px-6 sm:py-12 lg:px-8">
               <Link
                 to={basePath}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded text-sm font-medium text-slate-500 transition-colors hover:text-slate-900 ${FOCUS}`}
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/25 bg-slate-950/35 px-3.5 py-1.5 text-sm font-medium text-white backdrop-blur-sm transition-colors hover:border-white/45 hover:bg-slate-950/55 ${FOCUS_DARK}`}
               >
                 <ArrowLeft size={14} aria-hidden="true" /> Back to {school.name}
               </Link>
-              <div className="mt-5 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-                <div className="min-w-0 max-w-2xl">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-indigo-700">Careers</p>
-                  <h1 className="mt-2 break-words font-['Crimson_Pro'] text-4xl font-bold leading-[1.08] tracking-tight text-slate-900 sm:text-5xl">
-                    Careers at {school.name}
-                  </h1>
-                  <p className="mt-3 text-base leading-relaxed text-slate-600">
-                    Find out about working at {school.name} and how to apply online.
-                  </p>
-                </div>
-                {enquiryEnabled && (
-                  <div className="shrink-0">
-                    <Link to={`/enquire/${encodeURIComponent(school.slug)}`} className={BTN_PRIMARY}>
-                      Enquire now <ArrowRight size={15} aria-hidden="true" />
-                    </Link>
-                    <p className="mt-2 text-xs text-slate-500">Questions about admissions? Ask the school.</p>
-                  </div>
-                )}
+              <div className="mt-5 max-w-2xl">
+                <h1 id="careers-hero-heading" className="break-words text-balance font-['Crimson_Pro'] text-4xl font-bold leading-[1.08] tracking-tight text-white sm:text-5xl">
+                  Careers at {school.name}
+                </h1>
+                <p className="mt-3 text-pretty text-base leading-relaxed text-slate-100">
+                  Find out about working at {school.name} and how to apply online.
+                </p>
               </div>
             </div>
           </section>
@@ -219,7 +221,7 @@ export default function PublicSchoolCareersPage() {
                     {jobs.length} open role{jobs.length === 1 ? '' : 's'}
                   </p>
                 </div>
-                <div className="mt-5 grid gap-4 md:grid-cols-2">
+                <div className={jobs.length === 1 ? 'mt-5 grid max-w-xl gap-4' : 'mt-5 grid gap-4 md:grid-cols-2'}>
                   {jobs.map((job) => (
                     <SchoolJobCard
                       key={job.token}
@@ -274,7 +276,7 @@ export default function PublicSchoolCareersPage() {
           <NotAvailable />
         ) : (
           <ErrorState
-            message={error?.message || 'We couldn’t load this school’s careers page. Please try again.'}
+            message={error?.status ? error.message : 'We couldn’t load this school’s careers page. Please try again.'}
             onRetry={() => setRetryKey((k) => k + 1)}
           />
         )}

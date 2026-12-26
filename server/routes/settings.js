@@ -472,8 +472,10 @@ router.get('/school', authMiddleware, async (req, res) => { // rbac: inline admi
       return res.json({ success: true, data: safe });
     }
 
-    // Strip internal fields and never expose the encrypted SMTP password
-    const { _id, __v, smtpPassEnc, ...safe } = school;
+    // Strip internal fields and never expose the encrypted SMTP password.
+    // bannerBase64 is only ever served by /api/public/school-asset/banner;
+    // keeping the raw blob out of settings responses avoids multi-MB JSON.
+    const { _id, __v, smtpPassEnc, bannerBase64, ...safe } = school;
     // Expose a safe boolean so the UI knows a password is saved without seeing it
     safe.smtpPassSaved = !!smtpPassEnc;
     /* How much of the platform sender's daily allowance this school has
@@ -780,7 +782,7 @@ router.put('/school', authMiddleware, rbac('settings', 'update'), async (req, re
     }
 
     const fresh = await Schools.findOne({ id: req.jwtUser.schoolId }).lean();
-    const { _id, __v, ...safe } = fresh;
+    const { _id, __v, smtpPassEnc, bannerBase64, ...safe } = fresh;
 
     const changedFields = Object.keys(update).filter(k => k !== 'updatedAt');
     const touchesPermissions = update.modulePermissions !== undefined;
@@ -972,6 +974,56 @@ router.delete('/school/login-bg', authMiddleware, rbac('settings', 'update', 'sc
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to remove login background.' });
+  }
+});
+
+/* PUT /api/settings/school/banner — upload public school page banner image (admin only) */
+router.put('/school/banner', authMiddleware, rbac('settings', 'update', 'school'), async (req, res) => {
+  try {
+    const { bannerBase64 } = req.body || {};
+    if (!bannerBase64) return res.status(400).json({ error: 'bannerBase64 is required.' });
+    const err = _validateBase64Image(bannerBase64, 2048);
+    if (err) return res.status(400).json({ error: err });
+
+    const Schools = _model('schools');
+    const bannerUrl = `/api/public/school-asset/banner?slug=${req.jwtUser.schoolId}`;
+    await Schools.updateOne(
+      { id: req.jwtUser.schoolId },
+      { $set: { bannerBase64, bannerUrl, updatedAt: new Date().toISOString() } }
+    );
+    schoolAssetCache.invalidate(req.jwtUser.schoolId, 'banner');
+    publicSchoolCache.clear();
+    AuditService.log({
+      action: 'settings.school_updated', actor: req.jwtUser, schoolId: req.jwtUser.schoolId,
+      target: { type: 'school', id: req.jwtUser.schoolId },
+      details: { field: 'banner', op: 'uploaded' }, req,
+    });
+    res.json({ success: true, bannerUrl });
+  } catch (err) {
+    console.error('[settings] PUT /school/banner:', err);
+    res.status(500).json({ error: 'Failed to upload banner image.' });
+  }
+});
+
+/* DELETE /api/settings/school/banner — clear public school page banner image (admin only) */
+router.delete('/school/banner', authMiddleware, rbac('settings', 'update', 'school'), async (req, res) => {
+  try {
+    const Schools = _model('schools');
+    await Schools.updateOne(
+      { id: req.jwtUser.schoolId },
+      { $unset: { bannerBase64: '', bannerUrl: '' }, $set: { updatedAt: new Date().toISOString() } }
+    );
+    schoolAssetCache.invalidate(req.jwtUser.schoolId, 'banner');
+    publicSchoolCache.clear();
+    AuditService.log({
+      action: 'settings.school_updated', actor: req.jwtUser, schoolId: req.jwtUser.schoolId,
+      target: { type: 'school', id: req.jwtUser.schoolId },
+      details: { field: 'banner', op: 'removed' }, req,
+    });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[settings] DELETE /school/banner:', err);
+    res.status(500).json({ error: 'Failed to remove banner image.' });
   }
 });
 

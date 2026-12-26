@@ -13,7 +13,7 @@ const { _model } = require('../utils/model');
 const { tenantModel } = require('../utils/tenant-model');
 const { sendContactEnquiry, sendContactConfirmation } = require('../utils/email');
 const { ok, E, strParam } = require('../utils/response');
-const { resolvePublicEnquiryConfig, resolvePublicProfileConfig } = require('../utils/admission-requirements');
+const { resolvePublicEnquiryConfig, resolvePublicProfileConfig, resolvePublicProfileBanner } = require('../utils/admission-requirements');
 const { isDemoSchoolDoc, notDemoSchoolFilter } = require('../utils/demo');
 const { isModuleEnabled } = require('../middleware/module-gate');
 
@@ -363,7 +363,7 @@ const PUBLIC_DIRECTORY_FIELDS = 'id slug name shortName logoUrl faviconUrl prima
 // Everything the landing page renders, plus the non-public fields
 // (_school checks admissionConfig/isActive/status; enquiry needs id).
 const PUBLIC_PROFILE_FIELDS =
-  'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country address phone website type curriculum admissionConfig isActive status isDemo';
+  'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country address phone website type curriculum admissionConfig isActive status isDemo bannerUrl';
 
 // Same active-status semantics as the public enquiry form's _school():
 // no status at all means active; anything but 'active' is not listed.
@@ -582,7 +582,7 @@ router.get('/schools', async (req, res) => {
 // Fields needed for eligibility + branding + timezone. admissionConfig and
 // isDemo are read for the gates and never returned (explicit mapper below).
 const PUBLIC_CAREERS_SCHOOL_FIELDS =
-  'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country address phone website type admissionConfig isActive status isDemo timezone';
+  'id slug name shortName logoUrl faviconUrl primaryColor accentColor tagline city country address phone website type admissionConfig isActive status isDemo timezone bannerUrl';
 
 // Public-safe vacancy card fields ONLY: never applicant counts, ids,
 // requirements, descriptions or any other internal vacancy field.
@@ -604,7 +604,19 @@ function _todayInTz(tz) {
   }
 }
 
-function _mapCareersSchool(s) {
+/* Public-safe hero banner payload. `imageUrl` is the school's uploaded
+   banner asset when present; null lets the client fall back to the
+   bundled default campus photo in image mode. */
+function _mapPublicBanner(banner, imageUrl) {
+  const safe = resolvePublicProfileBanner(banner);
+  return {
+    mode: safe.mode,
+    gradient: safe.gradient,
+    imageUrl: typeof imageUrl === 'string' && imageUrl.trim() ? imageUrl.trim() : null,
+  };
+}
+
+function _mapCareersSchool(s, banner) {
   return {
     slug:         s.slug,
     name:         s.name         || 'School',
@@ -620,6 +632,7 @@ function _mapCareersSchool(s) {
     phone:        s.phone        || null,
     website:      s.website      || null,
     schoolType:   s.type         || null,
+    banner:       _mapPublicBanner(banner, s.bannerUrl),
   };
 }
 
@@ -644,7 +657,7 @@ router.get('/schools/:slug/careers', async (req, res) => {
     const enquiryEnabled = resolvePublicEnquiryConfig(school.admissionConfig).enabled
       && (await isModuleEnabled(school.id, 'admissions'));
     const careersEnabled = await isModuleEnabled(school.id, 'hr');
-    const branding = _mapCareersSchool(school);
+    const branding = _mapCareersSchool(school, profile.banner);
 
     if (!careersEnabled) {
       return ok(res, { school: branding, jobs: [], enquiryEnabled, careersEnabled: false });
@@ -784,6 +797,7 @@ router.get('/schools/:slug', async (req, res) => {
         website:      school.website      || null,
         schoolType:   school.type         || null,
         curriculum:   _sanitizeCurriculum(school.curriculum),
+        banner:       _mapPublicBanner(profile.banner, school.bannerUrl),
       },
       classes,
       enquiryEnabled,
@@ -799,20 +813,26 @@ router.get('/schools/:slug', async (req, res) => {
 
 /* GET /api/public/school-asset/logo?slug=...
    GET /api/public/school-asset/favicon?slug=...
-   Serves the school logo or favicon as a binary image — no auth needed
-   so the login page and browser tab can display it before login.
+   GET /api/public/school-asset/login-bg?slug=...
+   GET /api/public/school-asset/banner?slug=...
+   Serves the school logo, favicon, login background or public-page banner
+   as a binary image — no auth needed so the login page, public school site
+   and browser tab can display it before login.
 */
 router.get('/school-asset/:type', async (req, res) => {
   try {
     const { type } = req.params;
-    if (type !== 'logo' && type !== 'favicon' && type !== 'login-bg') {
-      return res.status(400).json({ error: 'type must be logo, favicon, or login-bg' });
+    if (type !== 'logo' && type !== 'favicon' && type !== 'login-bg' && type !== 'banner') {
+      return res.status(400).json({ error: 'type must be logo, favicon, login-bg, or banner' });
     }
 
     const slug = (req.query.slug || '').toLowerCase().trim();
     if (!slug) return res.status(400).json({ error: 'slug required' });
 
-    const field  = type === 'logo' ? 'logoBase64' : type === 'favicon' ? 'faviconBase64' : 'loginBgBase64';
+    const field = type === 'logo' ? 'logoBase64'
+      : type === 'favicon' ? 'faviconBase64'
+      : type === 'login-bg' ? 'loginBgBase64'
+      : 'bannerBase64';
     const load = async () => {
       const School = _model('schools');
       const school = await School.findOne({ id: slug }).select(field).lean();
