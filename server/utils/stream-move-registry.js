@@ -19,6 +19,7 @@ const STUDENT_ROWS = Object.freeze({
   attendance:                 { label: 'Register entries', date: 'date', fields: 'studentId classId className streamId streamName date period subjectId academicYearId createdAt' },
   indicator_marks:            { label: 'Indicator marks', fields: 'id studentId classId streamId subjectId indicatorId termNumber cycle academicYearId createdAt' },
   assessment_marks:           { label: 'Markbook marks', fields: 'studentId classId className streamId streamName subjectId termNumber assessmentType instance academicYearId createdAt' },
+  marks_set_aside:            { label: 'Marks set aside', fields: 'id studentId classId className streamId streamName subjectId indicatorId termNumber assessmentType instance cycle academicYearId createdAt' },
   student_subjects:           { label: 'Subject enrolments', current: true },
   report_card_draft_comments: { label: 'Report card comments', fields: 'studentId classId className streamId streamName termNumber cycle academicYearId createdAt' },
   report_card_snapshots:      { label: 'Published report cards', date: 'publishedAt' },

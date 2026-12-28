@@ -66,6 +66,7 @@ const REFERENCING_COLLECTIONS = [
   'report_card_snapshots',
   'weekly_snapshots',
   'assessment_marks',
+  'marks_set_aside',
   'student_class_history',
   'invoices',
   'payments',

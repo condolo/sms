@@ -184,7 +184,9 @@ const COLLECTION_MODULE = {
 const PRIVATE_COLLECTIONS = new Set(['messages']);
 
 // Shared behavior matrix is reference configuration, not tenant-editable data.
-const READ_ONLY = new Set(['behaviour_matrix']);
+// student_subjects (v5.319.0): enrolments change only through /api/student-subjects,
+// which also moves the student's marks and records who did it.
+const READ_ONLY = new Set(['behaviour_matrix', 'student_subjects']);
 
 /* Collections whose OWN dedicated route has no rbac check at all on GET —
    confirmed by reading each one directly, not assumed from the module they

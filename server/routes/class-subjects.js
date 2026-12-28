@@ -23,6 +23,7 @@ const ScopeEngine         = require('../utils/scopeEngine');
 const { scopeMiddleware } = require('../middleware/scopeMiddleware');
 const AuditService        = require('../services/audit');
 const { leftoversOrNone } = require('../utils/whole-class-leftovers');
+const { enrolStudents, restoreMarks, currentYearId } = require('../utils/subject-enrolment');
 
 const router = express.Router();
 
@@ -656,9 +657,12 @@ router.post('/apply-catalog', authMiddleware, rbac('subjects', 'update'), async 
       if (or.length) await CS.updateMany({ schoolId, $or: or }, { $set: { isCompulsoryForClass: want, updatedBy: userId } });
     }
     if (toEnrol.length) {
-      await tenantModel('student_subjects', tenantContext(req)).insertMany(toEnrol.map(e => ({
-        id: uuidv4(), schoolId, ...e, enrolledAt: new Date(), enrolledBy: userId,
-      })));
+      for (const sid of [...new Set(toEnrol.map(e => e.subjectId))]) {
+        await enrolStudents(req, tenantContext(req), {
+          schoolId, subjectId: sid, subjectName: subById.get(sid)?.name, how: 'catalog_match',
+          students: toEnrol.filter(e => e.subjectId === sid).map(e => ({ id: e.studentId, classId: e.classId })),
+        });
+      }
     }
     AuditService.log({
       action: 'curriculum.apply_catalog', actor: req.jwtUser, schoolId, req,
@@ -672,6 +676,41 @@ router.post('/apply-catalog', authMiddleware, rbac('subjects', 'update'), async 
   }
 });
 
+/* When a class's subject changes between compulsory and optional:
+     → optional: students who already have marks in it this year took it, so
+       they are enrolled; otherwise those marks would belong to nobody. The
+       rest are NOT enrolled: who else takes it is the school's decision.
+     → compulsory: everyone in the class takes it, so marks set aside earlier
+       for students of this class come back. */
+async function _marksFollowToggle(req, link) {
+  const { schoolId } = req.jwtUser;
+  const ctx = tenantContext(req);
+  const { subjectId } = link;
+  const cls = await tenantModel('classes', ctx).findOne(_classQuery(schoolId, link.classId)).select('id').lean();
+  const classForms = [...new Set([link.classId, cls?.id, cls?._id && String(cls._id)].filter(Boolean))];
+  const students = await tenantModel('students', ctx)
+    .find({ schoolId, classId: { $in: classForms }, status: 'active' }).select('id classId firstName lastName').lean();
+  const ids = students.map(s => s.id).filter(Boolean);
+  if (!ids.length) return {};
+  if (link.isCompulsoryForClass) {
+    const { restored } = await restoreMarks(ctx, { schoolId, subjectId, studentIds: ids, classIds: classForms });
+    return { marksRestored: restored };
+  }
+  const yearId = await currentYearId(ctx, schoolId);
+  const filter = { schoolId, subjectId, classId: { $in: classForms }, studentId: { $in: ids }, keptWithoutEnrolment: null, ...(yearId ? { academicYearId: { $in: [yearId, null] } } : {}) };
+  const [numeric, indicator, rows] = await Promise.all([
+    tenantModel('assessment_marks', ctx).distinct('studentId', filter),
+    tenantModel('indicator_marks', ctx).distinct('studentId', filter),
+    tenantModel('student_subjects', ctx).find({ schoolId, subjectId, studentId: { $in: ids } }).select('studentId').lean(),
+  ]);
+  const marked = new Set([...numeric, ...indicator]);
+  const have = new Set(rows.map(r => r.studentId));
+  const toEnrol = students.filter(s => marked.has(s.id) && !have.has(s.id));
+  const subject = await tenantModel('subjects', ctx).findOne({ schoolId, id: subjectId }).select('name').lean();
+  const { enrolled } = await enrolStudents(req, ctx, { schoolId, subjectId, subjectName: subject?.name, students: toEnrol, how: 'made_optional' });
+  return { enrolledWithMarks: enrolled };
+}
+
 /* ── PUT /api/class-subjects/:id — update compulsory flag ────────
    Body: { isCompulsoryForClass: true|false } */
 router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
@@ -683,6 +722,7 @@ router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) 
       return E.badRequest(res, 'isCompulsoryForClass required');
     }
 
+    const before = await tenantModel('class_subjects', tenantContext(req)).findOne(_linkQuery(schoolId, req.params.id)).select('isCompulsoryForClass').lean();
     const doc = await tenantModel('class_subjects', tenantContext(req)).findOneAndUpdate(
       _linkQuery(schoolId, req.params.id),
       { isCompulsoryForClass: Boolean(isCompulsoryForClass), updatedBy: userId },
@@ -694,6 +734,9 @@ router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) 
     if (out.isCompulsoryForClass) {
       out.needsStream = await leftoversOrNone(tenantContext(req), schoolId, { classIds: [out.classId], subjectIds: [out.subjectId] });
     }
+    // Marks follow who takes the subject (v5.319.0, utils/subject-enrolment.js).
+    // Only on a real change: saving "optional" again must not enrol anyone.
+    if ((before?.isCompulsoryForClass !== false) !== out.isCompulsoryForClass) Object.assign(out, await _marksFollowToggle(req, out));
     return ok(res, out);
   } catch (err) {
     console.error('[class-subjects PUT /:id]', err);

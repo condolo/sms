@@ -8186,3 +8186,25 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 - `assessment_marks.streamId` is stamped from the student when the mark is saved. Stream-aware reads (`applyToFilter`, `restrictToTaught`, the class-teacher view) depend on it.
 - `PUT /api/students/:id` now calls `moveMarksToNewStream` (`server/utils/marks-follow-stream.js`) after a successful save when `doc.streamId` is set, differs from the old one, and `classId` is unchanged. It sets `streamId` on that student's marks in that class whose stream is the old one, null, "" or missing. Nothing else on the mark changes.
 - Not covered: bulk import or any other path that rewrites `students.streamId` without this route. Class moves deliberately leave marks where they are.
+
+## A student's marks follow their enrolment (v5.319.0, 2026-12-28)
+
+**Rule:** a student who takes a subject has their marks in `assessment_marks` / `indicator_marks`; a student who does not take it has none there. `server/utils/subject-enrolment.js` is the only code that creates or removes `student_subjects` rows, so the rule holds wherever enrolment changes. Do not write `student_subjects` directly.
+
+- **`marks_set_aside`** holds the original document (same `_id` and fields) plus `setAside: { from, at, by, reason }`. Marks are moved, not flagged, so no reader needs a filter. Copy first, then delete: a failure can leave a mark in both places, never in neither.
+- **Scope:** this academic year or untagged marks only (enrolment has no year), and never a class where the subject is compulsory.
+- `removeEnrolment` deletes the row first (no new mark can then be saved), then moves the marks; on failure it puts the row and marks back. `keepTerms` marks stay live with `keptWithoutEnrolment: { at, by }`.
+- `enrolStudents` inserts rows and calls `restoreMarks`. An existing live mark for the same assessment wins; the older one stays set aside (`notRestored`). Restored marks take the student's current stream if the class is the same.
+- `PUT /class-subjects/:id`: only on a real change. To optional: enrols students with marks this year. To compulsory: restores set-aside marks for the class.
+
+**API.** `DELETE /student-subjects/:id` → 409 `HAS_MARKS` with `terms: [{ termNumber, marks, locked }]`; resend with `?force=true&keepTerms=1,2`. `POST /student-subjects/settle` `{ studentId, subjectId, classId, termNumber, action: enrol|set_aside|keep }`.
+
+**Report cards.** `enrolmentIssues()` compares published marks with enrolment for optional subjects, for the current year only and within the report's coverage. `/generate` and `/kg/generate` return it as `enrolmentIssues` to callers who can publish; `/publish` and `/kg/publish` answer 409 `ENROLMENT_MISMATCH` while it is not empty.
+
+**Assignments and Classroom.** `planClassroomMark` takes `takesSubject`; false → skip reason `not_enrolled_in_subject`.
+
+**Client.** `refreshEnrolmentViews(qc)` after any enrolment change. The Markbook asks for no roster until `class-subjects` has loaded.
+
+**Audit:** `enrolment.added`, `enrolment.removed`, `enrolment.marks_set_aside`, `enrolment.marks_kept`.
+
+Tests: `server/__tests__/routes/enrolment-owns-marks-real-mongo.test.js`.

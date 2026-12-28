@@ -24,6 +24,8 @@ import {
 import useAuthStore from '@/store/auth.js';
 import { useSections } from '@/hooks/useSections.js';
 import { refreshCurriculumViews } from './refreshCurriculumViews.js';
+import { refreshEnrolmentViews } from './refreshCurriculumViews.js';
+import UnenrollDialog from './UnenrollDialog.jsx';
 
 /* ── helpers ─────────────────────────────────────────────── */
 const SECTION_COLORS = {
@@ -370,30 +372,45 @@ function EnrollSlideOver({ subject, onClose, flash }) {
       ).slice(0, 8)
     : [];
 
-  function invalidateCounts() { qc.invalidateQueries({ queryKey: ['student-subjects-counts'] }); }
+  const [removal, setRemoval] = useState(null);   // { id, name, terms } while asking about a student's marks
 
   async function handleBulkEnroll() {
     if (!classId) return;
     setBulking(true);
-    try { const r = await enrollApi.bulk({ subjectId: subject.id, classId }); refetch(); invalidateCounts(); flash(r.message ?? 'Class enrolled'); }
+    try { const r = await enrollApi.bulk({ subjectId: subject.id, classId }); refetch(); refreshEnrolmentViews(qc); flash(r?.data?.message ?? 'Class enrolled'); }
     catch (err) { flash(err.message || 'Bulk enroll failed', 'error'); }
     finally { setBulking(false); }
   }
   async function handleEnroll(studentId) {
     setEnrollingId(studentId);
-    try { await enrollApi.enroll({ studentId, subjectId: subject.id }); refetch(); invalidateCounts(); setStudentSearch(''); }
+    try {
+      const r = await enrollApi.enroll({ studentId, subjectId: subject.id });
+      refetch(); refreshEnrolmentViews(qc); setStudentSearch('');
+      const back = r?.data?.marksRestored ?? 0;
+      if (back) flash(`Student enrolled. ${back} earlier mark${back !== 1 ? 's' : ''} brought back.`);
+    }
     catch (err) { flash(err.message || 'Enroll failed', 'error'); }
     finally { setEnrollingId(null); }
   }
-  async function handleUnenroll(enrollmentId) {
+  async function handleUnenroll(enrollmentId, studentName, force = false, keepTerms = []) {
     setUnenrollingId(enrollmentId);
-    try { await enrollApi.unenroll(enrollmentId); refetch(); invalidateCounts(); }
-    catch (err) { flash(err.message || 'Unenroll failed', 'error'); }
+    try {
+      const r = await enrollApi.unenroll(enrollmentId, force, keepTerms);
+      refetch(); refreshEnrolmentViews(qc); setRemoval(null);
+      if (force) flash(r?.data?.message ?? 'Student unenrolled');
+    } catch (err) {
+      if (!force && err.code === 'HAS_MARKS') setRemoval({ id: enrollmentId, name: studentName, terms: err.extra?.error?.terms ?? [] });
+      else flash(err.message || 'Unenroll failed', 'error');
+    }
     finally { setUnenrollingId(null); }
   }
 
   return (
     <div className="flex flex-col h-full">
+      {removal && (
+        <UnenrollDialog studentName={removal.name} subjectName={subject.name} terms={removal.terms} busy={unenrollingId === removal.id}
+          onCancel={() => setRemoval(null)} onConfirm={(keepTerms) => handleUnenroll(removal.id, removal.name, true, keepTerms)} />
+      )}
       <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
         <div className="flex items-center gap-3 min-w-0">
           <div className="h-8 w-8 shrink-0 rounded-lg flex items-center justify-center" style={{ backgroundColor: subject.color ?? '#6366F1' }}>
@@ -465,7 +482,7 @@ function EnrollSlideOver({ subject, onClose, flash }) {
                         <p className="text-sm font-medium text-slate-800 truncate">{e.student ? `${e.student.firstName} ${e.student.lastName}` : e.studentId}</p>
                         <p className="text-[11px] text-slate-400">{[e.className, e.student?.admissionNumber].filter(Boolean).join(' · ')}</p>
                       </div>
-                      <button onClick={() => handleUnenroll(e.id)} disabled={unenrollingId === e.id}
+                      <button onClick={() => handleUnenroll(e.id, e.student ? `${e.student.firstName} ${e.student.lastName}` : 'this student')} disabled={unenrollingId === e.id}
                         className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 disabled:opacity-50 transition" title="Unenroll">
                         {unenrollingId === e.id ? <span className="text-xs">…</span> : <UserMinus size={14} />}
                       </button>

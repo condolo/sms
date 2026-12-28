@@ -822,12 +822,16 @@ function MarkbookTab({ years }) {
 
   /* Electives: a subject not compulsory for this class. Its group is the students
      enrolled in it, across every stream, so it needs no stream. */
-  const { data: classSubjectsData } = useQuery({
+  const { data: classSubjectsData, isError: classSubjectsFailed, isFetching: classSubjectsFetching, refetch: refetchClassSubjects } = useQuery({
     queryKey: ['class-subjects', classId],
     queryFn:  () => classSubjectsApi.list({ classId }),
     enabled:  !!classId,
     staleTime: 5 * 60_000,
   });
+  // Until the class's subject settings are here we cannot know whether a subject
+  // is optional, so no student list is asked for (v5.319.0). It used to fall
+  // back to the whole class, listing students who do not take the subject.
+  const subjectRulesReady = !!classSubjectsData?.data;
   const isElectiveSubject = !!subjectId && (classSubjectsData?.data ?? []).some(r => r.subjectId === subjectId && r.isCompulsoryForClass === false);
   // The stream the roster is actually for. A teacher with exactly one assigned stream
   // in this class is not asked to pick it, but the roster is already scoped to it, so
@@ -991,8 +995,9 @@ function MarkbookTab({ years }) {
       // assessmentScope=true here closes the same school-level-role-with-
       // a-real-stream-assignment gap already fixed for Attendance/Lessons.
       : classesApi.students(classId, { limit: 500, status: 'active', assessmentScope: true }),
-    enabled:  !!classId && !!subjectId && (!needsStreamSelection || !!streamId),
-    staleTime: 5 * 60_000,
+    enabled:  !!classId && !!subjectId && subjectRulesReady && (!needsStreamSelection || !!streamId),
+    // Who takes an optional subject can be changed by someone else at any time.
+    staleTime: isElectiveSubject ? 0 : 5 * 60_000,
   });
   const students = studentsData?.data ?? [];
 
@@ -1620,18 +1625,30 @@ function MarkbookTab({ years }) {
           </button>
         </div>
       )}
-      {!canQuery ? (
+      {classId && !subjectRulesReady && classSubjectsFailed ? (
+        <div className="bg-white border border-red-200 rounded-xl p-12 flex flex-col items-center gap-2 text-center" data-testid="markbook-subject-rules-failed">
+          <AlertTriangle size={26} className="text-red-400" />
+          <p className="text-sm font-medium text-slate-700">Couldn&apos;t load this class&apos;s subjects</p>
+          <p className="text-xs text-slate-500 max-w-md">Subjects and students stay closed until they load, so nobody is listed under a subject they don&apos;t take. Your saved marks are safe.</p>
+          <button onClick={() => refetchClassSubjects()} disabled={classSubjectsFetching}
+            className="mt-1 text-xs font-medium text-red-700 bg-white border border-red-300 rounded-lg px-3 py-1.5 hover:bg-red-50 disabled:opacity-50">
+            {classSubjectsFetching ? 'Retrying…' : 'Retry'}
+          </button>
+        </div>
+      ) : !canQuery ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 flex flex-col items-center gap-2">
           <BookMarked size={28} className="text-slate-300" />
           <p className="text-sm font-medium text-slate-500">Select class, subject and assessment above</p>
           <p className="text-xs text-slate-400">Tab / Enter / arrow keys navigate cells. Paste from Excel or Google Sheets.</p>
         </div>
-      ) : studentsLoading ? (
+      ) : !subjectRulesReady || studentsLoading ? (
         <div className="space-y-2">{[...Array(6)].map((_, i) => <div key={i} className="bg-white rounded-xl border border-slate-200 h-12 animate-pulse" />)}</div>
       ) : students.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 flex flex-col items-center gap-2">
           <Users2 size={28} className="text-slate-300" />
-          <p className="text-sm text-slate-500">No active students in {selectedClassName || 'this class'}.</p>
+          <p className="text-sm text-slate-500">{isElectiveSubject
+            ? `No students enrolled in ${selectedSubjectName || 'this optional subject'}. Enrol them under Subjects → Enrollment.`
+            : `No active students in ${selectedClassName || 'this class'}.`}</p>
         </div>
       ) : !templateResolved ? (
         <div className="space-y-2">{[...Array(6)].map((_, i) => <div key={i} className="bg-white rounded-xl border border-slate-200 h-12 animate-pulse" />)}</div>

@@ -49,6 +49,7 @@ const { rbac }           = require('../middleware/rbac');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { v4: uuidv4 } = require('uuid');
 const { planClassroomMark } = require('../utils/classroom-mark-plan');
+const { takesSubject } = require('../utils/subject-enrolment');
 
 const router = express.Router();
 
@@ -688,6 +689,7 @@ async function _writeClassroomMark(req, { cwLink, courseLink, studentRec, assign
     schedule,
     courseLink,
     studentRec,
+    takesSubject: await takesSubject(ctx, { schoolId, classId: courseLink.classId, subjectId: courseLink.subjectId, student: studentRec }),
     locks: { scheduleLocked: !!schedule.isLocked, markLocked: !!existing?.isLocked, underReview },
   });
 

@@ -20,6 +20,8 @@ import {
   studentSubjects as enrollApi,
 } from '@/api/client.js';
 import { useSections } from '@/hooks/useSections.js';
+import { refreshEnrolmentViews } from './refreshCurriculumViews.js';
+import UnenrollDialog from './UnenrollDialog.jsx';
 
 export default function EnrollmentTab({ flash }) {
   const qc = useQueryClient();
@@ -103,30 +105,32 @@ export default function EnrollmentTab({ flash }) {
   ];
 
   /* ── actions ─────────────────────────────────────────────── */
-  function invalidateCounts() { qc.invalidateQueries({ queryKey: ['student-subjects-counts'] }); }
+  // { id, name, terms } while asking what to do with a student's marks
+  const [removal, setRemoval] = useState(null);
 
   async function handleEnroll(studentId) {
     setEnrolling(studentId);
     try {
-      await enrollApi.enroll({ studentId, subjectId });
-      refetchEnroll(); invalidateCounts(); setSearch('');
-      flash('Student enrolled');
+      const r = await enrollApi.enroll({ studentId, subjectId });
+      refetchEnroll(); refreshEnrolmentViews(qc); setSearch('');
+      const back = r?.data?.marksRestored ?? 0;
+      flash(back ? `Student enrolled. ${back} earlier mark${back !== 1 ? 's' : ''} brought back.` : 'Student enrolled');
     } catch (err) { flash(err.message || 'Enroll failed', 'error'); }
     finally { setEnrolling(null); }
   }
 
-  async function handleUnenroll(enrollmentId, force = false) {
+  async function handleUnenroll(enrollmentId, studentName, force = false, keepTerms = []) {
     setUnenrolling(enrollmentId);
     try {
-      await enrollApi.unenroll(enrollmentId, force);
-      refetchEnroll(); invalidateCounts();
-      flash('Student unenrolled');
+      const r = await enrollApi.unenroll(enrollmentId, force, keepTerms);
+      refetchEnroll(); refreshEnrolmentViews(qc);
+      setRemoval(null);
+      flash(r?.data?.message ?? 'Student unenrolled');
     } catch (err) {
-      // Has recorded marks — ask before proceeding instead of silently
-      // dropping the student from the subject's roster/grade entry.
-      if (!force && err.code === 'HAS_MARKS' && window.confirm(`${err.message} Continue anyway?`)) {
-        setUnenrolling(null);
-        return handleUnenroll(enrollmentId, true);
+      // Has marks: ask what happens to them before removing anyone.
+      if (!force && err.code === 'HAS_MARKS') {
+        setRemoval({ id: enrollmentId, name: studentName, terms: err.extra?.error?.terms ?? [] });
+        return;
       }
       flash(err.message || 'Unenroll failed', 'error');
     }
@@ -137,8 +141,8 @@ export default function EnrollmentTab({ flash }) {
     setBulking(true);
     try {
       const r = await enrollApi.bulk({ subjectId, classId });
-      refetchEnroll(); invalidateCounts();
-      flash(r?.message ?? `${selectedClass?.name} enrolled in ${selectedSubject?.subject?.name}`);
+      refetchEnroll(); refreshEnrolmentViews(qc);
+      flash(r?.data?.message ?? `${selectedClass?.name} enrolled in ${selectedSubject?.subject?.name}`);
     } catch (err) { flash(err.message || 'Bulk enroll failed', 'error'); }
     finally { setBulking(false); }
   }
@@ -146,6 +150,16 @@ export default function EnrollmentTab({ flash }) {
   /* ── render ─────────────────────────────────────────────── */
   return (
     <div className="px-6 py-5">
+      {removal && (
+        <UnenrollDialog
+          studentName={removal.name}
+          subjectName={selectedSubject?.subject?.name ?? 'this subject'}
+          terms={removal.terms}
+          busy={unenrolling === removal.id}
+          onCancel={() => setRemoval(null)}
+          onConfirm={(keepTerms) => handleUnenroll(removal.id, removal.name, true, keepTerms)}
+        />
+      )}
 
       {/* Selectors row */}
       <div className="flex items-center gap-3 mb-5 flex-wrap">
@@ -306,7 +320,7 @@ export default function EnrollmentTab({ flash }) {
                       </p>
                       {e.student?.admissionNumber && <p className="text-[11px] text-slate-400">{e.student.admissionNumber}</p>}
                     </div>
-                    <button onClick={() => handleUnenroll(e.id)} disabled={unenrolling === e.id}
+                    <button onClick={() => handleUnenroll(e.id, e.student ? `${e.student.firstName} ${e.student.lastName}` : 'this student')} disabled={unenrolling === e.id}
                       className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 disabled:opacity-50 transition" title="Unenroll">
                       {unenrolling === e.id ? <Loader2 size={13} className="animate-spin" /> : <UserMinus size={13} />}
                     </button>

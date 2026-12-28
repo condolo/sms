@@ -193,6 +193,9 @@ export default function CurriculumTab({ flash }) {
       const r = await csApi.update(classSubjectId, { isCompulsoryForClass: newValue });
       setNeedsStream(r?.data?.needsStream ?? []);
       refreshCurriculumViews(qc);
+      const kept = r?.data?.enrolledWithMarks ?? 0, back = r?.data?.marksRestored ?? 0;
+      if (kept) flash(`Now optional. ${kept} student${kept !== 1 ? 's' : ''} with marks in it ${kept !== 1 ? 'were' : 'was'} enrolled. Add or remove others under Enrollment.`);
+      if (back) flash(`Now compulsory. ${back} mark${back !== 1 ? 's' : ''} set aside earlier ${back !== 1 ? 'were' : 'was'} brought back.`);
     } catch (err) {
       flash(err.message || 'Update failed', 'error');
     } finally { setToggling(null); }

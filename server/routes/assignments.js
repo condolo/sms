@@ -36,6 +36,7 @@ const { resolveTeacher } = require('../utils/resolveTeacher');
 const { isManagement, canWriteSubject, unassignedPairs } = require('../utils/subject-scope');
 const { taughtPairs } = require('../utils/teaching-scope');
 const { planClassroomMark } = require('../utils/classroom-mark-plan');
+const { takesSubject } = require('../utils/subject-enrolment');
 const { firstArchivedYear } = require('../utils/archival');
 const { deadlinePassed } = require('../utils/school-deadline');
 const storage = require('../utils/assignment-storage');
@@ -1174,6 +1175,7 @@ router.post('/:id/grade', authMiddleware, PLAN, MODGATE, rbac('elearning', 'upda
           schedule,
           courseLink: { classId: assignment.classId, subjectId: assignment.subjectId },
           studentRec: student,
+          takesSubject: await takesSubject(tenantContext(req), { schoolId, classId: assignment.classId, subjectId: assignment.subjectId, student }),
           locks: {
             scheduleLocked: !!schedule.isLocked,
             markLocked: !!existingMark?.isLocked,
@@ -1216,7 +1218,9 @@ router.post('/:id/grade', authMiddleware, PLAN, MODGATE, rbac('elearning', 'upda
           skipReason = plan.reason;
           await _upsertException(req, _exceptionDoc(
             req, assignment, student.id, plan.reason,
-            `Grade ${assignedGrade}/${assignment.maxPoints} could not reach the Markbook.`,
+            plan.reason === 'not_enrolled_in_subject'
+              ? `Grade ${assignedGrade}/${assignment.maxPoints} was not added to the Markbook: the student is not enrolled in this optional subject. Enrol them (Subjects → Enrollment), then save the grade again.`
+              : `Grade ${assignedGrade}/${assignment.maxPoints} could not reach the Markbook.`,
           ));
         }
       }

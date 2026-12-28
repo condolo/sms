@@ -185,6 +185,12 @@ const ACTIONS = {
   'marks.unlocked':                { severity: 'warn' },
   'marks.unlock_request_rejected': { severity: 'info' },
   'marks.auto_relocked':           { severity: 'info' },
+  // Subject enrolment (v5.319.0) — who takes an optional subject, and what
+  // happened to their marks when that changed (utils/subject-enrolment.js).
+  'enrolment.added':               { severity: 'info' },
+  'enrolment.removed':             { severity: 'warn' },
+  'enrolment.marks_set_aside':     { severity: 'warn' },
+  'enrolment.marks_kept':          { severity: 'info' },
   // Growth Profile / Behaviour (Governance Spec §2)
   'behaviour.points_reset':        { severity: 'warn' },
   // Platform (operator-level)

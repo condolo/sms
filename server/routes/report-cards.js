@@ -58,6 +58,7 @@ const { studentPlacement, canWriteClassRemark, scopeDraftCommentsForCaller } = r
 const { canViewFullReport, viewReportFor } = require('../utils/report-view-scope');
 const { linkedStudentIds } = require('../utils/self-service-scope');
 const { isElective, enrolledStudentIds, canTeachElective, isInCurriculum } = require('../utils/elective-scope');
+const { enrolmentIssues } = require('../utils/subject-enrolment');
 const { getWorkflowConfig, saveWorkflowConfig, resolveStep, resolveAssigneeLabel } = require('../utils/workflow-config');
 const { enqueueJob, registerHandler } = require('../utils/job-queue');
 const email = require('../utils/email');
@@ -500,6 +501,14 @@ const RESTRICTED_ROLES = ['parent', 'student', 'guardian'];
 // is superseded by a different cycle's report for the same class/term/
 // year — see _loadCycleLabel's neighbourhood and the supersede-lookup
 // filters below for the full mechanism.
+/* A report never prints an optional subject the student is not enrolled in,
+   and never drops one silently either (v5.319.0): someone settles each case
+   first (POST /student-subjects/settle), then publishes. */
+function _enrolmentMismatch(res, issues) {
+  const n = new Set(issues.map(i => i.studentId)).size;
+  return fail(res, 'ENROLMENT_MISMATCH', `${n} student${n === 1 ? ' has' : 's have'} marks for an optional subject they are not enrolled in. Settle each one below, then publish.`, 409, { issues });
+}
+
 const GenerateSchema = z.object({
   classId:        z.string().min(1),
   termId:         z.string().optional(),
@@ -830,6 +839,10 @@ router.post('/generate', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
     // see utils/report-coverage.js. No cycle = the whole term, as before.
     const coverage = await reportCoverage(ctx, schoolId, { termNumber: termNum, academicYearId: scope.academicYearId, cycle, customTypes: caConfig.customTypes });
     const caMarksData = await aggregateAssessmentMarks(schoolId, classId, termNum ?? null, scope.academicYearId, studentId, { include: coverage.include });
+    const canPublish = _isAdminCaller(req) || await _canPublishReportCards(req, req.jwtUser.role);
+    const enrolIssues = !studentId && canPublish
+      ? await enrolmentIssues(ctx, { schoolId, classId, termNumber: termNum ?? null, academicYearId: scope.academicYearId, include: coverage.include })
+      : [];
 
     const activeWeights = _convertCustomTypesToWeights(caConfig.customTypes);
     const reportSectionId = await sectionIdForClass(schoolId, classId);
@@ -908,6 +921,7 @@ router.post('/generate', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
     const viewable = (await Promise.all(students.map(s => viewReportFor(req, { ...s, classId, streamId: studentStreamMap[s.studentId] ?? null, comments: s.comments ?? {} })))).filter(Boolean);
     return ok(res, {
       generated: viewable.length,
+      enrolmentIssues: enrolIssues,
       config: {
         gradingType: config.gradingType, passMark: config.passMark,
         rankingEnabled: config.rankingEnabled, rankingSubjectStrategy: config.rankingSubjectStrategy,
@@ -1109,6 +1123,11 @@ router.post('/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
     // Same coverage as /generate (v5.271.0) — the published report holds
     // exactly what its preview showed, and Step 9b locks only those marks.
     const coverage = await reportCoverage(ctx, schoolId, { termNumber: termNum, academicYearId: scope.academicYearId, cycle, customTypes: caConfig.customTypes });
+    const enrolIssues = await enrolmentIssues(ctx, { schoolId, classId, termNumber: termNum ?? null, academicYearId: scope.academicYearId, include: coverage.include });
+    if (enrolIssues.length) {
+      await Batches.updateOne({ id: batchId }, { status: 'failed', failureReason: 'Marks for optional subjects the students are not enrolled in', completedAt: now });
+      return _enrolmentMismatch(res, enrolIssues);
+    }
     const caMarksData = await aggregateAssessmentMarks(schoolId, classId, termNum ?? null, scope.academicYearId, null, { include: coverage.include });
     const allReports = computeFinalScores(caMarksData, {}, activeWeights, activeSchema);
     attachDeviations(allReports);
@@ -1669,7 +1688,11 @@ router.post('/kg/generate', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'
       };
     }));
 
-    return ok(res, { generated: reports.length, templateId: template.id, templateName: template.name, reportLabel: cycleLabel || null, cycle: cycle || null, students: reports });
+    const canPublish = _isAdminCaller(req) || await _canPublishReportCards(req, req.jwtUser.role);
+    const enrolIssues = !studentId && canPublish
+      ? await enrolmentIssues(ctx, { schoolId, classId, termNumber: termNum, academicYearId: scope.academicYearId, source: 'indicator_marks', cycle })
+      : [];
+    return ok(res, { enrolmentIssues: enrolIssues, generated: reports.length, templateId: template.id, templateName: template.name, reportLabel: cycleLabel || null, cycle: cycle || null, students: reports });
   } catch (err) {
     console.error('[report-cards/kg/generate]', err);
     return E.serverError(res);
@@ -1870,6 +1893,11 @@ router.post('/kg/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
     if (!termNum) {
       await Batches.updateOne({ id: batchId }, { status: 'failed', failureReason: 'termNumber is required', completedAt: now });
       return E.badRequest(res, 'termNumber is required.');
+    }
+    const enrolIssues = await enrolmentIssues(ctx, { schoolId, classId, termNumber: termNum ?? null, academicYearId: scope.academicYearId, source: 'indicator_marks', cycle });
+    if (enrolIssues.length) {
+      await Batches.updateOne({ id: batchId }, { status: 'failed', failureReason: 'Marks for optional subjects the students are not enrolled in', completedAt: now });
+      return _enrolmentMismatch(res, enrolIssues);
     }
 
     // Same cycle label the numeric /publish freezes onto its snapshot (see

@@ -22,6 +22,7 @@ import { TERM_NUMBERS, DEFAULT_CUSTOM_TYPES } from '../constants.js';
 import { Skeleton, SelField } from './GradesPrimitives.jsx';
 import StudentReportCard from './StudentReportCard.jsx';
 import KgStudentReportCard from './KgStudentReportCard.jsx';
+import EnrolmentIssues from './EnrolmentIssues.jsx';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
 
 /* What a cycle report (e.g. Mid-Term) covers, as the server worked it out
@@ -521,7 +522,11 @@ export default function ReportCardsTab() {
       setHeldBack(Array.isArray(res?.data?.failedStudents) ? res.data.failedStudents : []);
       qc.invalidateQueries({ queryKey: ['reportCards', 'snapshots', { classId, termNum, yearId, cycle }] });
     },
-    onError: (err) => { setHeldBack([]); setPublishError(err?.message ?? 'Publish failed'); },
+    onError: (err) => {
+      setHeldBack([]); setPublishError(err?.message ?? 'Publish failed');
+      // The list this page loaded is older than what the server just found.
+      if (err?.code === 'ENROLMENT_MISMATCH') qc.invalidateQueries({ queryKey: ['reportCards'] });
+    },
   });
 
   // Kindergarten reports have no subject comments, so no teacher names.
@@ -705,6 +710,8 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
 
   const kgGenPayload = kgGenerateData?.data ?? {};
   const kgStudents   = kgGenPayload.students ?? [];
+  // Only sent to people who can publish; publishing is refused until it is empty.
+  const enrolmentIssues = (isKgClass ? kgGenPayload : genPayload).enrolmentIssues ?? [];
 
   const selectedClass = classesList.find(c => (c.id ?? c._id) === classId);
   const className     = selectedClass?.name ?? '';
@@ -891,7 +898,8 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
             <div className="flex flex-col gap-1 ml-auto">
               <button
                 onClick={() => { setPublishError(''); setKeepNames(null); setConfirmingPublish(true); }}
-                disabled={isPublishing || !(isKgClass ? kgStudents.length : students.length)}
+                disabled={isPublishing || enrolmentIssues.length > 0 || !(isKgClass ? kgStudents.length : students.length)}
+                title={enrolmentIssues.length ? 'Settle the enrolment list below first' : undefined}
                 className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {isPublishing
@@ -919,6 +927,9 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
             </div>
           )}
         </div>
+        {canQuery && canPublishReportCards && (
+          <EnrolmentIssues issues={enrolmentIssues} classId={classId} termNumber={termNum} />
+        )}
         {/* Which assessments this report covers (v5.271.0) — worked out from
             the assessment schedule: a Mid-Term cycle takes what is scheduled
             up to the end of the Mid-Term window (server/utils/report-coverage.js). */}
@@ -1022,7 +1033,7 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
             <div className="flex items-center gap-2 pt-1">
               <button
                 onClick={() => { setConfirmingPublish(false); publishBatch(isKgClass ? {} : { keepTeacherNames: namesFailed || (mustChooseNames && keepNames === true) }); }}
-                disabled={isPublishing || (!isKgClass && namesLoading) || (mustChooseNames && keepNames === null)}
+                disabled={isPublishing || enrolmentIssues.length > 0 || (!isKgClass && namesLoading) || (mustChooseNames && keepNames === null)}
                 className="text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
               >
                 Lock &amp; Publish

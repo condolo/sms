@@ -342,7 +342,9 @@ async function planMove(ctx, p, session = null) {
   const tally = (rows, key) => rows.reduce((m, r) => m.set(str(r[key]), (m.get(str(r[key])) || 0) + 1), new Map());
 
   const defs = await q('indicator_definitions', { classId: { $in: [...oldForms, ...tForms] } });
-  const marksHere = tally(moved.indicator_marks, 'indicatorId'), marksStay = tally(stay.indicator_marks, 'indicatorId');
+  // Kindergarten marks set aside with an enrolment (v5.319.0) can come back, so they keep their indicator too.
+  const onIndicator = (rows) => [...rows.indicator_marks, ...rows.marks_set_aside.filter(r => r.indicatorId)];
+  const marksHere = tally(onIndicator(moved), 'indicatorId'), marksStay = tally(onIndicator(stay), 'indicatorId');
   const defKey = (d) => JSON.stringify([d.subjectId, d.termNumber, d.cycle ?? null, d.academicYearId ?? null, norm(d.text)]);
   const targetDefs = new Set(defs.filter(d => isTarget(d.classId)).map(defKey));
   const ind = { move: 0, copy: 0, leave: 0, shared: 0 };
@@ -356,7 +358,9 @@ async function planMove(ctx, p, session = null) {
     if (act === 'copy') {
       const c = insert('indicator_definitions', copyOf(d, { classId: tId }));
       if (n) ind.shared++;
-      for (const row of moved.indicator_marks) if (str(row.indicatorId) === id) set('indicator_marks', row, { indicatorId: c.id });
+      for (const col of ['indicator_marks', 'marks_set_aside']) {
+        for (const row of moved[col]) if (str(row.indicatorId) === id) set(col, row, { indicatorId: c.id });
+      }
     }
   }
   if (ind.move + ind.copy + ind.leave) {

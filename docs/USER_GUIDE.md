@@ -327,6 +327,16 @@ Admins can **edit** or **delete** subjects directly from the catalogue. A subjec
 - **Markbook (teachers)**: a teacher sees the subjects they are assigned in Subject allocation, so a new subject appears for them once they are assigned it. This includes assignments made before the teacher's login was linked to their staff record, and since v5.304.0 those count for saving marks, comments, exams, lesson plans and electives too, not just for showing the subject. The class list shows the teacher's own classes, as the register does, even when the school has given teachers the view-only "View Whole-School Mark List" permission. This applies to every teaching role, including roles a school creates itself (for example Co-Teacher, Intern or Coach): only management (admin, principal, deputy, head of department) and anyone given Edit on "View Whole-School Mark List" see every subject of the class.
 - **Kindergarten classes**: the markbook also lists only subjects in the class's Kindergarten report template.
 
+
+#### Optional subjects: who takes them, and their marks *(2026-12)*
+
+Go to **Subjects → Enrollment** to add or remove students in an optional subject.
+
+- **Removing a student who has marks:** Msingi lists the marks term by term. Ticked terms are *set aside*: they leave the Markbook and new report cards, but are not deleted. Untick a term if the student really took the subject then and has stopped since.
+- **Enrolling the student again** brings the marks back. If a newer mark was entered for the same assessment, the newer one is kept.
+- Marks from past years are never affected.
+- Admins can see who enrolled or removed a student, and when, in the audit log.
+
 ### Timetable
 Navigate to **Timetable** to build the weekly schedule.
 - Select a class to view or edit its timetable.
@@ -617,6 +627,17 @@ Your school administrator generates report cards at the end of each term. The pr
 > **Comments are never locked by marks.** A subject teacher can write or edit their comment before marks are submitted, after they're approved or locked, or anywhere in between — submitting marks never blocks the comment, and writing the comment never blocks submitting marks.
 
 > **Subject teachers' names** are saved with the report when it is published (*2026-11*); a later change of teacher doesn't alter it. The confirm step lists them.
+
+
+#### "Settle before publishing" *(2026-12)*
+
+If a student has marks in an optional subject they are not enrolled in, the Report Cards screen lists it and publishing waits until each one is settled:
+
+- **Enrol student:** the student does take the subject.
+- **Set marks aside:** the marks belong to someone else or were entered by mistake. Nothing is deleted.
+- **Keep for this term:** the student took the subject this term and has stopped since.
+
+You need edit rights on Subjects to settle these.
 
 ### Versioning — Your Records Are Safe
 If a report card needs to be corrected and republished, the **original version is never deleted**. Each republication creates a new version (v1 → v2 → v3). You can always view older versions if needed. Superseded versions are clearly marked.

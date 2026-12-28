@@ -2384,7 +2384,7 @@ const TENANT_COLS = [
 
   // Grades, exams & report cards
   'grades','exams','exam_results',
-  'assessment_marks','assessment_config','grade_boundaries',
+  'assessment_marks','marks_set_aside','assessment_config','grade_boundaries',
   'report_card_snapshots','publish_batches',
   'mark_audit_log','mark_submissions','exam_series',
 

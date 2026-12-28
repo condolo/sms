@@ -6,6 +6,29 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.319.0] - 2026-12-28 - fix(subjects): a student's marks follow their enrolment, and report cards check it
+
+Reported at Mascit: a report card printed Physics for a student who does not take Physics, while the Markbook did not list the student there. Removing a student from an optional subject deleted only the enrolment; the marks stayed active, report cards never looked at enrolment, and nothing recorded who had removed the student.
+
+### Fixed
+- **Marks are set aside with the enrolment.** Removing a student from an optional subject moves this year's marks for it out of the Markbook, analytics and new report cards. Nothing is deleted: enrolling the student again brings the same marks back. If a mark was entered in the meantime, the newer one is kept. Past years and classes where the subject is compulsory are never touched. Applies to Kindergarten indicator marks too.
+- **Report cards check enrolment before publishing.** Marks for an optional subject the student is not enrolled in are listed on the Report Cards screen, and publishing is refused until each is settled. Nothing is dropped silently.
+- **Markbook student list.** It used to fall back to the whole class while the class's subject settings were loading, or if they failed to load, so students who do not take the subject could appear. It now waits, and shows an error with Retry. The list also refreshes straight after an enrolment change (it could stay old for 5 minutes).
+- **Assignment and Google Classroom grades** no longer reach the Markbook for an optional subject the student is not enrolled in. The grade stays on the assignment and the reason is shown.
+- **Changing a subject from compulsory to optional** in one class now enrols the students who already have marks in it this year, so those marks still belong to someone. Changing it back to compulsory brings set-aside marks back.
+
+### Added
+- Removing a student who has marks opens a dialog listing them per term. Untick a term to keep its marks, for a student who took the subject then and has stopped since.
+- Each mismatch on Report Cards can be settled there: **Enrol student**, **Set marks aside** or **Keep for this term** (needs edit rights on Subjects).
+- The audit log records every enrolment and removal: who, when, and what happened to the marks.
+- New tenant collection `marks_set_aside`, covered by backups, school deletion, merging duplicate students and moving a stream to its own class.
+
+### Changed
+- `student_subjects` is read-only in the generic `/api/collections` route; enrolments change only through `/api/student-subjects`.
+
+### Notes
+- No existing data is changed by this release. Report cards already published stay as they are until published again.
+
 ## [v5.318.0] - 2026-12-21 - feat(hr): recruitment pipeline — vacancies, public application links, auto-shortlisting, interviews and hire-as-staff
 
 HR covered staff, leave, payroll and documents, but there was no way to recruit anyone: no vacancy, no applicant, no interview record. A school can now publish a vacancy, share a public link, receive scored applications, run interview rounds and hire a successful applicant into a real staff record.

@@ -21,4 +21,21 @@ const CURRICULUM_QUERY_PREFIXES = [
 
 export function refreshCurriculumViews(qc) {
   for (const queryKey of CURRICULUM_QUERY_PREFIXES) qc.invalidateQueries({ queryKey });
+  refreshEnrolmentViews(qc);
+}
+
+/* After an enrolment changes (v5.319.0): the Markbook and register student
+   lists (['classes', …]), marks set aside or brought back (['assessment', …])
+   and report previews. Only the counts used to refresh, so the Markbook kept
+   the old list for up to 5 minutes. */
+const ENROLMENT_QUERY_PREFIXES = [
+  ['student-subjects-counts'],
+  ['subject-enrollments-class'],
+  ['classes'],
+  ['assessment'],
+  ['reportCards'],
+];
+
+export function refreshEnrolmentViews(qc) {
+  return Promise.all(ENROLMENT_QUERY_PREFIXES.map(queryKey => qc.invalidateQueries({ queryKey })));
 }

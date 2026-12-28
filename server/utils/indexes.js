@@ -1078,6 +1078,17 @@ const INDEXES = [
     ],
   },
 
+  /* ── marks_set_aside (v5.319.0) ─────────────────────────────
+     Marks of students no longer enrolled in the subject
+     (utils/subject-enrolment.js). Read when a student is enrolled. */
+  {
+    col: 'marks_set_aside',
+    indexes: [
+      { key: { schoolId: 1, subjectId: 1, studentId: 1 }, name: 'msa_sub_student' },
+      { key: { id: 1 },                                    name: 'msa_id', unique: true, sparse: true },
+    ],
+  },
+
   /* ── student_class_history (v5.278.0) ───────────────────────
      One row per student per academic year: the class they were in.
      Written by promotion and the past-results import. */

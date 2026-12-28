@@ -5,12 +5,15 @@
    Feeds timetable (enrolled-only view) and grade entry filters.
    ============================================================ */
 const express        = require('express');
-const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
 const { rbac }           = require('../middleware/rbac');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, created, fail, E } = require('../utils/response');
+const AuditService       = require('../services/audit');
+const {
+  marksOfEnrolment, summariseByTerm, setAside, keepMarks, enrolStudents, removeEnrolment,
+} = require('../utils/subject-enrolment');
 
 const router = express.Router();
 
@@ -154,7 +157,7 @@ router.get('/', authMiddleware, rbac('subjects', 'read'), async (req, res) => {
    Body: { studentId, subjectId } */
 router.post('/', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
   try {
-    const { schoolId, userId } = req.jwtUser;
+    const { schoolId } = req.jwtUser;
     const { studentId, subjectId } = req.body;
 
     if (!studentId || !subjectId) return E.badRequest(res, 'studentId and subjectId required');
@@ -169,16 +172,8 @@ router.post('/', authMiddleware, rbac('subjects', 'update'), async (req, res) =>
     const existing = await tenantModel('student_subjects', tenantContext(req)).findOne({ schoolId, studentId, subjectId }).lean();
     if (existing) return E.conflict(res, 'Student is already enrolled in this subject');
 
-    const doc = await tenantModel('student_subjects', tenantContext(req)).create({
-      id:         uuidv4(),
-      schoolId,
-      studentId,
-      subjectId,
-      classId:    student.classId ?? null,
-      enrolledAt: new Date(),
-      enrolledBy: userId,
-    });
-    return created(res, doc.toObject());
+    const r = await enrolStudents(req, tenantContext(req), { schoolId, subjectId, students: [student], subjectName: subject.name });
+    return created(res, { ...r.docs[0], marksRestored: r.restored, marksNotRestored: r.notRestored });
   } catch (err) { console.error('[student-subjects POST /]', err); return E.serverError(res); }
 });
 
@@ -186,7 +181,7 @@ router.post('/', authMiddleware, rbac('subjects', 'update'), async (req, res) =>
    Body: { subjectId, classId } */
 router.post('/bulk', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
   try {
-    const { schoolId, userId } = req.jwtUser;
+    const { schoolId } = req.jwtUser;
     const { subjectId, classId } = req.body;
 
     if (!subjectId || !classId) return E.badRequest(res, 'subjectId and classId required');
@@ -196,7 +191,7 @@ router.post('/bulk', authMiddleware, rbac('subjects', 'update'), async (req, res
 
     const students = await tenantModel('students', tenantContext(req))
       .find({ schoolId, classId, status: 'active' })
-      .select('id classId')
+      .select('id classId firstName lastName')
       .lean();
 
     if (students.length === 0) {
@@ -210,52 +205,93 @@ router.post('/bulk', authMiddleware, rbac('subjects', 'update'), async (req, res
 
     const alreadyIds = new Set(alreadyEnrolled.map(e => e.studentId));
 
-    const toInsert = students
-      .filter(s => !alreadyIds.has(s.id))
-      .map(s => ({
-        id:         uuidv4(),
-        schoolId,
-        studentId:  s.id,
-        subjectId,
-        classId:    s.classId ?? null,
-        enrolledAt: new Date(),
-        enrolledBy: userId,
-      }));
-
-    if (toInsert.length > 0) await tenantModel('student_subjects', tenantContext(req)).insertMany(toInsert);
+    const toInsert = students.filter(s => !alreadyIds.has(s.id));
+    const { restored } = await enrolStudents(req, tenantContext(req), { schoolId, subjectId, students: toInsert, subjectName: subject.name, how: 'class' });
 
     return ok(res, {
       enrolled: toInsert.length,
       skipped:  alreadyIds.size,
-      message:  `Enrolled ${toInsert.length} student${toInsert.length !== 1 ? 's' : ''}${alreadyIds.size ? `, ${alreadyIds.size} already enrolled` : ''}`,
+      marksRestored: restored,
+      message:  `Enrolled ${toInsert.length} student${toInsert.length !== 1 ? 's' : ''}${alreadyIds.size ? `, ${alreadyIds.size} already enrolled` : ''}${restored ? ` · ${restored} earlier mark${restored !== 1 ? 's' : ''} brought back` : ''}`,
     });
   } catch (err) { console.error('[student-subjects POST /bulk]', err); return E.serverError(res); }
 });
 
 /* DELETE /api/student-subjects/:id — unenroll
-   ?force=true bypasses the has-marks warning below (the client re-sends
-   the same request with this flag once the user confirms). Unenrolling
-   never deletes the marks themselves — they're left in place, just no
-   longer reachable from this subject's roster — this only warns before
-   that happens. */
+   With marks this year → 409 HAS_MARKS listing them per term, until the
+   client re-sends with ?force=true (v5.205.0). Since v5.319.0 the marks are
+   then SET ASIDE with the enrolment (utils/subject-enrolment.js) instead of
+   staying active: they used to keep printing on the report card. Nothing is
+   deleted; enrolling the student again brings them back.
+   ?keepTerms=1,2 — terms the student did take the subject in: those marks
+   stay on that term's results. */
 router.delete('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
-    const enrollment = await tenantModel('student_subjects', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();
+    const ctx = tenantContext(req);
+    const enrollment = await tenantModel('student_subjects', ctx).findOne({ id: req.params.id, schoolId }).lean();
     if (!enrollment) return E.notFound(res, 'Enrollment not found');
 
+    const keepTerms = String(req.query.keepTerms || '').split(',').filter(Boolean).map(Number);
+    if (keepTerms.some(t => !Number.isInteger(t) || t < 1 || t > 3)) return E.badRequest(res, 'keepTerms must list term numbers, e.g. 1,2');
+
     if (req.query.force !== 'true') {
-      const markCount = await tenantModel('assessment_marks', tenantContext(req)).countDocuments({
-        schoolId, studentId: enrollment.studentId, subjectId: enrollment.subjectId,
-      });
-      if (markCount > 0) {
-        return fail(res, 'HAS_MARKS', `This student already has ${markCount} recorded mark${markCount !== 1 ? 's' : ''} for this subject. Unenrolling will not delete those marks, but the student will disappear from this subject's roster and grade entry.`, 409, { markCount });
+      const marks = await marksOfEnrolment(ctx, { schoolId, studentId: enrollment.studentId, subjectId: enrollment.subjectId });
+      if (marks.length > 0) {
+        return fail(res, 'HAS_MARKS', `This student has ${marks.length} recorded mark${marks.length !== 1 ? 's' : ''} for this subject this year. Removing them sets those marks aside: they leave the Markbook and new report cards. Nothing is deleted, and enrolling the student again brings the marks back.`, 409, { markCount: marks.length, terms: summariseByTerm(marks) });
       }
     }
 
-    await tenantModel('student_subjects', tenantContext(req)).deleteOne({ id: req.params.id, schoolId });
-    return ok(res, { message: 'Student unenrolled successfully' });
+    const { setAside, kept } = await removeEnrolment(req, ctx, { schoolId, enrolment: enrollment, keepTerms });
+    return ok(res, {
+      message: `Student unenrolled${setAside ? ` · ${setAside} mark${setAside !== 1 ? 's' : ''} set aside` : ''}${kept ? ` · ${kept} kept` : ''}`,
+      marksSetAside: setAside, marksKept: kept,
+    });
   } catch (err) { console.error('[student-subjects DELETE /:id]', err); return E.serverError(res); }
+});
+
+/* POST /api/student-subjects/settle — answer one mismatch a report card
+   check found: marks for an optional subject the student is not enrolled in.
+   Body: { studentId, subjectId, classId, termNumber, action }
+     enrol     — the student takes the subject
+     set_aside — the marks are not theirs, or were entered by mistake
+     keep      — they took it that term and have stopped since */
+router.post('/settle', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+  try {
+    const { schoolId, userId } = req.jwtUser;
+    const { studentId, subjectId, classId, termNumber, action } = req.body || {};
+    if (![studentId, subjectId, classId].every(v => typeof v === 'string' && v)) return E.badRequest(res, 'studentId, subjectId and classId required');
+    if (!['enrol', 'set_aside', 'keep'].includes(action)) return E.badRequest(res, 'action must be enrol, set_aside or keep');
+    if (action !== 'enrol' && ![1, 2, 3].includes(termNumber)) return E.badRequest(res, 'termNumber required');
+    const ctx = tenantContext(req);
+
+    const [student, subject, existing] = await Promise.all([
+      tenantModel('students', ctx).findOne({ schoolId, id: studentId }).lean(),
+      tenantModel('subjects', ctx).findOne({ schoolId, id: subjectId }).lean(),
+      tenantModel('student_subjects', ctx).findOne({ schoolId, studentId, subjectId }).lean(),
+    ]);
+    if (!student) return E.notFound(res, 'Student not found');
+    if (!subject) return E.notFound(res, 'Subject not found');
+    if (existing) return E.conflict(res, 'This student is now enrolled in the subject. Refresh the page.');
+
+    const label = `${[student.firstName, student.lastName].filter(Boolean).join(' ')} · ${subject.name}`;
+    if (action === 'enrol') {
+      if (subject.isActive === false) return E.badRequest(res, 'This subject is no longer active, so nobody can be enrolled in it.');
+      const r = await enrolStudents(req, ctx, { schoolId, subjectId, students: [student], subjectName: subject.name, how: 'report_check' });
+      return ok(res, { message: `${label}: enrolled`, marksRestored: r.restored });
+    }
+    const marks = (await marksOfEnrolment(ctx, { schoolId, studentId, subjectId, classIds: [classId] })).filter(m => m.doc.termNumber === termNumber);
+    if (!marks.length) return E.conflict(res, 'There are no marks left to settle here. Refresh the page.');
+    const n = action === 'keep'
+      ? await keepMarks(ctx, marks, { userId })
+      : await setAside(ctx, marks, { userId, reason: 'not_enrolled' });
+    AuditService.log({
+      action: action === 'keep' ? 'enrolment.marks_kept' : 'enrolment.marks_set_aside', actor: req.jwtUser, schoolId, req,
+      target: { type: 'student', id: studentId, label },
+      details: { subjectId, subjectName: subject.name, classId, termNumber, marks: n },
+    });
+    return ok(res, { message: `${label}: ${n} mark${n !== 1 ? 's' : ''} ${action === 'keep' ? 'kept' : 'set aside'}`, marks: n });
+  } catch (err) { console.error('[student-subjects POST /settle]', err); return E.serverError(res); }
 });
 
 module.exports = router;

@@ -171,7 +171,7 @@ const SECTIONS = [
       },
       {
         q: 'How do students take a subject?',
-        a: 'Go to Subjects → Enrollment. Pick a class, then a subject from its curriculum. Add individual students by search, or enrol the whole class at once. Remove a student from a subject from the same screen.',
+        a: 'Go to Subjects → Enrollment. Pick a class, then a subject from its curriculum. Add individual students by search, or enrol the whole class at once. Remove a student from a subject from the same screen. If the student has marks, you choose what happens to them term by term: they are set aside, not deleted, and come back if you enrol the student again. If Report Cards says “Settle before publishing”, a student has marks in an optional subject they are not enrolled in: enrol them, set the marks aside, or keep them for that term.',
       },
       {
         q: "Why does a subject show fewer (or zero) enrolled students than I expect?",
