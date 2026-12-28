@@ -712,6 +712,8 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
   const kgStudents   = kgGenPayload.students ?? [];
   // Only sent to people who can publish; publishing is refused until it is empty.
   const enrolmentIssues = (isKgClass ? kgGenPayload : genPayload).enrolmentIssues ?? [];
+  // Students with marks who have left the school: no new report (v5.319.0).
+  const leftOut = isKgClass ? [] : genPayload.leftOut ?? [];
 
   const selectedClass = classesList.find(c => (c.id ?? c._id) === classId);
   const className     = selectedClass?.name ?? '';
@@ -754,7 +756,8 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
   // How many of these students already have a PUBLISHED snapshot
   // (a published card prints its frozen render; an unpublished one prints
   // the live draft). Only used for the "Print Class" hint below.
-  const publishedCount = Object.keys(snapshotsMap ?? {}).length;
+  // Only the students listed: someone who has left keeps their old report, but is not in this class.
+  const publishedCount = (isKgClass ? kgStudents : students).filter(s => snapshotsMap?.[s.studentId]).length;
 
   // Published / locked state of the selected class + term, for the
   // status strip under the selectors. Reported directly: "will the UI
@@ -929,6 +932,13 @@ ${docs.map(h => `<div>${_bodyOf(h)}</div>`).join('\n')}
         </div>
         {canQuery && canPublishReportCards && (
           <EnrolmentIssues issues={enrolmentIssues} classId={classId} termNumber={termNum} />
+        )}
+        {canQuery && leftOut.length > 0 && (
+          <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600" data-testid="left-out">
+            <span className="font-semibold">Left out, no longer at the school:</span>{' '}
+            {leftOut.map(s => `${s.studentName} (${s.status})`).join(', ')}. Their marks and earlier reports are kept.
+            If a student still needs a report for this term, change their status to Active before publishing.
+          </p>
         )}
         {/* Which assessments this report covers (v5.271.0) — worked out from
             the assessment schedule: a Mid-Term cycle takes what is scheduled

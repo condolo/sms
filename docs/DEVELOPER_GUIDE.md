@@ -8201,6 +8201,8 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 
 **Report cards.** `enrolmentIssues()` compares published marks with enrolment for optional subjects, for the current year only and within the report's coverage. `/generate` and `/kg/generate` return it as `enrolmentIssues` to callers who can publish; `/publish` and `/kg/publish` answer 409 `ENROLMENT_MISMATCH` while it is not empty.
 
+**Leavers.** `utils/report-leavers.js` `leaveOutLeavers()` removes students whose status is in `HAS_LEFT` (`utils/student-status.js`: inactive, withdrawn, graduated, transferred) from the aggregated marks in `/generate` and `/publish`, before scores and ranks are computed. Current year only. `/generate` returns them as `leftOut` to callers who can publish; `enrolmentIssues()` skips them; the publish audit entry lists their ids. Snapshots already published are not superseded.
+
 **Assignments and Classroom.** `planClassroomMark` takes `takesSubject`; false → skip reason `not_enrolled_in_subject`.
 
 **Client.** `refreshEnrolmentViews(qc)` after any enrolment change. The Markbook asks for no roster until `class-subjects` has loaded.

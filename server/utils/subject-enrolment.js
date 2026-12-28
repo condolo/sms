@@ -25,6 +25,7 @@
 
 const { v4: uuidv4 } = require('uuid');
 const { tenantModel } = require('./tenant-model');
+const { HAS_LEFT } = require('./student-status');
 const { resolveCurrentPeriod } = require('../routes/academic-config');
 const AuditService = require('../services/audit');
 
@@ -276,6 +277,7 @@ async function enrolmentIssues(ctx, { schoolId, classId, termNumber, academicYea
   const issues = new Map();
   for (const m of marks) {
     const st = students.find(s => formsOf(s).includes(m.studentId));
+    if (HAS_LEFT.includes(st?.status)) continue;   // no new report for them (report-leavers.js)
     const forms = [m.studentId, ...formsOf(st)];
     if (forms.some(f => enrolled.has(`${f}|${m.subjectId}`))) continue;
     const key = `${forms[1] || forms[0]}|${m.subjectId}`;

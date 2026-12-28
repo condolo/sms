@@ -639,6 +639,10 @@ If a student has marks in an optional subject they are not enrolled in, the Repo
 
 You need edit rights on Subjects to settle these.
 
+#### Students who have left *(2026-12)*
+
+A student marked transferred, withdrawn, graduated or inactive gets no new report card for the current year and no place in the ranking. Report Cards names them under **Left out, no longer at the school**. Their marks and earlier reports are kept. If one still needs a report for the term (for example a final-year class already marked graduated), change their status to Active, publish, then change it back.
+
 ### Versioning — Your Records Are Safe
 If a report card needs to be corrected and republished, the **original version is never deleted**. Each republication creates a new version (v1 → v2 → v3). You can always view older versions if needed. Superseded versions are clearly marked.
 

@@ -225,6 +225,62 @@ describe('report cards follow enrolment', () => {
   });
 });
 
+describe('students who have left get no new report', () => {
+  const body = { classId: Y13, termNumber: 1 };
+  const status = (s) => col('students').updateOne({ id: 'adau' }, { $set: { status: s } });
+  const ids = (res) => res.body.data.students.map(s => s.studentId).sort();
+
+  test.each(['transferred', 'withdrawn', 'graduated', 'inactive'])('%s: left out of the preview, the ranking and publishing, and named on screen', async (s) => {
+    await col('student_subjects').deleteOne({ id: 'e_adau' });   // not asked to settle someone who gets no report
+    await status(s);
+    const before = await live({ studentId: 'adau' });
+    const gen = await api.post('/api/report-cards/generate').send(body);
+    expect(ids(gen)).toEqual(['maw']);
+    expect(gen.body.data.students[0].rankings.class).toMatchObject({ outOf: 1 });
+    expect(gen.body.data.leftOut).toEqual([{ studentId: 'adau', studentName: 'Adau M', status: s }]);
+    expect(gen.body.data.enrolmentIssues).toEqual([]);
+    expect((await api.post('/api/report-cards/publish').send(body)).status).toBe(201);
+    expect((await col('report_card_snapshots').find({}).toArray()).map(x => x.studentId)).toEqual(['maw']);
+    expect(await live({ studentId: 'adau' })).toEqual(before);
+  });
+
+  test('a report published before they left stays as it was', async () => {
+    await api.post('/api/report-cards/publish').send(body);
+    const old = await col('report_card_snapshots').findOne({ studentId: 'adau' });
+    await status('transferred');
+    expect((await api.post('/api/report-cards/publish').send(body)).status).toBe(201);
+    expect(await col('report_card_snapshots').find({ studentId: 'adau' }).toArray()).toEqual([old]);
+  });
+
+  test('suspended and active students still get one', async () => {
+    await status('suspended');
+    const gen = await api.post('/api/report-cards/generate').send(body);
+    expect(ids(gen)).toEqual(['adau', 'maw']);
+    expect(gen.body.data.leftOut).toEqual([]);
+  });
+
+  test('a past year is not judged by today\'s status', async () => {
+    await col('assessment_marks').insertOne(mark('m_last', { studentId: 'maw', subjectId: 'mat', academicYearId: LAST }));
+    await col('students').updateMany({}, { $set: { status: 'graduated' } });
+    const gen = await api.post('/api/report-cards/generate').send({ ...body, academicYearId: LAST });
+    expect(ids(gen)).toContain('maw');
+    expect(gen.body.data.leftOut).toEqual([]);
+  });
+
+  test('everyone has left: publishing says so', async () => {
+    await col('students').updateMany({}, { $set: { status: 'graduated' } });
+    const pub = await api.post('/api/report-cards/publish').send(body);
+    expect(pub.status).toBe(400);
+    expect(JSON.stringify(pub.body)).toContain('has left the school');
+  });
+
+  test('a teacher who cannot publish is not shown who left', async () => {
+    await status('transferred');
+    mockUser = { userId: 'u_t', schoolId: S, role: 'teacher', roles: ['teacher'] };
+    expect((await api.post('/api/report-cards/generate').send(body)).body.data.leftOut).toEqual([]);
+  });
+});
+
 describe('changing a subject between compulsory and optional', () => {
   test('to optional: students with marks are enrolled, others are not; saving it again enrols nobody', async () => {
     await col('student_subjects').deleteMany({});

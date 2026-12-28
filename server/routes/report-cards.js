@@ -59,6 +59,7 @@ const { canViewFullReport, viewReportFor } = require('../utils/report-view-scope
 const { linkedStudentIds } = require('../utils/self-service-scope');
 const { isElective, enrolledStudentIds, canTeachElective, isInCurriculum } = require('../utils/elective-scope');
 const { enrolmentIssues } = require('../utils/subject-enrolment');
+const { leaveOutLeavers } = require('../utils/report-leavers');
 const { getWorkflowConfig, saveWorkflowConfig, resolveStep, resolveAssigneeLabel } = require('../utils/workflow-config');
 const { enqueueJob, registerHandler } = require('../utils/job-queue');
 const email = require('../utils/email');
@@ -839,6 +840,7 @@ router.post('/generate', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
     // see utils/report-coverage.js. No cycle = the whole term, as before.
     const coverage = await reportCoverage(ctx, schoolId, { termNumber: termNum, academicYearId: scope.academicYearId, cycle, customTypes: caConfig.customTypes });
     const caMarksData = await aggregateAssessmentMarks(schoolId, classId, termNum ?? null, scope.academicYearId, studentId, { include: coverage.include });
+    const leftOut = await leaveOutLeavers(ctx, { schoolId, academicYearId: scope.academicYearId, marksByStudent: caMarksData });
     const canPublish = _isAdminCaller(req) || await _canPublishReportCards(req, req.jwtUser.role);
     const enrolIssues = !studentId && canPublish
       ? await enrolmentIssues(ctx, { schoolId, classId, termNumber: termNum ?? null, academicYearId: scope.academicYearId, include: coverage.include })
@@ -922,6 +924,7 @@ router.post('/generate', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
     return ok(res, {
       generated: viewable.length,
       enrolmentIssues: enrolIssues,
+      leftOut: canPublish ? leftOut : [],
       config: {
         gradingType: config.gradingType, passMark: config.passMark,
         rankingEnabled: config.rankingEnabled, rankingSubjectStrategy: config.rankingSubjectStrategy,
@@ -1129,12 +1132,15 @@ router.post('/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
       return _enrolmentMismatch(res, enrolIssues);
     }
     const caMarksData = await aggregateAssessmentMarks(schoolId, classId, termNum ?? null, scope.academicYearId, null, { include: coverage.include });
+    const leftOut = await leaveOutLeavers(ctx, { schoolId, academicYearId: scope.academicYearId, marksByStudent: caMarksData });
     const allReports = computeFinalScores(caMarksData, {}, activeWeights, activeSchema);
     attachDeviations(allReports);
 
     if (Object.keys(allReports).length === 0) {
       await Batches.updateOne({ id: batchId }, { status: 'failed', failureReason: 'No graded results found', completedAt: now });
-      return E.badRequest(res, 'No graded results found for this class/term — nothing to publish');
+      return E.badRequest(res, leftOut.length
+        ? 'Every student with marks in this class has left the school — nothing to publish'
+        : 'No graded results found for this class/term — nothing to publish');
     }
 
     // ── Step 4: Rankings ─────────────────────────────────────
@@ -1563,7 +1569,7 @@ router.post('/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
     }
 
     console.log(`[REPORT-CARDS] Batch ${batchId}: ${newSnaps.length} published (${finalStatus}) by ${userId}`);
-    AuditService.log({ action: 'report_card.publish', actor: req.jwtUser, schoolId, target: { type: 'class', id: classId, label: className }, details: { batchId, termId: scope.termId, studentCount: newSnaps.length, status: finalStatus }, req });
+    AuditService.log({ action: 'report_card.publish', actor: req.jwtUser, schoolId, target: { type: 'class', id: classId, label: className }, details: { batchId, termId: scope.termId, studentCount: newSnaps.length, status: finalStatus, leftOut: leftOut.map(l => l.studentId) }, req });
 
     _notifyReportCardsPublished(req, newSnaps).catch(err => console.error('[report-cards/publish notify]', err));
 
