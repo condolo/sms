@@ -70,6 +70,7 @@ const REFERENCING_COLLECTIONS = [
   'student_class_history',
   'invoices',
   'payments',
+  'learner_rates',
 ];
 
 /**

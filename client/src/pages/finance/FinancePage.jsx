@@ -22,6 +22,8 @@ import PaymentsTab             from './components/PaymentsTab.jsx';
 import FeeStructureTab         from './components/FeeStructureTab.jsx';
 import ActivitiesTab           from './components/ActivitiesTab.jsx';
 import TermBillingTab          from './components/TermBillingTab.jsx';
+import PartTimeBillingTab      from './components/PartTimeBillingTab.jsx';
+import { useLearnerTypes }     from '@/hooks/useLearnerTypes.js';
 import FeeSettingsModal        from './components/FeeSettingsModal.jsx';
 import { RecordPaymentButton }      from './components/RecordPaymentSlideOver.jsx';
 import { CreateFeeStructureButton } from './components/FeeStructureSlideOver.jsx';
@@ -38,6 +40,8 @@ export default function FinancePage() {
   const canCreate  = can('finance') || role === 'admin' || role === 'superadmin';
   const fmtCurrency = makeFmtCurrency(school);
   const currency    = school?.currency ?? 'KES';
+
+  const learnerTypes = useLearnerTypes();   // the Part-time tab only exists for schools that use it
 
   function switchTab(id) { setTab(id); setPage(1); }
 
@@ -66,7 +70,7 @@ export default function FinancePage() {
 
         {/* Tab nav */}
         <div className="max-w-screen-2xl mx-auto mt-4 flex gap-1 overflow-x-auto">
-          {TABS.map(t => (
+          {TABS.filter(t => !t.learnerTypes || learnerTypes).map(t => (
             <button
               key={t.id}
               onClick={() => switchTab(t.id)}
@@ -92,6 +96,7 @@ export default function FinancePage() {
         {tab === 'feestr'   && <FeeStructureTab fmtCurrency={fmtCurrency} canCreate={canCreate} />}
         {tab === 'activities' && <ActivitiesTab fmtCurrency={fmtCurrency} canCreate={canCreate} />}
         {tab === 'termbill'   && <TermBillingTab fmtCurrency={fmtCurrency} canCreate={canCreate} />}
+        {tab === 'parttime' && learnerTypes && <PartTimeBillingTab fmtCurrency={fmtCurrency} canCreate={canCreate} />}
       </div>
 
       {showFeeSettings && <FeeSettingsModal onClose={() => setShowFeeSettings(false)} />}

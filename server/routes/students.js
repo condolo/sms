@@ -26,6 +26,8 @@ const { applyOptimisticLock } = require('../utils/optimistic-lock');
 const AuditService            = require('../services/audit');
 const shareService            = require('../services/shareService');
 const { linkExistingGuardians, resolveGuardianEmailChange, relinkByEmail } = require('../utils/guardian-linking');
+const { LEARNER_SHAPE, applyLearnerFields, learnerTypesEnabled } = require('../utils/learner-type');
+const { rateFromBody, saveRate } = require('../utils/learner-rates');
 const { canMedical, studentFor } = require('../utils/medical-access');
 const { forbiddenForSelfServiceRole } = require('../utils/self-service-scope');
 const { provisionIdentityForUser } = require('../utils/provision-identities');
@@ -159,6 +161,9 @@ const StudentCreateSchema = z.object({
   // mechanism enrollmentDate feeds for sibling discounts).
   isDirectorFamily: z.boolean().optional(),
   isReferralFamily: z.boolean().optional(),
+  // Regular / part-time, where they learn, days and hours (v5.322.0).
+  // Dropped unless the school has switched this on: see utils/learner-type.js.
+  ...LEARNER_SHAPE,
   customFields:   z.record(z.unknown()).optional(),
 });
 
@@ -196,6 +201,10 @@ async function _getAdmConfig(schoolId) {
   const doc = await _model('schools').findOne({ id: schoolId }, { admissionConfig: 1 }).lean();
   return doc?.admissionConfig || {};
 }
+
+/* The rate sent with a student, ignored entirely while the school's
+   Regular / part-time switch is off. */
+const _payFor = (req, admCfg) => (learnerTypesEnabled(admCfg) ? rateFromBody(req) : { rate: undefined });
 
 /* ── Identifier-form resolver ───────────────────────────────────
    Student docs reference classes/streams by whichever identifier was
@@ -730,6 +739,12 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), scopeMi
     if (houseId)    filter.houseId    = houseId;
     if (keyStageId) filter.keyStageId = keyStageId;
     if (gender)     filter.gender     = gender;
+    // Regular / part-time and where they learn (v5.322.0). No type = regular.
+    const learnerType  = strParam(req.query.learnerType);
+    const learningMode = strParam(req.query.learningMode);
+    if (learnerType === 'part_time')    filter.learnerType = 'part_time';
+    else if (learnerType === 'regular') filter.learnerType = { $ne: 'part_time' };
+    if (learningMode) filter.learningMode = learningMode;
 
     // Section filter — resolve sectionKey → list of classIds, then filter students
     if (sectionKey) {
@@ -819,6 +834,7 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), scopeMi
       'portalAccountActive', 'parentAccountActive',
       'hasPortalAccount', 'hasParentAccount',
       'houseId',      // the roster's House column and detail view read it (StudentList.jsx houseName(s.houseId))
+      'learnerType', 'learningMode', 'partTimeSchedule', // Regular / part-time labels (v5.322.0)
       // medicalNotes intentionally not projected (PR59 review F4): no list
       // consumer reads it (create form starts from EMPTY; detail fetch
       // returns the full doc). studentFor() strips it regardless.
@@ -956,6 +972,11 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('students', 'create'), asyn
     // number. See reserveFreeAdmissionNumbers' own comment for the full
     // story.
     const admCfg      = await _getAdmConfig(schoolId);
+    const learnerError = applyLearnerFields(data, admCfg);
+    if (learnerError) return E.validation(res, learnerError);
+    const pay = await _payFor(req, admCfg);
+    if (pay.forbidden) return E.forbidden(res, pay.forbidden);
+    if (pay.error)     return E.validation(res, pay.error);
     const manualAdmNo = data.admissionNumber?.trim();
     let admissionNumber;
     if (manualAdmNo) {
@@ -985,6 +1006,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('students', 'create'), asyn
       createdBy:       userId,
       updatedBy:       userId,
     });
+    await saveRate(req, { studentId: doc.id }, pay.rate);
 
     return created(res, studentFor(doc.toObject ? doc.toObject() : doc, await _medicalAccess(req)));
   } catch (err) {
@@ -1017,6 +1039,14 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
       try { existing = await Students.findOne({ _id: req.params.id, schoolId }).lean(); } catch (_) {}
     }
     if (!existing) return E.notFound(res, 'Student not found');
+
+    // Regular / part-time, days and hours, and what a part-timer pays (v5.322.0).
+    const admCfg = await _getAdmConfig(schoolId);
+    const learnerError = applyLearnerFields(data, admCfg);
+    if (learnerError) return E.validation(res, learnerError);
+    const pay = await _payFor(req, admCfg);
+    if (pay.forbidden) return E.forbidden(res, pay.forbidden);
+    if (pay.error)     return E.validation(res, pay.error);
 
     // The medical profile has its own row (v5.285.0). Someone without it was not
     // sent it either, so an unchanged or empty field is ignored, never saved over it.
@@ -1164,6 +1194,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
 
     if (conflict) return E.conflict(res, 'This student record was edited by someone else. Please refresh and try again.');
     if (!doc)     return E.notFound(res, 'Student not found');
+    await saveRate(req, { studentId: existing.id || String(existing._id) }, pay.rate);
 
     // v5.320.0 — Status changed on this form: the logins follow, the same as
     // Deactivate and Reactivate. Without this a student marked graduated here
@@ -1460,6 +1491,7 @@ router.delete('/purge', authMiddleware, PLAN, MODGATE, rbac('students', 'delete'
       ...(customIds.length ? [
         Invoices.deleteMany({ studentId: { $in: customIds }, schoolId }),
         Payments.deleteMany({ studentId: { $in: customIds }, schoolId }),
+        tenantModel('learner_rates', tenantContext(req)).deleteMany({ studentId: { $in: customIds }, schoolId }),
       ] : []),
     ]);
 

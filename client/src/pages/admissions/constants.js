@@ -93,6 +93,8 @@ export const EMPTY_FORM = {
   parentName: '', parentEmail: '', parentPhone: '',
   emergencyContactName: '', emergencyContactPhone: '', emergencyContactRelation: '',
   priority: 'normal', notes: '', stage: 'enquiry',
+  // Regular / part-time — asked only by schools that switched it on.
+  learnerType: null, learningMode: null, partTimeSchedule: [],
   // 2026-09 — Director's/Referral fee-discount eligibility, established
   // here so it's known BEFORE the admission invoice is generated at
   // enroll time (see server/routes/admissions.js's billing-sequence fix).

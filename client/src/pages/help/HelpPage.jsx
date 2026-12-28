@@ -216,6 +216,10 @@ const SECTIONS = [
     title: 'Students',
     articles: [
       {
+        q: "How do I record a part-time, virtual or homeschooled learner?",
+        a: "An admin first turns on Settings → School → Admissions & Payments → Regular and part-time learners. Then Enrol Student and New Application (in Admissions) and the profile (Edit) ask whether the learner is Regular or Part-time and whether they learn at the centre, virtually or by homeschooling. For part-timers, add their days and hours. People with Finance access can also set what the learner pays per hour, day, week, month or term.",
+      },
+      {
         q: "I corrected a parent's email on a student. What happens to the old parent's login?",
         a: "If the old address belongs to the parent of other children at the school, or the new address already has a parent login, the old parent is treated as a different person: they can no longer see this student in the parent portal, and the student is linked to the new address's login if there is one. If the old address is on no other child's record, it is treated as the same parent changing address: their login moves to the new email and both addresses get a notice. A message after saving says which happened. Clearing a parent email also removes that parent's access to this student.",
       },
@@ -366,6 +370,10 @@ const SECTIONS = [
     title: 'Attendance',
     articles: [
       {
+        q: "Why does a learner say \"Not expected today\"?",
+        a: "They are part-time and today is not one of their days. \"All Present\" and the other All buttons leave them out, and they do not count as unmarked. If they come anyway, mark them one by one. Their days are set on their student profile.",
+      },
+      {
         q: 'How do I mark attendance for my class?',
         a: 'Go to Attendance → select the date and class (and stream, if the class has more than one — see below) → mark each student as Present, Absent, Late, or Excused → click Save. Each class or stream has one register per date. Saving again for the same date updates that register; it never creates a second one.',
       },
@@ -511,6 +519,10 @@ const SECTIONS = [
     Icon: Wallet,
     title: 'Finance',
     articles: [
+      {
+        q: "How do I bill part-time learners?",
+        a: "Set each learner's rate on their profile. Then go to Finance → Part-time, choose the dates and click Show learners. Check the quantities, which come from planned days or from the register, and click Create draft invoices. Issue the drafts in Invoices. To keep part-timers out of the regular fees, choose Who Pays → Regular only when you create a fee structure. The tab appears only if your school turned on Regular and part-time learners.",
+      },
       {
         q: 'How do I set up fee structures?',
         a: 'Go to Finance → Fee Structures → "Add Structure". Define the fee type (tuition, boarding, transport, etc.), amount, and which classes it applies to. Fee structures are reusable templates for creating invoices.',

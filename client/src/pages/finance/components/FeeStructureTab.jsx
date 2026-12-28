@@ -89,6 +89,9 @@ export default function FeeStructureTab({ fmtCurrency, canCreate }) {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="text-sm font-semibold text-slate-800">{fs.name}</p>
+                      {fs.appliesToLearners && fs.appliesToLearners !== 'all' && (
+                        <span className="text-xs bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full">{fs.appliesToLearners === 'regular' ? 'Regular learners only' : 'Part-time learners only'}</span>
+                      )}
                       {period?.yearName && <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">{period.yearName}</span>}
                       {period?.termName && <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">{period.termName}</span>}
                     </div>

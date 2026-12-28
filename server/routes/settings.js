@@ -23,6 +23,7 @@ const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { safeUser, USER_SECRET_FIELDS } = require('../utils/safe-user');
 const { parsePagination, strParam } = require('../utils/response');
 const { escapeRegex } = require('../utils/escape-regex');
+const { learnerTypesEnabled } = require('../utils/learner-type');
 const { revokeUserTokens, revokeIdentityTokens } = require('../utils/token-version');
 const emailUtil             = require('../utils/email');
 const demo                  = require('../utils/demo');
@@ -468,6 +469,7 @@ router.get('/school', authMiddleware, async (req, res) => { // rbac: inline admi
         houses: school.houses || [],
         staffResponsibilities: school.staffResponsibilities || [],
         roleLabels: school.roleLabels || {},
+        learnerTypesEnabled: learnerTypesEnabled(school.admissionConfig),
       };
       return res.json({ success: true, data: safe });
     }
@@ -476,6 +478,7 @@ router.get('/school', authMiddleware, async (req, res) => { // rbac: inline admi
     const { _id, __v, smtpPassEnc, ...safe } = school;
     // Expose a safe boolean so the UI knows a password is saved without seeing it
     safe.smtpPassSaved = !!smtpPassEnc;
+    safe.learnerTypesEnabled = learnerTypesEnabled(school.admissionConfig);
     /* How much of the platform sender's daily allowance this school has
        left (v5.297.3). A school without its own SMTP sends through the
        platform account, capped per day — the admin needs to see the

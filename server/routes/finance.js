@@ -25,6 +25,9 @@ const { resolveAcademicPeriod: _resolveAcademicPeriod } = require('../utils/acad
 const { isYearArchived } = require('../utils/archival');
 const { buildTermLines } = require('../utils/term-billing');
 const { explicitSub } = require('../middleware/explicit-sub');
+const { learnerTypesEnabled, paysStructure } = require('../utils/learner-type');
+const { getRate } = require('../utils/learner-rates');
+const PartTime = require('../utils/part-time-billing');
 
 const router = express.Router();
 const PLAN   = planGate('finance');
@@ -294,7 +297,9 @@ router.delete('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'd
 
     await Invoices.findOneAndUpdate(
       { id: req.params.id, schoolId },
-      { status: 'voided', voidedAt: new Date().toISOString(), voidedBy: userId }
+      { $set: { status: 'voided', voidedAt: new Date().toISOString(), voidedBy: userId },
+        // A voided part-time invoice no longer blocks its period from being billed again.
+        $unset: { partTimeKey: '' } }
     );
 
     AuditService.log({ action: 'finance.invoice_voided', actor: req.jwtUser, schoolId, target: { type: 'invoice', id: req.params.id, label: doc.invoiceNumber }, details: { studentId: doc.studentId, total: doc.total }, req });
@@ -668,6 +673,10 @@ const FeeStructureSchema = z.object({
   classIds:    z.array(z.string()).optional(),
   sectionIds:  z.array(z.string()).optional(),
   studentIds:  z.array(z.string()).optional(),
+  // Who pays, within that scope (v5.322.0): only regular or only part-time
+  // learners. Missing = everyone, which is what every earlier structure is.
+  // Not applied to a hand-picked list of students.
+  appliesToLearners: z.enum(['all', 'regular', 'part_time']).optional(),
   lineItems:   z.array(LineItemSchema).min(1),
   dueDate:     z.string().optional(),
   notes:       z.string().max(500).optional(),
@@ -709,7 +718,8 @@ async function _resolveScopeStudents(Students, schoolId, fs, ctx) {
   if (scopeType === 'students' && fs.studentIds?.length) {
     return Students.find({ schoolId, status: 'active', id: { $in: fs.studentIds } }).lean();
   }
-  return Students.find(filter).lean();
+  const students = await Students.find(filter).lean();
+  return students.filter(s => paysStructure(fs, s));
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -1169,6 +1179,157 @@ router.post('/term-billing/preview', authMiddleware, PLAN, MODGATE, explicitSub(
 router.post('/term-billing/generate', authMiddleware, PLAN, MODGATE, explicitSub('finance', 'term_billing', 'create'), async (req, res) => {
   try { return await _runTermBilling(req, res, { dryRun: false }); }
   catch (err) { console.error('[finance POST /term-billing/generate]', err); return E.serverError(res); }
+});
+
+/* ══════════════════════════════════════════════════════════════
+   PART-TIME LEARNERS (v5.322.0) — only for schools with Regular /
+   part-time switched on (utils/learner-type.js).
+
+   GET  /learner-rates               one learner's (or applicant's) rate
+   POST /part-time-billing/preview   each part-timer: rate, planned and attended counts
+   POST /part-time-billing/generate  one DRAFT invoice per learner for the period
+
+   • The rate always comes from learner_rates, never from the browser. The
+     bursar chooses the quantity.
+   • Drafts: nothing reaches a family until Finance issues the invoice.
+   • A period overlapping one already billed to the same learner is refused;
+     the unique index inv_part_time_unique stops two runs at the same time.
+   • Automatic discounts are not applied: the rate is already the learner's own.
+   Uses the "Run Term Billing" permission.
+   ══════════════════════════════════════════════════════════════ */
+async function _learnersOn(schoolId) {
+  const doc = await _model('schools').findOne({ id: schoolId }, { admissionConfig: 1 }).lean();
+  return learnerTypesEnabled(doc?.admissionConfig);
+}
+
+router.get('/learner-rates', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), async (req, res) => {
+  try {
+    const { schoolId } = req.jwtUser;
+    const studentId     = strParam(req.query.studentId);
+    const applicationId = strParam(req.query.applicationId);
+    if (!studentId && !applicationId) return E.validation(res, [{ field: 'studentId', message: 'Choose a learner' }]);
+    return ok(res, await getRate(tenantContext(req), schoolId, studentId ? { studentId } : { applicationId }));
+  } catch (err) { console.error('[finance GET /learner-rates]', err); return E.serverError(res); }
+});
+
+/* Every active part-timer with their rate, counts and any live overlapping invoice. */
+async function _partTimeRows(req, from, to) {
+  const { schoolId } = req.jwtUser;
+  const ctx = tenantContext(req);
+  const students = await tenantModel('students', ctx)
+    .find({ schoolId, status: 'active', learnerType: 'part_time' })
+    .select('id firstName middleName lastName className streamName learningMode partTimeSchedule')
+    .sort({ lastName: 1, firstName: 1 }).lean();
+  if (!students.length) return [];
+  const idOf = s => s.id ?? String(s._id);
+  const ids  = students.map(idOf);
+
+  const [rates, present, billed] = await Promise.all([
+    tenantModel('learner_rates', ctx).find({ schoolId, studentId: { $in: ids } }).sort({ updatedAt: 1 }).lean(),
+    tenantModel('attendance', ctx).find({ schoolId, studentId: { $in: ids }, date: { $gte: from, $lte: to }, status: { $in: ['present', 'late'] } })
+      .select('studentId date').lean(),
+    tenantModel('invoices', ctx).find({ schoolId, studentId: { $in: ids }, status: { $ne: 'voided' }, partTimeFrom: { $lte: to }, partTimeTo: { $gte: from } })
+      .select('studentId invoiceNumber partTimeFrom partTimeTo').lean(),
+  ]);
+  const rateOf   = new Map(rates.map(r => [r.studentId, r]));
+  const billedOf = new Map(billed.map(i => [i.studentId, i]));
+  const datesOf  = new Map();
+  for (const r of present) datesOf.set(r.studentId, [...(datesOf.get(r.studentId) || []), r.date]);
+
+  return students.map(s => {
+    const id = idOf(s), rate = rateOf.get(id), inv = billedOf.get(id);
+    const planned  = PartTime.plannedFor(s, from, to);
+    const attended = PartTime.attendedFor(s, datesOf.get(id) || []);
+    return {
+      studentId: id,
+      studentName: [s.firstName, s.middleName, s.lastName].filter(Boolean).join(' '),
+      className: s.className || null, streamName: s.streamName || null, learningMode: s.learningMode || null,
+      rate: rate ? { basis: rate.basis, amount: rate.amount } : null,
+      planned, attended,
+      suggested: rate ? {
+        planned:  PartTime.quantityFor(rate.basis, planned, from, to),
+        attended: PartTime.quantityFor(rate.basis, attended, from, to),
+      } : { planned: null, attended: null },
+      alreadyBilled: inv ? { invoiceNumber: inv.invoiceNumber, from: inv.partTimeFrom, to: inv.partTimeTo } : null,
+    };
+  });
+}
+
+/* The academic year and term the whole period falls in, when there is one. */
+async function _periodFor(req, from, to) {
+  const years = await tenantModel('academic_years', tenantContext(req)).find({ schoolId: req.jwtUser.schoolId }).lean();
+  const covers = p => p?.startDate && p?.endDate && String(p.startDate).slice(0, 10) <= from && String(p.endDate).slice(0, 10) >= to;
+  const year = years.find(covers);
+  return { academicYearId: year?.id, termId: (year?.terms || []).find(covers)?.id };
+}
+
+router.post('/part-time-billing/preview', authMiddleware, PLAN, MODGATE, explicitSub('finance', 'term_billing', 'read'), async (req, res) => {
+  try {
+    if (!(await _learnersOn(req.jwtUser.schoolId))) return E.badRequest(res, 'Regular / part-time learners is not switched on for this school.');
+    const { from, to } = req.body ?? {};
+    const problem = PartTime.periodProblem(from, to);
+    if (problem) return E.validation(res, [{ field: 'from', message: problem }]);
+    return ok(res, { from, to, rows: await _partTimeRows(req, from, to) });
+  } catch (err) { console.error('[finance POST /part-time-billing/preview]', err); return E.serverError(res); }
+});
+
+const PartTimeRunSchema = z.object({
+  from: z.string(), to: z.string(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Due date must be a date').optional(),
+  items: z.array(z.object({ studentId: z.string().min(1), quantity: z.number().positive().max(10000) })).min(1).max(500),
+});
+
+router.post('/part-time-billing/generate', authMiddleware, PLAN, MODGATE, explicitSub('finance', 'term_billing', 'create'), async (req, res) => {
+  try {
+    const { schoolId, userId } = req.jwtUser;
+    if (!(await _learnersOn(schoolId))) return E.badRequest(res, 'Regular / part-time learners is not switched on for this school.');
+    const { data, error } = _validate(PartTimeRunSchema, req.body);
+    if (error) return E.validation(res, error);
+    const { from, to, dueDate } = data;
+    const problem = PartTime.periodProblem(from, to);
+    if (problem) return E.validation(res, [{ field: 'from', message: problem }]);
+
+    const period = await _periodFor(req, from, to);
+    if (await isYearArchived(schoolId, period.academicYearId)) return E.badRequest(res, 'Academic year is locked. Invoices cannot be created in it.');
+
+    const rowOf = new Map((await _partTimeRows(req, from, to)).map(r => [r.studentId, r]));
+    const Invoices  = tenantModel('invoices', tenantContext(req));
+    const schoolDoc = await _model('schools').findOne({ id: schoolId }, { currency: 1 }).lean();
+    const createdIds = [], skipped = [];
+
+    for (const { studentId, quantity } of data.items) {
+      const r = rowOf.get(studentId);
+      const skip = reason => skipped.push({ studentId, studentName: r?.studentName ?? 'Unknown learner', reason });
+      if (!r)              { skip('Not an active part-time learner in this school'); continue; }
+      if (!r.rate)         { skip('No rate is set'); continue; }
+      if (r.alreadyBilled) { skip(`Already billed for ${r.alreadyBilled.from} to ${r.alreadyBilled.to} (${r.alreadyBilled.invoiceNumber})`); continue; }
+      const lineItems = [{ description: PartTime.describe(r.rate.basis, quantity, from, to), quantity, unitPrice: r.rate.amount }];
+      const totals = _calcInvoiceTotals(lineItems, 0);
+      try {
+        const inv = await Invoices.create({
+          id: uuidv4(), schoolId,
+          invoiceNumber: await nextInvoiceNumber(schoolId,
+            (num) => Invoices.exists({ schoolId, invoiceNumber: num }).then(hit => hit !== null)),
+          studentId, studentName: r.studentName,
+          title: `Part-time fees ${from} to ${to}`,
+          lineItems, discountPct: 0, ...totals,
+          amountPaid: 0, balance: totals.total,
+          currency: schoolDoc?.currency || 'KES',
+          ...(dueDate ? { dueDate } : {}), ...period,
+          partTimeFrom: from, partTimeTo: to, partTimeKey: `${from}_${to}`,
+          status: 'draft', createdBy: userId, updatedBy: userId,
+        });
+        createdIds.push(inv.id);
+        r.alreadyBilled = { from, to, invoiceNumber: inv.invoiceNumber };   // the same learner sent twice
+      } catch (err) {
+        if (err?.code !== 11000) throw err;
+        skip('Already billed for this period (another run created it first)');
+      }
+    }
+
+    AuditService.log({ action: 'finance.part_time_billing_generated', actor: req.jwtUser, schoolId, target: { type: 'period', id: `${from}_${to}`, label: `${from} to ${to}` }, details: { created: createdIds.length, skipped: skipped.length }, req });
+    return ok(res, { created: createdIds.length, skipped });
+  } catch (err) { console.error('[finance POST /part-time-billing/generate]', err); return E.serverError(res); }
 });
 
 /* ══════════════════════════════════════════════════════════════

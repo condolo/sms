@@ -17,6 +17,7 @@ const ScopeEngine         = require('../utils/scopeEngine');
 const { includeUnstamped } = require('../utils/unstamped-records');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { hideLeavers } = require('../utils/student-status');
+const { learnerTypesEnabled, isDayOff } = require('../utils/learner-type');
 const { isElective, enrolledStudentIds, canTeachElective } = require('../utils/elective-scope');
 const { ok, created, paginate, parsePagination, E } = require('../utils/response');
 const { _model } = require('../utils/model');
@@ -417,6 +418,24 @@ router.get('/school-report', authMiddleware, PLAN, MODGATE, rbac('attendance', '
       ]),
     ]);
 
+    /* Part-timers whose own days do not include this date (v5.322.0) are not
+       "unmarked": nobody expected them. One who came anyway and was marked is
+       already counted in the day's records, so is left out here. Schools that
+       have not switched Regular / part-time on skip this entirely. */
+    const schoolDoc = await _model('schools').findOne({ id: schoolId }, { admissionConfig: 1 }).lean();
+    const tracksPartTime = learnerTypesEnabled(schoolDoc?.admissionConfig);
+    let dayOff = [];
+    if (tracksPartTime) {
+      const partTimers = await Students.find({ schoolId, status: 'active', learnerType: 'part_time' })
+        .select('id classId streamId learnerType partTimeSchedule').lean();
+      dayOff = partTimers.filter(s => isDayOff(s, date));
+      if (dayOff.length) {
+        const seen = new Set(await Attendance.distinct('studentId', { schoolId, date, subjectId: null,
+          studentId: { $in: dayOff.map(s => s.id ?? String(s._id)) } }));
+        dayOff = dayOff.filter(s => !seen.has(s.id ?? String(s._id)));
+      }
+    }
+
     const bucketKey = (classId, streamId) => `${classId}::${streamId ?? ''}`;
 
     // Seed a bucket for every real (classId, streamId) pair, plus one for
@@ -430,7 +449,7 @@ router.get('/school-report', authMiddleware, PLAN, MODGATE, rbac('attendance', '
       if (!buckets.has(key)) {
         buckets.set(key, {
           classId, streamId: streamId ?? null,
-          roster: 0, present: 0, absent: 0, late: 0, authorised_absence: 0, excluded: 0, holiday: 0,
+          roster: 0, present: 0, absent: 0, late: 0, authorised_absence: 0, excluded: 0, holiday: 0, notExpected: 0,
         });
       }
       return buckets.get(key);
@@ -444,6 +463,7 @@ router.get('/school-report', authMiddleware, PLAN, MODGATE, rbac('attendance', '
       const b = bucketFor(row._id.classId, row._id.streamId);
       if (b[row._id.status] !== undefined) b[row._id.status] += row.count;
     }
+    for (const s of dayOff) bucketFor(s.classId, s.streamId).notExpected += 1;
 
     const classNameById  = _classNameMap(classDocs);
     const streamNameById = Object.fromEntries(streamDocs.map(s => [s.id, s.name]));
@@ -456,7 +476,7 @@ router.get('/school-report', authMiddleware, PLAN, MODGATE, rbac('attendance', '
          The rate divides by marked, never by the roster: a register that
          hasn't been taken is "not recorded", not "everyone absent". */
       const filed   = b.present + b.absent + b.late + b.authorised_absence + b.excluded + b.holiday;
-      const unmarked = Math.max(b.roster - filed, 0);
+      const unmarked = Math.max(b.roster - filed - b.notExpected, 0);
       const value = attendanceRate({
         present: b.present, late: b.late, absent: b.absent,
         authorisedAbsence: b.authorised_absence,
@@ -466,6 +486,7 @@ router.get('/school-report', authMiddleware, PLAN, MODGATE, rbac('attendance', '
         roster: b.roster, present: b.present, absent: b.absent, late: b.late,
         authorisedAbsence: b.authorised_absence,
         marked: value.denominator, filed, unmarked,
+        ...(tracksPartTime ? { notExpected: b.notExpected } : {}),
         // Round the ratio once, from the counts — never the helper's
         // already-rounded 1-dp rate (on the 0-100 scale), which would round
         // twice (82.45 -> 82.5 -> 83 instead of 82).
@@ -489,6 +510,7 @@ router.get('/school-report', authMiddleware, PLAN, MODGATE, rbac('attendance', '
         classId, className: classNameById[classId] ?? 'Unknown class',
         roster, present, marked,
         filed: streams.reduce((s, r) => s + r.filed, 0), rate,
+        ...(tracksPartTime ? { notExpected: streams.reduce((s, r) => s + r.notExpected, 0) } : {}),
         streams: streams.sort((a, b) => (a.streamName ?? '').localeCompare(b.streamName ?? '')),
       };
     }).sort((a, b) => a.className.localeCompare(b.className));
@@ -501,6 +523,7 @@ router.get('/school-report', authMiddleware, PLAN, MODGATE, rbac('attendance', '
       present: schoolPresent,
       marked: schoolMarked,
       filed: classes.reduce((s, c) => s + c.filed, 0),
+      ...(tracksPartTime ? { notExpected: classes.reduce((s, c) => s + c.notExpected, 0) } : {}),
       rate: schoolMarked > 0 ? Math.round((schoolPresent / schoolMarked) * 100) : null,
     };
 

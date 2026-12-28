@@ -4011,7 +4011,7 @@ All `server/routes/*.js` files and `server/scripts/*.js` files are clean as of v
 
 ### Architecture overview
 
-The eLearning module uses **zero external API calls**. Teachers store their personal meeting links (Zoom PMI URL, Zoom passcode, Google Meet URL) directly on their `teachers` collection document. When a session is scheduled the system copies those links into the session record — it never calls Zoom or Google APIs.
+The eLearning module uses **zero external API calls**. Staff store their personal meeting links (Zoom PMI URL, Zoom passcode, Google Meet URL) on their `users` document, copied to their `teachers` document when they have one (see *Regular and part-time learners (v5.322.0)*, Meeting links). When a session is scheduled the system copies those links into the session record — it never calls Zoom or Google APIs.
 
 ### Collections
 
@@ -4025,8 +4025,8 @@ The eLearning module uses **zero external API calls**. Teachers store their pers
 ```
 POST /api/elearning/sessions
   → validate input
-  → find user → find teacher record by email
-  → resolve meetingLink from teacher.zoomPMILink || teacher.meetLink
+  → find user → readMeetingLinks (user first, staff record as fallback)
+  → resolve meetingLink for the chosen platform
   → if no link: return { missingLink: true, error }
   → create elearning_sessions document
   → create events document (category: 'online_class', meetingLink, sessionId)
@@ -8186,6 +8186,24 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 - `assessment_marks.streamId` is stamped from the student when the mark is saved. Stream-aware reads (`applyToFilter`, `restrictToTaught`, the class-teacher view) depend on it.
 - `PUT /api/students/:id` now calls `moveMarksToNewStream` (`server/utils/marks-follow-stream.js`) after a successful save when `doc.streamId` is set, differs from the old one, and `classId` is unchanged. It sets `streamId` on that student's marks in that class whose stream is the old one, null, "" or missing. Nothing else on the mark changes.
 - Not covered: bulk import or any other path that rewrites `students.streamId` without this route. Class moves deliberately leave marks where they are.
+
+## Regular and part-time learners (v5.322.0, 2026-12-29)
+
+**Switch.** `schools.admissionConfig.learnerTypes.enabled === true`, off by default. `GET /settings/school` returns `learnerTypesEnabled` to every role; the client reads it with `useLearnerTypes()`. While off, the server drops the fields from requests and none of the rules below run.
+
+**Data**
+- `students` and `admissions`: `learnerType` (`regular` / `part_time` / null), `learningMode` (`centre` / `virtual` / `homeschool` / null), `partTimeSchedule` `[{ day, startTime, endTime }]`. No type means regular.
+- `learner_rates` (new): `{ id, schoolId, studentId | applicationId, basis, amount }`. Kept out of the student document on purpose, because student documents are returned to staff and portals with no Finance access. Never copy a rate onto a student. Read and written only through `server/utils/learner-rates.js`.
+- `fee_structures.appliesToLearners`: `all` / `regular` / `part_time`; missing means all. Not applied to a hand-picked list of students.
+- `invoices.partTimeFrom / partTimeTo / partTimeKey`; unique index `inv_part_time_unique` stops the same period being billed twice. Voiding clears `partTimeKey`.
+
+**Rules:** `server/utils/learner-type.js` (`slotsOn`, `isDayOff`, `paysStructure`) and `part-time-billing.js`. The client's copy of the day rules is `client/src/utils/learnerType.js`: change both. A part-timer with no days is never treated as "not expected". A quantity that can't be worked out is null, never a guess.
+
+**API:** `GET /finance/learner-rates`, `POST /finance/part-time-billing/preview` and `/generate` (explicit `finance__term_billing` grant). Generate accepts quantities only; the rate always comes from the database. `partTimeRate` on student and application saves returns 403 without Finance create or update.
+
+**Meeting links.** `server/utils/meeting-links.js` is the one place links are read: the `users` document first, the staff record as fallback. `GET/PUT /users/me/meeting-links` works for every role. A save also updates the staff record, which the timetable's Join buttons and the student portal still read.
+
+Tests: `server/__tests__/routes/part-time-learners-real-mongo.test.js` (includes a second school with the same ids, and a school with the switch off).
 
 ## One lesson for several classes (v5.321.0, 2026-12-28)
 

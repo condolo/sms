@@ -2,7 +2,7 @@
    Finance — shared constants
    ============================================================ */
 import {
-  TrendingUp, FileText, AlertTriangle, CreditCard, ListChecks, Star, Receipt,
+  TrendingUp, FileText, AlertTriangle, CreditCard, ListChecks, Star, Receipt, Clock,
 } from 'lucide-react';
 
 export const LIMIT = 20;
@@ -15,6 +15,7 @@ export const TABS = [
   { id: 'feestr',   label: 'Fee Structure', Icon: ListChecks    },
   { id: 'activities', label: 'Extra-Curricular', Icon: Star    },
   { id: 'termbill',   label: 'Term Billing',     Icon: Receipt },
+  { id: 'parttime',   label: 'Part-time',        Icon: Clock, learnerTypes: true },
 ];
 
 export const INV_STATUS_BADGE = {

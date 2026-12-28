@@ -39,6 +39,7 @@ const { nextInvoiceNumber } = require('./counters');
 const { isYearArchived } = require('./archival');
 const { calcInvoiceTotals } = require('./invoice-math');
 const { resolveAutoDiscounts } = require('./discount-resolution');
+const { paysStructure } = require('./learner-type');
 const AuditService = require('../services/audit');
 
 async function generateEnrollmentInvoices(schoolId, ctx, student, userId, req) {
@@ -60,6 +61,8 @@ async function generateEnrollmentInvoices(schoolId, ctx, student, userId, req) {
   const invoiceCurrency = schoolDoc?.currency || 'KES';
 
   for (const fs of structures) {
+    // "Who pays": regular only / part-time only (v5.322.0). Not set = everyone.
+    if (!paysStructure(fs, student)) continue;
     // Academic Year & Term Dependency Map, finding #5 — same guard
     // /fee-structures/:id/generate applies; a locked year just skips
     // this one structure rather than failing the whole enrollment.

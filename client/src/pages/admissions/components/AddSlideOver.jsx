@@ -11,12 +11,17 @@ import {
 } from '@/api/client.js';
 import { EMPTY_FORM, PIPELINE, HEARD_ABOUT_OPTIONS } from '../constants.js';
 import { Section, Field, inputCls } from './AdmissionsPrimitives.jsx';
+import LearnerFields, { learnerErrors } from '@/components/learners/LearnerFields.jsx';
+import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
+import { useLearnerRate } from '@/hooks/useLearnerRate.js';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
 
 export default function AddSlideOver({ onClose, onCreated }) {
   const [form, setForm]     = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
   const currentPeriod = useCurrentAcademicPeriod();
+  const learnerTypes = useLearnerTypes();
+  const rate = useLearnerRate({ enabled: learnerTypes });
 
   const { data: yearsData } = useQuery({
     queryKey: ['academic-config', 'years'],
@@ -131,6 +136,7 @@ export default function AddSlideOver({ onClose, onCreated }) {
         e.motherName = 'At least one parent (name + email) is required';
       }
     }
+    if (learnerTypes) Object.assign(e, learnerErrors(form, rate, { required: true }));
     return e;
   }
 
@@ -142,6 +148,7 @@ export default function AddSlideOver({ onClose, onCreated }) {
        stores null | true | false so "not sure" stays distinct from "no". */
     mutation.mutate({
       ...form,
+      ...(learnerTypes && form.learnerType === 'part_time' ? { partTimeRate: rate.payload() } : {}),
       learnerAge: form.learnerAge === '' ? undefined : Number(form.learnerAge),
       tourCompleted:       form.tourCompleted === 'yes' ? true : form.tourCompleted === 'no' ? false : null,
       assessmentCompleted: form.assessmentCompleted === 'yes' ? true : form.assessmentCompleted === 'no' ? false : null,
@@ -371,6 +378,12 @@ export default function AddSlideOver({ onClose, onCreated }) {
               </Field>
             </div>
           </Section>
+
+          {learnerTypes && (
+            <Section label="Attendance Type">
+              <LearnerFields value={form} onChange={set} rate={rate} errors={errors} />
+            </Section>
+          )}
 
           {/* Fee Discounts — 2026-09: established here so it's known
               BEFORE the admission invoice is generated at enroll time,

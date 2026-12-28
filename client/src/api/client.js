@@ -360,6 +360,7 @@ export const profile = {
   photoUrl:           (userId, schoolId) => schoolId ? `/api/users/${userId}/photo?schoolId=${encodeURIComponent(schoolId)}` : `/api/users/${userId}/photo`,
   staffRecord:        ()       => _get('/teachers/me'),
   updateStaffRecord:  (data)   => _put('/teachers/me', data),
+  meetingLinks:       ()       => _get('/users/me/meeting-links'),
   saveMeetingLinks:   (data)   => _put('/users/me/meeting-links', data),
 };
 
@@ -448,6 +449,12 @@ export const finance = {
     earlyPayments:      (termId) => _get('/finance/term-billing/early-payments', { termId }),
     changeEarlyPayment: (id, data) => _put(`/finance/invoices/${id}/early-payment`, data),
     confirmEarlyPayment: (id) => _post(`/finance/invoices/${id}/early-payment/confirm`),
+  },
+  // Regular / part-time learners (schools that switched it on).
+  learnerRates:    { get: (owner) => _get('/finance/learner-rates', owner) },
+  partTimeBilling: {
+    preview:  (data) => _post('/finance/part-time-billing/preview', data),
+    generate: (data) => _post('/finance/part-time-billing/generate', data),
   },
   invoices: {
     ..._resource('finance/invoices'),

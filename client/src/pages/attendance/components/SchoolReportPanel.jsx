@@ -152,6 +152,7 @@ export default function SchoolReportPanel() {
                 {classes.map(c => {
                   const isOpen = expanded.has(c.classId);
                   const unmarked = c.streams.reduce((s, r) => s + r.unmarked, 0);
+                  const notExpected = c.streams.reduce((s, r) => s + (r.notExpected ?? 0), 0);
                   return (
                     <div key={c.classId}>
                       <button
@@ -162,6 +163,7 @@ export default function SchoolReportPanel() {
                           <ChevronDown size={14} className={`text-slate-400 transition-transform ${isOpen ? '' : '-rotate-90'}`} />
                           {c.className}
                           <span className="text-xs text-slate-400 font-normal">({c.streams.length} stream{c.streams.length !== 1 ? 's' : ''})</span>
+                          {notExpected > 0 && <span className="text-xs text-slate-500 font-normal">{notExpected} part-time not expected</span>}
                         </span>
                         <span className="text-sm text-slate-600 text-center">{c.roster}</span>
                         <span className="text-sm text-slate-600 text-center">{c.present}</span>

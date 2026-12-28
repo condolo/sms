@@ -112,6 +112,12 @@ export default function ProfilePage() {
      everywhere else (Settings, HR) instead of always showing the default. */
   const [roleLabels, setRoleLabels] = useState({});
 
+  function showLinks(l) {
+    setSfZoomLink(l?.zoomPMILink || '');
+    setSfZoomPasscode(l?.zoomPasscode || '');
+    setSfMeetLink(l?.meetLink || '');
+  }
+
   /* fetch fresh photo url on mount if user has one */
   useEffect(() => {
     if (user?.id) {
@@ -127,13 +133,17 @@ export default function ProfilePage() {
       .catch(() => {}); // purely cosmetic — fall back to default labels on any error
   }, []);
 
-  /* fetch staff record on mount — also pre-populate meeting links from user doc as fallback */
+  /* The saved meeting links, always read from the server. The signed-in
+     session keeps the values from login, so using it here showed an old or
+     empty link after a save, as if nothing had been saved. */
   useEffect(() => {
-    // Pre-populate meeting links from the session user (available for all roles incl. admin)
-    setSfZoomLink(user?.zoomPMILink  || '');
-    setSfZoomPasscode(user?.zoomPasscode || '');
-    setSfMeetLink(user?.meetLink     || '');
+    profileApi.meetingLinks()
+      .then(json => showLinks(json?.data))
+      .catch(() => setMeetBanner({ type: 'error', msg: 'Your saved meeting links could not be loaded. Refresh the page before changing them.' }));
+  }, []);
 
+  /* fetch staff record on mount */
+  useEffect(() => {
     profileApi.staffRecord()
       .then(json => {
         const rec = json?.data ?? null;
@@ -146,10 +156,6 @@ export default function ProfilePage() {
           setSfNokName(rec.nextOfKin?.name         || '');
           setSfNokPhone(rec.nextOfKin?.phone        || '');
           setSfNokRel(rec.nextOfKin?.relationship   || '');
-          // Teacher record overrides user-level links when both exist
-          setSfZoomLink(rec.zoomPMILink  || user?.zoomPMILink  || '');
-          setSfZoomPasscode(rec.zoomPasscode || user?.zoomPasscode || '');
-          setSfMeetLink(rec.meetLink     || user?.meetLink     || '');
         }
       })
       .catch(() => setStaffData(null));
@@ -289,11 +295,12 @@ export default function ProfilePage() {
     try {
       // Save to user document (works for all roles — admin, superadmin, teacher, etc.)
       // The server also mirrors onto the teacher record when one exists.
-      await profileApi.saveMeetingLinks({
+      const saved = await profileApi.saveMeetingLinks({
         zoomPMILink:  sfZoomLink.trim(),
         zoomPasscode: sfZoomPasscode.trim(),
         meetLink:     sfMeetLink.trim(),
       });
+      showLinks(saved?.data);
       setMeetBanner({ type: 'success', msg: 'Meeting links saved.' });
     } catch (err) {
       setMeetBanner({ type: 'error', msg: err.message || 'Failed to save meeting links.' });

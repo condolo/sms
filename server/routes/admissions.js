@@ -22,6 +22,8 @@ const { reserveFreeAdmissionNumbers } = require('../utils/counters');
 const { resolveAcademicPeriod }   = require('../utils/academic-period');
 const { generateEnrollmentInvoices } = require('../utils/admission-billing');
 const { linkExistingGuardians } = require('../utils/guardian-linking');
+const { LEARNER_SHAPE, LEARNER_FIELDS, learnerTypesEnabled, applyLearnerFields } = require('../utils/learner-type');
+const { rateFromBody, saveRate, carryRateToStudent } = require('../utils/learner-rates');
 const AuditService = require('../services/audit');
 
 const router = express.Router();
@@ -125,6 +127,9 @@ const ApplicationSchema = z.object({
   // application field.
   isDirectorFamily: z.boolean().optional(),
   isReferralFamily: z.boolean().optional(),
+  // Regular / part-time, where they learn, days and hours (v5.322.0) —
+  // carried onto the Student at enrolment. Dropped while the school's switch is off.
+  ...LEARNER_SHAPE,
   specialNeeds:   z.boolean().default(false),
   specialNeedsDetails: z.string().max(1000).optional(),
   documents:      z.array(z.object({ name: z.string(), url: z.string().optional() })).optional(),
@@ -321,6 +326,14 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, rbac('admissions', 'read'), as
   } catch (err) { console.error('[admissions GET/:id]', err); return E.serverError(res); }
 });
 
+/* The Regular / part-time rules for one save: checks the days and hours, and
+   reads the rate. Everything is ignored while the school's switch is off. */
+async function _learnerRules(req, data, admissionConfig) {
+  const error = applyLearnerFields(data, admissionConfig);
+  if (error) return { error };
+  return learnerTypesEnabled(admissionConfig) ? rateFromBody(req) : { rate: undefined };
+}
+
 /* ── POST /api/admissions ─ Create application ──────────────── */
 router.post('/', authMiddleware, PLAN, MODGATE, rbac('admissions', 'create'), async (req, res) => {
   try {
@@ -351,6 +364,10 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('admissions', 'create'), as
     if (guardianError) return E.validation(res, guardianError);
     Object.assign(data, resolvePrimaryContact(data));
 
+    const pay = await _learnerRules(req, data, schoolDoc?.admissionConfig);
+    if (pay.forbidden) return E.forbidden(res, pay.forbidden);
+    if (pay.error)     return E.validation(res, pay.error);
+
     // Generate a unique application reference using school's configured academic year
     const yearLabel  = schoolDoc?.academicYear ?? String(new Date().getFullYear());
     // Extract leading 4-digit year from label ("2025/2026" → "2025", "2026" → "2026")
@@ -367,6 +384,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('admissions', 'create'), as
       createdBy:       userId,
       updatedBy:       userId,
     });
+    await saveRate(req, { applicationId: doc.id }, pay.rate);
     return created(res, doc.toObject ? doc.toObject() : doc);
   } catch (err) { console.error('[admissions POST]', err); return E.serverError(res); }
 });
@@ -382,6 +400,14 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('admissions', 'update'), 
     const Apps    = tenantModel('admissions', tenantContext(req));
     const existing = await _findApplication(Apps, req.params.id, schoolId);
     if (!existing) return E.notFound(res, 'Application not found');
+
+    let pay = { rate: undefined };
+    if (LEARNER_FIELDS.some(k => data[k] !== undefined) || req.body?.partTimeRate !== undefined) {
+      const cfg = await _model('schools').findOne({ id: schoolId }, { admissionConfig: 1 }).lean();
+      pay = await _learnerRules(req, data, cfg?.admissionConfig);
+      if (pay.forbidden) return E.forbidden(res, pay.forbidden);
+      if (pay.error)     return E.validation(res, pay.error);
+    }
 
     // Only re-validate/re-derive the guardian fields if THIS request
     // actually touches one of them — a partial update to something
@@ -422,6 +448,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('admissions', 'update'), 
       update,
       { new: true, runValidators: false }
     ).lean();
+    await saveRate(req, { applicationId: existing.id || String(existing._id) }, pay.rate);
     return ok(res, doc);
   } catch (err) { console.error('[admissions PUT/:id]', err); return E.serverError(res); }
 });
@@ -620,6 +647,11 @@ router.post('/:id/enroll',
         siblingStudentId:  app.siblingStudentId || undefined,
         isDirectorFamily:  app.isDirectorFamily || undefined,
         isReferralFamily:  app.isReferralFamily || undefined,
+        ...(learnerTypesEnabled(schoolDoc?.admissionConfig) ? {
+          learnerType:      app.learnerType || undefined,
+          learningMode:     app.learningMode || undefined,
+          partTimeSchedule: app.partTimeSchedule?.length ? app.partTimeSchedule : undefined,
+        } : {}),
         // Allergies/Emergency Contact — same medical.* nesting Phase 2
         // established for bulk import, matching the Student Profile's
         // own Medical tab shape exactly.
@@ -636,6 +668,12 @@ router.post('/:id/enroll',
       };
 
       const student = await Students.create(studentDoc);
+
+      // The agreed part-time rate follows them. Never fails the enrolment.
+      if (learnerTypesEnabled(schoolDoc?.admissionConfig)) {
+        try { await carryRateToStudent(req, app.id || String(app._id), studentDoc.id); }
+        catch (rateErr) { console.error('[admissions POST/:id/enroll — part-time rate]', rateErr); }
+      }
 
       // Billing sequence fix (2026-09): establish family/discount data
       // BEFORE generating the admission invoice, not after — the whole

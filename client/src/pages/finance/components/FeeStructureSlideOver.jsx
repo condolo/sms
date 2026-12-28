@@ -19,6 +19,8 @@ const SCOPE_OPTIONS = [
   { id: 'students', label: 'Specific students' },
 ];
 
+import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
+
 /* ── Header button ─────────────────────────────────────────── */
 export function CreateFeeStructureButton({ fmtCurrency }) {
   const qc = useQueryClient();
@@ -67,6 +69,8 @@ export default function FeeStructureSlideOver({ fmtCurrency, onClose, onCreated 
     setScopeType(id);
     if (id !== 'all') setAutoGenerateOnEnroll(false);
   }
+  const learnerTypes = useLearnerTypes();
+  const [appliesToLearners, setAppliesToLearners] = useState('all');
   const [classIds,   setClassIds]   = useState([]);
   const [sectionIds, setSectionIds] = useState([]);
   const [studentIds, setStudentIds] = useState([]);       // selected {id, name}
@@ -150,6 +154,7 @@ export default function FeeStructureSlideOver({ fmtCurrency, onClose, onCreated 
       classIds:   scopeType === 'classes'  ? classIds : undefined,
       sectionIds: scopeType === 'sections' ? sectionIds : undefined,
       studentIds: scopeType === 'students' ? studentIds.map(s => s.id) : undefined,
+      ...(learnerTypes && scopeType !== 'students' ? { appliesToLearners } : {}),
       autoGenerateOnEnroll: scopeType === 'all' ? autoGenerateOnEnroll : undefined,
     });
   }
@@ -306,6 +311,19 @@ export default function FeeStructureSlideOver({ fmtCurrency, onClose, onCreated 
               </div>
             )}
           </div>
+
+          {learnerTypes && scopeType !== 'students' && (
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">Who Pays</label>
+              <div className="flex flex-wrap gap-1.5">
+                {[['all', 'Everyone'], ['regular', 'Regular only'], ['part_time', 'Part-time only']].map(([id, text]) => (
+                  <button key={id} type="button" aria-pressed={appliesToLearners === id} onClick={() => setAppliesToLearners(id)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors ${appliesToLearners === id ? 'border-violet-500 bg-violet-50 text-violet-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{text}</button>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1.5">Learners with no type set count as Regular.</p>
+            </div>
+          )}
 
           {/* Fee line items */}
           <div>

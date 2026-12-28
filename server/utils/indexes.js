@@ -659,6 +659,19 @@ const INDEXES = [
       // cannot both create one: the second insert fails and is reported as skipped.
       { key: { schoolId: 1, studentId: 1, termBillingTermId: 1 }, name: 'inv_term_billing_unique',
         unique: true, partialFilterExpression: { termBillingTermId: { $exists: true } } },
+      // One live part-time invoice per learner for the same period (v5.322.0).
+      // Voiding an invoice removes its partTimeKey, so the period can be billed again.
+      { key: { schoolId: 1, studentId: 1, partTimeKey: 1 }, name: 'inv_part_time_unique',
+        unique: true, partialFilterExpression: { partTimeKey: { $exists: true } } },
+    ],
+  },
+
+  /* ── learner_rates ─ what a part-time learner pays (Finance only) ── */
+  {
+    col: 'learner_rates',
+    indexes: [
+      { key: { schoolId: 1, studentId: 1 },     name: 'lrate_student' },
+      { key: { schoolId: 1, applicationId: 1 }, name: 'lrate_application' },
     ],
   },
 

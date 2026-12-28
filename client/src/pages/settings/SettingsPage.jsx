@@ -798,6 +798,31 @@ function AdmissionRequirementsSection({ form: f, set }) {
 }
 
 /* ══════════════════════════════════════════════════════════════
+   REGULAR AND PART-TIME LEARNERS (v5.322.0)
+   Off by default, for schools such as tuition centres. While off, no
+   screen shows or saves any of it. Turning it off later hides it again
+   and keeps what was recorded.
+   ══════════════════════════════════════════════════════════════ */
+function LearnerTypesSection({ form: f, set }) {
+  const ac = f.admissionConfig ?? {};
+  const enabled = ac.learnerTypes?.enabled === true;
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-slate-700">Regular and part-time learners</p>
+          <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+            For schools where some learners come only on certain days or hours. Adds Regular / Part-time, where they learn
+            (centre, virtual or homeschooling), and each part-timer's days, hours and rate to Students, Admissions, Attendance and Finance.
+          </p>
+        </div>
+        <Toggle checked={enabled} onChange={v => set('admissionConfig', { ...ac, learnerTypes: { ...(ac.learnerTypes ?? {}), enabled: v } })} />
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════
    PUBLIC ENQUIRY FORM (2026-11)
    Opt-in switch for the school-branded /enquire/:slug page. Off by
    default: an unauthenticated form that writes into Admissions must
@@ -1880,6 +1905,7 @@ function SchoolTab() {
       {/* ── Row 6: Admission Requirements + Public Enquiry Form ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <AdmissionRequirementsSection form={f} set={set} />
+        <LearnerTypesSection form={f} set={set} />
         <PublicEnquirySection form={f} set={set} saved={school} />
       </div>
 

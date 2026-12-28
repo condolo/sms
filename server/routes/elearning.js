@@ -1104,6 +1104,8 @@ router.get('/sessions', authMiddleware, rbac('elearning', 'read'), async (req, r
    }
 */
 const { planGate } = require('../middleware/plan');
+const mongoose = require('mongoose');
+const { readMeetingLinks } = require('../utils/meeting-links');
 
 router.post('/sessions', authMiddleware, planGate('elearning'), rbac('elearning', 'create'), async (req, res) => {
   try {
@@ -1119,22 +1121,21 @@ router.post('/sessions', authMiddleware, planGate('elearning'), rbac('elearning'
 
     // Resolve the teacher's stored meeting link
     const Users   = tenantModel('users', tenantContext(req));
-    const user    = await Users.findOne({ id: userId, schoolId }).lean();
+    const user    = await Users.findOne(/^[a-f\d]{24}$/i.test(userId)
+      ? { schoolId, $or: [{ id: userId }, { _id: new mongoose.Types.ObjectId(userId) }] }
+      : { id: userId, schoolId }).lean();
     if (!user) return res.status(404).json({ error: 'User not found.' });
 
-    const Teachers = tenantModel('teachers', tenantContext(req));
-    const teacher  = await Teachers.findOne({ schoolId, email: user.email }).lean();
-
-    // Resolve meeting link — teacher record first, then user document (for admin/superadmin roles
-    // who don't have a teacher directory entry but have saved their personal links on their user account)
+    // The same answer Profile and the Online Sessions screen get (utils/meeting-links.js).
+    const links = await readMeetingLinks(tenantContext(req), schoolId, user);
     let meetingLink    = null;
     let meetingPasscode = null;
 
     if (platform === 'zoom') {
-      meetingLink     = teacher?.zoomPMILink  || user.zoomPMILink  || null;
-      meetingPasscode = teacher?.zoomPasscode || user.zoomPasscode || null;
+      meetingLink     = links.zoomPMILink  || null;
+      meetingPasscode = links.zoomPasscode || null;
     } else if (platform === 'meet') {
-      meetingLink = teacher?.meetLink || user.meetLink || null;
+      meetingLink = links.meetLink || null;
     }
 
     if (!meetingLink) {

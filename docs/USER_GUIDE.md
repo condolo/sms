@@ -244,6 +244,15 @@ Click **+ Add Student** (admin/superadmin only). Fill in:
 
 > **Tip**: Students are usually created automatically when an Admissions application is approved. Use manual addition only for direct enrollment.
 
+### Regular and part-time learners *(v5.322.0)*
+For schools where some learners come only on certain days or hours. An admin turns it on in **Settings → School → Admissions & Payments → Regular and part-time learners**; it is off for every other school.
+
+- **Attends as:** Regular or Part-time. **Learns:** At the centre, Virtual or Homeschooling. Both are asked in Admissions, on **Enrol Student** and **New Application**. For existing students, open the profile and click **Edit**. A student with neither set is treated as Regular.
+- **Days and hours** (part-time): add one row per day or time. A learner can have several times on the same day.
+- **What they pay** (part-time): an amount per hour, day, week, month or term. Only people with Finance access see it.
+- Changing a learner to Regular keeps their days on file but stops using them.
+- In **Students → Filters** you can list only part-timers, or only virtual or homeschooled learners. Export does not use these two filters.
+
 ### Editing a Student
 Open the profile and click the **Edit** button. All fields are editable including house assignment.
 
@@ -386,6 +395,8 @@ Admins, deputies and heads of department: **Lessons → Overview**.
 5. Click **Save Register**.
 
 > **Unmarked students (v5.292.0):** you don't have to mark everyone. A student you leave unmarked is **not recorded** for that day: they are not counted absent, and their parents get no absence alert. To fill them in later, open the same date, mark them and click **Save Register**. If you only add students who had no record, no amendment is needed. Changing a student who is already saved still asks you to confirm the amendment.
+
+> **Part-time learners (v5.322.0):** a part-timer's name shows the hours they are expected, or "Not expected today". The **All** buttons leave out part-timers who aren't due or have no days set. Mark them one by one if they come. Learners who aren't due don't count as unmarked.
 
 ### Bulk Actions
 - **Mark All Present**: one click to mark the whole class.
@@ -696,6 +707,16 @@ Click **Fee Settings** on the Fee Structures tab to configure:
 - Invoices are generated automatically when a new term starts (if configured).
 - Manual invoice: **Finance → Invoices → + New Invoice**.
 
+### Part-time learners *(v5.322.0)*
+Only for schools that turned on **Regular and part-time learners**. Set each learner's rate on their profile first.
+1. Go to **Finance → Part-time**, choose the first and last day, and click **Show learners**.
+2. Fill the quantities from **Planned days and hours** or from **Days attended in the register**. Change any of them. Planned days include holidays, so lower the quantity where the school was closed. A per-month or per-term rate is blank unless the dates are whole calendar months.
+3. Click **Create draft invoices**, then check and issue them in **Invoices**. Families see nothing until then. Automatic discounts are not applied.
+
+A learner already billed for any of those days is shown and skipped. Void that invoice to bill the days again.
+
+So that part-timers are not also charged the regular fees, choose **Who Pays → Regular only** when you create a fee structure.
+
 ### Recording Payments
 1. Open a student's invoice.
 2. Click **Record Payment**.
@@ -786,7 +807,7 @@ The eLearning module lets teachers schedule online classes via their personal Zo
 ### Step 2 — Schedule a session
 1. Go to **eLearning → Online Sessions → + Schedule Session**.
 2. Choose your audience: **A class**, **An individual student**, or **A parent**.
-3. Pick your platform (Zoom or Meet) — a green preview box confirms your saved link.
+3. Pick your platform (Zoom or Meet) — a green preview box confirms your saved link. The form opens on the platform you have a link for.
 4. Set the title, date, time, duration, and optional agenda.
 5. Click **Schedule** — the session is created and automatically added to the school calendar as an **Online Class** event.
 
@@ -797,7 +818,7 @@ The eLearning module lets teachers schedule online classes via their personal Zo
 - Cancel a future session with the × button — this also removes the calendar event.
 
 ### Missing link warning
-If you have not yet saved a meeting link in your profile, a yellow banner appears on the sessions page with a direct link to your profile. You cannot schedule sessions until a link is saved.
+If you have not yet saved a meeting link in your profile, a yellow banner appears on the sessions page with a direct link to your profile. You cannot schedule sessions until a link is saved. After you save it, come back to the sessions page: the banner clears on its own.
 
 ---
 

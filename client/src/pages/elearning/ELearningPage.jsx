@@ -1589,12 +1589,12 @@ function ScheduleSessionModalFull({ platform, courses, onCreated, onClose }) {
    PMI-based — reads teacher's stored links, no external API call.
    Creates a session record + calendar event in one request.
    ══════════════════════════════════════════════════════════════ */
-function NewScheduleModal({ teacherRecord, onClose, onScheduled }) {
+function NewScheduleModal({ links, linksKnown, onClose, onScheduled }) {
   const [step,          setStep]          = useState(1);  // 1=audience, 2=details
   const [audType,       setAudType]       = useState('class');
   const [audId,         setAudId]         = useState('');
   const [audLabel,      setAudLabel]      = useState('');
-  const [platform,      setPlatform]      = useState('zoom');
+  const [chosen,        setPlatform]      = useState(null);
   const [title,         setTitle]         = useState('');
   const [dateVal,       setDateVal]       = useState('');
   const [timeVal,       setTimeVal]       = useState('09:00');
@@ -1619,11 +1619,15 @@ function NewScheduleModal({ teacherRecord, onClose, onScheduled }) {
   const classes  = classesData?.data  || classesData?.classes  || [];
   const students = studentsData?.data || studentsData?.students || [];
 
-  const zoomLink     = teacherRecord?.zoomPMILink  || '';
-  const zoomPasscode = teacherRecord?.zoomPasscode || '';
-  const meetLink     = teacherRecord?.meetLink     || '';
+  const zoomLink     = links?.zoomPMILink  || '';
+  const zoomPasscode = links?.zoomPasscode || '';
+  const meetLink     = links?.meetLink     || '';
+  // Starts on the platform the person has a link for. It used to start on Zoom
+  // for everyone, so a saved Google Meet link looked as if it was missing.
+  const platform     = chosen ?? (!zoomLink && meetLink ? 'meet' : 'zoom');
   const activeLink   = platform === 'zoom' ? zoomLink : meetLink;
-  const missingLink  = !activeLink;
+  // Only "missing" once the saved links are known; otherwise the server decides.
+  const missingLink  = linksKnown && !activeLink;
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -1743,7 +1747,7 @@ function NewScheduleModal({ teacherRecord, onClose, onScheduled }) {
                   <span className="text-emerald-600 font-mono ml-1 shrink-0">· {zoomPasscode}</span>
                 )}
               </div>
-            ) : (
+            ) : missingLink && (
               <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-3 text-xs text-amber-700">
                 <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                 <span>
@@ -1821,14 +1825,17 @@ function OnlineSessionsTab() {
   const [toast,     setToast]     = useState(null);
   const now = new Date();
 
-  /* Fetch teacher's own staff record (for stored meeting links) */
-  const { data: teacherData } = useQuery({
-    queryKey: ['teacher-me'],
-    queryFn:  () => profileApi.staffRecord(),
-    staleTime: 120_000,
+  /* The caller's own saved links, for every role. Checked again whenever they
+     come back to this tab: Profile opens in another one. */
+  const { data: linksData } = useQuery({
+    queryKey: ['my-meeting-links'],
+    queryFn:  () => profileApi.meetingLinks(),
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
   });
-  const teacherRecord = teacherData?.data ?? null;
-  const hasMeetingLink = !!(teacherRecord?.zoomPMILink || teacherRecord?.meetLink);
+  const links      = linksData?.data ?? null;
+  const linksKnown = !!links;
+  const noMeetingLink = linksKnown && !links.zoomPMILink && !links.meetLink;
 
   /* Fetch all sessions */
   const { data: sessData, isLoading, refetch } = useQuery({
@@ -1943,7 +1950,7 @@ function OnlineSessionsTab() {
       </div>
 
       {/* No meeting link warning */}
-      {!hasMeetingLink && (
+      {noMeetingLink && (
         <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3.5 text-sm">
           <AlertTriangle size={16} className="text-amber-500 mt-0.5 shrink-0" />
           <div className="flex-1">
@@ -1986,7 +1993,8 @@ function OnlineSessionsTab() {
 
       {showModal && (
         <NewScheduleModal
-          teacherRecord={teacherRecord}
+          links={links}
+          linksKnown={linksKnown}
           onClose={() => setShowModal(false)}
           onScheduled={(result) => {
             setShowModal(false);

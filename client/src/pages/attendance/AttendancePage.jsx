@@ -15,6 +15,9 @@ import {
 } from 'lucide-react';
 import { attendance as attendanceApi, classes as classesApi, streams as streamsApi, timetable as timetableApi, classSubjects as classSubjectsApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { LearnerBadges } from '@/components/learners/LearnerFields.jsx';
+import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
+import { isDayOff, daysUnknown, hoursOn } from '@/utils/learnerType.js';
 import SchoolReportPanel from './components/SchoolReportPanel.jsx';
 import AbsenteesPanel from './components/AbsenteesPanel.jsx';
 import ConflictsPanel from './components/ConflictsPanel.jsx';
@@ -289,9 +292,21 @@ export default function AttendancePage() {
     setEdits(e => ({ ...e, [studentId]: status }));
   }, []);
 
+  /* Part-timers (schools that use Regular / part-time only). One who isn't due
+     this day, or whose days aren't set yet, is left out of "All …" so nobody
+     is filed present or absent by a click meant for the class. They can still
+     be marked one by one if they come. */
+  const learnerTypes = useLearnerTypes();
+  const learnerById  = learnerTypes ? Object.fromEntries(classStudents.map(s => [s.id ?? s._id, s])) : {};
+  const leftOut      = id => isDayOff(learnerById[id], date) || daysUnknown(learnerById[id]);
+  const leftOutCount = merged.filter(r => !r.status && leftOut(r.studentId)).length;
+
   function markAll(status) {
     const all = {};
-    merged.forEach(r => { all[r.studentId] = status; });
+    merged.forEach(r => {
+      if (r.status || !leftOut(r.studentId)) all[r.studentId] = status;
+      else if (edits[r.studentId]) all[r.studentId] = edits[r.studentId];   // marked by hand: keep it
+    });
     setEdits(all);
   }
 
@@ -299,13 +314,15 @@ export default function AttendancePage() {
 
   /* ── Summary counts ────────────────────────────────────────── */
   const counts = { present: 0, absent: 0, late: 0, authorised_absence: 0, unmarked: 0 };
+  let notExpected = 0;
   merged.forEach(r => {
     const s = edits[r.studentId] ?? r.status;
     if (s && counts[s] !== undefined) counts[s]++;
+    else if (!s && isDayOff(learnerById[r.studentId], date)) notExpected++;
     else if (!s) counts.unmarked++;
   });
   const total      = merged.length;
-  const attendRate = total > 0 ? Math.round(((counts.present + counts.late) / total) * 100) : 0;
+  const attendRate = total - notExpected > 0 ? Math.round(((counts.present + counts.late) / (total - notExpected)) * 100) : 0;
 
   /* ── Bulk save ─────────────────────────────────────────────── */
   /* A register is filed once a day (server/routes/attendance.js). `rows` is
@@ -657,6 +674,7 @@ export default function AttendancePage() {
               <p className="text-xs font-medium text-slate-500">Unmarked</p>
               <p className={`text-xl font-bold mt-0.5 ${counts.unmarked > 0 ? 'text-amber-600' : 'text-slate-900'}`}>{counts.unmarked}</p>
               {counts.unmarked > 0 && <p className="text-[10px] text-slate-400 mt-0.5">Not recorded on save</p>}
+              {notExpected > 0 && <p className="text-[10px] text-slate-400 mt-0.5">+ {notExpected} not expected today</p>}
             </div>
           </div>
         )}
@@ -722,6 +740,12 @@ export default function AttendancePage() {
               )}
             </div>
 
+            {leftOutCount > 0 && (
+              <p className="text-xs text-slate-500">
+                "All …" leaves out {leftOutCount} part-time learner{leftOutCount === 1 ? '' : 's'} not due today or with no days set. Mark them one by one if they come.
+              </p>
+            )}
+
             {/* Register table */}
             <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
               {/* Table header */}
@@ -758,7 +782,19 @@ export default function AttendancePage() {
                         <div className={`w-8 h-8 rounded-full bg-gradient-to-br ${grad} flex items-center justify-center shrink-0`}>
                           <span className="text-[10px] font-bold text-white">{initials}</span>
                         </div>
-                        <span className="text-sm font-medium text-slate-800 truncate">{r.studentName}</span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-sm font-medium text-slate-800 truncate">{r.studentName}</span>
+                            {learnerTypes && <LearnerBadges learner={learnerById[r.studentId]} />}
+                          </div>
+                          {learnerTypes && learnerById[r.studentId]?.learnerType === 'part_time' && (
+                            <p className="text-[11px] text-slate-500">
+                              {isDayOff(learnerById[r.studentId], date) ? 'Not expected today'
+                                : daysUnknown(learnerById[r.studentId]) ? 'Days not set'
+                                : `Expected ${hoursOn(learnerById[r.studentId], date)}`}
+                            </p>
+                          )}
+                        </div>
                         {/* Mobile: current status pill */}
                         {cfg && (
                           <span className={`sm:hidden text-[10px] font-semibold px-2 py-0.5 rounded-full ${cfg.bg} ${cfg.text} border ${cfg.border}`}>

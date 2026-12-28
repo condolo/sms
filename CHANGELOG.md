@@ -6,6 +6,29 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.322.0] - 2026-12-29 - feat(students): regular and part-time learners; fix(elearning): saved meeting links
+
+Asked for by a tuition centre whose learners come for an hour, a day a week, evenings or weekends, each at their own rate. **Off for every school** until its admin turns on **Settings → School → Admissions & Payments → Regular and part-time learners**. While it is off, no screen shows it and the server ignores it.
+
+### Added
+- **Regular or Part-time**, and where they learn (**At the centre, Virtual, Homeschooling**), when adding a student, on Student Profile and on applications. Either type can learn in any of the three ways. Part-timers also get their own **days and hours**, as many as needed. Enrolling an application carries everything over.
+- **A rate per part-time learner**: per hour, day, week, month or term. Only people with Finance access can see or set it, and every change is in the audit log.
+- **Attendance:** part-timers are labelled, with "Expected 08:00–10:00" or "Not expected today". **All Present** and the other "All" buttons leave out anyone not due that day or with no days set; they can still be marked one by one. The register and the School Report don't count learners who aren't due as unmarked.
+- **Finance → Part-time:** choose the dates, see each part-timer's planned and attended days and hours, adjust the quantity, and create **draft** invoices at their own rate. The same days can't be billed twice for a learner.
+- **Fee structures → Who Pays:** Everyone, Regular only or Part-time only. Existing structures stay on Everyone.
+- Students can be filtered by type and by where they learn. Lessons outside a part-timer's hours are flagged on their Timetable tab.
+
+### Fixed
+- **Online Sessions asked for a meeting link that was already saved.** The scheduling form always opened on Zoom, so anyone with only a Google Meet link was told it was missing and could not schedule. It now opens on the platform they have a link for.
+- **Saved links looked unsaved.** Profile showed the links from the last sign-in, not the saved ones, and Online Sessions kept its old answer for up to two minutes. Both now read the saved links and refresh on their own.
+- **Accounts with no staff record** (such as a school owner) could save a link but never use it. The link is now read from the account first. A save that reaches no account says so instead of reporting success.
+
+### Not included
+- Student import and export have no columns for the new fields yet.
+- Planned days don't know about holidays; lower the quantity where the school was closed. Automatic discounts are not applied to part-time invoices.
+
+---
+
 ## [v5.321.0] - 2026-12-28 - feat(timetable): one lesson for several classes
 
 Asked for by a tuition centre where one teacher takes two or more year groups together (e.g. Year 12 and Year 13 Pure Maths). Until now a teacher could be in only one class at a time, so these lessons were refused as clashes. Available to every school with the timetable; a school that does not use it sees no change.

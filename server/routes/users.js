@@ -14,6 +14,7 @@ const { authMiddleware }   = require('../middleware/auth');
 const { rbac }             = require('../middleware/rbac');
 const { _model }           = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { staffRecordFor, readMeetingLinks } = require('../utils/meeting-links');
 const { markTimetableChanged } = require('../utils/timetable-publish');
 const { revokeUserTokens } = require('../utils/token-version');
 const email                = require('../utils/email');
@@ -423,11 +424,29 @@ router.put('/me', authMiddleware, async (req, res) => {
   }
 });
 
+/* GET /api/users/me/meeting-links — the caller's own saved links (all roles).
+   Read by Profile and Online Sessions, so both show what is really saved. */
+router.get('/me/meeting-links', authMiddleware, async (req, res) => { // rbac: self-scoped to the caller's own account
+  try {
+    const { userId, schoolId } = req.jwtUser;
+    const ctx  = tenantContext(req);
+    const user = await tenantModel('users', ctx).findOne(_meFilter(userId, schoolId)).lean();
+    if (!user) return res.status(404).json({ success: false, error: { message: 'User not found.' } });
+    return res.json({ success: true, data: await readMeetingLinks(ctx, schoolId, user) });
+  } catch (err) {
+    console.error('[users/me/meeting-links GET]', err);
+    return res.status(500).json({ success: false, error: { message: 'Failed to load meeting links.' } });
+  }
+});
+
 /* PUT /api/users/me/meeting-links — save Zoom PMI / Google Meet links (all roles) */
 router.put('/me/meeting-links', authMiddleware, async (req, res) => {
   try {
     const { userId, schoolId } = req.jwtUser;
-    const { zoomPMILink = '', zoomPasscode = '', meetLink = '' } = req.body;
+    const { zoomPMILink = '', zoomPasscode = '', meetLink = '' } = req.body ?? {};
+    if (![zoomPMILink, zoomPasscode, meetLink].every(v => typeof v === 'string')) {
+      return res.status(400).json({ success: false, error: { message: 'Meeting links must be text.' } });
+    }
 
     // Validate: if a URL is provided it must start with https://
     for (const [label, val] of [['Zoom PMI link', zoomPMILink], ['Google Meet link', meetLink]]) {
@@ -444,14 +463,19 @@ router.put('/me/meeting-links', authMiddleware, async (req, res) => {
     };
 
     const User = tenantModel('users', tenantContext(req));
-    await User.updateOne(_meFilter(userId, schoolId), { $set: updates });
+    const saved = await User.updateOne(_meFilter(userId, schoolId), { $set: updates });
+    // Never report "saved" when no login was found to save on.
+    if (!saved?.matchedCount) {
+      return res.status(404).json({ success: false, error: { message: 'Your account was not found, so the links were not saved.' } });
+    }
 
     // Mirror onto teacher record if one exists (keeps emergency timetable logic working)
     const Teachers = tenantModel('teachers', tenantContext(req));
-    const user = await User.findOne(_meFilter(userId, schoolId)).lean();
-    if (user) {
+    const user  = await User.findOne(_meFilter(userId, schoolId)).lean();
+    const staff = await staffRecordFor(tenantContext(req), schoolId, user);
+    if (staff) {
       await Teachers.updateOne(
-        { schoolId, email: user.email },
+        { _id: staff._id, schoolId },
         { $set: { zoomPMILink: updates.zoomPMILink, zoomPasscode: updates.zoomPasscode, meetLink: updates.meetLink, updatedAt: updates.updatedAt } }
       );
     }

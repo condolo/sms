@@ -32,6 +32,10 @@ import useAuthStore from '@/store/auth.js';
 import { useToast } from '@/hooks/useToast.jsx';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
 import { studentStage, studentMilestone, demeritTotal, meritTotal, STAGES, MILESTONES } from '@/pages/behaviour/bpsConstants.js';
+import LearnerFields, { LearnerBadges, learnerErrors } from '@/components/learners/LearnerFields.jsx';
+import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
+import { useLearnerRate } from '@/hooks/useLearnerRate.js';
+import { TYPE_LABEL, MODE_LABEL, BASIS_LABEL, scheduleLines, lessonInHours } from '@/utils/learnerType.js';
 import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
 
 /* ── Tab config ─────────────────────────────────────────────── */
@@ -146,6 +150,7 @@ export default function StudentProfile() {
     staleTime: 5 * 60_000,
   });
   const houses = Array.isArray(settingsData?.data?.houses) ? settingsData.data.houses : [];
+  const learnerTypes = settingsData?.data?.learnerTypesEnabled === true;
 
   /* ── Cross-module queries (lazy by tab) ── */
   // Academic Year & Term Dependency Map, finding #3 — attendance has no
@@ -205,6 +210,9 @@ export default function StudentProfile() {
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['students', studentId] });
       qc.invalidateQueries({ queryKey: ['students'] });
+      qc.invalidateQueries({ queryKey: ['finance', 'learner-rate'] });
+      // Class and stream lists feed the attendance register.
+      if (learnerTypes) { qc.invalidateQueries({ queryKey: ['classes'] }); qc.invalidateQueries({ queryKey: ['streams'] }); }
       setEditing(false);
       toast.success('Student profile saved.');
       // A changed guardian email also moves that parent's login (v5.277.0);
@@ -449,6 +457,7 @@ td:last-child{font-weight:500}
                   {student.firstName} {student.lastName}
                 </h1>
                 <StatusChip status={student.status} />
+                {learnerTypes && <LearnerBadges learner={student} />}
               </div>
               <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                 {student.admissionNumber && (
@@ -538,6 +547,7 @@ td:last-child{font-weight:500}
                 student={student}
                 houses={houses}
                 houseName={houseName}
+                learnerTypes={learnerTypes}
                 editing={editing}
                 saving={saving}
                 onSave={updateStudent}
@@ -560,7 +570,7 @@ td:last-child{font-weight:500}
               </div>
             )}
             {tab === 'timetable' && (
-              <TimetableTab data={timetableData?.data} loading={timetableLoading} />
+              <TimetableTab data={timetableData?.data} loading={timetableLoading} learner={learnerTypes ? student : null} />
             )}
             {tab === 'medical' && (
               <MedicalTab student={student} saving={saving} onSave={updateStudent} canEdit={can('students', 'update') && student.medicalAccess?.edit !== false} />
@@ -578,9 +588,11 @@ td:last-child{font-weight:500}
 /* ══════════════════════════════════════════════════════════════
    OVERVIEW TAB
    ══════════════════════════════════════════════════════════════ */
-function OverviewTab({ student, houses, houseName, editing, saving, onSave, onCancel }) {
+function OverviewTab({ student, houses, houseName, learnerTypes, editing, saving, onSave, onCancel }) {
   const [form, setForm] = useState({ ...student });
   function set(k, v) { setForm(f => ({ ...f, [k]: v })); }
+  const rate = useLearnerRate({ studentId: student.id ?? student._id, enabled: learnerTypes });
+  const [learnerErr, setLearnerErr] = useState({});
 
   // Class/stream reassignment — reported directly: no way to move a
   // student to a different class after enrollment (e.g. correcting a
@@ -675,6 +687,19 @@ function OverviewTab({ student, houses, houseName, editing, saving, onSave, onCa
           <InfoRow label="Enrolled"      value={student.enrollmentDate ? new Date(student.enrollmentDate).toLocaleDateString('en-GB') : null} />
         </InfoCard>
 
+        {learnerTypes && (
+          <InfoCard title="Attendance Type" icon={<Clock size={14} />}>
+            <InfoRow label="Attends as" value={TYPE_LABEL[student.learnerType] ?? 'Not set (treated as Regular)'} />
+            <InfoRow label="Learns"     value={MODE_LABEL[student.learningMode] ?? 'Not set'} />
+            {student.learnerType === 'part_time' && (
+              <>
+                <InfoRow label="Days and hours" value={scheduleLines(student).length ? scheduleLines(student).map(l => <span key={l} className="block">{l}</span>) : 'Not set'} />
+                {rate.canSee && <InfoRow label="Pays" value={rate.failed ? 'Could not be loaded' : !rate.ready ? 'Loading…' : rate.saved ? `${rate.saved.amount.toLocaleString()} ${BASIS_LABEL[rate.saved.basis]}` : 'Not set'} />}
+              </>
+            )}
+          </InfoCard>
+        )}
+
         <InfoCard title="Guardian" icon={<Shield size={14} />}>
           <InfoRow label="Name"         value={student.parentName} />
           <InfoRow label="Relationship" value={student.parentRelationship} />
@@ -718,7 +743,13 @@ function OverviewTab({ student, houses, houseName, editing, saving, onSave, onCa
         setStreamError('This class has streams — a student already assigned to one can\'t be cleared to "No stream" here.');
         return;
       }
-      onSave(form);
+      if (learnerTypes) {
+        const problems = learnerErrors(form, rate);
+        setLearnerErr(problems);
+        if (Object.keys(problems).length) return;
+      }
+      const pays = learnerTypes && form.learnerType === 'part_time' ? rate.payload() : undefined;
+      onSave(pays === undefined ? form : { ...form, partTimeRate: pays });
     }} className="space-y-4">
       <div className="grid gap-4 md:grid-cols-2">
         {/* Personal */}
@@ -827,6 +858,13 @@ function OverviewTab({ student, houses, houseName, editing, saving, onSave, onCa
             <input type="date" className={iCls()} value={form.enrollmentDate?.slice(0,10) ?? ''} onChange={e => set('enrollmentDate', e.target.value)} />
           </FField>
         </div>
+
+        {learnerTypes && (
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Attendance Type</h3>
+            <LearnerFields value={form} onChange={set} rate={rate} errors={learnerErr} />
+          </div>
+        )}
 
         {/* Fee Discounts — 2026-09: flat-rate discount policies (Finance →
             Fee Settings) resolve against these two flags the same way the
@@ -1374,7 +1412,7 @@ const BLOOD_GROUPS = ['A+','A-','B+','B-','O+','O-','AB+','AB-','Unknown'];
    just filtered to one student's own week.
    ══════════════════════════════════════════════════════════════ */
 const WEEKDAY_ORDER = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-function TimetableTab({ data, loading }) {
+function TimetableTab({ data, loading, learner }) {
   if (loading) return (
     <div className="space-y-3">
       {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
@@ -1421,7 +1459,8 @@ function TimetableTab({ data, loading }) {
                     {slot.startTime}{slot.endTime ? `–${slot.endTime}` : ''}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-800 truncate">{slot.subject || '—'}</p>
+                    <p className="text-sm font-medium text-slate-800 truncate">{slot.subject || '—'}
+                      {!lessonInHours(learner, slot) && <span className="ml-2 text-[11px] font-normal text-amber-700">Outside their hours</span>}</p>
                     <p className="text-xs text-slate-400 truncate">
                       {lessonTeachers(slot)}{slot.room ? `${lessonTeachers(slot) ? ' · ' : ''}${slot.room}` : ''}
                     </p>

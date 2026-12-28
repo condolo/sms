@@ -22,6 +22,10 @@ import { Pagination } from '@/components/ui/Pagination.jsx';
 import useAuthStore from '@/store/auth.js';
 import { useToast } from '@/hooks/useToast.jsx';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
+import LearnerFields, { LearnerBadges, learnerErrors } from '@/components/learners/LearnerFields.jsx';
+import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
+import { useLearnerRate } from '@/hooks/useLearnerRate.js';
+import { MODE_LABEL } from '@/utils/learnerType.js';
 
 const LIMIT = 25;
 
@@ -147,6 +151,9 @@ export default function StudentList() {
   const [enrollmentYear, setEnrollmentYear] = useState('');
   const [gender,         setGender]         = useState('');
   const [status,         setStatus]         = useState('active');
+  const learnerTypes = useLearnerTypes();
+  const [learnerType,    setLearnerType]    = useState('');
+  const [learningMode,   setLearningMode]   = useState('');
   const [page,           setPage]           = useState(1);
   /* Auto-open filter panel when arriving via a class/stream link */
   const [showFilter, setShowFilter] = useState(() => !!(searchParams.get('classId') || searchParams.get('streamId')));
@@ -246,8 +253,10 @@ export default function StudentList() {
 
   /* List */
   const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
-    queryKey: ['students', 'list', { page, search: debSearch, classId, streamId, sectionKey, enrollmentYear, gender, status }],
+    queryKey: ['students', 'list', { page, search: debSearch, classId, streamId, sectionKey, enrollmentYear, gender, status, learnerType, learningMode }],
     queryFn:  () => studentsApi.list({
+      ...(learnerType    && { learnerType }),
+      ...(learningMode   && { learningMode }),
       page, limit: LIMIT,
       ...(debSearch      && { search: debSearch }),
       ...(classId        && { classId }),
@@ -461,10 +470,10 @@ export default function StudentList() {
     },
   });
 
-  const hasFilters = classId || streamId || sectionKey || enrollmentYear || gender || (status && status !== 'active');
+  const hasFilters = classId || streamId || sectionKey || enrollmentYear || gender || (status && status !== 'active') || learnerType || learningMode;
   function clearFilters() {
     setClassId(''); setStreamId(''); setSectionKey(''); setEnrollmentYear('');
-    setGender(''); setStatus('active'); setPage(1);
+    setGender(''); setStatus('active'); setLearnerType(''); setLearningMode(''); setPage(1);
   }
 
   const [exporting,  setExporting]  = useState(false);
@@ -798,6 +807,25 @@ export default function StudentList() {
                       {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>
                   </div>
+                  {learnerTypes && (
+                    <>
+                      <div className="flex-1 min-w-36">
+                        <label className="block text-xs font-medium text-slate-600 mb-1.5">Attends as</label>
+                        <select value={learnerType} onChange={e => { setLearnerType(e.target.value); setPage(1); }} className={selectCls}>
+                          <option value="">Regular and part-time</option>
+                          <option value="regular">Regular</option>
+                          <option value="part_time">Part-time</option>
+                        </select>
+                      </div>
+                      <div className="flex-1 min-w-36">
+                        <label className="block text-xs font-medium text-slate-600 mb-1.5">Learns</label>
+                        <select value={learningMode} onChange={e => { setLearningMode(e.target.value); setPage(1); }} className={selectCls}>
+                          <option value="">Anywhere</option>
+                          {Object.entries(MODE_LABEL).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+                        </select>
+                      </div>
+                    </>
+                  )}
                   {/* Enrolment Year */}
                   <div className="flex-1 min-w-36">
                     <label className="block text-xs font-medium text-slate-600 mb-1.5">Enrolment Year</label>
@@ -1141,6 +1169,7 @@ export default function StudentList() {
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <p className="font-medium text-slate-800 truncate group-hover:text-slate-900">{s.firstName} {s.lastName}</p>
+                              {learnerTypes && <LearnerBadges learner={s} />}
                               {s.hasPortalAccount && (
                                 <span title="Has student portal account" className="inline-flex items-center shrink-0">
                                   <KeyRound size={10} className="text-violet-400" />
@@ -1251,6 +1280,8 @@ export function AddStudentSlideOver({ classList, onClose, onCreated }) {
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const currentPeriod = useCurrentAcademicPeriod();
+  const learnerTypes = useLearnerTypes();
+  const rate = useLearnerRate({ enabled: learnerTypes });
 
   // Load streams for the selected class
   const { data: streamData } = useQuery({
@@ -1313,6 +1344,7 @@ export function AddStudentSlideOver({ classList, onClose, onCreated }) {
     const e = {};
     if (!form.firstName.trim()) e.firstName = 'Required';
     if (!form.lastName.trim())  e.lastName  = 'Required';
+    if (learnerTypes) Object.assign(e, learnerErrors(form, rate, { required: true }));
     return e;
   }
 
@@ -1320,7 +1352,7 @@ export function AddStudentSlideOver({ classList, onClose, onCreated }) {
     ev.preventDefault();
     const e = validate();
     if (Object.keys(e).length) { setErrors(e); return; }
-    mutation.mutate(form);
+    mutation.mutate(learnerTypes && form.learnerType === 'part_time' ? { ...form, partTimeRate: rate.payload() } : form);
   }
 
   return (
@@ -1431,6 +1463,12 @@ export function AddStudentSlideOver({ classList, onClose, onCreated }) {
               </FormField>
             </div>
           </FormSection>
+
+          {learnerTypes && (
+            <FormSection label="Attendance Type">
+              <LearnerFields value={form} onChange={set} rate={rate} errors={errors} />
+            </FormSection>
+          )}
 
           <FormSection label="Parent / Guardian">
             <FormField label="Full Name">

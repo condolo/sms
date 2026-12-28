@@ -15,6 +15,10 @@ import {
 } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import { useToast } from '@/hooks/useToast.jsx';
+import LearnerFields, { LearnerBadges, learnerErrors } from '@/components/learners/LearnerFields.jsx';
+import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
+import { useLearnerRate } from '@/hooks/useLearnerRate.js';
+import { TYPE_LABEL, MODE_LABEL, BASIS_LABEL, scheduleLines } from '@/utils/learnerType.js';
 import { stageMeta, avatarColor, initials, formatDate, PRIORITY_CONFIG, applicantClassLabel,
          applicantDisplayName, applicantInitials, heardAboutLabel, triStateLabel,
          ENQUIRY_SOURCE_LABEL, HEARD_ABOUT_OPTIONS } from '../constants.js';
@@ -133,7 +137,13 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
 
   const [showLetter, setShowLetter] = useState(false);
   const [editing, setEditing]       = useState(false);
+  const learnerTypes = useLearnerTypes();
+  const rate = useLearnerRate({ applicationId: a.id ?? a._id, enabled: learnerTypes });
+  const [learnerErr, setLearnerErr] = useState({});
   const [editForm, setEditForm]     = useState({
+    learnerType:           a.learnerType            ?? null,
+    learningMode:          a.learningMode           ?? null,
+    partTimeSchedule:      a.partTimeSchedule       ?? [],
     firstName:             a.firstName             ?? '',
     lastName:              a.lastName              ?? '',
     applyingForClass:      a.applyingForClass       ?? '',
@@ -171,6 +181,7 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
        schema still requires a non-empty name for a real APPLICATION, so an
        empty string here would fail that validation — omit the keys instead
        and let the stored blank names stay blank. */
+    if (learnerTypes && editForm.learnerType === 'part_time') payload.partTimeRate = rate.payload();
     if (!payload.firstName) delete payload.firstName;
     if (!payload.lastName)  delete payload.lastName;
     return payload;
@@ -180,6 +191,7 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
     mutationFn: data => admissionsApi.update(a.id ?? a._id, data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admissions'] });
+      qc.invalidateQueries({ queryKey: ['finance', 'learner-rate'] });
       setEditing(false);
     },
   });
@@ -305,7 +317,11 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
                     Cancel
                   </button>
                   <button
-                    onClick={() => updateMut.mutate(buildUpdatePayload())}
+                    onClick={() => {
+                      const problems = learnerTypes ? learnerErrors(editForm, rate) : {};
+                      setLearnerErr(problems);
+                      if (!Object.keys(problems).length) updateMut.mutate(buildUpdatePayload());
+                    }}
                     disabled={updateMut.isPending}
                     className="flex items-center gap-1 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition-colors"
                   >
@@ -444,6 +460,11 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
                   </Field>
                 </div>
               </Section>
+              {learnerTypes && (
+                <Section label="Attendance Type">
+                  <LearnerFields value={editForm} onChange={setF} rate={rate} errors={learnerErr} />
+                </Section>
+              )}
               <Section label="Notes">
                 <textarea
                   value={editForm.notes}
@@ -504,6 +525,15 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
                   {a.sibling      && <DetailRow label="Sibling"       value="Yes — has sibling at school" />}
                   {a.specialNeeds && <DetailRow label="Special needs" value={a.specialNeeds} />}
                 </DetailSection>
+
+                {learnerTypes && (
+                  <DetailSection icon={<Calendar size={14} />} label="Attendance Type">
+                    <DetailRow label="Attends as" value={TYPE_LABEL[a.learnerType] ?? 'Not set'} />
+                    <DetailRow label="Learns"     value={MODE_LABEL[a.learningMode] ?? 'Not set'} />
+                    {a.learnerType === 'part_time' && <DetailRow label="Days and hours" value={scheduleLines(a).join('; ') || 'Not set'} />}
+                    {a.learnerType === 'part_time' && rate.canSee && <DetailRow label="Pays" value={rate.failed ? 'Could not be loaded' : rate.saved ? `${rate.saved.amount.toLocaleString()} ${BASIS_LABEL[rate.saved.basis]}` : rate.ready ? 'Not set' : 'Loading…'} />}
+                  </DetailSection>
+                )}
 
                 {/* Parent */}
                 <DetailSection icon={<Users size={14} />} label="Parent / Guardian">
