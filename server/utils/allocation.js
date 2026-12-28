@@ -122,6 +122,18 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
     });
   }
 
+  // Rows taught together with another class (v5.321.0): name them on each other.
+  const byGroup = new Map();
+  for (const r of rows.values()) for (const a of r.assignments) {
+    if (!a.lessonGroupId) continue;
+    if (!byGroup.has(a.lessonGroupId)) byGroup.set(a.lessonGroupId, []);
+    byGroup.get(a.lessonGroupId).push({ classId: r.classId, label: r.streamName ? `${r.className} ${r.streamName}` : r.className });
+  }
+  for (const r of rows.values()) for (const a of r.assignments) {
+    const others = (byGroup.get(a.lessonGroupId) || []).filter(x => x.classId !== r.classId).map(x => x.label);
+    if (others.length) a.withClasses = [...new Set(others)].sort(byText);
+  }
+
   // ── Lessons placed: the same counting as "Lessons to place" ─
   // Rows with no teacher get a stand-in (no teacher, no target) so their
   // lessons are still counted rather than reported as "no assignment".
@@ -171,7 +183,7 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
   const tRows = new Map();
   for (const [key, t] of teacherInfo) {
     if (!['active', 'on_leave'].includes(t.staffStatus)) continue;   // on leave still listed, flagged
-    tRows.set(key, { ...t, classes: new Set(), subjects: new Set(), assignments: 0, needed: 0, missingTarget: false, placed: 0 });
+    tRows.set(key, { ...t, classes: new Set(), subjects: new Set(), assignments: 0, needed: 0, missingTarget: false, placed: 0, _linked: new Set() });
   }
   for (const r of out) for (const a of r.assignments) {
     const t = tRows.get(a.teacherKey);
@@ -179,6 +191,8 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
     t.assignments++;
     t.classes.add(r.streamName ? `${r.className} ${r.streamName}` : r.className);
     t.subjects.add(r.subjectName);
+    // Linked rows are one set of lessons to teach, whatever streams or classes attend.
+    if (a.lessonGroupId) { if (t._linked.has(a.lessonGroupId)) continue; t._linked.add(a.lessonGroupId); }
     if (a.periodsPerWeek) t.needed += Number(a.periodsPerWeek); else t.missingTarget = true;
   }
   for (const pt of placement.teachers) { const t = tRows.get(pt.teacherId); if (t) t.placed = pt.placed; }

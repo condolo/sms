@@ -28,7 +28,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { DoorOpen, AlertTriangle } from 'lucide-react';
 import { DAYS, DAY_FULL, DAY_SHORT, UNTIMED_BAND, slotColor, bandKeyOf, timeBandsFromSlots, daysToShow } from '../constants.js';
-import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
+import { lessonTeachers, lessonClasses, mergeSharedLessons } from '@/utils/lessonLabels.js';
 
 /* ── Build room-slot map: { [room]: { [day]: { [period]: slot[] } } } ── */
 function buildRoomMap(slots) {
@@ -56,14 +56,15 @@ function RoomCell({ entries, conflictSlotIds }) {
   // e.g. two different sections' own "Period 1" sharing this room label
   // but not actually overlapping in clock time. Only flag entries the
   // server's own time-overlap-aware check actually confirmed.
-  const slotId = s => s.id ?? String(s._id ?? '');
-  const firstConflictIdx = entries.findIndex(s => conflictSlotIds.has(slotId(s)));
+  // A lesson several classes share is one entry (rowIds holds every class's row).
+  const clashes = s => (s.rowIds ?? [s.id ?? String(s._id ?? '')]).some(id => conflictSlotIds.has(id));
+  const firstConflictIdx = entries.findIndex(clashes);
 
   return (
     <div className="h-full min-h-[68px] space-y-1">
       {entries.map((s, i) => {
         const col = slotColor(s.subject ?? '');
-        const thisEntryConflicts = conflictSlotIds.has(slotId(s));
+        const thisEntryConflicts = clashes(s);
         return (
           <div
             key={i}
@@ -90,9 +91,9 @@ function RoomCell({ entries, conflictSlotIds }) {
                 {lessonTeachers(s)}
               </p>
             )}
-            {s.className && (
+            {lessonClasses(s) && (
               <p className={`text-[10px] truncate ${thisEntryConflicts ? 'text-red-500' : col.sub} opacity-60`}>
-                {s.className}
+                {lessonClasses(s)}
               </p>
             )}
           </div>
@@ -109,7 +110,7 @@ function RoomGrid({ roomName, slotMap, bands, conflictSlotIds, days }) {
   // and the grid can never tell a different story from each other.
   const conflictCount = Object.values(slotMap[roomName] ?? {}).reduce((acc, dayEntries) => {
     Object.values(dayEntries).forEach(entries => {
-      if (entries.some(s => conflictSlotIds.has(s.id ?? String(s._id ?? '')))) acc++;
+      if (entries.some(s => (s.rowIds ?? [s.id ?? String(s._id ?? '')]).some(id => conflictSlotIds.has(id)))) acc++;
     });
     return acc;
   }, 0);
@@ -178,7 +179,8 @@ function RoomGrid({ roomName, slotMap, bands, conflictSlotIds, days }) {
 }
 
 /* ── Main export ─────────────────────────────────────────────── */
-export default function RoomView({ slots = [], rooms = [], conflicts = [], days: workingDays = DAYS }) {
+export default function RoomView({ slots: rows = [], rooms = [], conflicts = [], days: workingDays = DAYS }) {
+  const slots = mergeSharedLessons(rows);   // one entry per lesson, however many classes attend
   const days = daysToShow(workingDays, slots);
   const [selectedRoom, setSelectedRoom] = useState('');
 

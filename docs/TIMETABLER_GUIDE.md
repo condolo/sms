@@ -150,7 +150,9 @@ Open a lesson and tick **Lock this lesson** to pin it (assembly, games, a shared
 
 Click **Import** to load lessons from a spreadsheet (template provided, up to 500 rows). Each row goes through the same checks as adding a lesson by hand. A row is skipped, with the reason shown, if it would put a class, teacher or room in two places at once, is on a day that isn't a working day, or would overwrite a locked lesson. The other rows are still imported.
 
-Two optional columns: **streamName** with streams joined by **+** (e.g. `7i + 7ii`) for streams taught together, and **alsoTeaching** for co-teachers, separated by **;** (each must be a teacher at the school). **Export** writes the same columns, so an exported timetable imports back unchanged.
+Two optional columns: **streamName** with streams joined by **+** (e.g. `7i + 7ii`) for streams taught together, and **alsoTeaching** for co-teachers, separated by **;** (each must be a teacher at the school).
+
+A third optional column, **sharedWith** (*v5.321.0*), is for one lesson taught to several classes: give each class its own row at the same time with the same subject, teacher and room, and name the other classes in it, separated by **;**. A class named there without a matching row is reported. **Export** writes the same columns, so an exported timetable imports back unchanged.
 
 ---
 
@@ -221,13 +223,6 @@ If one of these can't be met, the lesson is left unplaced and listed with the re
 
 **How well it fills a timetable.** Measured on a realistic full secondary school (24 or 36 classes, 36 lessons a week each, doubles, a lab subject, teachers at up to 36 of 40 periods, some unavailable on Friday afternoons), it placed every lesson, in under a second per pass. It bent the "most lessons a day" rule only where the numbers made it unavoidable. Your school's result depends on its own data, and the result screen always shows exactly what was placed and what wasn't.
 
-**Not yet supported:**
-- two teachers sharing one lesson;
-- two streams (but not the whole class) taught together as one group;
-- per-subject time rules such as "no PE in period 1".
-
-For now, place those by hand and lock them before generating.
-
 ---
 
 ## 16. Teaching Together and Subject Time Rules
@@ -239,6 +234,15 @@ For now, place those by hand and lock them before generating.
 - Each teacher keeps their own assignment, so attendance, marks and lesson plans work for both as before.
 
 **Streams taught together.** For example, 7i and 7ii have PE at the same time. Do the same from either stream's row in Subject allocation: **Together** lists the other streams' teachers of that subject in the class. The lessons are then for both streams: they appear on both streams' timetables and block both, while other streams (7iii) can have their own lessons at that time. Each stream still takes its own register. You can combine streams and teachers too, e.g. 7i (Ann) and 7ii (Ben) taught together by both.
+
+**Several classes in one lesson** (*v5.321.0*). For example, one teacher takes Year 12 and Year 13 Pure Maths together.
+- **By hand:** when adding or editing a lesson, choose the other classes under **Also for other classes** (up to 10 classes in all), and streams if only some of a class attend.
+- **For the automatic timetable:** in Subject allocation, give each class its own row with the same teacher, then use **Together** on one of them. Generate all the linked classes in the same run. If you leave one out, that subject is not generated and Check tells you.
+- **Times must match.** Every class needs the subject in its curriculum and a lesson period at exactly that time in its own bell schedule. The period number can differ. If one class can't take the lesson, nothing is saved and the message names it.
+- It is one lesson for the teacher and the room, and is counted once. Each class keeps its own register and marks.
+- Moving, locking or changing it changes it for every class. **Remove** asks whether to take out only this class or all of them.
+- **Change teacher** on a linked row changes every linked class.
+- If a bell schedule is changed later so the classes no longer meet at the same time, the timetable shows a warning until you fix it.
 
 - **One set of lessons:** linked assignments share one Periods/Week; it follows the assignment you link from, and changing it on one changes all. **Lessons to place** counts the set once.
 - **Undoing a link:** click **Together** again and choose **Separate**.

@@ -39,6 +39,7 @@ const { ok, created, fail, E } = require('../utils/response');
 const ScopeEngine = require('../utils/scopeEngine');
 const { markTimetableChanged } = require('../utils/timetable-publish');
 const { checkConflicts } = require('../utils/timetable-conflicts');
+const { uniqueLessons, tidyShared } = require('../utils/shared-lessons');
 const { buildProblem } = require('../utils/timetable-generator/prepare');
 const { runSolver } = require('../utils/timetable-generator/worker');
 
@@ -95,29 +96,34 @@ async function pruneRuns(req, schoolId) {
 }
 
 /* The fields that say where/what a lesson is — compared at undo to spot hand edits. */
-const SNAP_FIELDS = ['classId', 'streamId', 'day', 'period', 'startTime', 'endTime', 'subjectId', 'subject', 'teacherId', 'coTeacherIds', 'streamIds', 'roomId', 'room', 'locked'];
+const SNAP_FIELDS = ['classId', 'streamId', 'day', 'period', 'startTime', 'endTime', 'subjectId', 'subject', 'teacherId', 'coTeacherIds', 'streamIds', 'roomId', 'room', 'locked', 'sharedLessonId'];
+/* A field added after a run was applied is not in its snapshot, so it isn't an edit. */
+const sameAsSnap = (l, s) => SNAP_FIELDS.every(f => !(f in s) || JSON.stringify(l[f] ?? null) === JSON.stringify(s[f] ?? null));
 const snap = l => Object.fromEntries(SNAP_FIELDS.map(f => [f, l[f] ?? null]));
 
-/* Turn solver placements into draft lesson documents (one per period). */
+/* Turn solver placements into draft lesson documents (one per period; one per class and
+   period, joined by sharedLessonId, for a lesson several classes share — v5.321.0). */
 function lessonsFrom(result, meta, problem) {
   const unitById = new Map(problem.units.map(u => [u.id, u]));
   const out = [];
   for (const pl of result.placements) {
     const u = unitById.get(pl.unitId);
     const info = meta.unitInfo[pl.unitId];
-    const cls = meta.classInfo[u.classId] || {};
+    const parts = u.parts || [{ classId: u.classId, streamId: u.streamId, streamIds: info.streamIds }];
     const doubleId = pl.segments.length > 1 ? uuidv4() : null;
     for (const seg of pl.segments) {
-      out.push({
-        classId: u.classId, streamId: u.streamId || null,
+      const sharedLessonId = parts.length > 1 ? uuidv4() : null;
+      for (const p of parts) out.push({
+        classId: p.classId, streamId: p.streamId || null,
         // Taught together (v5.270.0): combined streams and co-teachers.
-        ...(info.streamIds && info.streamIds.length ? { streamIds: info.streamIds } : {}),
-        day: pl.day, period: seg.periodKey, startTime: seg.start, endTime: seg.end,
+        ...(p.streamIds && p.streamIds.length ? { streamIds: p.streamIds } : {}),
+        ...(sharedLessonId ? { sharedLessonId } : {}),
+        day: pl.day, period: seg.periodKeys?.[p.classId] ?? seg.periodKey, startTime: seg.start, endTime: seg.end,
         subject: info.subject, subjectId: info.subjectId,
         teacherId: info.teacherId, teacherName: info.teacherName,
         ...(info.coTeacherIds && info.coTeacherIds.length ? { coTeacherIds: info.coTeacherIds, coTeacherNames: info.coTeacherNames } : {}),
         room: pl.roomName || undefined, roomId: pl.roomId || undefined,
-        section: cls.section || 'all', bellScheduleId: cls.bellScheduleId ?? null,
+        section: meta.classInfo[p.classId]?.section || 'all', bellScheduleId: meta.classInfo[p.classId]?.bellScheduleId ?? null,
         type: 'lesson', isActive: true,
         ...(doubleId ? { doubleId } : {}),
       });
@@ -166,12 +172,12 @@ router.post('/', authMiddleware, planGate('timetable_generator'), MODGATE, gener
       academicYearId: meta.academicYearId, termId: meta.termId,
       status: 'generated',
       stats: {
-        lessonsNeeded: meta.lessonsNeeded, lessonsPlaced: lessons.length,
+        lessonsNeeded: meta.lessonsNeeded, lessonsPlaced: uniqueLessons(lessons).length,
         unitsUnplaced: unplaced.length, lessonsUnplaced: result.unplaced.reduce((s, x) => s + (problem.units.find(u => u.id === x.unitId)?.length || 1), 0),
         violations: result.violations, score: result.score, runs: result.runs, durationMs: result.durationMs,
         replaces: meta.replaceableCount,
         // Ordinary lessons that got no room (no home room set, or it was taken).
-        lessonsWithoutRoom: lessons.filter(l => !l.roomId && !l.room).length,
+        lessonsWithoutRoom: uniqueLessons(lessons).filter(l => !l.roomId && !l.room).length,
       },
       precheck, lessons, unplaced,
       createdBy: userId, createdAt: new Date().toISOString(),
@@ -229,6 +235,16 @@ router.post('/runs/:id/apply', authMiddleware, planGate('timetable_generator'), 
     const toReplace = current.filter(l => !l.locked && replaceSet.has(l.id || String(l._id)));
     const replaceIds = toReplace.map(l => l.id || String(l._id));
 
+    // A lesson shared by several classes goes as a whole (v5.321.0). If a class was added to it,
+    // or one of them locked, since generating, the run no longer fits.
+    const sharedIds = [...new Set(toReplace.map(l => l.sharedLessonId).filter(Boolean))];
+    if (sharedIds.length) {
+      const gone = new Set(replaceIds);
+      const left = (await Timetable.find({ schoolId, isActive: true, sharedLessonId: { $in: sharedIds } }).select('id').lean())
+        .filter(l => !gone.has(l.id || String(l._id)));
+      if (left.length) return fail(res, 'STALE_RUN', 'The timetable changed since this was generated: a lesson it replaces is now shared with another class. Generate again.', 409);
+    }
+
     const now = new Date().toISOString();
     const docs = run.lessons.map(l => ({
       ...l, id: uuidv4(), schoolId,
@@ -282,7 +298,7 @@ router.post('/runs/:id/apply', authMiddleware, planGate('timetable_generator'), 
       $set: { status: 'applied', appliedAt: now, appliedBy: userId, appliedSnapshot: docs.map(d => ({ id: d.id, ...snap(d) })) },
     });
     await markTimetableChanged(schoolId);
-    return ok(res, { applied: docs.length, replaced: toReplace.length });
+    return ok(res, { applied: uniqueLessons(docs).length, replaced: uniqueLessons(toReplace).length });
   } catch (err) { console.error('[timetable-generate POST /runs/:id/apply]', err); return E.serverError(res); }
 });
 
@@ -317,7 +333,7 @@ router.post('/runs/:id/undo', authMiddleware, planGate('timetable_generator'), M
     const before = new Map((run.appliedSnapshot || []).map(s => [s.id, s]));
     const describe = l => `${l.subject || 'Lesson'} ${l.day} ${l.startTime || `period ${l.period}`}`;
     const edited = run.appliedSnapshot
-      ? generated.filter(l => { const s = before.get(l.id); return s && JSON.stringify(snap(l)) !== JSON.stringify((({ id, ...r }) => r)(s)); })
+      ? generated.filter(l => { const s = before.get(l.id); return s && !sameAsSnap(l, s); })
       : [];
     if (edited.length && req.body?.confirmEdited !== true) {
       return fail(res, 'EDITED_SINCE', `${edited.length} generated lesson${edited.length === 1 ? ' was' : 's were'} changed by hand since applying. Undo removes ${edited.length === 1 ? 'it' : 'them'} too.`, 409,
@@ -353,10 +369,12 @@ router.post('/runs/:id/undo', authMiddleware, planGate('timetable_generator'), M
 
     const removed = await Timetable.deleteMany({ schoolId, generationRunId: run.id });
     if (restore.length) await Timetable.insertMany(restore, { ordered: false });
+    // A class added by hand to a generated shared lesson keeps it, as its own lesson.
+    await tidyShared(tenantContext(req), schoolId, generated.map(l => l.sharedLessonId));
     const now = new Date().toISOString();
     await Runs(req).updateOne({ schoolId, id: run.id }, { $set: { status: 'undone', undoneAt: now, undoneBy: userId } });
     await markTimetableChanged(schoolId);
-    return ok(res, { removed: removed?.deletedCount ?? null, restored: restore.length });
+    return ok(res, { removed: removed?.deletedCount ?? null, restored: uniqueLessons(restore).length });
   } catch (err) { console.error('[timetable-generate POST /runs/:id/undo]', err); return E.serverError(res); }
 });
 

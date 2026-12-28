@@ -50,8 +50,11 @@ function _describe(field, before, after, labelMap, names = {}) {
 /**
  * Tell a class's guardians (and the incoming teacher) that a lesson moved.
  * `before` is the stored slot, `after` the saved one.
+ * A lesson shared by several classes (v5.321.0) calls this once per class:
+ * `familiesOnly` for the other classes' rows, and `teacherClassLabel` (every
+ * class in the lesson) on the one call that also tells a new teacher.
  */
-async function notifyTimetableChange({ ctx, schoolId, before, after }) {
+async function notifyTimetableChange({ ctx, schoolId, before, after, familiesOnly = false, teacherClassLabel = null }) {
   const changed = _changedFields(before, after, TIMETABLE_FIELDS);
   if (!changed.length) return { sent: 0, skipped: true };
 
@@ -126,7 +129,7 @@ async function notifyTimetableChange({ ctx, schoolId, before, after }) {
 
   // Teachers who now teach the lesson and didn't before (main teacher or co-teacher).
   const beforeT = new Set(lessonTeacherIds(before || {}));
-  const incoming = before ? lessonTeacherIds(after || {}).filter(id => !beforeT.has(id)) : [];
+  const incoming = before && !familiesOnly ? lessonTeacherIds(after || {}).filter(id => !beforeT.has(id)) : [];
   const recipients = [];
   for (const id of incoming) {
     const t = teacherOf(id);
@@ -134,12 +137,13 @@ async function notifyTimetableChange({ ctx, schoolId, before, after }) {
     if (userId && !recipients.some(r => r.userId === userId)) recipients.push({ userId, name: names[id] || '', email: '' });
   }
   if (recipients.length) {
+    const teaches = `You now teach ${subjectName} — ${teacherClassLabel || className}`;
     await dispatchNotification({
       ctx, schoolId, eventKey: 'timetable_change', actorUserId: 'system',
       recipients,
-      inAppSubject: `You now teach ${subjectName} — ${className}`,
+      inAppSubject: teaches,
       inAppBody: body,
-      emailDigestSubject: `You now teach ${subjectName} — ${className}`,
+      emailDigestSubject: teaches,
       emailDigestBody: body,
     }).catch(() => {});
   }

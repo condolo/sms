@@ -15,6 +15,9 @@
         across sections (Primary P3 09:30–10:30 vs Secondary P2
         09:30–11:00 is a clash even though the period keys differ);
      3. the same room (by id or by name) in two overlapping lessons.
+   Rows of one lesson shared by several classes (sharedLessonId,
+   utils/shared-lessons.js, v5.321.0) are one lesson: they never clash
+   with each other for teacher or room. Each class is still checked.
    Old lessons without stored times fall back to period-key equality.
    ============================================================ */
 'use strict';
@@ -23,6 +26,7 @@ const { tenantModel } = require('./tenant-model');
 const { loadElectiveInfo, canShareSlot } = require('./elective-groups');
 const { audiencesOverlap, lessonStreams, lessonTeacherIds, teacherLessonClause } = require('./lesson-audience');
 const { expandTeacherIds } = require('./teacher-keys');
+const { sameSharedLesson } = require('./shared-lessons');
 
 /** True if two HH:MM ranges overlap (touching ends do not overlap). */
 function timesOverlap(start1, end1, start2, end2) {
@@ -88,6 +92,7 @@ async function checkConflicts(schoolId, data, exclude = null) {
   if (teachers.length) {
     const teacherSlots = (await Timetable.find({ ...base, ...teacherLessonClause(teachers) }).lean()).filter(keep);
     for (const s of teacherSlots) {
+      if (sameSharedLesson(data, s)) continue;
       if (_overlaps(data, s)) {
         const when = (data.startTime && s.startTime)
           ? `${data.startTime}–${data.endTime} overlaps with ${s.startTime}–${s.endTime}`
@@ -111,6 +116,7 @@ async function checkConflicts(schoolId, data, exclude = null) {
       const sid = _slotId(s);
       if (seen.has(sid)) continue;
       seen.add(sid);
+      if (sameSharedLesson(data, s)) continue;
       if (_overlaps(data, s)) {
         const when = (data.startTime && s.startTime) ? `${data.startTime}–${data.endTime}` : `${data.day} period ${data.period}`;
         return `Room "${data.room || s.room}" is already occupied at ${when}.`;
@@ -137,7 +143,7 @@ function batchConflicts(slots, electiveInfo = null, keyOf = null) {
       let why = null;
       if (a.classId === b.classId && String(a.period) === String(b.period) && _sameAudience(a, b)
         && !(electiveInfo && canShareSlot(electiveInfo, a.classId, a.subjectId, b.subjectId))) why = 'the same class';
-      else if (_overlaps(a, b)) {
+      else if (_overlaps(a, b) && !sameSharedLesson(a, b)) {
         const tb = tKeys(b);
         if (tKeys(a).some(t => tb.includes(t))) why = 'the same teacher';
         else if (_roomKey(a) && _roomKey(a) === _roomKey(b)) why = 'the same room';

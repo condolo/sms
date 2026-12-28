@@ -20,7 +20,7 @@ import { timetable as ttApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import RoleGuide from '@/components/RoleGuide.jsx';
 import { DAYS, DAY_SHORT, DAY_FULL, daysToShow } from './constants.js';
-import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
+import { lessonTeachers, lessonClasses, mergeSharedLessons } from '@/utils/lessonLabels.js';
 
 /* ── Days: Monday–Friday, plus Saturday/Sunday when there are lessons on them (v5.265.0) ── */
 
@@ -59,12 +59,15 @@ function buildRows(slots) {
   });
 }
 
-/* ── Build slot lookup map { day → { period → slot } } ──────── */
+/* ── Build slot lookup map { day → { period|start → slot } } ──
+   Same key as buildRows: classes on different bell schedules can use one
+   period number for different times. ── */
+const cellKey = x => `${x.period}|${x.startTime ?? ''}`;
 function buildSlotMap(slots) {
   const m = {};
   slots.forEach(s => {
     const d = (s.day || '').toLowerCase();
-    const p = String(s.period);
+    const p = cellKey(s);
     if (!m[d]) m[d] = {};
     m[d][p] = s;
   });
@@ -106,7 +109,7 @@ function ReadGrid({ slots, days: baseDays = DAYS }) {
       <div className="overflow-x-auto">
         <div style={{ minWidth: '520px' }}>
           {rows.map(row => {
-            const hasAny = days.some(d => slotMap[d]?.[row.period]);
+            const hasAny = days.some(d => slotMap[d]?.[cellKey(row)]);
             if (!hasAny) return null;
             return (
               <div key={`${row.period}-${row.startTime}`} className="flex border-b border-slate-100 last:border-b-0" style={{ minHeight: '68px' }}>
@@ -119,7 +122,7 @@ function ReadGrid({ slots, days: baseDays = DAYS }) {
 
                 {/* Day cells */}
                 {days.map((day, i) => {
-                  const slot = slotMap[day]?.[row.period];
+                  const slot = slotMap[day]?.[cellKey(row)];
                   const col  = slot ? slotColor(slot.subject ?? '') : null;
                   const isLast = i === days.length - 1;
                   return (
@@ -138,8 +141,8 @@ function ReadGrid({ slots, days: baseDays = DAYS }) {
                           {slot.room && (
                             <p className={`text-[10px] truncate ${col.sub} opacity-60`}>{slot.room}</p>
                           )}
-                          {slot.className && (
-                            <p className={`text-[10px] truncate ${col.sub} opacity-60`}>{slot.className}</p>
+                          {lessonClasses(slot) && (
+                            <p className={`text-[10px] truncate ${col.sub} opacity-60`} title={lessonClasses(slot)}>{lessonClasses(slot)}</p>
                           )}
                         </div>
                       ) : (
@@ -193,7 +196,7 @@ function TeacherPortalView() {
   });
 
   const payload     = data?.data ?? {};
-  const slots       = payload.slots ?? [];
+  const slots       = mergeSharedLessons(payload.slots ?? []);   // one entry per lesson, naming every class in it
   const teacher     = payload.teacher;
   const message     = payload.message;
   const notPublished = message?.includes('not been published');

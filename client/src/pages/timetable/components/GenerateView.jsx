@@ -60,6 +60,7 @@ function ClassPreview({ name, lessons, days }) {
                       <div key={i} className={`rounded px-1.5 py-1 mb-0.5 ${l.doubleId ? 'bg-violet-50 border border-violet-200' : 'bg-slate-50 border border-slate-200'}`}>
                         <p className="font-semibold text-slate-800 truncate">{l.subject}</p>
                         <p className="text-[10px] text-slate-500 truncate">{lessonTeachers(l)}{l.room ? ` · ${l.room}` : ''}{isCombined(l) ? ' · streams together' : ''}</p>
+                        {l.withClasses && <p className="text-[10px] text-violet-700 truncate">with {l.withClasses}</p>}
                       </div>
                     ))}
                   </td>
@@ -131,10 +132,15 @@ export default function GenerateView({ classList = [], sections = [], days = [],
   const classNameById = useMemo(() => Object.fromEntries(classList.map(c => [String(classKey(c)), c.name])), [classList]);
   const byClass = useMemo(() => {
     const m = new Map();
+    // One lesson for several classes: say which other classes are in it.
+    const sharedBy = new Map();
+    for (const l of run?.lessons ?? []) if (l.sharedLessonId) sharedBy.set(l.sharedLessonId, [...(sharedBy.get(l.sharedLessonId) ?? []), l.classId]);
+    const withOthers = l => (l.sharedLessonId
+      ? { ...l, withClasses: sharedBy.get(l.sharedLessonId).filter(c => c !== l.classId).map(c => classNameById[c] ?? c).join(', ') } : l);
     for (const l of run?.lessons ?? []) {
       const k = `${l.classId}|${l.streamId || ''}`;
       if (!m.has(k)) m.set(k, []);
-      m.get(k).push(l);
+      m.get(k).push(withOthers(l));
     }
     return [...m.entries()].sort((a, b) => (classNameById[a[0].split('|')[0]] ?? '').localeCompare(classNameById[b[0].split('|')[0]] ?? ''));
   }, [run, classNameById]);

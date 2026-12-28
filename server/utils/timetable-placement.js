@@ -21,11 +21,15 @@
      v5.270.0): then they are ONE set of lessons, counted once.
    • Streams taught together: a lesson with streamIds counts for each of
      those streams (v5.270.0). Co-teachers count it in their totals.
+   • A lesson shared by several classes (sharedLessonId, v5.321.0) counts for
+     each class, but once for its teacher; likewise a teacher's linked rows
+     are one set of lessons to teach, however many streams or classes.
    • Only lessons (type "lesson") count — not assembly, breaks, etc.
    ============================================================ */
 'use strict';
 
 const { lessonStreams, lessonTeacherIds } = require('./lesson-audience');
+const { uniqueLessons } = require('./shared-lessons');
 
 function _lessonOnly(s) { return !s.type || s.type === 'lesson'; }
 
@@ -138,13 +142,18 @@ function computePlacement({ assignments = [], slots = [], classes = [], subjects
     if (!tRows.has(key)) tRows.set(key, { teacherId: key, teacherName: name || teacherName.get(key) || '', needed: 0, missingTarget: false, placed: 0 });
     return tRows.get(key);
   };
+  const linkedOnce = new Set();
   for (const a of assignments) {
     const key = tk(a.teacherId);
     if (!key) continue;
     const r = tRow(key, a.teacherName);
+    if (a.lessonGroupId) {
+      if (linkedOnce.has(`${key}|${a.lessonGroupId}`)) continue;
+      linkedOnce.add(`${key}|${a.lessonGroupId}`);
+    }
     if (a.periodsPerWeek) r.needed += Number(a.periodsPerWeek); else r.missingTarget = true;
   }
-  for (const s of lessons) {
+  for (const s of uniqueLessons(lessons)) {
     lessonTeacherIds(s).forEach((id, i) => {   // co-teachers too (v5.270.0)
       const key = tk(id);
       if (key) tRow(key, i === 0 ? s.teacherName : (s.coTeacherNames || [])[i - 1]).placed++;

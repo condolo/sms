@@ -43,7 +43,7 @@ import GenerateView           from './components/GenerateView.jsx';
 import TimetableSettingsModal from './components/TimetableSettingsModal.jsx';
 import AvailabilityModal      from './components/AvailabilityModal.jsx';
 import { Toast }              from './components/TimetablePrimitives.jsx';
-import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
+import { lessonTeachers, lessonIsForStream, lessonClasses, sharedClassNames, mergeSharedLessons } from '@/utils/lessonLabels.js';
 
 const VIEWS = [
   { id: 'class',    label: 'Class Grid',   Icon: LayoutGrid                    },
@@ -248,9 +248,10 @@ export default function TimetablePage() {
     enabled:  !!teacherId && activeView === 'teacher',
     staleTime: 30_000,
   });
-  const teacherSlots = Array.isArray(teacherData?.data)
+  // One entry per lesson: a lesson several classes share counts once (v5.321.0).
+  const teacherSlots = mergeSharedLessons(Array.isArray(teacherData?.data)
     ? teacherData.data
-    : (teacherData?.data?.slots ?? []);
+    : (teacherData?.data?.slots ?? []));
 
   const teacherLessonCount = teacherSlots.filter(s => !s.type || s.type === 'lesson').length;
   const teacherByDay = daysToShow(workingDays, teacherSlots).map(d => ({
@@ -274,17 +275,23 @@ export default function TimetablePage() {
 
   /* ── Mutations ───────────────────────────────────────────── */
   const invalidateTT = () => {
-    qc.invalidateQueries({ queryKey: ['timetable', 'class',   classId] });
-    qc.invalidateQueries({ queryKey: ['timetable', 'teacher', teacherId] });
+    qc.invalidateQueries({ queryKey: ['timetable', 'class'] });
+    qc.invalidateQueries({ queryKey: ['timetable', 'teacher'] });
     qc.invalidateQueries({ queryKey: ['timetable', 'conflicts'] });
     qc.invalidateQueries({ queryKey: ['timetable', 'overview'] });
     qc.invalidateQueries({ queryKey: ['timetable', 'workload'] });
     qc.invalidateQueries({ queryKey: ['timetable', 'placement'] });
+    qc.invalidateQueries({ queryKey: ['timetable', 'allocation'] });
+    qc.invalidateQueries({ queryKey: ['timetable', 'all'] });
   };
 
-  const { mutate: removeSlot } = useMutation({
-    mutationFn: id => ttApi.remove(id),
-    onSuccess:  () => { invalidateTT(); showToast('Slot removed.'); },
+  // A lesson shared by several classes asks which classes to remove it from (v5.321.0).
+  const [removing, setRemoving] = useState(null);
+  const askRemove = (id, slot) => (slot?.sharedWith?.length ? setRemoving(slot) : removeSlot({ id }));
+
+  const { mutate: removeSlot, isPending: removingNow } = useMutation({
+    mutationFn: ({ id, all }) => ttApi.remove(id, all ? { scope: 'all' } : undefined),
+    onSuccess:  () => { setRemoving(null); invalidateTT(); showToast('Slot removed.'); },
     onError:    err => showToast(err?.message ?? 'Failed to remove slot.', 'error'),
   });
 
@@ -336,6 +343,7 @@ export default function TimetablePage() {
         if (slot) {
           const parts = [slot.subject];
           if (lessonTeachers(slot))      parts.push(lessonTeachers(slot));
+          if (sharedClassNames(slot).length) parts.push(`with ${sharedClassNames(slot).join(', ')}`);
           if (slot.assistantTeacherName) parts.push(`+ ${slot.assistantTeacherName}`);
           if (slot.room)                 parts.push(slot.room);
           row.push(parts.join(' · '));
@@ -371,6 +379,7 @@ export default function TimetablePage() {
           <div class="subj">${slot.subject || '—'}</div>
           ${lessonTeachers(slot)      ? `<div class="meta">${lessonTeachers(slot)}</div>`        : ''}
           ${slot.assistantTeacherName ? `<div class="meta">+ ${slot.assistantTeacherName}</div>` : ''}
+          ${sharedClassNames(slot).length ? `<div class="meta">with ${sharedClassNames(slot).join(', ')}</div>` : ''}
           ${slot.room                 ? `<div class="meta">${slot.room}</div>`                   : ''}
         </td>`;
       }).join('');
@@ -818,7 +827,7 @@ export default function TimetablePage() {
               </div>
             </div>
           ) : (
-            <TimetableGrid slots={classSlots} onDelete={removeSlot} onEdit={openEdit} onAdd={openAdd} canEdit={canEdit} bell={bell} days={workingDays}
+            <TimetableGrid slots={classSlots} onDelete={askRemove} onEdit={openEdit} onAdd={openAdd} canEdit={canEdit} bell={bell} days={workingDays}
               emergencyMode={emergencyMode} teacherMap={teacherMap} />
           )
         )}
@@ -855,7 +864,7 @@ export default function TimetablePage() {
                   <div className="rounded-md bg-slate-50 border border-slate-200 px-2 py-1">
                     <p className="text-[11px] font-semibold text-slate-800 truncate">{s.subject || '—'}</p>
                     <p className="text-[10px] text-slate-500 truncate">
-                      {classNameById[s.classId] ?? s.classId ?? ''}{s.room ? ` · ${s.room}` : ''}
+                      {lessonClasses(s, classNameById[s.classId] ?? s.classId ?? '')}{s.room ? ` · ${s.room}` : ''}
                     </p>
                     {s.scheduleStale && (
                       <p className="text-[9px] font-semibold text-amber-700">⚠ Period not in schedule — review</p>
@@ -899,13 +908,34 @@ export default function TimetablePage() {
             </div>
             {/* Right: room occupancy view */}
             <div className="xl:col-span-2">
-              <RoomView slots={allSlots} rooms={roomList} conflicts={conflicts} days={workingDays} />
+              <RoomView slots={allSlots.map(s => ({ ...s, className: s.className || classNameById[s.classId] }))} rooms={roomList} conflicts={conflicts} days={workingDays} />
             </div>
           </div>
         )}
       </div>
 
       {/* ── Panels & modals ── */}
+      {removing && (
+        <div className="fixed inset-0 z-50 bg-slate-900/30 flex items-center justify-center p-4" onClick={() => setRemoving(null)}>
+          <div role="dialog" aria-modal="true" aria-label="Remove a shared lesson" className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-5 space-y-3" onClick={e => e.stopPropagation()}>
+            <p className="text-sm font-semibold text-slate-900">Remove {removing.subject || 'this lesson'} from which classes?</p>
+            <p className="text-xs text-slate-500">
+              {DAY_FULL[removing.day] ?? removing.day}{removing.startTime ? `, ${removing.startTime}–${removing.endTime}` : ''}. This is one lesson for {[classNameById[removing.classId] ?? removing.classId, ...removing.sharedWith.map(o => o.label)].join(' and ')}.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button type="button" disabled={removingNow} onClick={() => removeSlot({ id: removing.id ?? removing._id })}
+                className="text-sm font-medium px-3 py-2 rounded-lg bg-slate-900 text-white disabled:opacity-50">
+                Only {classNameById[removing.classId] ?? 'this class'}
+              </button>
+              <button type="button" disabled={removingNow} onClick={() => removeSlot({ id: removing.id ?? removing._id, all: true })}
+                className="text-sm font-medium px-3 py-2 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50">
+                All of these classes
+              </button>
+              <button type="button" onClick={() => setRemoving(null)} className="text-sm text-slate-500 px-3 py-1.5">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
       <AnimatePresence>
         {showWorkload  && <WorkloadPanel onClose={() => setShowWorkload(false)} />}
       </AnimatePresence>

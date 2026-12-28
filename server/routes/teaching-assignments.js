@@ -55,6 +55,7 @@ const { TIMETABLE_FLOOR_ROLES } = require('../utils/scopeEngine');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, created, E }      = require('../utils/response');
 const { invalidateScopeCache } = require('../middleware/scopeMiddleware');
+const { loadTeacherKeyOf } = require('../utils/teacher-keys');
 const { checkConflicts } = require('../utils/timetable-conflicts');
 const { markTimetableChanged } = require('../utils/timetable-publish');
 const { WHOLE_CLASS } = require('../utils/lesson-audience');
@@ -558,7 +559,9 @@ router.put('/:id', authMiddleware, async (req, res) => { // rbac: canManage() be
    moveLessons: also hand this subject's draft lessons (this class, and this stream for a
    stream row) from the old teacher to the new one. All or nothing: if any lesson would
    clash with the new teacher's other lessons, nothing changes and the clashes are listed
-   (409 LESSON_CLASH). Draft only — nothing goes live until the timetable is published. */
+   (409 LESSON_CLASH). One lesson for several classes (v5.321.0) has one teacher: rows
+   linked across classes change together, and a shared lesson moves for every class in it.
+   Draft only — nothing goes live until the timetable is published. */
 router.put('/:id/teacher', authMiddleware, async (req, res) => { // rbac: canManage() below — real-role + HOD department-scope check
   try {
     const { schoolId, userId } = req.jwtUser;
@@ -583,39 +586,75 @@ router.put('/:id/teacher', authMiddleware, async (req, res) => { // rbac: canMan
     if (oldForms.includes(String(newTeacherId)) || (oldTeacher && oldTeacher.id === teacher.id)) {
       return E.badRequest(res, 'That teacher already teaches it.');
     }
-    const duplicate = await TA.findOne({
-      schoolId, id: { $ne: existing.id }, subjectId: existing.subjectId, classId: existing.classId,
-      streamId: existing.streamId ?? null, teacherId: { $in: [...new Set([newTeacherId, teacher.userId, teacher.id].filter(Boolean))] },
-    }).lean();
-    if (duplicate) return E.conflict(res, 'That teacher already has this subject for this class.');
+    const formsOfClass = async (classId) => {
+      const c = await tenantModel('classes', tenantContext(req)).findOne(_classQuery(schoolId, classId)).select('id').lean();
+      return [...new Set([classId, c?.id, c?._id && String(c._id)].filter(Boolean).map(String))];
+    };
+    const classForms = await formsOfClass(existing.classId);
+    // The old teacher's rows for the other classes taught in the same lessons.
+    const group = existing.lessonGroupId
+      ? await TA.find({ schoolId, lessonGroupId: existing.lessonGroupId, id: { $ne: existing.id } }).lean() : [];
+    const acrossClasses = group.some(g => !classForms.includes(String(g.classId)));
+    const changing = [existing, ...(acrossClasses ? group.filter(g => oldForms.includes(String(g.teacherId))) : [])];
+    const newForms = [...new Set([newTeacherId, teacher.userId, teacher.id].filter(Boolean))];
+    for (const row of changing) {
+      const duplicate = await TA.findOne({
+        schoolId, id: { $ne: row.id }, subjectId: row.subjectId, classId: row.classId,
+        streamId: row.streamId ?? null, teacherId: { $in: newForms },
+      }).lean();
+      if (duplicate) return E.conflict(res, changing.length > 1 ? `That teacher already has this subject for ${row.className || 'one of these classes'}.` : 'That teacher already has this subject for this class.');
+    }
 
     const teacherName = [teacher.title, teacher.firstName, teacher.lastName].filter(Boolean).join(' ');
 
     // Lessons to hand over, checked before anything is written.
     let lessons = [];
     if (moveLessons) {
-      const cls = await tenantModel('classes', tenantContext(req)).findOne(_classQuery(schoolId, existing.classId)).select('id').lean();
-      const classForms = [...new Set([existing.classId, cls?.id, cls?._id && String(cls._id)].filter(Boolean))];
-      const streamClause = existing.streamId ? [{ streamId: existing.streamId }, { streamIds: existing.streamId }] : null;
-      // The class's only stream: its whole-class lessons are this stream's too (v5.282.1).
-      if (streamClause && await tenantModel('streams', tenantContext(req)).countDocuments({ schoolId, classId: { $in: classForms }, status: 'active' }) === 1) {
-        streamClause.push(WHOLE_CLASS);
+      const Lessons = tenantModel('timetable', tenantContext(req));
+      const byId = new Map();
+      const idOf = l => l.id || String(l._id);
+      for (const row of changing) {
+        const rowForms = row === existing ? classForms : await formsOfClass(row.classId);
+        const streamClause = row.streamId ? [{ streamId: row.streamId }, { streamIds: row.streamId }] : null;
+        // The class's only stream: its whole-class lessons are this stream's too (v5.282.1).
+        if (streamClause && await tenantModel('streams', tenantContext(req)).countDocuments({ schoolId, classId: { $in: rowForms }, status: 'active' }) === 1) {
+          streamClause.push(WHOLE_CLASS);
+        }
+        const found = await Lessons.find({
+          schoolId, isActive: true, classId: { $in: rowForms },
+          $and: [
+            { $or: [{ subjectId: row.subjectId }, ...(row.subjectName ? [{ subjectId: { $in: [null, ''] }, subject: row.subjectName }] : [])] },
+            { $or: [{ teacherId: { $in: oldForms } }, { coTeacherIds: { $in: oldForms } }] },
+            ...(streamClause ? [{ $or: streamClause }] : []),
+          ],
+        }).lean();
+        for (const l of found) byId.set(idOf(l), l);
       }
-      lessons = await tenantModel('timetable', tenantContext(req)).find({
-        schoolId, isActive: true, classId: { $in: classForms },
-        $and: [
-          { $or: [{ subjectId: existing.subjectId }, ...(existing.subjectName ? [{ subjectId: { $in: [null, ''] }, subject: existing.subjectName }] : [])] },
-          { $or: [{ teacherId: { $in: oldForms } }, { coTeacherIds: { $in: oldForms } }] },
-          ...(streamClause ? [{ $or: streamClause }] : []),
-        ],
-      }).lean();
+      // A lesson shared with a class that isn't changing teacher here: it has one
+      // teacher, so it can only move if nobody else's assignment would be contradicted.
+      const sharedIds = [...new Set([...byId.values()].map(l => l.sharedLessonId).filter(Boolean))];
+      if (sharedIds.length) {
+        const partners = (await Lessons.find({ schoolId, isActive: true, sharedLessonId: { $in: sharedIds } }).lean())
+          .filter(l => !byId.has(idOf(l)));
+        for (const classId of [...new Set(partners.map(l => String(l.classId)))]) {
+          const other = await TA.findOne({
+            schoolId, id: { $nin: changing.map(c => c.id) }, classId: { $in: await formsOfClass(classId) },
+            subjectId: existing.subjectId, teacherId: { $in: oldForms },
+          }).lean();
+          if (other) {
+            return E.conflict(res, `Some of these lessons are shared with ${other.className || 'another class'}, where ${other.teacherName || 'the same teacher'} still teaches this subject. Nothing was changed. Open Together, link the two classes so they change teacher together, or take ${other.className || 'that class'} out of the lessons first.`);
+          }
+        }
+        for (const l of partners) byId.set(idOf(l), l);
+      }
+      lessons = [...byId.values()];
       const clashes = [];
       for (const l of lessons) {
         if (!l.day || !l.startTime || !l.endTime) continue;
         const candidate = oldForms.includes(String(l.teacherId))
           ? { ...l, teacherId: newTeacherId }
           : { ...l, coTeacherIds: (l.coTeacherIds || []).map(id => (oldForms.includes(String(id)) ? newTeacherId : id)) };
-        const clash = await checkConflicts(schoolId, candidate, [l.id || String(l._id)]);
+        const clash = await checkConflicts(schoolId, candidate, lessons.map(idOf));
         if (clash) clashes.push(`${l.day} ${l.startTime}–${l.endTime}: ${clash}`);
       }
       if (clashes.length) {
@@ -628,11 +667,15 @@ router.put('/:id/teacher', authMiddleware, async (req, res) => { // rbac: canMan
     }
 
     const now = new Date().toISOString();
-    const updated = await TA.findOneAndUpdate(
-      { id: existing.id, schoolId },
-      { $set: { teacherId: newTeacherId, teacherName, updatedBy: userId, updatedAt: now, reassignedFrom: existing.teacherId, reassignedAt: now } },
-      { new: true },
-    ).lean();
+    let updated = null;
+    for (const row of changing) {
+      const saved = await TA.findOneAndUpdate(
+        { id: row.id, schoolId },
+        { $set: { teacherId: newTeacherId, teacherName, updatedBy: userId, updatedAt: now, reassignedFrom: row.teacherId, reassignedAt: now } },
+        { new: true },
+      ).lean();
+      if (row === existing) updated = saved;
+    }
 
     let moved = 0;
     if (lessons.length) {
@@ -654,7 +697,7 @@ router.put('/:id/teacher', authMiddleware, async (req, res) => { // rbac: canMan
 
     invalidateScopeCache(existing.teacherId, schoolId);
     invalidateScopeCache(newTeacherId, schoolId);
-    return ok(res, { assignment: updated, movedLessons: moved });
+    return ok(res, { assignment: updated, movedLessons: moved, changedClasses: [...new Set(changing.map(c => c.className).filter(Boolean))] });
   } catch (err) {
     console.error('[teaching-assignments PUT /:id/teacher]', err);
     return E.serverError(res);
@@ -685,7 +728,7 @@ router.put('/:id/streams', authMiddleware, async (req, res) => { // rbac: canMan
     if (!(await canManage(req, existing.departmentId))) return E.forbidden(res);
     if (existing.streamId) return E.badRequest(res, 'This assignment already has a stream.');
     if (existing.lessonGroupId) {
-      return E.badRequest(res, 'This row is taught together with another teacher. Open Together, separate them, then move each one to its stream.');
+      return E.badRequest(res, 'This row is taught together with another teacher or class. Open Together, separate them, then move each one to its stream.');
     }
 
     const cls = await tenantModel('classes', tenantContext(req)).findOne(_classQuery(schoolId, existing.classId)).lean();
@@ -783,7 +826,10 @@ router.delete('/:id', authMiddleware, async (req, res) => { // rbac: canManage()
        (both are in every lesson);
      - same subject in two streams of a class    → combined streams
        (the streams are taught together);
-     - or both at once.
+     - or both at once;
+     - the same teacher and subject in several CLASSES (v5.321.0), e.g.
+       Year 12 and Year 13 Pure Maths in one room: the generator places one
+       lesson for them all (utils/shared-lessons.js).
    Each row stays an ordinary assignment, so every assignment-based scope
    (attendance, marks, lesson plans…) keeps working unchanged for each
    teacher and stream. The timetable generator, Lessons to place and the
@@ -817,16 +863,31 @@ router.post('/:id/link', authMiddleware, async (req, res) => { // rbac: canManag
     // Same class, in any of its id forms.
     const cls = await tenantModel('classes', tenantContext(req)).findOne(_classQuery(schoolId, a.classId)).select('id').lean();
     const forms = cls ? [cls.id, cls._id && String(cls._id)].filter(Boolean).map(String) : [String(a.classId)];
-    if (!forms.includes(String(b.classId))) return E.badRequest(res, 'Only lessons of the same class can be taught together.');
+    const sameClass = forms.includes(String(b.classId));
+    // Two classes in one lesson have one teacher (v5.321.0): refuse rather than guess who teaches it.
+    if (!sameClass) {
+      const keyOf = await loadTeacherKeyOf(tenantContext(req), schoolId);
+      if (keyOf(a.teacherId) !== keyOf(b.teacherId)) {
+        return E.badRequest(res, `${a.className || 'One class'} and ${b.className || 'the other'} have different teachers for this subject. To teach them in one lesson, give both the same teacher first.`);
+      }
+    }
     // Two rows for the same teacher and stream can't exist (POST refuses), but
     // a whole-class row plus a stream row of the same class would make no sense together.
-    if (!a.streamId !== !b.streamId) return E.badRequest(res, 'A whole-class assignment can\'t be combined with a single stream\'s. Use one row per stream.');
+    if (sameClass && !a.streamId !== !b.streamId) return E.badRequest(res, 'A whole-class assignment can\'t be combined with a single stream\'s. Use one row per stream.');
 
     const groupId = a.lessonGroupId || b.lessonGroupId || uuidv4();
     // Merging two existing groups: move every row of b's group into a's.
     const otherGroup = a.lessonGroupId && b.lessonGroupId && a.lessonGroupId !== b.lessonGroupId ? b.lessonGroupId : null;
     const filter = { schoolId, $or: [{ id: { $in: [a.id, b.id] } }, ...(otherGroup ? [{ lessonGroupId: otherGroup }] : []), ...(a.lessonGroupId ? [{ lessonGroupId: a.lessonGroupId }] : [])] };
-    const members = await TA.find(filter).select('id teacherId').lean();
+    const members = await TA.find(filter).select('id teacherId classId streamId').lean();
+    // The same rule across everything being joined, not only the two rows named.
+    const kinds = new Map();
+    for (const m of members) {
+      const k = forms.includes(String(m.classId)) ? forms[0] : String(m.classId);
+      if (!kinds.has(k)) kinds.set(k, new Set());
+      kinds.get(k).add(!!m.streamId);
+    }
+    if ([...kinds.values()].some(s => s.size > 1)) return E.badRequest(res, 'A whole-class assignment can\'t be combined with a single stream\'s. Use one row per stream.');
     // One set of lessons: the row you link from sets periods/week and doubles for all.
     await TA.updateMany({ schoolId, id: { $in: members.map(m => m.id) } }, {
       $set: { lessonGroupId: groupId, periodsPerWeek: a.periodsPerWeek ?? null, doubleLessons: a.doubleLessons || 0, updatedBy: userId },

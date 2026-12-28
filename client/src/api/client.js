@@ -672,7 +672,8 @@ export const timetable = {
   overview:    (p)          => _get('/timetable/overview', p),
   create:      (data)       => _post('/timetable', data),
   update:      (id, data)   => _put(`/timetable/${id}`, data),
-  remove:      (id)         => _delete(`/timetable/${id}`),
+  // { scope: 'all' } removes a lesson shared by several classes from every one of them
+  remove:      (id, p)      => _delete(`/timetable/${id}${p?.scope === 'all' ? '?scope=all' : ''}`),
   bulkSet:     (data)       => _post('/timetable/bulk', data),
   // Publishing + version history
   status:      ()           => _get('/timetable/status'),

@@ -31,6 +31,7 @@ const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { stillHere } = require('../utils/student-status');
 const { markTimetableChanged } = require('../utils/timetable-publish');
 const { checkConflicts: checkTimetableConflicts } = require('../utils/timetable-conflicts');
+const { MAX_CLASSES, sameSharedLesson, tidyShared } = require('../utils/shared-lessons');
 const { getTimetableSettings } = require('../utils/timetable-settings');
 const { resolveBellSchedule } = require('./bell-schedule');
 const { resolvePrimaryContact, validateGuardianRequirement } = require('../utils/guardian-contact');
@@ -330,7 +331,7 @@ const TEMPLATES = {
   timetable: {
     plan:    'timetable',
     rbacRes: 'timetable',
-    headers: ['className', 'streamName', 'day', 'period', 'subject', 'teacherName', 'alsoTeaching', 'room', 'type'],
+    headers: ['className', 'streamName', 'day', 'period', 'subject', 'teacherName', 'alsoTeaching', 'room', 'type', 'sharedWith'],
     examples: [
       { className: 'Form 4A', streamName: '',  day: 'monday',    period: '1', subject: 'Mathematics', teacherName: 'Grace Akinyi', room: 'Room 101', type: 'lesson' },
       { className: 'Form 4A', streamName: '',  day: 'monday',    period: '2', subject: 'Physics',     teacherName: 'Brian Kamau',  room: 'Lab 1',    type: 'lesson' },
@@ -356,6 +357,9 @@ const TEMPLATES = {
       '#   subject     — subject name, e.g. Mathematics (optional)',
       '#   teacherName — teacher first + last name, e.g. Grace Akinyi (matched to active staff)',
       '#   alsoTeaching — optional co-teachers in the same lesson, separated by ; (each must be a teacher)',
+      '#   sharedWith  — optional, the OTHER classes taught in this same lesson, separated by ;',
+      '#                 (e.g. Year 13). Give each class its own row at the same time, with the',
+      '#                 same subject, teacher and room, each naming the others.',
       '#   room        — room name, e.g. Lab 1 or Room 202 (optional)',
       '#   type        — lesson | assembly | registration | free  (default: lesson)',
       '#',
@@ -1638,6 +1642,8 @@ async function _importTimetable(rows, schoolId, userId) {
   const results = { created: 0, skipped: 0, errors: [] };
   let upserted  = 0;
   let inserted  = 0;
+  const waiting   = [];          // rows naming sharedWith whose other class had no matching lesson yet
+  const leftShared = new Set();  // shared lessons a row left; one left with a single class is tidied
 
   for (let i = 0; i < rows.length; i++) {
     const r   = rows[i];
@@ -1752,6 +1758,22 @@ async function _importTimetable(rows, schoolId, userId) {
       }
     }
 
+    // One lesson for several classes (v5.321.0): "sharedWith" names the other classes.
+    const partnerClassIds = [];
+    if (r.sharedWith?.trim()) {
+      const names = r.sharedWith.split(';').map(x => x.trim()).filter(Boolean);
+      const unknown = names.find(nm => !classMap[nm.toLowerCase()]);
+      if (unknown) {
+        results.errors.push({ row, field: 'sharedWith', message: `Class '${unknown}' (sharedWith) not found. Check the name, then re-import.` });
+        results.skipped++; continue;
+      }
+      for (const nm of names) { const id = classMap[nm.toLowerCase()].id; if (id !== classId && !partnerClassIds.includes(id)) partnerClassIds.push(id); }
+      if (partnerClassIds.length + 1 > MAX_CLASSES) {
+        results.errors.push({ row, field: 'sharedWith', message: `A lesson can be shared by at most ${MAX_CLASSES} classes.` });
+        results.skipped++; continue;
+      }
+    }
+
     try {
       // The cell a row writes to: this class/day/period and this audience
       // (whole class, one stream, or exactly these streams together).
@@ -1767,17 +1789,42 @@ async function _importTimetable(rows, schoolId, userId) {
       // A row updates the lesson already in this cell, if any. A locked lesson is never
       // overwritten, and the row must pass the same clash checks as adding a lesson by hand
       // (v5.265.0 — before, an import could put a teacher or room in two places at once).
-      const existing = await Timetable.findOne(filter).select('id locked').lean();
+      const existing = await Timetable.findOne(filter).select('id locked subject teacherId coTeacherIds room sharedLessonId').lean();
       if (existing?.locked) {
         results.errors.push({ row, message: `${classEntry.name} ${day} period ${period} is locked. Unlock it in the Timetable first.` });
         results.skipped++; continue;
       }
+      // The same lesson in another class: same time, subject, teachers and room.
+      const same = l => String(l.subject || '').trim().toLowerCase() === String(r.subject || '').trim().toLowerCase()
+        && String(l.teacherId || '') === String(teacherId || '')
+        && [...(l.coTeacherIds || [])].map(String).sort().join() === [...coTeacherIds].map(String).sort().join()
+        && String(l.room || '').trim().toLowerCase() === String(r.room || '').trim().toLowerCase();
+      let partners = [];
+      if (partnerClassIds.length) {
+        partners = (await Timetable.find({
+          schoolId, isActive: true, classId: { $in: partnerClassIds }, day,
+          startTime: slotTime.start, endTime: slotTime.end, academicYearId: currentPeriod.academicYearId || null,
+        }).lean()).filter(same);
+      } else if (existing?.sharedLessonId) {
+        // The file doesn't say it is shared (an older file, or no sharedWith column). Unchanged: it stays
+        // shared. Changed: refuse, rather than guess whether the other classes change too.
+        if (!same(existing)) {
+          results.errors.push({ row, field: 'sharedWith', message: `${classEntry.name} ${day} period ${period} is shared with another class. Change it in the Timetable, or name the other classes in sharedWith.` });
+          results.skipped++; continue;
+        }
+        partners = (await Timetable.find({ schoolId, isActive: true, sharedLessonId: existing.sharedLessonId }).lean())
+          .filter(l => l.classId !== classId);
+      }
+      const sharedLessonId = partners.length ? (partners.find(l => l.sharedLessonId)?.sharedLessonId || existing?.sharedLessonId || uuidv4()) : null;
+      partners = partners.filter(l => !l.sharedLessonId || l.sharedLessonId === sharedLessonId);
+      const ownId = existing ? (existing.id || String(existing._id)) : null;
+
       const clash = await checkTimetableConflicts(schoolId, {
         classId, streamId: streamId || undefined, streamIds: streamIds || undefined, day, period,
         teacherId, coTeacherIds, room: r.room?.trim() || undefined,
         startTime: slotTime.start, endTime: slotTime.end,
         academicYearId: currentPeriod.academicYearId || null,
-      }, existing ? (existing.id || String(existing._id)) : null);
+      }, partners.length ? [ownId, ...partners.map(l => l.id || String(l._id))].filter(Boolean) : ownId);
       if (clash) {
         results.errors.push({ row, message: clash });
         results.skipped++; continue;
@@ -1801,6 +1848,8 @@ async function _importTimetable(rows, schoolId, userId) {
           endTime:        slotTime.end,
           bellScheduleId: schedule.id ?? null,
           scheduleStale:  false,
+          sharedLessonId,
+          ...(partners.some(l => l.locked) ? { locked: true } : {}),   // a lock is for the whole shared lesson
         },
         $setOnInsert: {
           id:        uuidv4(),
@@ -1812,6 +1861,10 @@ async function _importTimetable(rows, schoolId, userId) {
         new:    true,
         rawResult: true,
       });
+      const unlinked = partners.filter(l => !l.sharedLessonId).map(l => l._id);
+      if (unlinked.length) await Timetable.updateMany({ schoolId, _id: { $in: unlinked } }, { $set: { sharedLessonId } });
+      if (existing?.sharedLessonId && existing.sharedLessonId !== sharedLessonId) leftShared.add(existing.sharedLessonId);
+      if (partnerClassIds.length) waiting.push({ row, classId, day, slotTime, partnerClassIds, name: classEntry.name });
       if (result.lastErrorObject?.updatedExisting) {
         upserted++;
       } else {
@@ -1822,6 +1875,19 @@ async function _importTimetable(rows, schoolId, userId) {
       results.skipped++;
     }
   }
+
+  // Say so when a class named in sharedWith never got a matching lesson, so nothing looks shared that isn't.
+  const nameOfClass = Object.fromEntries(Object.values(classMap).map(c => [c.id, c.name]));
+  for (const w of waiting) {
+    const at = { schoolId, isActive: true, day: w.day, startTime: w.slotTime.start, endTime: w.slotTime.end, academicYearId: currentPeriod.academicYearId || null };
+    const mine = await Timetable.findOne({ ...at, classId: w.classId, sharedLessonId: { $ne: null } }).select('sharedLessonId').lean();
+    const joined = mine ? (await Timetable.find({ ...at, sharedLessonId: mine.sharedLessonId }).select('classId').lean()).map(l => l.classId) : [];
+    const absent = w.partnerClassIds.filter(id => !joined.includes(id)).map(id => nameOfClass[id] || id);
+    if (absent.length) {
+      results.errors.push({ row: w.row, field: 'sharedWith', message: `${w.name}'s lesson was imported, but not as shared with ${absent.join(', ')}: that class has no lesson at ${w.slotTime.start}–${w.slotTime.end} with the same subject, teacher and room.` });
+    }
+  }
+  if (leftShared.size) await tidyShared({ schoolId }, schoolId, [...leftShared]);
 
   results.created = inserted + upserted; // total written (both new and updated)
   // Imported lessons are draft changes: the timetabler must publish them before anyone sees them.
@@ -2349,7 +2415,7 @@ router.get('/export/:type', authMiddleware, /* rbac: dynamic — checked via EXP
 
       // Same columns the importer reads: streamName ("A + B" = streams taught
       // together) and alsoTeaching (co-teachers, separated by ";").
-      const headers = ['className', 'streamName', 'day', 'period', 'subject', 'teacherName', 'alsoTeaching', 'room', 'type'];
+      const headers = ['className', 'streamName', 'day', 'period', 'subject', 'teacherName', 'alsoTeaching', 'room', 'type', 'sharedWith'];
       const rows    = slots.map(s => {
         const st = s.streamIds && s.streamIds.length ? s.streamIds : (s.streamId ? [s.streamId] : []);
         return {
@@ -2362,6 +2428,8 @@ router.get('/export/:type', authMiddleware, /* rbac: dynamic — checked via EXP
           alsoTeaching: (s.coTeacherNames || []).filter(Boolean).join('; '),
           room:         s.room || '',
           type:         s.type || 'lesson',
+          // The other classes in the same lesson (v5.321.0).
+          sharedWith:   s.sharedLessonId ? slots.filter(o => o !== s && sameSharedLesson(o, s)).map(o => classById[o.classId] || o.classId).join('; ') : '',
         };
       });
 

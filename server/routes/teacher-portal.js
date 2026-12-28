@@ -13,6 +13,7 @@ const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { stillHere, notLeavers } = require('../utils/student-status');
 const { teacherLessonClause } = require('../utils/lesson-audience');
+const { uniqueLessons } = require('../utils/shared-lessons');
 const { isTimetablePublished, publishedReader } = require('../utils/timetable-publish');
 const { ok, created, E } = require('../utils/response');
 const { resolveTeacher } = require('../utils/resolveTeacher');
@@ -1117,7 +1118,7 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
       // Lessons they teach as main teacher or co-teacher (v5.270.0).
       ...teacherLessonClause([teacherId, userId]),
     }).sort({ startTime: 1 })
-      .select('subject subjectId classId streamId streamIds period periodNumber startTime endTime room teacherName coTeacherNames')
+      .select('subject subjectId classId streamId streamIds period periodNumber day startTime endTime room teacherName coTeacherNames sharedLessonId')
       .lean();
 
     // 'timetable' stores only the FK ids (classId/streamId), not the
@@ -1553,7 +1554,7 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
       timetableToday,
       attendanceWidget,
       pendingAttendanceCount: pendingCount,
-      todayLessonsCount:      timetableToday.length,
+      todayLessonsCount:      uniqueLessons(timetableToday).length,   // one lesson for several classes counts once; each class still has its own register (v5.321.0)
       unreadMessages,
       myClasses:             myClassesList,
       formClassData,

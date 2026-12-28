@@ -24,10 +24,10 @@
      GET    /placement               Lessons to place: needed per week vs on the draft
      GET    /availability            Teacher unavailable times (PUT /availability/:teacherId)
      GET    /:id                     Single slot
-     POST   /                        Create slot (with conflict checks)
+     POST   /                        Create slot (with conflict checks); withClasses = one lesson for several classes
      POST   /bulk                    Bulk create / replace (clash-checked, all or nothing)
-     PUT    /:id                     Update slot (with conflict checks)
-     DELETE /:id                     Delete slot
+     PUT    /:id                     Update slot (with conflict checks; a shared lesson changes in every class)
+     DELETE /:id                     Delete slot (?scope=all: a shared lesson, from every class)
    ============================================================ */
 const express = require('express');
 const { z }   = require('zod');
@@ -52,6 +52,7 @@ const { timesOverlap, checkConflicts, batchConflicts } = require('../utils/timet
 const { loadElectiveInfo } = require('../utils/elective-groups');
 const { studentStreamOr, teacherLessonClause, lessonTeacherIds, audiencesOverlap, filterElectivesForStudent } = require('../utils/lesson-audience');
 const { loadTeacherKeyOf } = require('../utils/teacher-keys');
+const shared = require('../utils/shared-lessons');
 const { getTimetableSettings, setWorkingDays, setRules, notWorkingDayMsg, ALL_DAYS } = require('../utils/timetable-settings');
 const teacherAvailability = require('../utils/teacher-availability');
 const { computePlacement } = require('../utils/timetable-placement');
@@ -263,6 +264,17 @@ const SlotSchema = z.object({
   locked:         z.boolean().optional(),
 });
 
+/* One lesson for several classes (v5.321.0, utils/shared-lessons.js): the
+   OTHER classes in the lesson, each with its own stream(s) or the whole
+   class. On an edit this is the complete list: [] leaves only this class. */
+const SlotWithClassesSchema = SlotSchema.extend({
+  withClasses: z.array(z.object({
+    classId:   z.string().min(1).max(100),
+    streamId:  z.string().max(100).nullable().optional(),
+    streamIds: z.array(z.string().min(1).max(100)).max(10).optional(),
+  }).strict()).max(shared.MAX_CLASSES - 1).optional(),
+});
+
 const BulkSlotSchema = z.object({
   slots:        z.array(SlotSchema).min(1).max(500),
   replaceClass: z.string().optional(),
@@ -308,13 +320,71 @@ async function _sectionForClass(schoolId, classId) {
     const Classes = tenantModel('classes', { schoolId });
     const cls = await Classes.findOne({
       schoolId,
-      $or: [{ id: classId }, { _id: classId }],
+      // _id only for a real ObjectId: asking for { _id: '<uuid>' } throws, and the catch below then
+      // answered 'all' for every class, so a section's own bell schedule was skipped (fixed v5.321.0).
+      $or: [{ id: classId }, ...(/^[a-f\d]{24}$/i.test(String(classId)) ? [{ _id: classId }] : [])],
     }).lean();
     // The stored sectionKey is authoritative. The name is a guess, used only for classes saved before sectionKey existed.
     return cls ? (cls.sectionKey || _inferSection(cls.name)) : 'all';
   } catch {
     return 'all';
   }
+}
+
+/* ── One lesson for several classes (v5.321.0, utils/shared-lessons.js) ── */
+// The same on every class's row. Class, stream(s), period key and bell schedule are each class's own.
+const SHARED_FIELDS = [
+  'day', 'subject', 'subjectId', 'teacherId', 'teacherName', 'assistantTeacherId', 'assistantTeacherName',
+  'coTeacherIds', 'coTeacherNames', 'room', 'roomId', 'startTime', 'endTime', 'academicYearId', 'termId',
+  'type', 'notes', 'isActive', 'locked',
+];
+const _pickDefined = (o, fields) => Object.fromEntries(fields.filter(f => o[f] !== undefined).map(f => [f, o[f]]));
+
+/** Any id form of a class → one key, for the ids given. */
+async function _classKeyFn(schoolId, ctx, ids) {
+  const list = [...new Set(ids.filter(Boolean).map(String))];
+  const oids = list.filter(id => /^[a-f\d]{24}$/i.test(id));
+  const docs = await tenantModel('classes', ctx).find({ schoolId, $or: [{ id: { $in: list } }, ...(oids.length ? [{ _id: { $in: oids } }] : [])] }).select('id').lean();
+  const map = new Map();
+  for (const c of docs) for (const f of [c.id, c._id && String(c._id)].filter(Boolean)) map.set(String(f), c.id || String(c._id));
+  return id => map.get(String(id)) || String(id);
+}
+
+/**
+ * Another class's row of the lesson `base` (its shared fields, times included).
+ * The class must run a lesson period at exactly the same clock time: a shared
+ * lesson is one lesson, so nothing is rounded or moved to fit.
+ * Returns { row, name } or { error }.
+ */
+async function _rowForClass(schoolId, ctx, base, target) {
+  const oid = /^[a-f\d]{24}$/i.test(target.classId) ? [{ _id: target.classId }] : [];
+  const cls = await tenantModel('classes', ctx).findOne({ schoolId, $or: [{ id: target.classId }, ...oid] }).select('id name sectionKey status').lean();
+  if (!cls || cls.status === 'inactive') return { error: 'One of the other classes is not an active class at this school.' };
+  const classId = cls.id || String(cls._id);
+  const forms = [...new Set([cls.id, cls._id && String(cls._id)].filter(Boolean).map(String))];
+  if (base.subjectId) {
+    const link = await tenantModel('class_subjects', ctx)
+      .findOne({ schoolId, classId: { $in: forms }, subjectId: base.subjectId, isActive: { $ne: false } }).select('subjectId').lean();
+    if (!link) return { error: `${base.subject || 'This subject'} is not in ${cls.name}'s curriculum. Add it under Classes → Curriculum first.` };
+  }
+  const row = { classId, streamId: target.streamId || undefined, streamIds: target.streamIds || [] };
+  const streamErr = await _applyTogether(schoolId, ctx, row);
+  if (streamErr) return { error: `${cls.name}: ${streamErr}` };
+  row.streamId = row.streamId || null;
+  if (row.streamId) {
+    const st = await tenantModel('streams', ctx).findOne({ schoolId, id: row.streamId, classId: { $in: forms } }).select('id').lean();
+    if (!st) return { error: `That stream is not in ${cls.name}.` };
+  }
+  const section = cls.sectionKey || _inferSection(cls.name);
+  const bell = await resolveBellSchedule(schoolId, section, classId);
+  const at = (bell.periods || []).find(p => !p.isBreak && p.start === base.startTime && p.end === base.endTime);
+  if (!at) {
+    return { error: `${cls.name} has no lesson period at ${base.startTime}–${base.endTime} in its bell schedule, so it can't share this lesson. Choose a time both classes have, or give ${cls.name} a period at that time.` };
+  }
+  return {
+    name: cls.name,
+    row: { ..._pickDefined(base, SHARED_FIELDS), ...row, period: String(at.p), section, bellScheduleId: bell.id ?? null, scheduleStale: false },
+  };
 }
 
 /* ── Conflict checks: see utils/timetable-conflicts.js ────────── */
@@ -352,7 +422,7 @@ router.get('/', authMiddleware, PLAN, MODGATE, timetableManageAccess('read'), as
       Timetable.countDocuments(filter),
     ]);
 
-    return ok(res, docs, paginate(page, limit, total));
+    return ok(res, await shared.attachShared(tenantContext(req), schoolId, Timetable, docs), paginate(page, limit, total));
   } catch (err) { console.error('[timetable GET /]', err); return E.serverError(res); }
 });
 
@@ -366,7 +436,7 @@ router.get('/workload', authMiddleware, PLAN, MODGATE, timetableManageAccess('re
 
     const slots = await tenantModel('timetable', tenantContext(req))
       .find(filter)
-      .select('teacherId teacherName coTeacherIds coTeacherNames day classId section')
+      .select('teacherId teacherName coTeacherIds coTeacherNames day classId section sharedLessonId startTime endTime period')
       .limit(10000)
       .lean();
 
@@ -376,6 +446,8 @@ router.get('/workload', authMiddleware, PLAN, MODGATE, timetableManageAccess('re
       ...(s.teacherId ? [{ id: s.teacherId, name: s.teacherName || '' }] : []),
       ...(s.coTeacherIds || []).map((id, i) => ({ id, name: (s.coTeacherNames || [])[i] || '' })),
     ];
+    // One lesson for several classes is one lesson of work; every class still shows in the class count (v5.321.0).
+    const once = new Set(shared.uniqueLessons(slots));
     slots.forEach(slot => teacherEntries(slot).forEach(t => { const s = { ...slot, teacherId: t.id, teacherName: t.name };
       if (!wMap[s.teacherId]) {
         wMap[s.teacherId] = {
@@ -387,9 +459,11 @@ router.get('/workload', authMiddleware, PLAN, MODGATE, timetableManageAccess('re
           classes:     new Set(),
         };
       }
-      wMap[s.teacherId].total++;
-      const d = (s.day || '').toLowerCase();
-      if (wMap[s.teacherId].byDay[d] !== undefined) wMap[s.teacherId].byDay[d]++;
+      if (once.has(slot)) {
+        wMap[s.teacherId].total++;
+        const d = (s.day || '').toLowerCase();
+        if (wMap[s.teacherId].byDay[d] !== undefined) wMap[s.teacherId].byDay[d]++;
+      }
       if (s.classId) wMap[s.teacherId].classes.add(s.classId);
       if (s.section) wMap[s.teacherId].sections.add(s.section);
     }));
@@ -418,7 +492,7 @@ router.get('/conflicts', authMiddleware, PLAN, MODGATE, timetableManageAccess('r
 
     const slots = await tenantModel('timetable', tenantContext(req))
       .find(filter)
-      .select('id classId teacherId teacherName coTeacherIds coTeacherNames room roomId day period subject startTime endTime section')
+      .select('id classId teacherId teacherName coTeacherIds coTeacherNames room roomId day period subject startTime endTime section sharedLessonId')
       .limit(10000)
       .lean();
 
@@ -463,6 +537,7 @@ router.get('/conflicts', authMiddleware, PLAN, MODGATE, timetableManageAccess('r
       for (let i = 0; i < daySlots.length; i++) {
         for (let j = i + 1; j < daySlots.length; j++) {
           const a = daySlots[i], b = daySlots[j];
+          if (shared.sameSharedLesson(a, b)) continue;   // one lesson for several classes (v5.321.0)
           const conflict = (a.startTime && b.startTime)
             ? _timesOverlap(a.startTime, a.endTime, b.startTime, b.endTime)
             : a.period === b.period;
@@ -490,6 +565,7 @@ router.get('/conflicts', authMiddleware, PLAN, MODGATE, timetableManageAccess('r
       for (let i = 0; i < daySlots.length; i++) {
         for (let j = i + 1; j < daySlots.length; j++) {
           const a = daySlots[i], b = daySlots[j];
+          if (shared.sameSharedLesson(a, b)) continue;   // one lesson for several classes (v5.321.0)
           const conflict = (a.startTime && b.startTime)
             ? _timesOverlap(a.startTime, a.endTime, b.startTime, b.endTime)
             : a.period === b.period;
@@ -637,7 +713,7 @@ router.get('/class/:classId', authMiddleware, PLAN, MODGATE, timetableManageAcce
       .select('-__v')
       .lean();
 
-    return ok(res, docs);
+    return ok(res, await shared.attachShared(tenantContext(req), schoolId, tenantModel('timetable', tenantContext(req)), docs));
   } catch (err) { console.error('[timetable GET /class/:classId]', err); return E.serverError(res); }
 });
 
@@ -678,7 +754,8 @@ router.get('/student/:studentId', authMiddleware, PLAN, MODGATE, rbac('students'
       .limit(200)
       .select('-__v')
       .lean();
-    const slots = await filterElectivesForStudent(tenantContext(req), schoolId, student, docs);
+    const slots = await shared.attachShared(tenantContext(req), schoolId, tenantModel('timetable', tenantContext(req)),
+      await filterElectivesForStudent(tenantContext(req), schoolId, student, docs));
 
     return ok(res, {
       classId: student.classId, className: student.className ?? null,
@@ -708,7 +785,7 @@ router.get('/teacher/:teacherId', authMiddleware, PLAN, MODGATE, timetableManage
       .select('-__v')
       .lean();
 
-    return ok(res, docs);
+    return ok(res, await shared.attachShared(tenantContext(req), schoolId, tenantModel('timetable', tenantContext(req)), docs));
   } catch (err) { console.error('[timetable GET /teacher/:teacherId]', err); return E.serverError(res); }
 });
 
@@ -737,8 +814,9 @@ function _overlapWarnings(slots, keyOf = (id) => id) {
         if (!(a.startTime < b.endTime && b.startTime < a.endTime)) continue;
         let why = null;
         const tb = tKeys(b);
-        if (tKeys(a).some(t => tb.includes(t))) why = 'the same teacher';
-        else if (room(a) && room(a) === room(b)) why = 'the same room';
+        const one = shared.sameSharedLesson(a, b);   // one lesson for several classes (v5.321.0)
+        if (!one && tKeys(a).some(t => tb.includes(t))) why = 'the same teacher';
+        else if (!one && room(a) && room(a) === room(b)) why = 'the same room';
         else if (a.classId === b.classId && sameStream(a, b)) why = 'the same class';
         if (why) out.push(`${day} ${a.startTime}–${a.endTime}: ${why} is in two lessons (${a.subject || 'lesson'} and ${b.subject || 'lesson'})`);
       }
@@ -753,7 +831,7 @@ async function _draftProblems(req) {
   const ctx = tenantContext(req);
   const all = await tenantModel('timetable', ctx)
     .find({ schoolId, isActive: true })
-    .select('day period startTime endTime teacherId teacherName coTeacherIds coTeacherNames classId streamId streamIds room subject subjectId type scheduleStale academicYearId')
+    .select('day period startTime endTime teacherId teacherName coTeacherIds coTeacherNames classId streamId streamIds room subject subjectId type scheduleStale academicYearId sharedLessonId')
     .lean();
   const untimed = all.filter(sl => !sl.startTime || !sl.endTime);
   const warnings = _overlapWarnings(all.filter(sl => sl.startTime && sl.endTime), await loadTeacherKeyOf(ctx, schoolId));
@@ -787,9 +865,12 @@ async function _draftProblems(req) {
       subjectNames = new Map(subs.map(x => [x.id, x.name]));
     }
     ruleWarnings = [
-      ...teacherAvailability.unavailableWarnings(thisYear, availability, teachers),
-      ...(rules.maxTeacherLessonsPerDay.on ? teacherAvailability.overloadWarnings(thisYear, teachers, rules.maxTeacherLessonsPerDay.value) : []),
-      ...teacherAvailability.subjectTimeWarnings(thisYear, rules, positionOf, subjectNames),
+      ...shared.driftWarnings(thisYear, (await shared.loadNames(ctx, schoolId, thisYear.filter(sl => sl.sharedLessonId))).className),
+      // A lesson shared by several classes is warned about once (v5.321.0).
+      ...teacherAvailability.unavailableWarnings(shared.uniqueLessons(thisYear), availability, teachers),
+      ...(rules.maxTeacherLessonsPerDay.on ? teacherAvailability.overloadWarnings(shared.uniqueLessons(thisYear), teachers, rules.maxTeacherLessonsPerDay.value) : []),
+      ...teacherAvailability.subjectTimeWarnings(thisYear.filter(sl => !sl.sharedLessonId), rules, positionOf, subjectNames),
+      ...new Set(teacherAvailability.subjectTimeWarnings(thisYear.filter(sl => sl.sharedLessonId), rules, positionOf, subjectNames)),
     ];
   } catch (err) {
     console.error('[timetable] rule warnings failed (non-fatal):', err.message);
@@ -916,7 +997,7 @@ router.get('/placement', authMiddleware, PLAN, MODGATE, timetableManageAccess('r
       tenantModel('teaching_assignments', ctx).find({ schoolId })
         .select('classId className streamId streamName subjectId subjectName teacherId teacherName periodsPerWeek doubleLessons lessonGroupId').limit(20000).lean(),
       tenantModel('timetable', ctx).find({ schoolId, isActive: true, academicYearId: yearId })
-        .select('classId streamId streamIds subject subjectId teacherId teacherName coTeacherIds coTeacherNames type isActive').limit(20000).lean(),
+        .select('classId streamId streamIds subject subjectId teacherId teacherName coTeacherIds coTeacherNames type isActive sharedLessonId day startTime endTime period').limit(20000).lean(),
       tenantModel('classes', ctx).find({ schoolId }).select('id name').lean(),
       tenantModel('subjects', ctx).find({ schoolId }).select('id name').lean(),
       tenantModel('teachers', ctx).find({ schoolId }).select('id userId title firstName lastName').lean(),
@@ -966,7 +1047,7 @@ router.get('/allocation', authMiddleware, PLAN, MODGATE, timetableManageAccess('
       tenantModel('teaching_assignments', ctx).find({ schoolId })
         .select('id classId className streamId streamName subjectId subjectName teacherId teacherName periodsPerWeek doubleLessons lessonGroupId preferredRoomName').limit(20000).lean(),
       tenantModel('timetable', ctx).find({ schoolId, isActive: true, academicYearId: yearId })
-        .select('classId streamId streamIds subject subjectId teacherId teacherName coTeacherIds coTeacherNames type isActive').limit(20000).lean(),
+        .select('classId streamId streamIds subject subjectId teacherId teacherName coTeacherIds coTeacherNames type isActive sharedLessonId day startTime endTime period').limit(20000).lean(),
       tenantModel('departments', ctx).find({ schoolId }).select('id name').lean(),
     ]);
     const result = computeAllocation({ classes, streams, classSubjects, subjects, teachers, assignments, slots });
@@ -1156,10 +1237,16 @@ router.get('/my', authMiddleware, async (req, res) => {
       return ok(res, { slots: [], teacher: null, message: 'No teacher record is linked to this account.' });
     }
 
-    const slots = await (await timetableReaderFor(req))
+    const reader = await timetableReaderFor(req);
+    const rows = await reader
       .find({ schoolId, ...teacherLessonClause(_teacherSlotForms(teacher)), isActive: true })
       .sort({ day: 1, startTime: 1, periodNumber: 1, period: 1 })
       .limit(500).lean();
+    // Lessons store only the class id: name it (with its stream), and the other
+    // classes of a shared lesson (v5.321.0).
+    const names = await shared.loadNames(tenantContext(req), schoolId, rows);
+    const slots = await shared.attachShared(tenantContext(req), schoolId, reader,
+      rows.map(s => ({ ...s, className: s.className || shared.rowLabel(s, names) })));
     return ok(res, {
       slots,
       teacher: { id: teacher.id, firstName: teacher.firstName, lastName: teacher.lastName },
@@ -1503,8 +1590,15 @@ router.post('/substitutions/absent', authMiddleware, PLAN, MODGATE, timetableMan
       .find({ schoolId, originalTeacherId: { $in: slotIds }, date }).lean();
     const existingPeriods = new Set(existing.map(s => s.period));
 
-    const toCreate = slots
-      .filter(s => !existingPeriods.has(s.period))
+    // One lesson for several classes needs one cover, naming them all (v5.321.0).
+    // The first class by id stands for the lesson, so repeating this finds the same one.
+    const names = await shared.loadNames(tenantContext(req), schoolId, slots);
+    const ordered = [...slots].sort((a, b) => String(a.classId).localeCompare(String(b.classId)));
+    const classesOf = s => (s.sharedLessonId ? ordered.filter(o => shared.sameSharedLesson(o, s)) : [s]);
+    const coveredShared = new Set(existing.map(s => s.sharedLessonId).filter(Boolean));
+    const toCreate = shared.uniqueLessons(ordered)
+      .filter(s => !existingPeriods.has(s.period) && !coveredShared.has(s.sharedLessonId))
+      .sort((a, b) => String(a.period).localeCompare(String(b.period), undefined, { numeric: true }))
       .map(s => ({
         id:                    uuidv4(),
         schoolId,
@@ -1514,7 +1608,12 @@ router.post('/substitutions/absent', authMiddleware, PLAN, MODGATE, timetableMan
         startTime:             s.startTime ?? null,
         endTime:               s.endTime   ?? null,
         classId:               s.classId,
-        className:             s.className ?? s.classId,
+        className:             classesOf(s).map(o => o.className || shared.rowLabel(o, names)).join(' + '),
+        ...(classesOf(s).length > 1 ? {
+          sharedLessonId: s.sharedLessonId,
+          classIds:       classesOf(s).map(o => o.classId),
+          classPeriods:   classesOf(s).map(o => ({ classId: o.classId, period: o.period })),   // each class's own period key
+        } : {}),
         subject:               s.subject   ?? '',
         room:                  s.room      ?? '',
         originalTeacherId:     canonicalTeacherId,
@@ -1559,13 +1658,13 @@ router.post('/substitutions/auto-assign', authMiddleware, PLAN, MODGATE, timetab
     const [uncovered, allTeachers, weeklySlots] = await Promise.all([
       Sub.find({ schoolId, date, status: 'uncovered' }).lean(),
       tenantModel('teachers', tenantContext(req)).find({ schoolId, status: 'active' }).lean(),
-      (await publishedReader(schoolId, tenantContext(req))).find({ schoolId, isActive: true }).select('teacherId coTeacherIds').lean(),
+      (await publishedReader(schoolId, tenantContext(req))).find({ schoolId, isActive: true }).select('teacherId coTeacherIds sharedLessonId day startTime endTime period').lean(),
     ]);
 
     if (!uncovered.length) return ok(res, { assigned: 0, message: 'No uncovered lessons to assign.' });
 
     const weeklyLoad = {};
-    weeklySlots.forEach(s => {
+    shared.uniqueLessons(weeklySlots).forEach(s => {
       for (const k of lessonTeacherIds(s)) weeklyLoad[k] = (weeklyLoad[k] || 0) + 1;
     });
 
@@ -1783,7 +1882,7 @@ router.get('/available-teachers', authMiddleware, PLAN, MODGATE, timetableManage
       // All active teachers for this school
       tenantModel('teachers', tenantContext(req)).find({ schoolId, status: 'active' }).lean(),
       // All slots (for weekly load count)
-      (await publishedReader(schoolId, tenantContext(req))).find({ schoolId, isActive: true }).select('teacherId').lean(),
+      (await publishedReader(schoolId, tenantContext(req))).find({ schoolId, isActive: true }).select('teacherId sharedLessonId day startTime endTime period').lean(),
     ]);
 
     // Co-teachers are busy too (v5.270.0).
@@ -1792,7 +1891,7 @@ router.get('/available-teachers', authMiddleware, PLAN, MODGATE, timetableManage
     const coveredIds = new Set(coveredSubs.map(s => String(s.substituteTeacherId)).filter(Boolean));
 
     const weeklyLoad = {};
-    weeklySlots.forEach(s => {
+    shared.uniqueLessons(weeklySlots).forEach(s => {
       if (s.teacherId) {
         const k = String(s.teacherId);
         weeklyLoad[k] = (weeklyLoad[k] || 0) + 1;
@@ -1858,7 +1957,8 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, timetableManageAccess('read'),
     const { schoolId } = req.jwtUser;
     const doc = await tenantModel('timetable', tenantContext(req)).findOne({ id: req.params.id, schoolId }).select('-__v').lean();
     if (!doc) return E.notFound(res, 'Timetable slot not found');
-    return ok(res, doc);
+    const [out] = await shared.attachShared(tenantContext(req), schoolId, tenantModel('timetable', tenantContext(req)), [doc]);
+    return ok(res, out);
   } catch (err) { console.error('[timetable GET /:id]', err); return E.serverError(res); }
 });
 
@@ -1870,8 +1970,9 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, timetableManageAccess('read'),
 router.post('/', authMiddleware, PLAN, MODGATE, timetableManageAccess('create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(SlotSchema, req.body);
+    const { data: parsed, error } = _validate(SlotWithClassesSchema, req.body);
     if (error) return E.validation(res, error);
+    const { withClasses = [], ...data } = parsed;
 
     const { workingDays } = await getTimetableSettings(schoolId);
     if (!workingDays.includes(data.day)) return E.badRequest(res, notWorkingDayMsg(data.day));
@@ -1901,8 +2002,36 @@ router.post('/', authMiddleware, PLAN, MODGATE, timetableManageAccess('create'),
       data.startTime = times.startTime; data.endTime = times.endTime; data.bellScheduleId = times.bellScheduleId;
     }
 
+    if (withClasses.length) data.sharedLessonId = uuidv4();
     const conflictMsg = await _checkConflicts(schoolId, data);
     if (conflictMsg) return E.conflict(res, conflictMsg);
+
+    // One lesson for several classes (v5.321.0): one row per class, all or nothing.
+    if (withClasses.length) {
+      const ctx = tenantContext(req);
+      const keyOf = await _classKeyFn(schoolId, ctx, [data.classId, ...withClasses.map(w => w.classId)]);
+      const keys = [data.classId, ...withClasses.map(w => w.classId)].map(keyOf);
+      if (new Set(keys).size !== keys.length) return E.badRequest(res, 'Each class can be in a shared lesson only once. For several streams of one class, choose the streams.');
+      const rows = [data];
+      for (const w of withClasses) {
+        const other = await _rowForClass(schoolId, ctx, data, w);
+        if (other.error) return E.badRequest(res, other.error);
+        const row = { ...other.row, sharedLessonId: data.sharedLessonId };
+        const clash = await _checkConflicts(schoolId, row);
+        if (clash) return E.conflict(res, `${other.name}: ${clash}`);
+        rows.push(row);
+      }
+      const docs = rows.map(r => ({ ...r, id: uuidv4(), schoolId, createdBy: userId, updatedBy: userId }));
+      const Timetable = tenantModel('timetable', ctx);
+      try {
+        await Timetable.insertMany(docs);
+      } catch (err) {
+        await Timetable.deleteMany({ schoolId, sharedLessonId: data.sharedLessonId });
+        throw err;
+      }
+      const [out] = await shared.attachShared(ctx, schoolId, Timetable, [docs[0]]);
+      return created(res, out);
+    }
 
     const doc = await tenantModel('timetable', tenantContext(req)).create({
       ...data,
@@ -1991,7 +2120,7 @@ router.post('/bulk', authMiddleware, PLAN, MODGATE, timetableManageAccess('creat
       const years = [...new Set(toInsert.map(s => s.academicYearId ?? null))];
       delFilter = { schoolId, classId: data.replaceClass, academicYearId: years.length === 1 ? years[0] : { $in: years } };
       if (data.replaceDay) delFilter.day = data.replaceDay;
-      const toReplace = await Timetable.find(delFilter).select('id locked').lean();
+      const toReplace = await Timetable.find(delFilter).select('id locked sharedLessonId').lean();
       replaceTargets = toReplace.filter(s => !s.locked);
       replacedIds = replaceTargets.map(s => s.id || String(s._id));
     }
@@ -2018,16 +2147,87 @@ router.post('/bulk', authMiddleware, PLAN, MODGATE, timetableManageAccess('creat
       await Timetable.deleteMany({ ...delFilter, $or: [{ id: { $in: withId } }, { _id: { $in: noId } }] });
     }
     await Timetable.insertMany(toInsert, { ordered: false });
+    // Classes that shared a replaced lesson keep it, as their own lesson (v5.321.0).
+    await shared.tidyShared(tenantContext(req), schoolId, replaceTargets.map(s => s.sharedLessonId));
     return ok(res, { created: toInsert.length, replaced: !!data.replaceClass, replacedCount: replacedIds.length }, null, 201);
   } catch (err) { console.error('[timetable POST /bulk]', err); return E.serverError(res); }
 });
+
+/* Save an edit of a lesson that is, was, or becomes shared by several classes
+   (v5.321.0). Everything is checked before anything is written; if a write
+   fails part-way every row is put back as it was. `withClasses` undefined =
+   the classes stay the same. Returns { doc } or { error, conflict? }. */
+async function _saveSharedEdit(req, { current, others, data, merged, withClasses, schedulingChanged, setIds }) {
+  const { schoolId, userId } = req.jwtUser;
+  const ctx = tenantContext(req);
+  const Timetable = tenantModel('timetable', ctx);
+  const targets = withClasses || others.map(o => ({ classId: o.classId, streamId: o.streamId || null, streamIds: o.streamIds || [] }));
+  const keyOf = await _classKeyFn(schoolId, ctx, [current.classId, ...targets.map(t => t.classId), ...others.map(o => o.classId)]);
+  const keys = [current.classId, ...targets.map(t => t.classId)].map(keyOf);
+  if (new Set(keys).size !== keys.length) return { error: 'Each class can be in a shared lesson only once. For several streams of one class, choose the streams.' };
+
+  const subjectChanged = data.subjectId !== undefined && String(data.subjectId || '') !== String(current.subjectId || '');
+  const streamKey = x => [...((x.streamIds || []).length ? x.streamIds : [x.streamId].filter(Boolean))].map(String).sort().join('+');
+  const updates = [];   // { before, set }
+  const inserts = [];
+  for (const t of targets) {
+    const before = others.find(o => keyOf(o.classId) === keyOf(t.classId)) || null;
+    const streamsChanged = !before || streamKey(before) !== streamKey(t);
+    const apart = !before || before.day !== merged.day || before.startTime !== merged.startTime || before.endTime !== merged.endTime;
+    if (before && !schedulingChanged && !subjectChanged && !streamsChanged && !apart) {
+      updates.push({ before, set: _pickDefined(data, SHARED_FIELDS) });
+      continue;
+    }
+    const other = await _rowForClass(schoolId, ctx, merged, t);
+    if (other.error) return { error: other.error };
+    const row = { ...other.row, sharedLessonId: merged.sharedLessonId };
+    if (schedulingChanged || streamsChanged || apart) {
+      const clash = await _checkConflicts(schoolId, row, setIds);
+      if (clash) return { error: `${other.name}: ${clash}`, conflict: true };
+    }
+    if (before) updates.push({ before, set: { ...row, classId: before.classId } });
+    else inserts.push({ ...row, id: uuidv4(), schoolId, createdBy: userId, updatedBy: userId });
+  }
+  const kept = new Set(updates.map(u => u.before.id));
+  const removed = others.filter(o => !kept.has(o.id));
+  const mainSet = { ...data, sharedLessonId: targets.length ? merged.sharedLessonId : null, updatedBy: userId };
+
+  let doc;
+  const saved = [];
+  try {
+    doc = await Timetable.findOneAndUpdate({ id: current.id, schoolId }, mainSet, { new: true, runValidators: false }).lean();
+    for (const u of updates) {
+      saved.push({ before: u.before, after: await Timetable.findOneAndUpdate({ id: u.before.id, schoolId }, { ...u.set, updatedBy: userId }, { new: true, runValidators: false }).lean() });
+    }
+    if (inserts.length) await Timetable.insertMany(inserts);
+    if (removed.length) await Timetable.deleteMany({ schoolId, id: { $in: removed.map(r => r.id) } });
+  } catch (err) {
+    console.error('[timetable shared edit] write failed, putting the lesson back:', err.message);
+    if (inserts.length) await Timetable.deleteMany({ schoolId, id: { $in: inserts.map(i => i.id) } });
+    await Timetable.bulkWrite([current, ...others].map(({ _id, ...was }) => ({ replaceOne: { filter: { schoolId, id: was.id }, replacement: was, upsert: true } })));
+    throw err;
+  }
+
+  // Each class's families hear about their own lesson; a new teacher hears once, for all the classes.
+  const names = await shared.loadNames(ctx, schoolId, [doc, ...saved.map(s => s.after)]);
+  const allClasses = [doc, ...saved.map(s => s.after)].map(r => names.className(r.classId)).join(' + ');
+  notifyTimetableChange({ ctx, schoolId, before: current, after: doc, teacherClassLabel: allClasses })
+    .catch(err => console.error('[timetable] change alert failed:', err.message));
+  for (const s of saved) {
+    notifyTimetableChange({ ctx, schoolId, before: s.before, after: s.after, familiesOnly: true })
+      .catch(err => console.error('[timetable] change alert failed:', err.message));
+  }
+  const [out] = await shared.attachShared(ctx, schoolId, Timetable, [doc]);
+  return { doc: out };
+}
 
 /* ── PUT /api/timetable/:id ─ Update slot ───────────────────── */
 router.put('/:id', authMiddleware, PLAN, MODGATE, timetableManageAccess('update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(patchOf(SlotSchema), req.body);
+    const { data: parsed, error } = _validate(patchOf(SlotWithClassesSchema), req.body);
     if (error) return E.validation(res, error);
+    const { withClasses, ...data } = parsed;
     delete data.schoolId; delete data.id;
 
     const roomErr = await _applyRoomLink(schoolId, tenantContext(req), data);
@@ -2044,9 +2244,18 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, timetableManageAccess('update'
     if (await isYearArchived(schoolId, current.academicYearId)) {
       return E.badRequest(res, `Academic year is locked — this timetable slot cannot be edited.`);
     }
+    // One lesson for several classes (v5.321.0): the other classes' rows. A change to the
+    // lesson (day, time, teacher, room, subject, lock…) is a change for all of them.
+    const Timetable = tenantModel('timetable', tenantContext(req));
+    const others = current.sharedLessonId
+      ? await Timetable.find({ schoolId, sharedLessonId: current.sharedLessonId, id: { $ne: current.id } }).lean()
+      : [];
+    if (others.length && data.classId !== undefined && data.classId !== current.classId) {
+      return E.badRequest(res, 'This lesson is shared by several classes. Add or remove a class instead of changing it to another.');
+    }
     // A locked lesson stays where it is until someone unlocks it (v5.265.0). The request that
     // unlocks it may carry other changes too, so the editor can unlock and move in one save.
-    if (current.locked && data.locked !== false) {
+    if ((current.locked || others.some(o => o.locked)) && data.locked !== false) {
       return E.badRequest(res, 'This lesson is locked. Unlock it first to change it.');
     }
     const togetherErr = await _applyTogether(schoolId, tenantContext(req), data, current);
@@ -2068,7 +2277,8 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, timetableManageAccess('update'
     const merged = { ...current, ...data };
 
     // Re-resolve section + times if period or classId changed
-    const scheduleChanged = ['classId', 'streamId', 'day', 'period'].some(f => data[f] !== undefined);
+    const scheduleChanged = ['classId', 'streamId', 'day', 'period'].some(f => data[f] !== undefined)
+      || (!!withClasses?.length && !current.startTime);   // an old lesson saved without times: other classes are matched by time
     if (scheduleChanged) {
       const section = await _sectionForClass(schoolId, merged.classId);
       merged.section = section;
@@ -2091,9 +2301,18 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, timetableManageAccess('update'
     const schedulingChanged = ['classId', 'streamId', 'day', 'period', 'teacherId', 'room', 'roomId']
       .some(f => data[f] !== undefined && _norm(data[f]) !== _norm(current[f]))
       || ['coTeacherIds', 'streamIds'].some(f => data[f] !== undefined && _normList(data[f]) !== _normList(current[f]));
+    const sharing = others.length > 0 || (withClasses || []).length > 0;
+    if (sharing) merged.sharedLessonId = current.sharedLessonId || uuidv4();
+    const setIds = [req.params.id, ...others.map(o => o.id)];
     if (schedulingChanged) {
-      const conflictMsg = await _checkConflicts(schoolId, merged, req.params.id);
+      const conflictMsg = await _checkConflicts(schoolId, merged, setIds);
       if (conflictMsg) return E.conflict(res, conflictMsg);
+    }
+
+    if (sharing) {
+      const result = await _saveSharedEdit(req, { current, others, data, merged, withClasses, schedulingChanged, setIds });
+      if (result.error) return result.conflict ? E.conflict(res, result.error) : E.badRequest(res, result.error);
+      return ok(res, result.doc);
     }
 
     const doc = await tenantModel('timetable', tenantContext(req)).findOneAndUpdate(
@@ -2128,8 +2347,18 @@ router.delete('/:id', authMiddleware, PLAN, MODGATE, timetableManageAccess('dele
     }
     if (existing.locked) return E.badRequest(res, 'This lesson is locked. Unlock it first to remove it.');
 
+    // A lesson shared by several classes (v5.321.0): by default only this class
+    // leaves it; ?scope=all removes the lesson from every class.
+    if (existing.sharedLessonId && req.query.scope === 'all') {
+      const set = await Timetable.find({ schoolId, sharedLessonId: existing.sharedLessonId }).select('id locked').lean();
+      if (set.some(l => l.locked)) return E.badRequest(res, 'This lesson is locked. Unlock it first to remove it.');
+      await Timetable.deleteMany({ schoolId, sharedLessonId: existing.sharedLessonId });
+      return ok(res, { id: req.params.id, deleted: true, removed: set.length });
+    }
+
     const doc = await Timetable.findOneAndDelete({ id: req.params.id, schoolId });
     if (!doc) return E.notFound(res, 'Timetable slot not found');
+    if (doc.sharedLessonId) await shared.tidyShared(tenantContext(req), schoolId, [doc.sharedLessonId]);
     return ok(res, { id: req.params.id, deleted: true });
   } catch (err) { console.error('[timetable DELETE /:id]', err); return E.serverError(res); }
 });

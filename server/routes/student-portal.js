@@ -870,6 +870,12 @@ function _mondayOf(value) {
   return date.toISOString().slice(0, 10);
 }
 
+/* The period a cover is for, in this class's own bell schedule: classes that
+   share a lesson may number the same clock time differently (v5.321.0). */
+function _coverPeriod(sub, classId) {
+  return (sub?.classPeriods || []).find(c => c.classId === classId)?.period ?? sub?.period;
+}
+
 function _addDays(iso, days) {
   const date = new Date(`${iso}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
@@ -950,13 +956,15 @@ router.get('/timetable', authMiddleware, PLAN, async (req, res) => {
       .find({
         schoolId,
         date: { $gte: dates[0].date, $lte: dates[4].date },
-        $or: [{ classId: student.classId }, { classId: { $exists: false } }],
+        // classIds: cover for a lesson shared by several classes (v5.321.0)
+        $or: [{ classId: student.classId }, { classIds: student.classId }, { classId: { $exists: false } }],
       })
       .limit(300)
       .lean();
     const subByKey = new Map();
     for (const sub of subs) {
-      if (sub?.date && sub?.period) subByKey.set(`${sub.date}|${sub.period}`, sub);
+      const period = _coverPeriod(sub, student.classId);
+      if (sub?.date && period) subByKey.set(`${sub.date}|${period}`, sub);
     }
 
     const days = dates.map(({ day, date }) => {
@@ -1056,7 +1064,8 @@ router.get('/timetable/changes', authMiddleware, PLAN, async (req, res) => {
       .find({
         schoolId,
         date: { $gte: today, $lte: until },
-        $or: [{ classId: student.classId }, { classId: { $exists: false } }],
+        // classIds: cover for a lesson shared by several classes (v5.321.0)
+        $or: [{ classId: student.classId }, { classIds: student.classId }, { classId: { $exists: false } }],
       })
       .sort({ date: 1, period: 1 })
       .limit(10)
@@ -1064,7 +1073,7 @@ router.get('/timetable/changes', authMiddleware, PLAN, async (req, res) => {
 
     return ok(res, subs.map((sub) => ({
       date: sub.date,
-      period: sub.period ?? '',
+      period: _coverPeriod(sub, student.classId) ?? '',
       kind: 'substitution',
       from: sub.originalTeacherName ?? '',
       to: sub.substituteTeacherName ?? null,

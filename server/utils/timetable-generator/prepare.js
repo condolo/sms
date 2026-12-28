@@ -13,6 +13,12 @@
    { classIds: [...] }. Lessons outside the scope, and locked lessons in
    it, stay where they are and count as busy time. Unlocked lessons in
    the scope are what a generated timetable replaces.
+
+   One lesson for several classes (v5.321.0): assignment rows of different
+   classes linked "taught together" (same lessonGroupId) become ONE unit with
+   a part per class (solver.js `parts`). Every class must be in the scope;
+   otherwise the group is left out and reported. A lesson already shared by
+   several classes is replaced as a whole or not at all.
    ============================================================ */
 'use strict';
 
@@ -23,6 +29,7 @@ const { resolveBellSchedule } = require('../../routes/bell-schedule');
 const { loadElectiveInfo, isElectiveFor, enrolledIn, canShareSlot, streamsOfElective } = require('../elective-groups');
 const { lessonStreams } = require('../lesson-audience');
 const { subjectTimeBlock } = require('../timetable-settings');
+const { uniqueLessons } = require('../shared-lessons');
 
 /* Same inference as routes/timetable.js's _inferSection, for classes saved before sectionKey existed. */
 function inferSection(className = '') {
@@ -53,6 +60,28 @@ function slotsFromBell(periods, workingDays) {
       if (nextIdx === idx + 1) doubleStarts.push(i);
     });
   }
+  return { slots, doubleStarts };
+}
+
+/** The periods several classes all have at exactly the same time (v5.321.0). perClass: [{ classK, slots, doubleStarts }]. */
+function commonSlots(perClass) {
+  const at = s => `${s.day}|${s.start}|${s.end}`;
+  const maps = perClass.map(p => new Map(p.slots.map(s => [at(s), s])));
+  const slots = [];
+  const sources = [];
+  for (const s of perClass[0].slots) {
+    const same = maps.map(m => m.get(at(s)));
+    if (same.some(x => !x)) continue;
+    sources.push(same);
+    slots.push({
+      ...s, i: slots.length,
+      periodKeys: Object.fromEntries(perClass.map((p, n) => [p.classK, same[n].periodKey])),
+      dayPosAll: [...new Set(same.map(x => x.dayPos))],
+    });
+  }
+  // A double must be back-to-back, with no break, in every class.
+  const doubleStarts = slots.map(s => s.i).filter(i => sources[i + 1]
+    && perClass.every((p, n) => p.doubleStarts.includes(sources[i][n].i) && sources[i + 1][n].i === sources[i][n].i + 1));
   return { slots, doubleStarts };
 }
 
@@ -100,7 +129,7 @@ async function buildProblem(schoolId, ctx, scope = {}) {
     tenantModel('teachers', ctx).find({ schoolId }).select('id userId title firstName lastName').lean(),
     tenantModel('teacher_availability', ctx).find({ schoolId }).select('teacherId blocks').lean(),
     tenantModel('timetable', ctx).find({ schoolId, isActive: true, academicYearId })
-      .select('id classId streamId streamIds day period startTime endTime teacherId coTeacherIds roomId room subject subjectId type locked section').lean(),
+      .select('id classId streamId streamIds day period startTime endTime teacherId coTeacherIds roomId room subject subjectId type locked section sharedLessonId').lean(),
     tenantModel('students', ctx).find({ schoolId, status: 'active', classId: { $in: scopeIdForms } }).select('classId streamId').lean(),
   ]);
 
@@ -215,7 +244,8 @@ async function buildProblem(schoolId, ctx, scope = {}) {
   //     one option group;
   //   - otherwise one row.
   // Rows of a group share periods/week; if they differ, the largest is used (warned).
-  const unitGroups = new Map();   // key → { k, subjectId, elective, rows: [] }
+  //   - rows of several classes linked together (v5.321.0): one lesson for all.
+  const unitGroups = new Map();   // key → { k, ks, subjectId, elective, rows: [] } — ks: every class in it
   const missing = [];
   const rowLabel = (a, k) => {
     const who = a.teacherName || (a.teacherId ? teacherName.get(tk(a.teacherId)) : '') || (a.teacherId ? 'teacher not found' : 'no teacher');
@@ -223,14 +253,42 @@ async function buildProblem(schoolId, ctx, scope = {}) {
       ? `${a.className || classByKey.get(k)?.name || k} ${a.subjectName || ''} option (${who})`
       : `${a.className || classByKey.get(k)?.name || k}${a.streamName ? ` ${a.streamName}` : ''} ${a.subjectName || ''} (${who})`;
   };
-  for (const a of assignments) {
-    const k = ck(a.classId);
+  // Linked groups that reach other classes, and those whose other classes are not in this scope.
+  const linkIds = [...new Set(assignments.map(a => a.lessonGroupId).filter(Boolean))];
+  const linkRows = linkIds.length
+    ? (await tenantModel('teaching_assignments', ctx).find({ schoolId, lessonGroupId: { $in: linkIds } }).select('id classId className lessonGroupId periodsPerWeek').lean()).filter(r => classByKey.has(ck(r.classId)))
+    : [];
+  const linkClasses = new Map();   // lessonGroupId → Set of class keys
+  const linkPeriods = new Map();   // lessonGroupId → the most periods any row sets
+  for (const r of linkRows) {
+    if (!linkClasses.has(r.lessonGroupId)) linkClasses.set(r.lessonGroupId, new Set());
+    linkClasses.get(r.lessonGroupId).add(ck(r.classId));
+    linkPeriods.set(r.lessonGroupId, Math.max(linkPeriods.get(r.lessonGroupId) || 0, r.periodsPerWeek || 0));
+  }
+  const acrossClasses = id => (linkClasses.get(id)?.size || 0) > 1;
+  const outside = new Map();       // lessonGroupId → { label, names } left out: some of its classes are not in this scope
+  const outsideTargets = new Set();
+  for (const raw of assignments) {
+    const k = ck(raw.classId);
     if (!classSlots.has(k)) continue;
+    let a = raw;
+    if (a.lessonGroupId && acrossClasses(a.lessonGroupId)) {
+      const away = [...linkClasses.get(a.lessonGroupId)].filter(x => !scopeKeys.has(x));
+      if (away.length) {
+        if (!outside.has(a.lessonGroupId)) outside.set(a.lessonGroupId, { label: rowLabel(a, k), names: away.map(x => classByKey.get(x)?.name || x) });
+        outsideTargets.add(isElec(k, a.subjectId) ? `${k}|*|${a.subjectId}` : `${k}|${a.streamId || ''}|${a.subjectId}`);
+        continue;
+      }
+      // One lesson can't be placed for only some of its classes: a row with no number set follows the others.
+      if (!a.periodsPerWeek && linkPeriods.get(a.lessonGroupId)) a = { ...a, periodsPerWeek: linkPeriods.get(a.lessonGroupId) };
+    }
     if (!a.periodsPerWeek) { missing.push(rowLabel(a, k)); continue; }
     const elective = isElec(k, a.subjectId);
     const key = a.lessonGroupId ? `L:${a.lessonGroupId}` : elective ? `E:${groupIdFor(k, a.subjectId, tk(a.teacherId))}` : `A:${a.id || a._id}`;
-    if (!unitGroups.has(key)) unitGroups.set(key, { key, k, subjectId: a.subjectId, elective, rows: [] });
-    unitGroups.get(key).rows.push(a);
+    if (!unitGroups.has(key)) unitGroups.set(key, { key, k, subjectId: a.subjectId, elective, rows: [], ks: [] });
+    const ug = unitGroups.get(key);
+    ug.rows.push(a);
+    if (!ug.ks.includes(k)) ug.ks.push(k);
   }
 
   // Which target key(s) each lesson belongs to, and which unit group a target key is placed by.
@@ -242,16 +300,18 @@ async function buildProblem(schoolId, ctx, scope = {}) {
     return st ? st.map(s => `${k}|${s}|${subjectId}`) : [`${k}||${subjectId}`];
   };
   const targetToUnit = new Map();
-  for (const g of unitGroups.values()) for (const a of g.rows) targetToUnit.set(rowTargetKey(g.k, a.streamId, a.subjectId), g.key);
+  for (const g of unitGroups.values()) for (const a of g.rows) targetToUnit.set(rowTargetKey(ck(a.classId), a.streamId, a.subjectId), g.key);
   // A whole-class lesson of a subject now assigned per stream teaches every stream, as in
   // "Lessons to place" (v5.282.1): it stays, and counts towards each stream's lessons.
   // Without this the generator placed the stream's full week on top of it.
   const streamUnitsOf = new Map();   // class|subject → unit keys of its stream rows
   for (const g of unitGroups.values()) {
-    if (g.elective || !g.rows.some(a => a.streamId)) continue;
-    const key = `${g.k}|${g.subjectId}`;
-    if (!streamUnitsOf.has(key)) streamUnitsOf.set(key, new Set());
-    streamUnitsOf.get(key).add(g.key);
+    for (const k of g.ks) {
+      if (isElec(k, g.subjectId) || !g.rows.some(a => a.streamId && ck(a.classId) === k)) continue;
+      const key = `${k}|${g.subjectId}`;
+      if (!streamUnitsOf.has(key)) streamUnitsOf.set(key, new Set());
+      streamUnitsOf.get(key).add(g.key);
+    }
   }
   const subjectOf = l => (l.subjectId ? subjectById.get(l.subjectId) : null) || (l.subject ? subjectByName.get(l.subject.trim().toLowerCase()) : null);
 
@@ -265,19 +325,41 @@ async function buildProblem(schoolId, ctx, scope = {}) {
   let untimedIgnored = 0;
   let keptInScope = 0;
   let coveringStreams = 0;
-  const lockedBy = new Map();   // unit group key → locked lesson periods already covering it
+  // unit group key → class key → lesson periods already covering it that stay (locked, or shared as below)
+  const stays = new Map();
+  const addStay = (unitKey, k) => {
+    if (!stays.has(unitKey)) stays.set(unitKey, new Map());
+    stays.get(unitKey).set(k, (stays.get(unitKey).get(k) || 0) + 1);
+  };
+  const targetsOf = l => {
+    const k = ck(l.classId);
+    const subj = scopeKeys.has(k) && isLesson(l) ? subjectOf(l) : null;
+    return subj ? lessonTargetKeys(k, l, subj.id) : [];
+  };
+  const unitKeyOf = l => targetsOf(l).map(t => targetToUnit.get(t)).find(Boolean) || null;
+  // A lesson several classes share is replaced only as a whole: when every class's row belongs to
+  // the same set of linked assignments and none is locked. Otherwise replacing it would leave
+  // the other class behind or split the lesson, so it stays and counts as placed (v5.321.0).
+  const sharedRows = new Map();
+  for (const l of lessons) if (l.sharedLessonId) sharedRows.set(l.sharedLessonId, [...(sharedRows.get(l.sharedLessonId) || []), l]);
+  const keepWhole = new Set();
+  for (const [id, set] of sharedRows) {
+    if (set.length > 1 && (set.some(l => l.locked || !unitKeyOf(l)) || new Set(set.map(unitKeyOf)).size > 1)) keepWhole.add(id);
+  }
+  const keptShared = new Set();
   for (const l of lessons) {
     const k = ck(l.classId);
     const inScope = scopeKeys.has(k);
     const subj = isLesson(l) ? subjectOf(l) : null;
-    const tKeys = inScope && subj ? lessonTargetKeys(k, l, subj.id) : [];
-    const unitKey = tKeys.map(t => targetToUnit.get(t)).find(Boolean) || null;
-    if (inScope && !l.locked && unitKey) { replaceable.push(l); continue; }
+    const unitKey = unitKeyOf(l);
+    const keepShared = keepWhole.has(l.sharedLessonId);
+    if (inScope && !l.locked && unitKey && !keepShared) { replaceable.push(l); continue; }
+    if (inScope && !l.locked && unitKey) keptShared.add(l.sharedLessonId);
     const covers = !unitKey && inScope && subj && !isElec(k, subj.id) && !lessonStreams(l) ? streamUnitsOf.get(`${k}|${subj.id}`) : null;
     if (covers) {
       coveringStreams += 1;
-      for (const u of covers) lockedBy.set(u, (lockedBy.get(u) || 0) + 1);
-    } else if (inScope && !l.locked) keptInScope += 1;
+      for (const u of covers) addStay(u, k);
+    } else if (inScope && !l.locked && !unitKey && !targetsOf(l).some(t => outsideTargets.has(t))) keptInScope += 1;
     let { startTime, endTime } = l;
     if (!startTime || !endTime) {
       // Old lessons saved without times: take them from the class's bell schedule.
@@ -295,12 +377,20 @@ async function buildProblem(schoolId, ctx, scope = {}) {
       teacherKey: tk(l.teacherId), coTeacherKeys: (l.coTeacherIds || []).map(tk).filter(Boolean),
       roomId: l.roomId || roomIdByName.get(String(l.room || '').trim().toLowerCase()) || null,
       audKey, subjectId: subj?.id || null,
+      ...(l.sharedLessonId ? { sharedKey: `${l.sharedLessonId}|${l.day}|${startTime}|${endTime}` } : {}),
     });
-    if (inScope && l.locked && unitKey) lockedBy.set(unitKey, (lockedBy.get(unitKey) || 0) + 1);
+    if (inScope && unitKey) addStay(unitKey, k);
   }
+  for (const o of outside.values()) {
+    add('warning', 'shared_outside_scope', `${o.label} is taught together with ${o.names.join(', ')}, which ${o.names.length === 1 ? 'is' : 'are'} not in this scope, so it is left out and its lessons stay as they are. Choose all of its classes to place it.`);
+  }
+  if (keptShared.size) add('warning', 'shared_kept', `${keptShared.size} lesson${keptShared.size === 1 ? '' : 's'} shared by several classes stay${keptShared.size === 1 ? 's' : ''} where ${keptShared.size === 1 ? 'it is' : 'they are'} and count${keptShared.size === 1 ? 's' : ''} as placed, because the classes' assignments are not linked, or one of the classes is locked or not in this scope. To let the generator place such lessons, link the classes under Subject allocation → Together.`);
   if (keptInScope) add('warning', 'kept_lessons', `${keptInScope} unlocked lesson${keptInScope === 1 ? '' : 's'} in this scope ${keptInScope === 1 ? 'is for a subject' : 'are for subjects'} with no periods per week set, so ${keptInScope === 1 ? 'it stays' : 'they stay'} where ${keptInScope === 1 ? 'it is' : 'they are'} and the generator works around ${keptInScope === 1 ? 'it' : 'them'}.`);
   if (coveringStreams) add('warning', 'whole_class_lessons', `${coveringStreams} whole-class lesson${coveringStreams === 1 ? '' : 's'} of subjects now assigned per stream ${coveringStreams === 1 ? 'stays' : 'stay'} where ${coveringStreams === 1 ? 'it is' : 'they are'} and count${coveringStreams === 1 ? 's' : ''} for every stream. Delete ${coveringStreams === 1 ? 'it' : 'them'} first to place each stream separately.`);
-  const leftover = [...unitGroups.values()].filter(g => !g.elective && g.rows.some(a => !a.streamId) && streamUnitsOf.has(`${g.k}|${g.subjectId}`) && !g.rows.some(a => a.streamId));
+  const leftover = [...unitGroups.values()].filter(g => g.ks.some(k => {
+    const own = g.rows.filter(a => ck(a.classId) === k);
+    return !isElec(k, g.subjectId) && streamUnitsOf.has(`${k}|${g.subjectId}`) && !own.some(a => a.streamId);
+  }));
   if (leftover.length) add('warning', 'needs_stream', `${leftover.length} assignment${leftover.length === 1 ? ' is' : 's are'} for the whole class of a subject that is also assigned per stream, so its lessons would be placed twice: ${leftover.slice(0, 5).map(g => rowLabel(g.rows[0], g.k)).join('; ')}. Use Move to stream or remove ${leftover.length === 1 ? 'it' : 'them'} in Subject allocation.`);
   if (untimedIgnored) add('warning', 'untimed', `${untimedIgnored} lesson${untimedIgnored === 1 ? '' : 's'} ha${untimedIgnored === 1 ? 's' : 've'} a period that isn't in its class's bell schedule, so ${untimedIgnored === 1 ? 'it was' : 'they were'} ignored when checking for clashes.`);
 
@@ -309,7 +399,9 @@ async function buildProblem(schoolId, ctx, scope = {}) {
   const unitInfo = {};
   let n = 0;
   for (const g of unitGroups.values()) {
-    const { k, rows, elective } = g;
+    const { k, rows, ks } = g;
+    const multi = ks.length > 1;   // one lesson for several classes (v5.321.0)
+    const elective = g.elective && !multi;
     const first = rows[0];
     const subj = subjectById.get(g.subjectId);
     const subjectName = first.subjectName || subj?.name || '';
@@ -320,10 +412,17 @@ async function buildProblem(schoolId, ctx, scope = {}) {
     const teacherKeys = teacherRows.map(a => tk(a.teacherId));
     const names = teacherRows.map(a => a.teacherName || teacherName.get(tk(a.teacherId)) || '').filter(Boolean);
     // Streams (non-elective): every row's stream; a row with no stream means the whole class.
-    const rowStreams = [...new Set(rows.map(a => a.streamId).filter(Boolean))].sort();
-    const streams = elective || rows.some(a => !a.streamId) ? null : rowStreams;
+    const streamsIn = classK => {
+      const own = rows.filter(a => ck(a.classId) === classK);
+      return isElec(classK, g.subjectId) || own.some(a => !a.streamId) ? null : [...new Set(own.map(a => a.streamId))].sort();
+    };
+    const streams = streamsIn(k);
+    const className = classK => rows.find(a => ck(a.classId) === classK)?.className || classByKey.get(classK)?.name || classK;
+    const classLabel = classK => { const st = streamsIn(classK); return `${className(classK)}${st && st.length ? ` ${st.map(s => streamNameOf(s)).join(' + ')}` : ''}`; };
     const together = rows.length > 1 && !!first.lessonGroupId;
-    const label = together
+    const label = multi
+      ? `${ks.map(classLabel).join(' + ')} ${subjectName} (${names.join(' & ') || 'no teacher'})`
+      : together
       ? `${first.className || classByKey.get(k)?.name || k}${streams && streams.length ? ` ${streams.map(s => streamNameOf(s)).join(' + ')}` : ''} ${subjectName}${elective ? ' option' : ''} (${names.join(' & ') || 'no teacher'})`
       : rowLabel(first, k);
     const periodsPerWeek = Math.max(...rows.map(r => r.periodsPerWeek || 0));
@@ -331,33 +430,58 @@ async function buildProblem(schoolId, ctx, scope = {}) {
     if (rows.length > 1 && new Set(rows.map(r => r.periodsPerWeek)).size > 1) {
       add('warning', elective && !first.lessonGroupId ? 'elective_rows_differ' : 'group_rows_differ', `${label}: its ${rows.length} assignment rows set different periods per week; it is placed once, at ${periodsPerWeek} a week.`);
     }
-    let audKey;
-    let gid = null;
-    if (elective) {
-      gid = ensureGroup(k, g.subjectId, first.lessonGroupId ? `L:${first.lessonGroupId}` : tk(first.teacherId));
-      audKey = groupAudience(gid, subjectName);
-    } else {
-      audKey = audienceForStreams(k, streams);
+    // What the lesson occupies in each class: an option group, stream(s), or the whole class.
+    const parts = ks.map(classK => {
+      const st = streamsIn(classK);
+      const option = isElec(classK, g.subjectId);
+      const partGid = option ? ensureGroup(classK, g.subjectId, first.lessonGroupId ? `L:${first.lessonGroupId}` : tk(first.teacherId)) : null;
+      return {
+        classId: classK, groupId: partGid,
+        audKey: option ? groupAudience(partGid, subjectName) : audienceForStreams(classK, st),
+        streamId: st && st.length === 1 ? st[0] : null, streamIds: st && st.length > 1 ? st : null,
+      };
+    });
+    const gid = parts[0].groupId;
+    let audKey = parts[0].audKey;
+    if (multi) {
+      audKey = `M:${g.key}`;
+      const common = commonSlots(ks.map(classK => ({ classK, ...classSlots.get(classK) })));
+      audiences[audKey] = { classId: k, streamId: null, label: ks.map(classLabel).join(' + '), ...common };
+      if (!common.slots.length) add('error', 'no_common_time', `${label}: these classes have no lesson period at the same time, so they can't share a lesson. Check their bell schedules.`);
     }
-    const locked = Math.min(lockedBy.get(g.key) || 0, periodsPerWeek);
+    const already = stays.get(g.key) || new Map();
+    const covered = Math.max(0, ...already.values());
+    if (multi && ks.some(classK => (already.get(classK) || 0) !== covered)) {
+      add('warning', 'shared_uneven', `${label}: lessons that stay give ${ks.map(classK => `${className(classK)} ${already.get(classK) || 0}`).join(', ')}. Only lessons for all of the classes are placed, so a class with fewer will be short; add its missing lessons by hand.`);
+    }
+    const locked = Math.min(covered, periodsPerWeek);
     const remaining = periodsPerWeek - locked;
     const doubles = Math.min(doubleLessons, Math.floor(remaining / 2));
     const singles = remaining - doubles * 2;
-    const enrolledCount = elective ? enrolledIn(elecInfo, k, g.subjectId).size : 0;
-    const audSize = streams ? streams.reduce((s, sid) => s + (size.get(`${k}|${sid}`) || 0), 0) : (size.get(`${k}|`) || 0);
+    // Learners in the room: every class of the lesson counts.
+    const classSize = parts.reduce((sum, p) => {
+      if (p.groupId) return sum + enrolledIn(elecInfo, p.classId, g.subjectId).size;
+      const st = p.streamIds || (p.streamId ? [p.streamId] : null);
+      return sum + (st ? st.reduce((s, sid) => s + (size.get(`${p.classId}|${sid}`) || 0), 0) : (size.get(`${p.classId}|`) || 0));
+    }, 0);
+    const homeOf = p => (p.streamId ? homeRoom.get(`${p.classId}|${p.streamId}`) : null) || homeRoom.get(`${p.classId}|`) || null;
+    const homes = parts.map(homeOf).filter(Boolean);
+    const fits = id => { const r = roomList.find(x => x.id === id); return !r?.capacity || r.capacity >= classSize; };
     const base = {
       audKey, classId: k,
       streamId: streams && streams.length === 1 ? streams[0] : null,
       streamIds: streams && streams.length > 1 ? streams : null,
       groupId: gid,
+      ...(multi ? { parts } : {}),
       subjectId: g.subjectId, subjectName,
       teacherKey: teacherKeys[0] || null, coTeacherKeys: teacherKeys.slice(1),
       requiredRoomType: subj?.requiredRoomType || null,
-      preferredRoomId: first.preferredRoomId || null,
+      preferredRoomId: first.preferredRoomId || (multi && rows.find(a => a.preferredRoomId)?.preferredRoomId) || null,
       // Home room: the stream's (one stream), else the class's. An option group or
       // combined streams use the class's when it is free (rooms are never double-booked).
-      homeRoomId: (streams && streams.length === 1 ? homeRoom.get(`${k}|${streams[0]}`) : null) || homeRoom.get(`${k}|`) || null,
-      classSize: elective ? (enrolledCount || null) : (audSize || null),
+      // Several classes: the first of their home rooms that holds them all.
+      homeRoomId: (multi ? homes.find(fits) : null) || homes[0] || null,
+      classSize: classSize || null,
       isCore: coreIds.has(g.subjectId),
     };
     const info = {
@@ -367,6 +491,7 @@ async function buildProblem(schoolId, ctx, scope = {}) {
       teacherId: teacherRows[0]?.teacherId || null, teacherName: names[0] || '',
       coTeacherIds: teacherRows.slice(1).map(a => a.teacherId), coTeacherNames: names.slice(1),
       label,
+      ...(multi ? { classes: parts.map(p => ({ classId: p.classId, streamId: p.streamId, streamIds: p.streamIds })) } : {}),
       ...(elective ? { elective: true } : {}),
     };
     for (let d = 0; d < doubles; d++) { const id = `g${++n}`; units.push({ id, ...base, length: 2 }); unitInfo[id] = info; }
@@ -399,34 +524,46 @@ async function buildProblem(schoolId, ctx, scope = {}) {
   // ── Pre-check: things that can't fit ────────────────────────
   // Per class / stream: periods needed vs periods it has. A whole-class lesson
   // counts for every stream; a combined-streams lesson for each of its streams.
+  // Each unit as this class sees it: a lesson for several classes takes a period in each.
+  const unitsIn = classK => units.flatMap(u => (u.parts || [u]).filter(p => p.classId === classK)
+    .map(p => ({ classId: p.classId, streamId: p.streamId, streamIds: p.streamIds, groupId: p.groupId, length: u.length, multi: !!u.parts })));
   const streamsOfX = x => (x.streamIds && x.streamIds.length ? x.streamIds : (x.streamId ? [x.streamId] : null));
   for (const [classK, cs] of classSlots) {
     const c = classByKey.get(classK);
     const isWhole = x => !x.groupId && !streamsOfX(x);
-    const whole = units.filter(u => u.classId === classK && isWhole(u)).reduce((s, u) => s + u.length, 0)
+    const mine = unitsIn(classK);
+    const whole = mine.filter(isWhole).reduce((s, u) => s + u.length, 0)
       + fixed.filter(f => f.classId === classK && isWhole(f) && f.audKey).length;
     // Option groups: a lower bound only — the busiest group touching the
     // stream must fit too (groups that share a period can't add up). An
     // error here means it surely can't fit; it never over-reports.
     const groupNeed = Object.entries(groups).filter(([, g]) => g.classK === classK).map(([gid, g]) => ({
       streams: g.streams,
-      need: units.filter(u => u.groupId === gid).reduce((s, u) => s + u.length, 0) + fixed.filter(f => f.groupId === gid).length,
+      need: mine.filter(u => u.groupId === gid).reduce((s, u) => s + u.length, 0) + fixed.filter(f => f.groupId === gid).length,
     }));
     const maxGroup = sid => Math.max(0, ...groupNeed.filter(g => !sid || !g.streams || g.streams.includes(sid)).map(g => g.need));
-    const streamIds = [...new Set(units.filter(u => u.classId === classK && !u.groupId).flatMap(u => streamsOfX(u) || []))];
+    const streamIds = [...new Set(mine.filter(u => !u.groupId).flatMap(u => streamsOfX(u) || []))];
     const check = (label, need) => {
       if (need > cs.slots.length) add('error', 'class_overfull', `${label} needs ${need} lessons a week but has only ${cs.slots.length} periods.`);
     };
     if (!streamIds.length) check(c?.name || classK, whole + maxGroup(null));
     for (const sid of streamIds) {
       const has = x => !x.groupId && (streamsOfX(x) || []).includes(sid);
-      const own = units.filter(u => u.classId === classK && has(u)).reduce((s, u) => s + u.length, 0)
+      const own = mine.filter(has).reduce((s, u) => s + u.length, 0)
         + fixed.filter(f => f.classId === classK && has(f) && f.audKey).length;
       check(`${c?.name || classK} ${streamNameOf(sid)}`, whole + own + maxGroup(sid));
     }
-    if (units.some(u => u.classId === classK && u.length === 2) && !cs.doubleStarts.length) {
+    if (mine.some(u => u.length === 2 && !u.multi) && !cs.doubleStarts.length) {
       add('error', 'no_doubles', `${c?.name || classK} has double lessons but no two back-to-back periods without a break between them.`);
     }
+  }
+  // One lesson for several classes: only the times all of them have will do.
+  for (const [audKey, a] of Object.entries(audiences)) {
+    if (!audKey.startsWith('M:') || !a.slots.length) continue;
+    const mine = units.filter(u => u.audKey === audKey);
+    const need = mine.reduce((s, u) => s + u.length, 0);
+    if (need > a.slots.length) add('error', 'common_overfull', `${a.label} ${mine[0].subjectName}: needs ${need} shared lessons a week but these classes have only ${a.slots.length} periods at the same time.`);
+    if (mine.some(u => u.length === 2) && !a.doubleStarts.length) add('error', 'no_doubles', `${a.label} ${mine[0].subjectName} has double lessons, but these classes have no two back-to-back periods at the same time.`);
   }
   // Per teacher (a co-taught lesson needs every one of its teachers): lessons
   // needed here vs periods in the week they could teach.
@@ -461,7 +598,7 @@ async function buildProblem(schoolId, ctx, scope = {}) {
       seen.add(key);
       const mine = units.filter(x => x.audKey === u.audKey && x.subjectId === u.subjectId);
       const need = mine.reduce((s, x) => s + x.length, 0);
-      const allowed = audiences[u.audKey].slots.filter(s => !subjectTimeBlock(rules, u.subjectId, s.day, s.dayPos + 1)).length;
+      const allowed = audiences[u.audKey].slots.filter(s => !(s.dayPosAll || [s.dayPos]).some(pos => subjectTimeBlock(rules, u.subjectId, s.day, pos + 1))).length;
       if (allowed < audiences[u.audKey].slots.length && need > allowed) {
         add('error', 'subject_time_overfull', `${audiences[u.audKey].label} ${u.subjectName}: needs ${need} lessons a week but its time rules (Days & rules) leave only ${allowed} periods.`);
       }
@@ -495,7 +632,7 @@ async function buildProblem(schoolId, ctx, scope = {}) {
     scopeLabel: scope.sectionKey ? `Section: ${scope.sectionKey}` : scopeClasses.map(c => c.name).join(', '),
     unitInfo,
     classInfo: Object.fromEntries(scopeClasses.map(c => [classKeyOf(c), { name: c.name, section: sectionOf(c), bellScheduleId: classSlots.get(classKeyOf(c))?.bellScheduleId ?? null }])),
-    replaceableCount: replaceable.length,
+    replaceableCount: uniqueLessons(replaceable).length,
     replaceIds: replaceable.map(l => l.id || String(l._id)),   // exactly what apply may delete
     keptInScope,
     lessonsNeeded: units.reduce((s, u) => s + u.length, 0),
@@ -503,4 +640,4 @@ async function buildProblem(schoolId, ctx, scope = {}) {
   return { problem, meta, precheck };
 }
 
-module.exports = { buildProblem, slotsFromBell, inferSection, dayLabel };
+module.exports = { buildProblem, slotsFromBell, commonSlots, inferSection, dayLabel };

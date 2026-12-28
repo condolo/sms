@@ -440,6 +440,10 @@ const SECTIONS = [
         a: 'Yes. Assigning a teacher or room already in use at the same period returns a 409 conflict error and blocks the save. (This check looks at the main teacher only, not an assistant teacher.)',
       },
       {
+        q: 'Can one teacher take two year groups in the same lesson?',
+        a: 'Yes. When you add or edit the lesson, choose the other classes under "Also for other classes". It is one lesson for the teacher and the room, it shows on every class\'s timetable, and each class keeps its own register and marks. Every class needs the subject in its curriculum and a lesson period at exactly that time in its bell schedule. For the automatic timetable, link the classes in Timetable → Subject allocation with Together.',
+      },
+      {
         q: 'Can I bulk-load a timetable?',
         a: 'Yes. Use the Import button to upload a CSV of all slots. Download the timetable template for the correct column format.',
       },

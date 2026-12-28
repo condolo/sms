@@ -6,6 +6,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.321.0] - 2026-12-28 - feat(timetable): one lesson for several classes
+
+Asked for by a tuition centre where one teacher takes two or more year groups together (e.g. Year 12 and Year 13 Pure Maths). Until now a teacher could be in only one class at a time, so these lessons were refused as clashes. Available to every school with the timetable; a school that does not use it sees no change.
+
+### Added
+- **Also for other classes**, when adding or editing a lesson: choose the other classes (up to 10 in all), whole class or chosen streams. The lesson shows on every class's timetable ("with Year 13"), and counts once for the teacher, the room, workload and cover. Each class keeps its own register and marks.
+- Each class must have the subject in its curriculum and a lesson period at exactly that time in its own bell schedule. If any class cannot take the lesson, nothing is saved and the reason names the class.
+- Moving, locking or changing the lesson does it for every class. Removing it asks: only this class, or all of them.
+- **Subject allocation → Together** links the same teacher's assignments in different classes. The automatic timetable then places one lesson at a time all of them have. Linked classes must be generated together; otherwise that subject is left as it is, and Check says so.
+- **Import/Export:** a `sharedWith` column.
+
+### Changed
+- **Change teacher** on a linked assignment changes every linked class and moves their shared lessons together.
+- Cover for a shared lesson is one record naming all its classes.
+
+### Fixed
+- **A section's own bell schedule was ignored when a lesson was added** for a class not listed in a schedule by name: the lesson got the school-wide (or built-in) times. Classes listed in a schedule were not affected.
+
+---
+
 ## [v5.320.0] - 2026-12-28 - fix(students): students who have left appear only through the status filter
 
 Asked for by the school group: a transferred, graduated or withdrawn student no longer belongs to the school, so they should be found only in Students (or Admissions) by choosing the status and then the class, and nowhere else. The same goes for a deactivated student until they are reactivated. Rosters each had their own idea of who had left; several checked only for "inactive" or nothing at all.

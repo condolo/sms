@@ -624,6 +624,7 @@ const INDEXES = [
       { key: { schoolId: 1, teacherId: 1, day: 1, startTime: 1 },   name: 'tt_teacher_day_time' },
       { key: { schoolId: 1, room: 1, day: 1, startTime: 1 },        name: 'tt_room_day_time' },
       { key: { schoolId: 1, section: 1 },                            name: 'tt_school_section', sparse: true },
+      { key: { schoolId: 1, sharedLessonId: 1 },                     name: 'tt_shared_lesson', partialFilterExpression: { sharedLessonId: { $type: 'string' } } },
       { key: { id: 1 },                                              name: 'tt_id', unique: true, sparse: true },
     ],
   },

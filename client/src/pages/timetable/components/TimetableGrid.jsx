@@ -2,7 +2,7 @@
    TimetableGrid — period grid, slot cards, break rows
    Props:
      slots         []          — timetable slot documents
-     onDelete      fn(id)
+     onDelete      fn(id, slot)
      onAdd         fn(day, p)
      canEdit       bool
      bell          []          — bell schedule periods (from constants or custom)
@@ -14,7 +14,7 @@ import { motion } from 'framer-motion';
 import { Plus, Trash2, Play, Lock } from 'lucide-react';
 import { DAYS, DAY_FULL, DAY_SHORT, DEFAULT_BELL, buildSlotMap, slotColor, daysToShow } from '../constants.js';
 import TimeBandGrid from './TimeBandGrid.jsx';
-import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
+import { lessonTeachers, sharedClassNames } from '@/utils/lessonLabels.js';
 
 /* ── Slot card ───────────────────────────────────────────────── */
 function SlotCard({ slot, onDelete, onEdit, canEdit, emergencyMode, teacherMap }) {
@@ -42,7 +42,7 @@ function SlotCard({ slot, onDelete, onEdit, canEdit, emergencyMode, teacherMap }
       )}
       {canEdit && !slot.locked && (
         <button
-          onClick={e => { e.stopPropagation(); onDelete(slot.id ?? slot._id); }}
+          onClick={e => { e.stopPropagation(); onDelete(slot.id ?? slot._id, slot); }}
           className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-white/80 text-slate-400 hover:text-red-500 transition"
           title="Delete slot"
         >
@@ -54,6 +54,9 @@ function SlotCard({ slot, onDelete, onEdit, canEdit, emergencyMode, teacherMap }
       </p>
       {lessonTeachers(slot) && (
         <p className={`text-[10px] mt-0.5 truncate ${col.sub} opacity-80`}>{lessonTeachers(slot)}</p>
+      )}
+      {sharedClassNames(slot).length > 0 && (
+        <p className={`text-[10px] truncate font-medium ${col.sub}`} title={`One lesson with ${sharedClassNames(slot).join(', ')}`}>with {sharedClassNames(slot).join(', ')}</p>
       )}
       {slot.scheduleStale && (
         <p className="text-[9px] font-semibold text-amber-700 mt-0.5">⚠ Period not in schedule — review</p>

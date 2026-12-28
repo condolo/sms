@@ -15,10 +15,17 @@
      units      [{ id, audKey, classId, streamId, subjectId, subjectName,
                   teacherKey, length: 1|2, requiredRoomType, preferredRoomId, homeRoomId,
                   classSize, isCore }]
+                A unit taught to several classes in one lesson (v5.321.0) has
+                `parts`: one { classId, streamId, streamIds, groupId, audKey }
+                per class. Every class must be free; its teacher and room are
+                used once. Its audKey is an audience holding only the times
+                all its classes have a period at (slot.periodKeys / dayPosAll
+                give each class's own period key / position in the day).
      fixed      [{ day, start, end, classId, streamId, teacherKey, roomId,
                   audKey, subjectId }]           lessons that stay put: locked
                                                     ones and every lesson outside
-                                                    the scope
+                                                    the scope; rows of one lesson for
+                                                    several classes carry the same sharedKey
      unavailable { [teacherKey]: [{ day, start, end }] }
      groups     { [groupId]: { streams: [streamId…]|null, shareWith: [groupId…] } }
                 elective (option) groups, v5.269.1: a unit or fixed lesson
@@ -110,6 +117,9 @@ const sameAudience = (streamA, streamB) => !streamA || !streamB || streamA === s
 const streamsOf = x => (x.streamIds && x.streamIds.length ? x.streamIds : (x.streamId ? [x.streamId] : null));
 const intersects = (a, b) => a.some(s => b.includes(s));
 
+/* What a unit occupies per class: itself, or one part for each class it is taught to (v5.321.0). */
+const partsOf = u => (u.parts && u.parts.length ? u.parts : [u]);
+
 /* Every teacher of a unit/lesson: the main teacher and co-teachers (v5.270.0). */
 const teachersOf = x => (x.coTeacherKeys && x.coTeacherKeys.length ? [x.teacherKey, ...x.coTeacherKeys] : [x.teacherKey]).filter(Boolean);
 
@@ -149,15 +159,19 @@ function buildState(problem) {
     subjDay: new Map(),      // `${audKey}|${subjectId}|${day}` → times
     placed: new Map(),       // unitId → placement
   };
+  const sharedSeen = new Set();
   for (const [fi, f] of problem.fixed.entries()) {
     const ref = `fixed:${fi}`;
     if (f.classId) st.classBusy.add(f.classId, f.day, { start: f.start, end: f.end, streamId: f.streamId || null, streamIds: f.streamIds || null, groupId: f.groupId || null, ref });
-    for (const t of teachersOf(f)) {
+    // One lesson for several classes: its teacher and room are busy (and counted) once.
+    const first = !f.sharedKey || !sharedSeen.has(f.sharedKey);
+    if (f.sharedKey) sharedSeen.add(f.sharedKey);
+    if (first) for (const t of teachersOf(f)) {
       st.teacherBusy.add(t, f.day, { start: f.start, end: f.end, ref });
       const k = `${t}|${f.day}`;
       st.teacherDay.set(k, (st.teacherDay.get(k) || 0) + 1);
     }
-    if (f.roomId) st.roomBusy.add(f.roomId, f.day, { start: f.start, end: f.end, ref });
+    if (first && f.roomId) st.roomBusy.add(f.roomId, f.day, { start: f.start, end: f.end, ref });
     if (f.audKey && f.subjectId) {
       const k = `${f.audKey}|${f.subjectId}|${f.day}`;
       st.subjDay.set(k, (st.subjDay.get(k) || 0) + 1);
@@ -201,8 +215,8 @@ function check(problem, st, unit, startIdx) {
   };
 
   // Subject time rules are hard: never placed in a barred day or lesson position (every period of a double).
-  if (segs.some(s => subjectBarred(problem, unit.subjectId, s.day, s.dayPos + 1))) return { ok: false, reason: 'subject_time', blockers: [] };
-  note(st.classBusy.clashes(unit.classId, day, start, end, x => audienceClash(problem, unit, x)), 'class');
+  if (segs.some(s => (s.dayPosAll || [s.dayPos]).some(pos => subjectBarred(problem, unit.subjectId, s.day, pos + 1)))) return { ok: false, reason: 'subject_time', blockers: [] };
+  for (const p of partsOf(unit)) note(st.classBusy.clashes(p.classId, day, start, end, x => audienceClash(problem, p, x)), 'class');
   // Every teacher of the lesson (co-teaching) must be available and free.
   const teachers = teachersOf(unit);
   for (const t of teachers) {
@@ -260,7 +274,7 @@ function cost(problem, st, unit, at) {
     }
   }
   if (r.maxSubjectPerDay?.on) {
-    const n = (st.subjDay.get(`${unit.audKey}|${unit.subjectId}|${day}`) || 0) + 1;
+    const n = Math.max(...partsOf(unit).map(p => st.subjDay.get(`${p.audKey}|${unit.subjectId}|${day}`) || 0)) + 1;
     if (n > r.maxSubjectPerDay.value) c += PENALTY.subjectOverDay * (n - r.maxSubjectPerDay.value);
   }
   if (r.avoidTeacherGaps?.on) {
@@ -272,7 +286,7 @@ function cost(problem, st, unit, at) {
   if (r.spreadAcrossWeek?.on) {
     const di = problem.days.indexOf(day);
     for (const d of [problem.days[di - 1], problem.days[di + 1]]) {
-      if (d && st.subjDay.get(`${unit.audKey}|${unit.subjectId}|${d}`)) c += PENALTY.adjacentDay;
+      if (d && partsOf(unit).some(p => st.subjDay.get(`${p.audKey}|${unit.subjectId}|${d}`))) c += PENALTY.adjacentDay;
     }
   }
   if (r.coreSubjectsMorning?.on && unit.isCore && segs[0].dayPos >= segs[0].dayLen / 2) c += PENALTY.coreAfternoon;
@@ -285,30 +299,36 @@ function cost(problem, st, unit, at) {
 
 function place(st, unit, at) {
   const ref = unit.id;
-  st.classBusy.add(unit.classId, at.day, { start: at.start, end: at.end, streamId: unit.streamId || null, streamIds: unit.streamIds || null, groupId: unit.groupId || null, ref });
+  for (const p of partsOf(unit)) {
+    st.classBusy.add(p.classId, at.day, { start: at.start, end: at.end, streamId: p.streamId || null, streamIds: p.streamIds || null, groupId: p.groupId || null, ref });
+  }
   for (const t of teachersOf(unit)) {
     st.teacherBusy.add(t, at.day, { start: at.start, end: at.end, ref });
     const k = `${t}|${at.day}`;
     st.teacherDay.set(k, (st.teacherDay.get(k) || 0) + unit.length);
   }
   if (at.room) st.roomBusy.add(at.room.id, at.day, { start: at.start, end: at.end, ref });
-  const sk = `${unit.audKey}|${unit.subjectId}|${at.day}`;
-  st.subjDay.set(sk, (st.subjDay.get(sk) || 0) + 1);
+  for (const p of partsOf(unit)) {
+    const sk = `${p.audKey}|${unit.subjectId}|${at.day}`;
+    st.subjDay.set(sk, (st.subjDay.get(sk) || 0) + 1);
+  }
   st.placed.set(unit.id, at);
 }
 
 function unplace(st, unit) {
   const at = st.placed.get(unit.id);
   if (!at) return null;
-  st.classBusy.remove(unit.classId, at.day, unit.id);
+  for (const p of partsOf(unit)) st.classBusy.remove(p.classId, at.day, unit.id);
   for (const t of teachersOf(unit)) {
     st.teacherBusy.remove(t, at.day, unit.id);
     const k = `${t}|${at.day}`;
     st.teacherDay.set(k, (st.teacherDay.get(k) || 0) - unit.length);
   }
   if (at.room) st.roomBusy.remove(at.room.id, at.day, unit.id);
-  const sk = `${unit.audKey}|${unit.subjectId}|${at.day}`;
-  st.subjDay.set(sk, (st.subjDay.get(sk) || 0) - 1);
+  for (const p of partsOf(unit)) {
+    const sk = `${p.audKey}|${unit.subjectId}|${at.day}`;
+    st.subjDay.set(sk, (st.subjDay.get(sk) || 0) - 1);
+  }
   st.placed.delete(unit.id);
   return at;
 }
@@ -338,6 +358,7 @@ const REASON_TEXT = {
   room:         'no room of the type it needs is free at any time that fits',
   no_room_type: 'no room of the type this subject needs is registered (Timetable → Rooms)',
   movable:      'every time that fits is already taken by other lessons',
+  no_common_time: 'these classes have no lesson period at the same time (check their bell schedules)',
   double:       'the class has no two back-to-back periods without a break between them',
   subject_time: 'the subject\'s time rules (Days & rules) leave no free period that fits',
   subject_time_full: 'the periods the subject\'s time rules (Days & rules) allow are all taken',
@@ -346,6 +367,7 @@ const REASON_TEXT = {
 function reasonFor(problem, unit, reasons) {
   // No room of the type at all is the real cause, whatever else was in the way.
   if (unit.requiredRoomType && !problem.rooms.some(r => r.type === unit.requiredRoomType)) return REASON_TEXT.no_room_type;
+  if (partsOf(unit).length > 1 && !(problem.audiences[unit.audKey]?.slots || []).length) return REASON_TEXT.no_common_time;
   if (unit.length === 2 && !(problem.audiences[unit.audKey]?.doubleStarts || []).length) return REASON_TEXT.double;
   const top = Object.entries(reasons).sort((a, b) => b[1] - a[1])[0];
   // The time rules shut some periods and the rest are taken: say so, rather than only "taken".
@@ -359,7 +381,7 @@ function difficultyOrder(problem, random) {
   const audLoad = new Map();
   for (const u of problem.units) {
     for (const t of teachersOf(u)) teacherLoad.set(t, (teacherLoad.get(t) || 0) + u.length);
-    audLoad.set(u.audKey, (audLoad.get(u.audKey) || 0) + u.length);
+    for (const p of partsOf(u)) audLoad.set(p.audKey, (audLoad.get(p.audKey) || 0) + u.length);
   }
   const score = (u) => {
     const aud = problem.audiences[u.audKey];
@@ -370,9 +392,10 @@ function difficultyOrder(problem, random) {
     return (u.length === 2 ? 1000 : 0)
       + (u.requiredRoomType ? 500 : 0)
       + (ts.length > 1 ? 300 : 0)                          // co-taught: every teacher must be free
+      + (partsOf(u).length > 1 ? 400 : 0)                  // several classes must be free at once
       + (problem.rules?.subjectTimes?.on && (problem.rules.subjectTimes.items || []).some(i => String(i.subjectId) === String(u.subjectId)) ? 200 : 0)
       + 100 * (load / slots)
-      + 50 * ((audLoad.get(u.audKey) || 0) / slots)
+      + 50 * (Math.max(...partsOf(u).map(p => audLoad.get(p.audKey) || 0)) / slots)
       + 10 * unavailable
       + random() * 20;
   };
@@ -420,7 +443,7 @@ function evaluate(problem, st) {
   for (const [unitId, at] of st.placed) {
     const u = unitById.get(unitId);
     for (const t of teachersOf(u)) touchedTeacherDays.add(`${t}|${at.day}`);
-    touchedSubjectDays.add(`${u.audKey}|${u.subjectId}|${at.day}`);
+    for (const p of partsOf(u)) touchedSubjectDays.add(`${p.audKey}|${u.subjectId}|${at.day}`);
   }
   if (r.maxTeacherLessonsPerDay?.on) {
     for (const [k, n] of st.teacherDay) if (touchedTeacherDays.has(k) && n > r.maxTeacherLessonsPerDay.value) v.teacherOverDay += n - r.maxTeacherLessonsPerDay.value;
@@ -469,7 +492,7 @@ function solve(problem, options = {}) {
   const placements = [...best.st.placed].map(([unitId, at]) => ({
     unitId,
     day: at.day,
-    segments: at.segs.map(s => ({ periodKey: s.periodKey, start: s.start, end: s.end })),
+    segments: at.segs.map(s => ({ periodKey: s.periodKey, start: s.start, end: s.end, ...(s.periodKeys ? { periodKeys: s.periodKeys } : {}) })),
     roomId: at.room?.id || null,
     roomName: at.room?.name || null,
   }));

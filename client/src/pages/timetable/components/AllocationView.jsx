@@ -169,10 +169,13 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
     },
   });
 
-  // Every assignment of the same class + subject, for the "taught together" panel.
+  // Every assignment this one can be taught together with: the same class + subject, and
+  // (v5.321.0) the same teacher's rows for this subject in other classes.
   const siblingsOf = (row, a) => res.rows
-    .filter(r => r.classId === row.classId && r.subjectId === row.subjectId && (!!r.streamId === !!row.streamId))
-    .flatMap(r => r.assignments.map(x => ({ ...x, streamName: r.streamName })))
+    .filter(r => r.subjectId === row.subjectId && (r.classId !== row.classId || !!r.streamId === !!row.streamId))
+    .flatMap(r => r.assignments
+      .filter(x => r.classId === row.classId || x.teacherKey === a.teacherKey || (a.lessonGroupId && x.lessonGroupId === a.lessonGroupId))
+      .map(x => ({ ...x, streamName: r.streamName, otherClass: r.classId === row.classId ? null : r.className })))
     .filter(x => x.id !== a.id);
 
   const sections = useMemo(() => [...new Set(res.rows.map(r => r.sectionKey).filter(Boolean))].sort(), [res.rows]);
@@ -288,6 +291,11 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
           <p className="text-sm font-semibold text-amber-900">
             Change {change.row.subjectName}, {change.row.className}{change.row.streamName ? ` ${change.row.streamName}` : ''}: {change.assignment.teacherName} → {res.teachers.find(t => (t.userId || t.teacherId) === change.to)?.name || 'new teacher'}?
           </p>
+          {change.assignment.withClasses?.length > 0 && (
+            <p className="text-xs font-semibold text-amber-900">
+              Taught together with {change.assignment.withClasses.join(', ')}, so the teacher changes there too.
+            </p>
+          )}
           <p className="text-xs text-amber-800">
             The new teacher gets this class&apos;s register, marks and lesson plans for this subject straight away. {change.assignment.teacherName} loses them once
             their lessons for it are moved too (tick below); while those lessons stay on the timetable under their name, they keep access through them.
@@ -370,7 +378,7 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
                             <button onClick={() => setTeacherFilter(a.teacherKey)} className="text-slate-800 hover:underline">{a.teacherName}</button>
                             {a.teacherStatus === 'on_leave' && <span className="text-[9px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-1.5">On leave</span>}
                             {['inactive', 'terminated', 'unknown'].includes(a.teacherStatus) && <span className="text-[9px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-full px-1.5" title="This teacher is inactive, has left, or has no staff record. Change or remove.">Not current</span>}
-                            {a.lessonGroupId && <span className="text-[9px] text-violet-700 bg-violet-50 border border-violet-200 rounded-full px-1.5">Together</span>}
+                            {a.lessonGroupId && <span className="text-[9px] text-violet-700 bg-violet-50 border border-violet-200 rounded-full px-1.5">{a.withClasses?.length ? `With ${a.withClasses.join(', ')}` : 'Together'}</span>}
                             {canEdit && (changing === a.id ? (
                               <>
                                 <TeacherSelect autoFocus teachers={res.teachers} subjectId={r.subjectId} exclude={r.assignments.map(x => x.teacherKey)} value={changePick} onChange={setChangePick} />
@@ -408,7 +416,7 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
                                 {!isLeftover(r) && <button title="Change teacher" onClick={() => { setChanging(a.id); setChangePick(''); }} className="text-[10px] text-slate-500 hover:text-slate-900 inline-flex items-center gap-0.5 ml-1">
                                   <Repeat size={10} /> Change
                                 </button>}
-                                {(!isLeftover(r) || a.lessonGroupId) && <button title="Co-teaching or streams taught together" onClick={() => setTogetherFor(togetherFor === a.id ? null : a.id)} className="text-[10px] text-slate-500 hover:text-slate-900 inline-flex items-center gap-0.5 ml-1">
+                                {(!isLeftover(r) || a.lessonGroupId) && <button title="Co-teaching, or streams or classes taught together" onClick={() => setTogetherFor(togetherFor === a.id ? null : a.id)} className="text-[10px] text-slate-500 hover:text-slate-900 inline-flex items-center gap-0.5 ml-1">
                                   <Users size={10} /> Together
                                 </button>}
                                 <button
@@ -457,14 +465,14 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
                           return (
                             <div className="mt-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-1.5 space-y-1">
                               <p className="text-[10px] text-violet-900">
-                                Taught together = one set of lessons: {r.streamId ? 'two teachers and/or two streams in the same lessons' : 'two teachers in the same lessons'}. Each keeps their own register and marks.
+                                Taught together = one set of lessons: {r.streamId ? 'two teachers and/or two streams in the same lessons' : 'two teachers in the same lessons'}, or one teacher with several classes in the same lessons. Each keeps their own register and marks. Linked rows use this row&apos;s lessons per week and doubles.
                               </p>
-                              {sib.length === 0 && <p className="text-[10px] text-violet-800">Nothing to link with: add another teacher{r.streamId ? ' or another stream' : ''} for {r.subjectName} in {r.className} first.</p>}
+                              {sib.length === 0 && <p className="text-[10px] text-violet-800">Nothing to link with: add another teacher{r.streamId ? ' or another stream' : ''} for {r.subjectName} in {r.className}, or give {a.teacherName} {r.subjectName} in another class, first.</p>}
                               {sib.map(x => {
                                 const linked = a.lessonGroupId && x.lessonGroupId === a.lessonGroupId;
                                 return (
                                   <div key={x.id} className="flex items-center justify-between gap-2 text-[11px]">
-                                    <span className="text-violet-950">{x.teacherName}{x.streamName ? ` · ${x.streamName}` : ''}</span>
+                                    <span className="text-violet-950">{x.otherClass ? `${x.otherClass}${x.streamName ? ` ${x.streamName}` : ''} · ${x.teacherName}` : `${x.teacherName}${x.streamName ? ` · ${x.streamName}` : ''}`}</span>
                                     {linked
                                       ? <button onClick={() => unlink.mutate(a.id)} disabled={unlink.isPending} className="text-[10px] text-red-700 hover:underline disabled:opacity-50">Separate</button>
                                       : <button onClick={() => link.mutate({ id: a.id, withId: x.id })} disabled={link.isPending} className="text-[10px] font-medium text-violet-800 hover:underline disabled:opacity-50">Teach together</button>}

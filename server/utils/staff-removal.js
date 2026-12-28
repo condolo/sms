@@ -29,6 +29,7 @@
 
 const mongoose = require('mongoose');
 const { tenantModel } = require('./tenant-model');
+const { uniqueLessons } = require('./shared-lessons');
 const { revokeUserTokens } = require('./token-version');
 const { invalidateScopeCache } = require('../middleware/scopeMiddleware');
 
@@ -53,10 +54,10 @@ async function staffLinks(ctx, schoolId, teacher) {
   const forms = teacherIdForms(teacher);
   const [assignments, lessons, formStreams] = await Promise.all([
     tenantModel('teaching_assignments', ctx).countDocuments({ schoolId, teacherId: { $in: forms } }),
-    tenantModel('timetable', ctx).countDocuments({
+    tenantModel('timetable', ctx).find({
       schoolId, isActive: { $ne: false },
       $or: [{ teacherId: { $in: forms } }, { coTeacherIds: { $in: forms } }],
-    }),
+    }).select('sharedLessonId day startTime endTime period').lean().then(rows => uniqueLessons(rows).length),
     tenantModel('streams', ctx).countDocuments({
       schoolId, status: { $ne: 'inactive' },
       $or: [{ formTeacherId: { $in: forms } }, { assistantFormTeacherId: { $in: forms } }],

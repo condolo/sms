@@ -294,7 +294,7 @@ async function planMove(ctx, p, session = null) {
     if (r.status === 'applying') block('generator', 'A generated timetable is being applied. Wait for it to finish.');
     else set('timetable_generation_runs', r, { staleReason: `${from.name} ${stream.name} became the class ${tName} after this timetable was generated.` });
   }
-  const cover = (await q('substitutions', { classId: { $in: oldForms }, date: { $gte: day(new Date()) } })).filter(s => s.status !== 'cancelled');
+  const cover = (await q('substitutions', { $or: [{ classId: { $in: oldForms } }, { classIds: { $in: oldForms } }], date: { $gte: day(new Date()) } })).filter(s => s.status !== 'cancelled');
   if (cover.length) block('cover', `${plural(cover.length, 'cover lesson')} in ${from.name} ${cover.length === 1 ? 'is' : 'are'} still to come. Move the stream after ${cover.length === 1 ? 'it' : 'them'}.`);
 
   /* 8. Plans, coverage, homework */

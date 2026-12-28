@@ -27,6 +27,12 @@ import {
 } from '@/api/client.js';
 import { DAYS, DAY_FULL, DEFAULT_BELL } from '../constants.js';
 import { FField, iCls } from './TimetablePrimitives.jsx';
+import SharedClassesField from './SharedClassesField.jsx';
+
+/* The other classes in a shared lesson, as the form holds them. */
+const sharedFrom = slot => (slot?.sharedWith ?? []).map(o => ({
+  classId: o.classId, streamIds: o.streamIds?.length ? o.streamIds : (o.streamId ? [o.streamId] : []),
+}));
 
 const EMPTY_FORM = {
   day: 'monday', period: '1', subject: '',
@@ -86,6 +92,9 @@ export default function AddSlotSlideOver({
   // Other streams taught together with `streamId` in this lesson (v5.270.0).
   const [togetherStreams,   setTogetherStreams]   = useState(editSlot?.streamIds?.slice(1) ?? []);
 
+  // Other classes taught in this same lesson (v5.321.0): [{ classId, streamIds }].
+  const [sharedClasses, setSharedClasses] = useState(() => sharedFrom(editSlot));
+
   // Re-init when editSlot changes (user clicks a different slot)
   useEffect(() => {
     setFormState(buildForm());
@@ -93,6 +102,7 @@ export default function AddSlotSlideOver({
     setSubjectId(editSlot?.subjectId ?? '');
     setStreamId(editSlot?.streamId ?? editSlot?.streamIds?.[0] ?? defaults?.streamId ?? '');
     setTogetherStreams(editSlot?.streamIds?.slice(1) ?? []);
+    setSharedClasses(sharedFrom(editSlot));
     setUserPickedSubject(false);
     setAutoFillApplied(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,8 +165,9 @@ export default function AddSlotSlideOver({
   });
   const assignment = lookupData?.data?.[0] ?? null;
   const { data: groupData } = useQuery({
-    queryKey: ['ta-group', classId, subjectId, assignment?.lessonGroupId],
-    queryFn:  () => assignmentsApi.list({ classId, subjectId }),
+    // Every class's rows: assignments of several classes can be linked (v5.321.0).
+    queryKey: ['ta-group', subjectId, assignment?.lessonGroupId],
+    queryFn:  () => assignmentsApi.list({ subjectId }),
     staleTime: 60_000,
     enabled:  !!assignment?.lessonGroupId,
   });
@@ -183,8 +194,15 @@ export default function AddSlotSlideOver({
       if (r.teacherId && r.teacherId !== assignment.teacherId && !others.includes(r.teacherId)) { others.push(r.teacherId); names.push(r.teacherName ?? ''); }
     }
     setFormState(f => ({ ...f, coTeacherIds: others, coTeacherNames: names }));
-    const st = [...new Set(groupRows.map(r => r.streamId).filter(Boolean))];
+    const st = [...new Set(groupRows.filter(r => r.classId === assignment.classId).map(r => r.streamId).filter(Boolean))];
     if (st.length > 1) setTogetherStreams(st.filter(x => x !== (streamId || st[0])));
+    const otherClasses = [...new Set(groupRows.map(r => r.classId))].filter(c => c !== assignment.classId);
+    if (otherClasses.length) {
+      setSharedClasses(otherClasses.map(c => {
+        const own = groupRows.filter(r => r.classId === c);
+        return { classId: c, streamIds: own.some(r => !r.streamId) ? [] : [...new Set(own.map(r => r.streamId))] };
+      }));
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupRows.map(r => r.id).join(',')]);
 
@@ -196,6 +214,7 @@ export default function AddSlotSlideOver({
     // comment above), not something a subject change should reset.
     setFormState(f => ({ ...f, subject: name, teacherId: '', teacherName: '', room: '', roomId: '', coTeacherIds: [], coTeacherNames: [] }));
     setTogetherStreams([]);
+    if (!isEdit) setSharedClasses([]);   // on an edit the classes stay; the server checks each one has the subject
     setSubjectId(cs.subjectId);
     setUserPickedSubject(true);
     setAutoFillApplied(false);
@@ -229,6 +248,10 @@ export default function AddSlotSlideOver({
         roomId:      form.roomId      || '',
         type:        form.type,
         locked:      !!form.locked,
+        // On an edit this is the complete list, so removing a class really takes it out.
+        ...(isEdit || sharedClasses.length ? {
+          withClasses: sharedClasses.map(c => (c.streamIds.length > 1 ? { classId: c.classId, streamIds: c.streamIds } : { classId: c.classId, streamId: c.streamIds[0] || null })),
+        } : {}),
       };
       if (isEdit) return ttApi.update(editSlot.id ?? editSlot._id, payload);
       return ttApi.create({ ...payload, classId });
@@ -393,6 +416,11 @@ export default function AddSlotSlideOver({
                 </div>
               )}
             </FField>
+          )}
+
+          {/* ── Other classes in the same lesson (v5.321.0) ──── */}
+          {form.subject.trim() && (
+            <SharedClassesField classId={classId} subjectId={subjectId} value={sharedClasses} onChange={setSharedClasses} />
           )}
 
           {/* ── Auto-fill status banner ─────────────────────── */}

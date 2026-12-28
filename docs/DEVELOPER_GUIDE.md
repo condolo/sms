@@ -8187,6 +8187,27 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 - `PUT /api/students/:id` now calls `moveMarksToNewStream` (`server/utils/marks-follow-stream.js`) after a successful save when `doc.streamId` is set, differs from the old one, and `classId` is unchanged. It sets `streamId` on that student's marks in that class whose stream is the old one, null, "" or missing. Nothing else on the mark changes.
 - Not covered: bulk import or any other path that rewrites `students.streamId` without this route. Class moves deliberately leave marks where they are.
 
+## One lesson for several classes (v5.321.0, 2026-12-28)
+
+**Data.** One `timetable` row per class, linked by `sharedLessonId`. Rows are the same lesson only while id, day and clock time all match (`sameSharedLesson`), so every reader that looks up a class's own rows works unchanged. Each row keeps its class's own `period`, stream and `bellScheduleId`. `teaching_assignments.lessonGroupId` may now span classes when teacher and subject are the same.
+
+**Rules** (`server/utils/shared-lessons.js`)
+- Count lessons with `uniqueLessons(rows)`, never `rows.length`, for anything about a teacher or a room.
+- `sharedLessonId` is set by the server only. Requests send `withClasses: [{ classId, streamId?, streamIds? }]`; the body's own `sharedLessonId` is ignored.
+- Saves are all-or-nothing: `_saveSharedEdit` puts every row back if one write fails.
+- After deleting rows call `tidyShared`: a set of one loses its link.
+- `attachShared` adds `sharedWith` (class and stream names, `inStep`) to staff replies.
+
+**School separation.** Every read and write goes through `tenantModel`, so an equal id in another school is never matched. The tests keep a second school with identical ids and check after every test that its data is unchanged and that no reply mentions it.
+
+**API.** `POST`/`PUT /timetable` accept `withClasses`; `DELETE /timetable/:id?scope=all`; `PUT /teaching-assignments/:id/teacher` returns `changedClasses`; `substitutions` rows for a shared lesson carry `sharedLessonId`, `classIds`, `classPeriods`.
+
+**Generator.** A unit linked across classes has `parts` (one per class) and may use only `commonSlots`: times that are a lesson period in every class. Codes: `no_common_time`, `common_overfull`, `shared_outside_scope`, `shared_kept`, `shared_uneven`.
+
+**Also fixed.** `_sectionForClass` asked for `{ _id: classId }` with a non-ObjectId; the cast error was caught and every such class was treated as section `all`. Add an `_id` condition only for a 24-hex id.
+
+Tests: `server/__tests__/routes/timetable-shared-classes-real-mongo.test.js`.
+
 ## Students who have left (v5.320.0, 2026-12-28)
 
 **Rule:** a student whose status is in `HAS_LEFT` (inactive, withdrawn, graduated, transferred) appears only where a status was chosen, or where that one student was opened. Suspended is not in it. All in `server/utils/student-status.js`:
