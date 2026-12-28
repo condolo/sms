@@ -15,6 +15,7 @@ const notif = require('../utils/notif-settings');
 const push  = require('../utils/push');
 const { enqueueBatch } = require('../utils/email-queue');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { leaverIds } = require('../utils/student-status');
 const { schoolLoginUrl } = require('../utils/school-url');
 const { _model } = require('../utils/model');
 const { ROLE_GROUPS, AUDIENCE_KEYS, namedRecipients, recipientSummary } = require('../utils/message-audience');
@@ -210,6 +211,15 @@ router.get('/recipients', rbac('messages', 'read'), async (req, res) => {
       filter.role = { $in: ['parent', 'guardian'] };
     } else if (scope === 'students') {
       filter.role = 'student';
+    }
+
+    // Students who have left, and parents whose every child has left (v5.320.0).
+    if (scope !== 'staff') {
+      const gone = await leaverIds(tenantContext(req), req.jwtUser.schoolId);
+      if (gone.length) filter.$nor = [
+        { role: 'student', studentId: { $in: gone } },
+        { role: { $in: ['parent', 'guardian'] }, 'studentIds.0': { $exists: true }, 'guardianOf.0': { $exists: false }, studentIds: { $not: { $elemMatch: { $nin: gone } } } },
+      ];
     }
 
     if (q) {

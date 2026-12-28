@@ -24,6 +24,7 @@ const { planGate }       = require('../middleware/plan');
 const { moduleGate }     = require('../middleware/module-gate');
 const { rbac, hasPermission } = require('../middleware/rbac');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { stillHere } = require('../utils/student-status');
 const { ok, created, paginate, parsePagination, E } = require('../utils/response');
 const { PURCHASE_ORIGINS } = require('../utils/purchase-origin');
 const { escapeRegex }   = require('../utils/escape-regex');
@@ -206,7 +207,7 @@ router.get('/borrowers', rbac('library', 'read'), async (req, res) => {
     const q = (req.query.q || '').toString().trim();
     const rx = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
 
-    const studentFilter = { schoolId, status: { $ne: 'inactive' } };
+    const studentFilter = { schoolId, status: stillHere() };
     if (rx) studentFilter.$or = [{ firstName: rx }, { lastName: rx }, { admissionNumber: rx }];
     const staffFilter = { schoolId, status: { $ne: 'inactive' } };
     if (rx) staffFilter.$or = [{ firstName: rx }, { lastName: rx }];

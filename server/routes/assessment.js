@@ -26,6 +26,7 @@ const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { notLeavers } = require('../utils/student-status');
 const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { ok, created, E, parsePagination, paginate } = require('../utils/response');
 const email              = require('../utils/email');
@@ -2123,9 +2124,13 @@ async function _buildAnalyticsReport(req) {
   if (!grantedWholeSchool) await restrictToTaught(req, baseFilter);
 
   const Marks = tenantModel('assessment_marks', ctx);
+  // Students who have left don't count in this year's figures; a past year keeps them.
+  const previousYearId = previous ? (previous.year.id ?? String(previous.year._id)) : null;
+  const here = (yearId) => notLeavers(ctx, schoolId, { academicYearId: yearId });
+  const [hereNow, hereBefore] = await Promise.all([here(currentYearId), previous ? here(previousYearId) : {}]);
   const [currentAgg, previousAgg] = await Promise.all([
-    _aggregateAnalyticsPeriod(Marks, baseFilter, currentYearId, currentTermNumber, passMark),
-    previous ? _aggregateAnalyticsPeriod(Marks, baseFilter, previous.year.id ?? String(previous.year._id), previous.termNumber, passMark) : Promise.resolve({ bySubject: [], byClass: [], byStream: [], byStudent: [], byClassSubject: [], byStudentSubject: [], distribution: [], overall: null }),
+    _aggregateAnalyticsPeriod(Marks, { ...baseFilter, ...hereNow }, currentYearId, currentTermNumber, passMark),
+    previous ? _aggregateAnalyticsPeriod(Marks, { ...baseFilter, ...hereBefore }, previousYearId, previous.termNumber, passMark) : Promise.resolve({ bySubject: [], byClass: [], byStream: [], byStudent: [], byClassSubject: [], byStudentSubject: [], distribution: [], overall: null }),
   ]);
 
   // Resolve subject display names for everything either period touched
@@ -2278,9 +2283,9 @@ async function _buildAnalyticsReport(req) {
   if (qClassId && studentSubjectId) {
     const studentFilter = { ...baseFilter, subjectId: studentSubjectId };
     const [studentCurrentAgg, studentPreviousAgg] = await Promise.all([
-      _aggregateAnalyticsPeriod(Marks, studentFilter, currentYearId, currentTermNumber, passMark),
+      _aggregateAnalyticsPeriod(Marks, { ...studentFilter, ...hereNow }, currentYearId, currentTermNumber, passMark),
       previous
-        ? _aggregateAnalyticsPeriod(Marks, studentFilter, previous.year.id ?? String(previous.year._id), previous.termNumber, passMark)
+        ? _aggregateAnalyticsPeriod(Marks, { ...studentFilter, ...hereBefore }, previousYearId, previous.termNumber, passMark)
         : Promise.resolve({ byStudent: [] }),
     ]);
     const allStudentIds = new Set([...studentCurrentAgg.byStudent.map(r => r.studentId), ...studentPreviousAgg.byStudent.map(r => r.studentId)]);

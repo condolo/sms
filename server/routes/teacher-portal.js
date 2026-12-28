@@ -11,6 +11,7 @@ const { v4: uuidv4 }     = require('uuid');
 const { authMiddleware } = require('../middleware/auth');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { stillHere, notLeavers } = require('../utils/student-status');
 const { teacherLessonClause } = require('../utils/lesson-audience');
 const { isTimetablePublished, publishedReader } = require('../utils/timetable-publish');
 const { ok, created, E } = require('../utils/response');
@@ -128,7 +129,7 @@ async function _teacherAudience(req) {
 
   const students = classIds.length
     ? await tenantModel('students', tenantContext(req))
-        .find({ schoolId, classId: { $in: classIds } })
+        .find({ schoolId, classId: { $in: classIds }, status: stillHere() })
         .select('id classId name firstName lastName').lean().catch(() => [])
     : [];
   const studentIds = students.map(s => s.id);
@@ -1323,13 +1324,14 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
       isAssistantFormTeacher = formStreamDoc?.assistantFormTeacherId === teacherId;
       const fcClassId = formClassDoc.id;
 
+      const gone = await notLeavers(tenantContext(req), schoolId);
       const [fcStudents, fcPresentToday, fcAbsentToday, fcBehaviourAlerts, fcFeeAlerts] =
         await Promise.all([
           Students.countDocuments({ schoolId, classId: fcClassId, status: 'active' }).catch(() => 0),
           Attendance.countDocuments({ schoolId, classId: fcClassId, date: todayISO, status: 'present' }).catch(() => 0),
           Attendance.countDocuments({ schoolId, classId: fcClassId, date: todayISO, status: 'absent' }).catch(() => 0),
-          Behaviour.countDocuments({ schoolId, classId: fcClassId, points: { $lt: 0 } }).catch(() => 0),
-          FeeInvoices.countDocuments({ schoolId, classId: fcClassId, balance: { $gt: 0 } }).catch(() => 0),
+          Behaviour.countDocuments({ schoolId, classId: fcClassId, points: { $lt: 0 }, ...gone }).catch(() => 0),
+          FeeInvoices.countDocuments({ schoolId, classId: fcClassId, balance: { $gt: 0 }, ...gone }).catch(() => 0),
         ]);
 
       formClassData = {
@@ -1348,8 +1350,9 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
     // Students with 3+ absences this academic year in teacher's classes
     let atRiskStudents = [];
     if (classIds.length) {
+      const gone = await notLeavers(tenantContext(req), schoolId);
       const absenceCounts = await Attendance.aggregate([
-        { $match: { schoolId, classId: { $in: classIds }, ...attDateFilter, status: 'absent' } },
+        { $match: { schoolId, classId: { $in: classIds }, ...attDateFilter, status: 'absent', ...gone } },
         { $group: { _id: '$studentId', absences: { $sum: 1 } } },
         { $match: { absences: { $gte: 3 } } },
         { $sort:  { absences: -1 } },
@@ -1377,7 +1380,7 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
 
       // Also add students with recent negative behaviour in teacher's classes
       const negBehaviour = await Behaviour.aggregate([
-        { $match: { schoolId, classId: { $in: classIds }, points: { $lt: 0 } } },
+        { $match: { schoolId, classId: { $in: classIds }, points: { $lt: 0 }, ...gone } },
         { $group: { _id: '$studentId', incidents: { $sum: 1 } } },
         { $match: { incidents: { $gte: 2 } } },
         { $sort:  { incidents: -1 } },

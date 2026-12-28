@@ -56,6 +56,7 @@
 const cron = require('node-cron');
 const { _model } = require('./model');
 const { tenantModel } = require('./tenant-model');
+const { stillHere } = require('./student-status');
 const { linkedStudentIds } = require('./self-service-scope');
 const wrappedService = require('../services/wrappedService');
 
@@ -239,7 +240,7 @@ function defaultDeps() {
     yearsForSchool: (schoolId) => tenantModel('academic_years', { schoolId })
       .find({ schoolId }).select('id name startDate endDate terms').lean(),
     studentsForSchool: (schoolId) => tenantModel('students', { schoolId })
-      .find({ schoolId, status: { $nin: ['withdrawn', 'graduated', 'transferred'] } }).select('id').lean(),
+      .find({ schoolId, status: stillHere() }).select('id').lean(),
     /* Parent/guardian users linked to at least one of this school's
        students. _model('users') carries the schoolId filter by hand —
        the same route smart-alert-cron takes (users stays

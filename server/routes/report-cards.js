@@ -35,6 +35,7 @@ const { scopeMiddleware } = require('../middleware/scopeMiddleware');
 const ScopeEngine        = require('../utils/scopeEngine');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { stillHere, leaverIds, hideLeavers } = require('../utils/student-status');
 const { subjectTeacherResolver, namesToSave, namesToShow } = require('../utils/subject-teacher-names');
 const { ok, created, paginate, parsePagination, E, fail } = require('../utils/response');
 const { rankStudents, mergeRankings, bestPerSubject, computeRankingScore } = require('../utils/ranking');
@@ -991,7 +992,9 @@ router.get('/publish-names', authMiddleware, PLAN, MODGATE, rbac('grades', 'crea
         ..._termNumberWhenNoTermId(scope, termNum), cycle: cycle || null, superseded: { $ne: true },
       }).select('studentId streamId subjects subjectTeacherNames layoutKey').lean(),
     ]);
-    const reports = live.filter(s => s.layoutKey !== 'kindergarten');
+    // A publish leaves the reports of students who have left as they are.
+    const left = new Set(await leaverIds(ctx, schoolId, { academicYearId: scope.academicYearId }));
+    const reports = live.filter(s => s.layoutKey !== 'kindergarten' && !left.has(s.studentId));
 
     const known = await tenantModel('students', ctx)
       .find({ schoolId, id: { $in: reports.map(s => s.studentId) } }).select('id streamId').lean();
@@ -2252,6 +2255,7 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), scopeMidd
         : { $in: ownStudentIds };
     } else {
       ScopeEngine.applyToFilter(req, 'report_cards', filter);
+      await hideLeavers(tenantContext(req), schoolId, filter, { academicYearId: filter.academicYearId });
     }
 
     const [docs, total] = await Promise.all([
@@ -2363,6 +2367,7 @@ router.get('/bulk-pdf', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), s
     // snapshot at publish time (RCE1 — see POST /publish), so this is a
     // plain equality filter, no extra lookup needed.
     if (req.query.streamId)       filter.streamId       = req.query.streamId;
+    await hideLeavers(tenantContext(req), schoolId, filter, { academicYearId: filter.academicYearId });
 
     const config = await _loadConfig(schoolId);
 
@@ -2519,10 +2524,11 @@ router.get('/draft-comments', authMiddleware, PLAN, MODGATE, rbac('report_cards'
     const ctx = tenantContext(req);
     const scope = await _commentScope(ctx, schoolId, req.query.academicYearId ? String(req.query.academicYearId).slice(0, 100) : null);
     if (req.query.classId) {
+      const pastYear = scope.yearId && scope.currentYearId && scope.yearId !== scope.currentYearId;
       const rosterIds = await tenantModel('students', ctx)
-        .distinct('id', { schoolId, classId: String(req.query.classId) });
+        .distinct('id', { schoolId, classId: String(req.query.classId), ...(pastYear ? {} : { status: stillHere() }) });
       // A past year: also the learners who were in this class then.
-      if (scope.yearId && scope.currentYearId && scope.yearId !== scope.currentYearId) {
+      if (pastYear) {
         const then = await tenantModel('student_class_history', ctx)
           .distinct('studentId', { schoolId, academicYearId: scope.yearId, classId: String(req.query.classId) });
         for (const id of then) if (!rosterIds.includes(id)) rosterIds.push(id);

@@ -28,6 +28,7 @@ const { rbac }                = require('../middleware/rbac');
 const { planGate }            = require('../middleware/plan');
 const { _model }              = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { stillHere } = require('../utils/student-status');
 const { markTimetableChanged } = require('../utils/timetable-publish');
 const { checkConflicts: checkTimetableConflicts } = require('../utils/timetable-conflicts');
 const { getTimetableSettings } = require('../utils/timetable-settings');
@@ -2149,7 +2150,7 @@ router.get('/export/:type', authMiddleware, /* rbac: dynamic — checked via EXP
       if (statusParam && statusParam !== 'all') {
         filter.status = statusParam;
       } else if (!statusParam) {
-        filter.status = { $nin: ['withdrawn', 'graduated'] };
+        filter.status = stillHere();   // the same default as the Students page
       }
 
       const qClassId       = strParam(req.query.classId);

@@ -27,6 +27,7 @@ const { moduleGate }     = require('../middleware/module-gate');
 const { rbac, hasPermission, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { tenantModel }    = require('../utils/tenant-model');
+const { notLeavers }     = require('../utils/student-status');
 const { _model }         = require('../utils/model');
 const { ok, E }          = require('../utils/response');
 
@@ -57,6 +58,10 @@ async function _computeLeadershipSnapshot(schoolId, days) {
   const sinceStr = since.toISOString().slice(0, 10); // 'YYYY-MM-DD'
   const todayStr = new Date().toISOString().slice(0, 10);
 
+  // Class figures describe the class as it is: students who have left don't
+  // count. Fees do, a leaver can still owe.
+  const here = await notLeavers({ schoolId }, schoolId);
+
   /* ── Run all 4 aggregations in parallel ──────────────── */
   const [
     attendanceResult,
@@ -70,7 +75,7 @@ async function _computeLeadershipSnapshot(schoolId, days) {
        Per-student attendance in the window → flag at-risk (<80%)
        Then group by classId to get class-level risk summary.         */
     tenantModel('attendance', { schoolId }).aggregate([
-      { $match: { schoolId, date: { $gte: sinceStr } } },
+      { $match: { schoolId, date: { $gte: sinceStr }, ...here } },
       {
         $group: {
           _id:     { classId: '$classId', studentId: '$studentId' },
@@ -147,7 +152,7 @@ async function _computeLeadershipSnapshot(schoolId, days) {
        Incidents in the window grouped by classId.
        Merits vs demerits + severity breakdown.                    */
     tenantModel('behaviour_incidents', { schoolId }).aggregate([
-      { $match: { schoolId, date: { $gte: sinceStr } } },
+      { $match: { schoolId, date: { $gte: sinceStr }, ...here } },
       {
         $group: {
           _id:      '$classId',
@@ -170,7 +175,7 @@ async function _computeLeadershipSnapshot(schoolId, days) {
     // percentage and there's no per-row weight, so a student's average is the
     // mean of their present marks. createdAt >= since keeps the selector's window.
     tenantModel('assessment_marks', { schoolId }).aggregate([
-      { $match: { schoolId, isPublished: true, markState: 'present', rawScore: { $ne: null }, source: { $ne: 'past_import' }, createdAt: { $gte: since } } },
+      { $match: { schoolId, isPublished: true, markState: 'present', rawScore: { $ne: null }, source: { $ne: 'past_import' }, createdAt: { $gte: since }, ...here } },
       {
         $group: {
           _id:    { classId: '$classId', studentId: '$studentId' },
@@ -389,6 +394,10 @@ async function _computeSeriesSnapshot(schoolId, sinceStr, untilStr, requestedBuc
   const sinceDate = new Date(`${sinceStr}T00:00:00.000Z`);
   const untilDate = new Date(`${untilStr}T23:59:59.999Z`);
 
+  // Same students as the academic-health figure. Attendance stays the daily
+  // record it was, and fees keep everyone.
+  const here = await notLeavers({ schoolId }, schoolId, { dateTo: untilStr });
+
   const [attendanceDays, invoiceDays, paymentDays, markDays] = await Promise.all([
 
     /* attendance.date holds 'YYYY-MM-DD', so the bounds are day strings —
@@ -429,7 +438,7 @@ async function _computeSeriesSnapshot(schoolId, sinceStr, untilStr, requestedBuc
     ]),
 
     tenantModel('assessment_marks', { schoolId }).aggregate([
-      { $match: { schoolId, isPublished: true, markState: 'present', rawScore: { $ne: null }, source: { $ne: 'past_import' }, createdAt: { $gte: sinceDate, $lte: untilDate } } },
+      { $match: { schoolId, isPublished: true, markState: 'present', rawScore: { $ne: null }, source: { $ne: 'past_import' }, createdAt: { $gte: sinceDate, $lte: untilDate }, ...here } },
       { $group: {
         _id:   _dayKeyExpr('createdAt'),
         avg:   { $avg: '$rawScore' },

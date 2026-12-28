@@ -75,6 +75,8 @@ function makeStore(seed = []) {
   return store;
 }
 
+// Nobody has left in this file's data; leavers-hidden-real-mongo.test.js covers those who have.
+jest.mock('../../utils/student-status', () => ({ ...jest.requireActual('../../utils/student-status'), leaverIds: async () => [], notLeavers: async () => ({}), hideLeavers: async (_ctx, _schoolId, filter) => filter }));
 jest.mock('../../middleware/auth', () => ({
   authMiddleware: (req, _res, next) => {
     req.jwtUser = global.__mockJwtUser;

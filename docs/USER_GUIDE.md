@@ -249,9 +249,14 @@ Open the profile and click the **Edit** button. All fields are editable includin
 
 ### Student Status
 - **Active** — currently enrolled
-- **Inactive** — temporarily suspended or on leave
+- **Suspended** — still belongs to the school
+- **Inactive** — deactivated; out of class lists and new reports until reactivated
 - **Graduated** — completed schooling
 - **Transferred / Withdrawn** — left the school
+
+**Finding a student who has left** *(2026-12)*: inactive, graduated, transferred and withdrawn students are not shown in class lists, registers, the Markbook, reports, rankings, messages or student searches. Go to **Students**, choose the **status** first, then the **class** they were last in. Nothing is deleted: open the student to see their marks, reports, incidents and fees. Past academic years still include them.
+
+Changing the status also switches the student's login off or on. A parent keeps theirs while another of their children is at the school. Unpaid fees stay in Finance, and a bus seat, hostel bed, club or borrowed book stays listed until you end or return it.
 
 > **Note:** A student cannot be deleted while they have open behaviour appeals. Resolve or close all pending appeals first.
 

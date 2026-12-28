@@ -9,6 +9,7 @@ const express        = require('express');
 const { authMiddleware } = require('../middleware/auth');
 const { rbac }           = require('../middleware/rbac');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { HAS_LEFT } = require('../utils/student-status');
 const { ok, created, fail, E } = require('../utils/response');
 const AuditService       = require('../services/audit');
 const {
@@ -142,7 +143,9 @@ router.get('/', authMiddleware, rbac('subjects', 'read'), async (req, res) => {
       const stuMap = Object.fromEntries(students.map(s => [s.id, s]));
       const clsMap = Object.fromEntries(classes.map(c => [c.id, c]));
 
-      return ok(res, enrollments.map(e => ({
+      // Their enrolment stays on record; the list shows who takes it now.
+      const here = enrollments.filter(e => !HAS_LEFT.includes(stuMap[e.studentId]?.status));
+      return ok(res, here.map(e => ({
         ...e,
         student:   stuMap[e.studentId]  ?? null,
         className: clsMap[stuMap[e.studentId]?.classId]?.name ?? null,

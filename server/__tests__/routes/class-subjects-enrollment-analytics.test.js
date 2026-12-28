@@ -26,6 +26,8 @@
 
 const SCHOOL = 'sch_1';
 
+// Nobody has left in this file's data; leavers-hidden-real-mongo.test.js covers those who have.
+jest.mock('../../utils/student-status', () => ({ ...jest.requireActual('../../utils/student-status'), leaverIds: async () => [], notLeavers: async () => ({}), hideLeavers: async (_ctx, _schoolId, filter) => filter }));
 jest.mock('../../middleware/auth', () => ({
   authMiddleware: (req, _res, next) => { req.jwtUser = { userId: 'usr_1', schoolId: SCHOOL }; next(); },
 }));
@@ -51,6 +53,7 @@ function matches(doc, filter) {
     if (k === '$and') return v.every(sub => matches(doc, sub));
     if (v && typeof v === 'object' && !Array.isArray(v)) {
       if ('$in' in v) return v.$in.includes(doc[k]);
+      if ('$nin' in v) return !v.$nin.includes(doc[k]);
       if ('$ne' in v) return doc[k] !== v.$ne;
     }
     return doc[k] === v;

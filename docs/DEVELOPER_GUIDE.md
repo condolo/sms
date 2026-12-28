@@ -8187,6 +8187,24 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 - `PUT /api/students/:id` now calls `moveMarksToNewStream` (`server/utils/marks-follow-stream.js`) after a successful save when `doc.streamId` is set, differs from the old one, and `classId` is unchanged. It sets `streamId` on that student's marks in that class whose stream is the old one, null, "" or missing. Nothing else on the mark changes.
 - Not covered: bulk import or any other path that rewrites `students.streamId` without this route. Class moves deliberately leave marks where they are.
 
+## Students who have left (v5.320.0, 2026-12-28)
+
+**Rule:** a student whose status is in `HAS_LEFT` (inactive, withdrawn, graduated, transferred) appears only where a status was chosen, or where that one student was opened. Suspended is not in it. All in `server/utils/student-status.js`:
+
+- `stillHere()`: the `status` filter for reads of `students`. Older records with no status count as here.
+- `hideLeavers(ctx, schoolId, filter, { academicYearId | dateTo })`: for records with a `studentId` (marks, attendance, incidents, reports). Does nothing when `filter.studentId` is one id (that is how history is opened) or when the period is before the current academic year.
+- `notLeavers()` returns the same as a filter to spread; `leaverIds()` returns the ids, in both id forms.
+
+`leavers-hidden-guard.test.js` fails on a `classId`/`streamId` read of `students` with no `status`. Reviewed exceptions are listed there with the reason.
+
+**Kept on purpose:** invoices, transport and hostel assignments, activity enrolments, council memberships and library loans (hiding them would lose a seat, a bed or a debt), `/behaviour/totals` and house standings, the clinic visit log, and daily registers.
+
+**Logins:** `PUT /students/:id` runs the same portal cascade as deactivate/reactivate when the status crosses that line. `/messages/recipients` also filters by the student's status, for logins that were left on before this.
+
+Tests: `server/__tests__/routes/leavers-hidden-real-mongo.test.js`.
+
+---
+
 ## A student's marks follow their enrolment (v5.319.0, 2026-12-28)
 
 **Rule:** a student who takes a subject has their marks in `assessment_marks` / `indicator_marks`; a student who does not take it has none there. `server/utils/subject-enrolment.js` is the only code that creates or removes `student_subjects` rows, so the rule holds wherever enrolment changes. Do not write `student_subjects` directly.

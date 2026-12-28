@@ -16,6 +16,7 @@ const { scopeMiddleware } = require('../middleware/scopeMiddleware');
 const ScopeEngine         = require('../utils/scopeEngine');
 const { includeUnstamped } = require('../utils/unstamped-records');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { hideLeavers } = require('../utils/student-status');
 const { isElective, enrolledStudentIds, canTeachElective } = require('../utils/elective-scope');
 const { ok, created, paginate, parsePagination, E } = require('../utils/response');
 const { _model } = require('../utils/model');
@@ -246,6 +247,7 @@ router.get('/summary', authMiddleware, PLAN, MODGATE, rbac('attendance', 'read')
     // Previously this route 400'd with neither given — the exact shape the
     // Dashboard's own call has always sent, so that widget never resolved.
     const schoolWide = !req.query.classId && !req.query.studentId;
+    await hideLeavers(tenantContext(req), schoolId, filter, { dateTo: req.query.dateTo });
 
     const Attendance = tenantModel('attendance', tenantContext(req));
 
@@ -536,6 +538,7 @@ router.get('/absentees', authMiddleware, PLAN, MODGATE, rbac('attendance', 'read
     const filter = { schoolId, date, status: 'absent', subjectId: null };
     if (req.query.classId)  filter.classId  = req.query.classId;
     if (req.query.streamId) filter.streamId = req.query.streamId;
+    await hideLeavers(ctx, schoolId, filter, { dateTo: date });   // a list of families to call
 
     const records = await tenantModel('attendance', ctx).find(filter).sort({ classId: 1 }).limit(1000).lean();
     if (!records.length) return ok(res, { date, count: 0, absentees: [] });
@@ -591,7 +594,7 @@ router.get('/conflicts', authMiddleware, PLAN, MODGATE, attendanceConflictAccess
     const { schoolId } = req.jwtUser;
     const status = ['open', 'resolved'].includes(req.query.status) ? req.query.status : 'open';
     const docs = await tenantModel('attendance_conflicts', tenantContext(req))
-      .find({ schoolId, status })
+      .find(status === 'open' ? await hideLeavers(tenantContext(req), schoolId, { schoolId, status }) : { schoolId, status })
       .sort({ createdAt: -1 })
       .limit(500)
       .lean();

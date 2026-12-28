@@ -241,7 +241,7 @@ const SECTIONS = [
       },
       {
         q: 'How do I mark a student as transferred or graduated?',
-        a: 'Open the student\'s profile → Edit → set Status to "Transferred", "Graduated", or "Withdrawn" → Save. The student leaves the active roll but their full record is preserved.',
+        a: 'Open the student\'s profile → Edit → set Status to "Transferred", "Graduated", or "Withdrawn" → Save. They no longer appear in class lists, the Markbook, registers, reports, rankings, messages or student searches, and their login is switched off. Nothing is deleted. To find them, go to Students, choose the status first, then the class they were last in, and open the student.',
       },
       {
         q: 'Can a student have a portal login?',

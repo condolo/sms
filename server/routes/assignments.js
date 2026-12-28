@@ -31,6 +31,7 @@ const { planGate } = require('../middleware/plan');
 const { moduleGate } = require('../middleware/module-gate');
 const { _model } = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { stillHere } = require('../utils/student-status');
 const { ok, created: createdRes, E } = require('../utils/response');
 const { resolveTeacher } = require('../utils/resolveTeacher');
 const { isManagement, canWriteSubject, unassignedPairs } = require('../utils/subject-scope');
@@ -713,7 +714,7 @@ router.get('/:id/submissions', authMiddleware, PLAN, MODGATE, rbac('elearning', 
     if (!assignment) return E.notFound(res, 'Assignment not found.');
     if (!(await _canRead(req, assignment))) return E.forbidden(res, 'You do not have access to this assignment.');
 
-    const studentFilter = { schoolId, classId: assignment.classId };
+    const studentFilter = { schoolId, classId: assignment.classId, status: stillHere() };
     if (assignment.streamId) studentFilter.streamId = assignment.streamId;
     const students = await tenantModel('students', tenantContext(req))
       .find(studentFilter)

@@ -19,6 +19,7 @@ const { moduleGate }     = require('../middleware/module-gate');
 const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { hideLeavers } = require('../utils/student-status');
 const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { ok, created, paginate, parsePagination, E, strParam } = require('../utils/response');
 const AuditService = require('../services/audit');
@@ -435,6 +436,7 @@ router.get('/incidents', authMiddleware, PLAN, MODGATE, behaviourAccess('read'),
       filter.studentId = filter.studentId ? filter.studentId : { $in: streamStudentIds };
     }
     await _applyHouseFilter(filter, tenantContext(req), schoolId, strParam(req.query.houseId));
+    await hideLeavers(tenantContext(req), schoolId, filter, { dateTo: _dt });
 
     const Incidents = tenantModel('behaviour_incidents', tenantContext(req));
     const [docs, total] = await Promise.all([
@@ -559,6 +561,7 @@ router.get('/incidents/summary', authMiddleware, PLAN, MODGATE, behaviourAccess(
       const resetAt = await _lastResetDate(schoolId, tenantContext(req));
       if (resetAt) filter.date = { $gte: resetAt.slice(0, 10) };
     }
+    await hideLeavers(tenantContext(req), schoolId, filter, { dateTo: strParam(req.query.dateTo) });
 
     const Incidents = tenantModel('behaviour_incidents', tenantContext(req));
     const summary = await Incidents.aggregate([
@@ -658,6 +661,7 @@ router.get('/incidents/export-pdf', authMiddleware, PLAN, MODGATE, rbac('behavio
       className = classDoc?.name || null;
     }
     const houseName = await _applyHouseFilter(filter, ctx, schoolId, strParam(req.query.houseId));
+    await hideLeavers(ctx, schoolId, filter, { dateTo: _dt });
 
     // Capped, not paginated — this is a single downloadable document, not
     // an infinite-scroll list. 3000 rows comfortably covers a full term
@@ -1113,6 +1117,7 @@ router.get('/appeals', authMiddleware, PLAN, MODGATE, behaviourAccess('read'), a
     if (req.query.studentId)  filter.studentId  = req.query.studentId;
     if (req.query.incidentId) filter.incidentId = req.query.incidentId;
     if (req.query.outcome)    filter.outcome    = req.query.outcome;
+    if (!filter.incidentId) await hideLeavers(tenantContext(req), schoolId, filter);
 
     const Appeals = tenantModel('behaviour_appeals', tenantContext(req));
     const [docs, total] = await Promise.all([

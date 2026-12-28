@@ -9,6 +9,8 @@
    All DB calls are mocked — no MongoDB required.
    ============================================================ */
 
+// Nobody has left in this file's data; leavers-hidden-real-mongo.test.js covers those who have.
+jest.mock('../../utils/student-status', () => ({ ...jest.requireActual('../../utils/student-status'), leaverIds: async () => [], notLeavers: async () => ({}), hideLeavers: async (_ctx, _schoolId, filter) => filter }));
 jest.mock('../../middleware/auth', () => ({ authMiddleware: (_r, _s, n) => n() }));
 jest.mock('../../middleware/rbac',  () => ({ rbac: () => (_r, _s, n) => n(), hasPermission: async () => true, hasExplicitSubGrant: async () => false }));
 jest.mock('../../middleware/plan',  () => ({ planGate: () => (_r, _s, n) => n() }));

@@ -100,7 +100,7 @@ export default function OverviewTab() {
       <p className="text-[11px] text-slate-400 -mb-1">
         All-time totals across every recorded incident (deleted ones excluded) ·{' '}
         <span className={`font-semibold ${netPoints >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>Net points {netPoints >= 0 ? '+' : ''}{netPoints}</span>
-        {' '}— the same figure as a whole-school incident report with no filters
+        {' '}— students who have since left are counted here, but not in the incident list or its PDF
       </p>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {/* Merits/demerits keep semantic green/red; neutral cards use school theme */}

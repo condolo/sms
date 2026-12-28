@@ -33,6 +33,7 @@ const { planGate }       = require('../middleware/plan');
 const { scopeMiddleware } = require('../middleware/scopeMiddleware');
 const ScopeEngine         = require('../utils/scopeEngine');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { stillHere, hideLeavers } = require('../utils/student-status');
 const { ok, created, paginate, parsePagination, E, strParam } = require('../utils/response');
 const AuditService = require('../services/audit');
 const { notifyGuardiansForStudents } = require('../utils/notify-students');
@@ -192,7 +193,7 @@ router.get('/students', authMiddleware, PLAN, MODGATE, rbac('medical', 'read', '
   try {
     const { schoolId } = req.jwtUser;
     const q = (req.query.q || '').toString().trim();
-    const filter = { schoolId, status: { $ne: 'inactive' } };
+    const filter = { schoolId, status: stillHere() };
     if (q) {
       const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       filter.$or = [
@@ -329,7 +330,7 @@ router.get('/alerts', authMiddleware, PLAN, MODGATE, rbac('medical', 'read', 'al
   try {
     const { schoolId } = req.jwtUser;
     const filter = {
-      schoolId,
+      schoolId, status: stillHere(),
       $or: [
         { 'medical.severeAllergy': true },
         { 'medical.hasAsthma': true },
@@ -398,7 +399,7 @@ router.get('/reports', authMiddleware, PLAN, MODGATE, rbac('medical', 'read', 'r
         { $project: { _id: 0, complaint: '$_id', count: 1 } },
       ]),
       Visits.aggregate([
-        { $match: periodMatch },
+        { $match: await hideLeavers(tenantContext(req), schoolId, { ...periodMatch }, { dateTo: periodTo }) },
         { $group: { _id: '$studentId', studentName: { $first: '$studentName' }, visitCount: { $sum: 1 } } },
         { $sort: { visitCount: -1 } },
         { $limit: 10 },

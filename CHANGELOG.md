@@ -6,6 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.320.0] - 2026-12-28 - fix(students): students who have left appear only through the status filter
+
+Asked for by the school group: a transferred, graduated or withdrawn student no longer belongs to the school, so they should be found only in Students (or Admissions) by choosing the status and then the class, and nowhere else. The same goes for a deactivated student until they are reactivated. Rosters each had their own idea of who had left; several checked only for "inactive" or nothing at all.
+
+### Fixed
+- **Lists of people leave them out:** the roster of an assignment, who takes a subject and subject coverage, the nurse's student search, medical alerts and frequent visitors, library borrowers, families to call about an absence, open attendance conflicts, attendance and behaviour per student, the incident list and its PDF, appeals, the published reports of a class and its bulk PDF, draft comments, the teacher dashboard, and the people a message can be started to (also a parent whose every child has left).
+- **Class figures** in Academic Analytics and the leadership overview no longer count their marks, absences or incidents.
+- **Student export** with no status chosen now leaves out transferred and inactive students too, like the Students page.
+- **Logins follow the status.** Changing Status on a student's edit form did not switch off their login, or their parents'; only the Deactivate button did. Changing it back switches them on again.
+- Bulk logins and class password sheets no longer include deactivated students.
+
+### Unchanged
+- Nothing is deleted. Opening that student still shows their marks, reports, incidents and attendance, and past academic years still list them.
+- Suspended students are not treated as having left.
+- Finance still shows what a leaver owes. Bus seats, hostel beds, clubs, council positions and borrowed books stay listed until someone ends or returns them. House points and school behaviour totals keep what was earned. The clinic visit log and daily registers stay as recorded.
+
+### For developers
+- One rule in `server/utils/student-status.js` (`stillHere()`, `hideLeavers()`); `leavers-hidden-guard.test.js` fails if a class or stream roster does not state its statuses.
+
+---
+
 ## [v5.319.0] - 2026-12-28 - fix(subjects): a student's marks follow their enrolment, and report cards check it
 
 Reported at Mascit: a report card printed Physics for a student who does not take Physics, while the Markbook did not list the student there. Removing a student from an optional subject deleted only the enrolment; the marks stayed active, report cards never looked at enrolment, and nothing recorded who had removed the student.

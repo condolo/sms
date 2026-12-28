@@ -18,6 +18,7 @@ const { scopeMiddleware }       = require('../middleware/scopeMiddleware');
 const ScopeEngine               = require('../utils/scopeEngine');
 const { _model }                = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { HAS_LEFT, stillHere } = require('../utils/student-status');
 const { nextFreeAdmissionNumber, reserveFreeAdmissionNumbers } = require('../utils/counters');
 const { mergeStudentData } = require('../utils/student-merge');
 const { ok, created, fail, paginate, parsePagination, E, strParam } = require('../utils/response');
@@ -311,7 +312,7 @@ router.get('/stats', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), as
     // withdrawn, graduated and transferred records are not on the roll. Keep
     // `enrolled` for consumers that need every stored record.
     const total = byStatus
-      .filter(s => !['inactive', 'withdrawn', 'graduated', 'transferred'].includes(s._id))
+      .filter(s => !HAS_LEFT.includes(s._id))
       .reduce((a, s) => a + s.count, 0);
     const active = byStatus.find(s => s._id === 'active')?.count ?? 0;
 
@@ -709,7 +710,7 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), scopeMi
     if (statusParam && statusParam !== 'all') {
       filter.status = statusParam;
     } else if (!statusParam) {
-      filter.status = { $nin: ['inactive', 'withdrawn', 'graduated', 'transferred'] };
+      filter.status = stillHere();
     }
     // (status=all → no status filter added)
 
@@ -1164,6 +1165,16 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
     if (conflict) return E.conflict(res, 'This student record was edited by someone else. Please refresh and try again.');
     if (!doc)     return E.notFound(res, 'Student not found');
 
+    // v5.320.0 — Status changed on this form: the logins follow, the same as
+    // Deactivate and Reactivate. Without this a student marked graduated here
+    // could still sign in and be messaged.
+    const wasGone = HAS_LEFT.includes(existing.status), isGone = HAS_LEFT.includes(doc.status);
+    if (wasGone !== isGone) {
+      const cascade = isGone ? _cascadePortalOnDeactivate : _cascadePortalOnReactivate;
+      await cascade(req, existing.id || String(existing._id)).catch(err =>
+        console.error('[students PUT/:id] portal-login cascade failed:', err.message));
+    }
+
     // v5.315.4 — a new stream in the SAME class: the student's marks for
     // this class follow them (see utils/marks-follow-stream.js). Without
     // this, older marks stayed under the old or empty stream and dropped
@@ -1538,7 +1549,7 @@ async function _cascadePortalOnDeactivate(req, studentDocId) {
     const siblingIds = Array.isArray(parent.studentIds) ? parent.studentIds : [];
     if (siblingIds.length === 0) continue;
     const siblings = await Students.find({ schoolId, id: { $in: siblingIds } }).select('status').lean();
-    const anyStillActive = siblings.some(s => s.status === 'active');
+    const anyStillActive = siblings.some(s => !HAS_LEFT.includes(s.status));
     if (!anyStillActive) {
       await Users.updateOne({ _id: parent._id }, { $set: { isActive: false, updatedAt: new Date().toISOString() } });
     }
@@ -1738,7 +1749,7 @@ router.post('/bulk-portal-accounts', authMiddleware, PLAN, MODGATE, rbac('studen
       // for students who were never eligible in the first place.
       docs = await Students.find({
         schoolId,
-        status: { $nin: ['withdrawn', 'graduated', 'transferred'] },
+        status: stillHere(),
         hasPortalAccount: { $ne: true },
         admissionNumber: { $exists: true, $nin: [null, ''] },
       }).lean();
@@ -1766,7 +1777,7 @@ router.post('/bulk-portal-accounts', authMiddleware, PLAN, MODGATE, rbac('studen
     await Promise.all(docs.map(async student => {
       const studentDocId = student.id || String(student._id);
       try {
-        if (['withdrawn', 'graduated', 'transferred'].includes(student.status)) {
+        if (HAS_LEFT.includes(student.status)) {
           skipped++;
           return;
         }
@@ -1848,14 +1859,14 @@ router.post('/bulk-portal-accounts', authMiddleware, PLAN, MODGATE, rbac('studen
       const parentDocs = all
         ? await Students.find({
             schoolId,
-            status: { $nin: ['withdrawn', 'graduated', 'transferred'] },
+            status: stillHere(),
             $or: [
               { parentEmail: { $exists: true, $nin: [null, ''] }, hasParentAccount: { $ne: true } },
               { motherEmail: { $exists: true, $nin: [null, ''] }, hasMotherAccount: { $ne: true } },
               { fatherEmail: { $exists: true, $nin: [null, ''] }, hasFatherAccount: { $ne: true } },
             ],
           }).lean()
-        : docs.filter(d => !['withdrawn', 'graduated', 'transferred'].includes(d.status) && _eligibleGuardianContacts(d).length > 0);
+        : docs.filter(d => !HAS_LEFT.includes(d.status) && _eligibleGuardianContacts(d).length > 0);
 
       // Group by normalized guardian email first — siblings (or a mother AND
       // father who happen to share one email) share ONE parent account.
@@ -2003,7 +2014,7 @@ router.post('/bulk-reset-portal-passwords', authMiddleware, PLAN, MODGATE, rbac(
 
     const classDocs = await Students.find({
       schoolId, classId,
-      status: { $nin: ['withdrawn', 'graduated', 'transferred'] },
+      status: stillHere(),
     }).lean();
     if (classDocs.length === 0) return E.badRequest(res, 'No active students found in this class.');
     if (classDocs.length > 500) {
@@ -2046,7 +2057,7 @@ router.post('/bulk-reset-portal-passwords', authMiddleware, PLAN, MODGATE, rbac(
         const otherStudents = await Students.find({
           schoolId,
           classId: { $ne: classId },
-          status: { $nin: ['withdrawn', 'graduated', 'transferred'] },
+          status: stillHere(),
           $or: [
             { parentEmail: { $exists: true, $nin: [null, ''] } },
             { motherEmail: { $exists: true, $nin: [null, ''] } },
@@ -2398,7 +2409,7 @@ router.post('/:id/portal-account', authMiddleware, PLAN, MODGATE, rbac('students
       try { student = await Students.findOne({ _id: req.params.id, schoolId }).lean(); } catch (_) {}
     }
     if (!student) return E.notFound(res, 'Student not found.');
-    if (['withdrawn', 'graduated', 'transferred'].includes(student.status)) {
+    if (HAS_LEFT.includes(student.status)) {
       return E.badRequest(res, `Cannot create portal account for a ${student.status} student.`);
     }
 

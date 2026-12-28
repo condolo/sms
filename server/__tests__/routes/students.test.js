@@ -1309,7 +1309,7 @@ describe('POST /api/students/bulk-portal-accounts', () => {
     const filterArg = mockStudentsFind.mock.calls[0][0];
     expect(filterArg).toMatchObject({
       schoolId: 'school_test_001',
-      status: { $nin: ['withdrawn', 'graduated', 'transferred'] },
+      status: { $nin: ['inactive', 'withdrawn', 'graduated', 'transferred'] },
       hasPortalAccount: { $ne: true },
     });
   });

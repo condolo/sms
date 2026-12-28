@@ -18,6 +18,7 @@ const { v4: uuidv4 } = require('uuid');
 const { authMiddleware } = require('../middleware/auth');
 const { rbac }           = require('../middleware/rbac');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { stillHere, notLeavers } = require('../utils/student-status');
 const { ok, created, E } = require('../utils/response');
 const ScopeEngine         = require('../utils/scopeEngine');
 const { scopeMiddleware } = require('../middleware/scopeMiddleware');
@@ -133,7 +134,7 @@ router.get('/enrollment-warnings', authMiddleware, async (req, res) => { // rbac
 
     /* 3. Load all active students in the relevant classes */
     const students = await tenantModel('students', tenantContext(req))
-      .find({ schoolId, classId: { $in: classIds }, status: { $ne: 'inactive' } })
+      .find({ schoolId, classId: { $in: classIds }, status: stillHere() })
       .select('id firstName lastName admissionNumber classId')
       .lean();
 
@@ -281,18 +282,19 @@ async function _buildEnrollmentAnalytics(req) {
   for (const m of classMeta) for (const f of m.forms) formToCanonical[f] = m.canonicalId;
   const allClassIdForms = Object.keys(formToCanonical);
 
+  const gone = await notLeavers(tenantContext(req), schoolId);
   const [links, students, enrollAgg, enrollments] = await Promise.all([
     tenantModel('class_subjects', tenantContext(req))
       .find({ schoolId, classId: { $in: allClassIdForms }, isActive: { $ne: false } }).lean(),
     tenantModel('students', tenantContext(req))
-      .find({ schoolId, classId: { $in: allClassIdForms }, status: { $ne: 'inactive' } })
+      .find({ schoolId, classId: { $in: allClassIdForms }, status: stillHere() })
       .select('id classId').lean(),
     tenantModel('student_subjects', tenantContext(req)).aggregate([
-      { $match: { schoolId, classId: { $in: allClassIdForms } } },
+      { $match: { schoolId, classId: { $in: allClassIdForms }, ...gone } },
       { $group: { _id: { classId: '$classId', subjectId: '$subjectId' }, count: { $sum: 1 } } },
     ]),
     tenantModel('student_subjects', tenantContext(req))
-      .find({ schoolId, classId: { $in: allClassIdForms } }).select('studentId classId').lean(),
+      .find({ schoolId, classId: { $in: allClassIdForms }, ...gone }).select('studentId classId').lean(),
   ]);
 
   const subjectIds = [...new Set(links.map(l => l.subjectId))];
