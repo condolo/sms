@@ -232,6 +232,23 @@ describe('POST /api/mpesa/c2b/confirmation — TransID idempotency (P0-4)', () =
     expect(mockReconcileUpdate).toHaveBeenCalledTimes(2);
   });
 
+  test('a recovery that fails lets go of its claim, so the next retry records the payment (v5.324.0)', async () => {
+    const app = buildApp();
+    await post(app);
+    await until(() => sawLog(/C2B reconciled/));
+    mockPayments.length = 0;
+    mockTxnStore[0]._id = 'txn_1'; // real rows always have one
+    const working = mockPaymentCreate;
+    mockPaymentCreate = jest.fn(async () => { throw new Error('database busy'); });
+    await post(app);
+    await until(() => errSpy.mock.calls.some(c => /processing error/.test(String(c[0]))));
+    expect(mockTxnStore[0].paymentClaimed).toBe(false);
+    mockPaymentCreate = working;
+    await post(app);
+    await until(() => mockPayments.length === 1);
+    expect(mockPayments).toHaveLength(1);
+  });
+
   test('two overlapping payment-loss recoveries create exactly one payment (PR59 review F1)', async () => {
     const app = buildApp();
     await post(app);

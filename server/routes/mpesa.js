@@ -359,7 +359,6 @@ router.post('/callback', async (req, res) => {
   if (!_assertSafaricomIP(req, res)) return;
   res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 
-  let _recoveryRelease = null;
   try {
     const body = req.body?.Body?.stkCallback;
     if (!body) return;
@@ -508,6 +507,7 @@ router.post('/c2b/confirmation', async (req, res) => {
   if (!_assertSafaricomIP(req, res)) return;
   res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 
+  let _recoveryRelease = null;
   try {
     const {
       TransID, TransAmount,

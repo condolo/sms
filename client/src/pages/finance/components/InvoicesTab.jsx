@@ -17,7 +17,7 @@ import AcademicPeriodPicker from './AcademicPeriodPicker.jsx';
 
 export default function InvoicesTab({ fmtCurrency, page, onPage, canCreate, school }) {
   const qc = useQueryClient();
-  const toast = useToast();
+  const { toast } = useToast();
   const [search,       setSearch]       = useState('');
   const [debSearch,    setDebSearch]    = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -96,7 +96,7 @@ ${itemRows ? `<table><thead><tr><th>Description</th><th style="text-align:center
 
   // Refused or changed by someone else: say so, and show the invoice as it is now.
   const onRefused = err => { toast.error(err?.message ?? 'That could not be done. Please try again.'); qc.invalidateQueries({ queryKey: ['finance'] }); };
-  const { mutate: voidInvoice } = useMutation({
+  const { mutate: voidInvoice, variables: voiding, isPending: voidPending } = useMutation({
     mutationFn: ({ id, seenPaid }) => financeApi.invoices.void(id, seenPaid),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['finance'] }),
     onError:    onRefused,
@@ -190,7 +190,7 @@ ${itemRows ? `<table><thead><tr><th>Description</th><th style="text-align:center
               {rows.map(inv => {
                 const id       = inv.id ?? inv._id;
                 const sts      = INV_STATUS_BADGE[inv.status] ?? INV_STATUS_BADGE.unpaid;
-                const isVoiding = voidingId === id;
+                const isVoiding = voidPending && voiding?.id === id;
                 return (
                   <tr key={id} className={`hover:bg-slate-50 transition group ${isVoiding ? 'opacity-40' : ''}`}>
                     <td className="py-3.5 px-5">
