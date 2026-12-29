@@ -102,8 +102,29 @@ test('the payment date chosen is the one saved; without one it is now', async ()
   good(await pay(100, { paidAt: '2026-12-01' }));
   good(await pay(100));
   const at = (await pays()).map(p => p.paidAt);
-  expect(at[0]).toBe('2026-12-01');
+  expect(at[0]).toBe('2026-12-01T12:00:00.000Z'); // a full time, so reports that start on this day count it
   expect(Math.abs(Date.now() - new Date(at[1]))).toBeLessThan(60000);
+});
+
+test('a date that is not real, or is still to come, is refused', async () => {
+  const nextWeek = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+  for (const paidAt of ['2026-02-30', 'yesterday', '', nextWeek, '2026-12-01Tnonsense']) expect((await pay(10, { paidAt })).status).toBe(422);
+  expect(await pays()).toHaveLength(0);
+});
+
+test('the list of payments up to a day includes that whole day', async () => {
+  good(await pay(10, { paidAt: '2026-12-01' }));
+  const upTo = async d => good(await api.get(`/api/finance/payments?dateFrom=2026-12-01&dateTo=${d}`)).length;
+  expect(await upTo('2026-12-01')).toBe(1);
+});
+
+test('the early-payment discount is saved with the payment, and not at all if the payment is refused', async () => {
+  const early = { earlyPaymentPct: 10, earlyPaymentDeadline: '2026-12-31', earlyPaymentApplied: false };
+  await col('invoices').updateOne({ schoolId: S, id: 'i1' }, { $set: early });
+  expect((await pay(1000, { paidAt: '2026-12-01', seenBalance: 1000 })).status).toBe(400); // only 900 is due
+  expect(await inv()).toMatchObject({ total: 1000, balance: 1000, discountPct: 0, earlyPaymentApplied: false });
+  good(await pay(900, { paidAt: '2026-12-01', seenBalance: 1000 }));
+  expect(await agrees()).toMatchObject({ total: 900, balance: 0, status: 'paid', discountPct: 10, earlyPaymentApplied: true });
 });
 
 test('an edit does not undo a payment made meanwhile, revive a voided invoice or issue a draft', async () => {
@@ -150,10 +171,12 @@ test('M-Pesa money arriving while the desk records cash: both are counted', asyn
   }
 });
 
-test('if the payment cannot be filed, the balance is put back', async () => {
+test('if the payment cannot be filed, the invoice is not touched at all', async () => {
   await col('payments').createIndex({ reference: 1 }, { name: 'tmp_ref', unique: true, sparse: true });
   good(await pay(100, { reference: 'X' }));
+  const before = await inv();
   expect((await pay(100, { reference: 'X' })).status).toBe(500);
+  expect(await inv()).toEqual(before);
   await col('payments').dropIndex('tmp_ref');
   expect((await agrees()).balance).toBe(900);
 });

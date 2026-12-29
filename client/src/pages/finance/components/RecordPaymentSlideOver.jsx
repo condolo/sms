@@ -9,6 +9,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, X, Search, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { finance as financeApi } from '@/api/client.js';
 
+// Today where the person is, which can be a day ahead of UTC.
+const localDay = () => new Date().toLocaleDateString('en-CA');
+
 /* ── Header button ─────────────────────────────────────────── */
 export function RecordPaymentButton({ fmtCurrency, currency }) {
   const qc = useQueryClient();
@@ -41,7 +44,7 @@ export default function RecordPaymentSlideOver({ fmtCurrency, onClose, onCreated
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('cash');
-  const [today]             = useState(() => new Date().toISOString().slice(0, 10));
+  const [today]             = useState(localDay);
   const [date,   setDate]   = useState(today);
   const [notes,  setNotes]  = useState('');
   const [errors, setErrors] = useState({});
@@ -179,6 +182,7 @@ export default function RecordPaymentSlideOver({ fmtCurrency, onClose, onCreated
               <input
                 type="date"
                 value={date}
+                max={localDay()}
                 onChange={e => setDate(e.target.value)}
                 className="w-full text-sm px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10"
               />

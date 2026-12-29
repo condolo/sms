@@ -8202,7 +8202,7 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 
 There is no invoice edit form; the risk is two money actions landing together. `amountPaid`, `balance`, `status` and the totals may only be written with `...versionOf(invoice)` in the filter and `$inc: { _v: 1 }` (`server/utils/invoice-settle.js`). A write that matches nothing means the invoice changed: return 409 `INVOICE_CHANGED`, or use `settleInvoice`, which recounts from the payments and retries.
 
-- `POST /payments` updates the invoice first, then files the payment, and recounts if anything else touched the invoice in between. If filing fails the balance is put back.
+- `POST /payments` writes the invoice, any automatic early-payment discount and the payment in one transaction (`_together`), so MongoDB must be a replica set (Atlas is). `paidAt` accepts a day, stored as its midday UTC because reports compare full timestamps; impossible and future days are refused.
 - The screens send what the person saw: `seenBalance` (payment), `seenPaid` (void), `seenDeadline` (pay-by date). They are compared, never stored, and optional.
 - M-Pesa money for a voided invoice still reopens it, as before: the money has already moved.
 

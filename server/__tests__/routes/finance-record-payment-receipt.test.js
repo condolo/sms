@@ -77,7 +77,7 @@ function makeFakeCollection(seed = []) {
       const hit = docs.find(d => matchesFilter(d, filter));
       return hit ? { _id: hit._id } : null;
     }),
-    create:  jest.fn((doc) => { docs.push(doc); return Promise.resolve(doc); }),
+    create:  jest.fn((doc) => { docs.push(...[].concat(doc)); return Promise.resolve(doc); }),
     findOneAndUpdate: jest.fn((filter, update) => chainObj({ ...docs.find(d => matchesFilter(d, filter)), ...update })),
     deleteOne: jest.fn(({ _id }) => { const i = docs.findIndex(d => d._id === _id); if (i > -1) docs.splice(i, 1); return Promise.resolve({}); }),
   };
@@ -94,6 +94,8 @@ jest.mock('../../utils/model', () => ({
   }),
 }));
 
+// Payments are saved in a transaction; these fake collections just run it.
+require('mongoose').startSession = async () => ({ withTransaction: fn => fn(), endSession: async () => {} });
 const express   = require('express');
 const supertest = require('supertest');
 const financeRouter = require('../../routes/finance');

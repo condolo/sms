@@ -48,7 +48,7 @@ const mockInvoices = {
 };
 const mockPayments = {
   find:       jest.fn((f) => { seen.payFind.push(f); return mockChain([{ amount: 500 }]); }),
-  create:     jest.fn((d) => { seen.payCreate.push(d); return Promise.resolve({ _id: 'p_oid', id: 'pay_1', schoolId: 'school_A' }); }),
+  create:     jest.fn((d) => { seen.payCreate.push(...[].concat(d)); return Promise.resolve([{ _id: 'p_oid', id: 'pay_1', schoolId: 'school_A' }]); }),
   deleteOne:  jest.fn((f) => { seen.payDeleteOne.push(f); return Promise.resolve({ deletedCount: 1 }); }),
   aggregate:  jest.fn((p) => { seen.payAggregate.push(p); return Promise.resolve([]); }),
 };
@@ -64,6 +64,8 @@ jest.mock('../../utils/model', () => ({
   }),
 }));
 
+// Payments are saved in a transaction; these fake collections just run it.
+require('mongoose').startSession = async () => ({ withTransaction: fn => fn(), endSession: async () => {} });
 const express   = require('express');
 const supertest = require('supertest');
 const financeRouter = require('../../routes/finance');

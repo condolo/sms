@@ -10,8 +10,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - **The same part-payment could be entered twice.** If two people had an invoice open and each recorded the payment, both were accepted. The second is now told the balance has changed, nothing is recorded, and the form shows the new balance.
-- **Payment Date was ignored.** The form sent it under a name the server did not read, so every payment was saved with the moment it was entered. The chosen date is now saved. Payments already recorded are not changed.
+- **Payment Date was ignored.** The form sent it under a name the server did not read, so every payment was saved with the moment it was entered. The chosen date is now saved. Payments already recorded are not changed. A date that is not real or is still to come is refused.
 - **Balances could end up out of date** when two payments, a payment and an M-Pesa receipt, or a payment and an edit landed together. A payment could also bring a voided invoice back. Each change now applies only to the invoice as it was read.
+- **A payment, the new balance and any early-payment discount are now saved together or not at all.** Before, a stop part-way could leave them disagreeing, and a refused payment could leave the discount on the invoice.
 - **Void** is refused if a payment was recorded after the list was opened. Void and Issue now show why they were refused; before, nothing appeared. A voided invoice no longer offers Void.
 - **M-Pesa Paybill:** if two payments were processed at the same time and one failed, the clean-up could be applied to the other one, so M-Pesa's next attempt for the failed one was ignored for up to five minutes. Each payment now cleans up after itself.
 - **Early payment:** a pay-by date already changed by someone else is not overwritten. An invoice the discount settles in full is marked paid.

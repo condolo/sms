@@ -5,6 +5,7 @@
    Server generates invoice/receipt numbers via atomic counter.
    ============================================================ */
 const express = require('express');
+const mongoose = require('mongoose');
 const { z }   = require('zod');
 const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
@@ -28,7 +29,7 @@ const { explicitSub } = require('../middleware/explicit-sub');
 const { learnerTypesEnabled, paysStructure } = require('../utils/learner-type');
 const { getRate } = require('../utils/learner-rates');
 const PartTime = require('../utils/part-time-billing');
-const { versionOf, sumOf, settleInvoice } = require('../utils/invoice-settle');
+const { versionOf, sumOf } = require('../utils/invoice-settle');
 
 const router = express.Router();
 const PLAN   = planGate('finance');
@@ -76,12 +77,19 @@ const InvoiceCreateSchema = z.object({
   notes:       z.string().max(1000).optional(),
 });
 
+/* A real calendar day, not later than today anywhere in the world (the server
+   runs on UTC; schools do not). */
+function _isPaidAt(v) {
+  const day = v.slice(0, 10), at = new Date(`${day}T00:00:00.000Z`);
+  return /^\d{4}-\d{2}-\d{2}(T.+)?$/.test(v) && !isNaN(new Date(v)) && !isNaN(at) && at.toISOString().slice(0, 10) === day
+    && at.getTime() <= Date.now() + 14 * 3600_000;
+}
 const PaymentCreateSchema = z.object({
   invoiceId:    z.string().min(1),
   amount:       z.number().positive(),
   method:       z.enum(['cash', 'bank_transfer', 'card', 'cheque', 'mpesa', 'online', 'other']),
   mpesaCode:    z.string().max(20).optional(),
-  paidAt:       z.string().optional(),   // ISO date; defaults to now
+  paidAt:       z.string().refine(_isPaidAt, 'Enter a real date that is not in the future').optional(), // a day, or a full ISO time; defaults to now
   reference:    z.string().max(100).optional(),
   notes:        z.string().max(500).optional(),
   // The balance the person saw when they entered this. Checked, never stored.
@@ -91,6 +99,18 @@ const PaymentCreateSchema = z.object({
 /* Someone else changed this invoice since the person last saw it. Nothing is
    written; the screen reloads it and the person decides again. */
 const _changed = (res, message) => fail(res, 'INVOICE_CHANGED', message, 409);
+
+/* Runs fn's writes as one database transaction and returns its result. */
+async function _together(fn) {
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => { result = await fn(session); });
+    return result;
+  } finally {
+    await session.endSession().catch(() => {});
+  }
+}
 
 function _validate(schema, data) {
   const r = schema.safeParse(data);
@@ -375,7 +395,7 @@ router.get('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), 
     if (req.query.dateFrom || req.query.dateTo) {
       filter.paidAt = {};
       if (req.query.dateFrom) filter.paidAt.$gte = req.query.dateFrom;
-      if (req.query.dateTo)   filter.paidAt.$lte = req.query.dateTo;
+      if (req.query.dateTo)   filter.paidAt.$lte = `${String(req.query.dateTo).slice(0, 10)}T23:59:59.999Z`; // the whole of that day
     }
 
     if (req.query.search) {
@@ -427,43 +447,29 @@ router.post('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
       return _changed(res, 'This invoice changed after you opened it, most likely because someone else recorded a payment. Nothing was recorded. Check the new balance before you continue.');
     }
 
-    const effectivePaidAt = data.paidAt || new Date().toISOString();
+    // Reports compare full times, so a chosen day is stored as its midday, which
+    // is the same calendar day in every time zone from UTC-12 to UTC+11.
+    const effectivePaidAt = !data.paidAt ? new Date().toISOString()
+      : data.paidAt.length === 10 ? `${data.paidAt}T12:00:00.000Z` : data.paidAt;
 
     // Early Payment discount — stamped onto the invoice at generation time
     // (see POST /fee-structures/:id/generate) as "eligible if paid by X",
     // never yet applied. Whether a family actually qualifies is only known
     // once a real payment lands, so this is the one place it's resolved —
-    // applied AT MOST ONCE (earlyPaymentApplied guards both the read here
-    // and the update below against a concurrent double-apply), and only
+    // applied AT MOST ONCE (it is written together with the payment, over the
+    // invoice version read above; a refused payment leaves no discount), and only
     // if it's genuinely higher than whatever auto-discount already sits on
     // the invoice, matching the "only one discount, highest wins" rule the
     // rest of _resolveAutoDiscounts() already follows.
     // Term-billing invoices are earlyPaymentManual: the bursar confirms early
     // payment (POST /invoices/:id/early-payment/confirm), so a payment alone
     // never applies it. Fee-structure invoices keep the automatic rule.
+    let discount = null;
     if (invoice.earlyPaymentPct && !invoice.earlyPaymentApplied && !invoice.earlyPaymentManual && invoice.earlyPaymentDeadline
         && effectivePaidAt.slice(0, 10) <= invoice.earlyPaymentDeadline
         && invoice.earlyPaymentPct > (invoice.discountPct || 0)) {
-      const newTotals = _calcInvoiceTotals(invoice.lineItems, invoice.earlyPaymentPct, invoice.taxPct);
-      const updated = await Invoices.findOneAndUpdate(
-        { id: invoice.id, schoolId, earlyPaymentApplied: { $ne: true }, ...versionOf(invoice) },
-        { $set: { discountPct: invoice.earlyPaymentPct, ...newTotals, earlyPaymentApplied: true, balance: _round(newTotals.total - (invoice.amountPaid || 0)) }, $inc: { _v: 1 } },
-        { new: true }
-      ).lean();
-      if (updated) {
-        Object.assign(invoice, updated);
-        AuditService.log({
-          action: 'finance.early_payment_discount_applied', actor: req.jwtUser, schoolId,
-          target: { type: 'invoice', id: invoice.id, label: invoice.invoiceNumber },
-          details: { discountPct: invoice.earlyPaymentPct, newTotal: newTotals.total }, req,
-        });
-      } else {
-        // A concurrent request won the race and already applied it — our
-        // local `invoice` is stale on discountPct/total/balance. Re-read
-        // rather than proceed with numbers that no longer match the DB.
-        const fresh = await Invoices.findOne({ id: invoice.id, schoolId }).lean();
-        if (fresh) Object.assign(invoice, fresh);
-      }
+      discount = { discountPct: invoice.earlyPaymentPct, ..._calcInvoiceTotals(invoice.lineItems, invoice.earlyPaymentPct, invoice.taxPct), earlyPaymentApplied: true };
+      Object.assign(invoice, discount, { balance: _round(discount.total - (invoice.amountPaid || 0)) });
     }
 
     // Validate payment amount doesn't exceed outstanding balance
@@ -495,27 +501,23 @@ router.post('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
       if (student) studentName = `${student.firstName} ${student.lastName}`.trim();
     }
 
-    // The invoice is updated FIRST, and only if it is still the version read
-    // above. Of two people paying (or paying and voiding) at the same moment,
-    // one succeeds and the other is told, before any payment row exists.
     const onFile = sumOf(await Payments.find({ invoiceId: data.invoiceId, schoolId }).lean());
-    const before = Math.max(onFile, _round(invoice.amountPaid || 0)); // the higher: another payment may be half-way through
-    const bal    = _calcBalance(invoice.total, [{ amount: before }, { amount: data.amount }]);
+    const bal    = _calcBalance(invoice.total, [{ amount: onFile }, { amount: data.amount }]);
     if (bal.balance < -0.01) {
-      return E.badRequest(res, `Payment would cause an overpayment. Current outstanding balance is ${_round(invoice.total - before)}. Please refresh and try again.`);
-    }
-    const claimed = await Invoices.findOneAndUpdate(
-      { id: data.invoiceId, schoolId, ...versionOf(invoice) },
-      { $set: { amountPaid: bal.paid, balance: bal.balance, status: bal.status, updatedBy: userId }, $inc: { _v: 1 } },
-      { new: true }
-    ).lean();
-    if (!claimed) {
-      return _changed(res, 'Someone else changed this invoice at the same moment. Nothing was recorded. Check the new balance before you continue.');
+      return E.badRequest(res, `Payment would cause an overpayment. Current outstanding balance is ${_round(invoice.total - onFile)}. Please refresh and try again.`);
     }
 
-    let payment;
-    try {
-      payment = await Payments.create({
+    // The new balance, any discount and the payment are saved together or not at
+    // all, and only over the invoice version read above. Of two people paying (or
+    // paying and voiding) at the same moment, one succeeds and the other is told.
+    const payment = await _together(async session => {
+      const claimed = await Invoices.findOneAndUpdate(
+        { id: data.invoiceId, schoolId, ...versionOf(invoice) },
+        { $set: { ...discount, amountPaid: bal.paid, balance: bal.balance, status: bal.status, updatedBy: userId }, $inc: { _v: 1 } },
+        { new: true, session }
+      ).lean();
+      if (!claimed) return null;
+      const [row] = await Payments.create([{
         ...data,
         id:            uuidv4(),
         schoolId,
@@ -525,19 +527,20 @@ router.post('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
         paidAt:        effectivePaidAt,
         recordedBy:    userId,
         createdBy:     userId,
-      });
-    } catch (err) {
-      await settleInvoice(Invoices, Payments, { schoolId, invoiceId: data.invoiceId }); // no payment: put the balance back
-      throw err;
-    }
-    // Anything that touched the invoice while the payment was being filed has not
-    // counted it, so count again from the payments themselves.
-    const after = await Invoices.findOne({ id: data.invoiceId, schoolId }).lean();
-    if (before !== onFile || after?._v !== claimed._v) {
-      const settled = await settleInvoice(Invoices, Payments, { schoolId, invoiceId: data.invoiceId });
-      if (settled) Object.assign(bal, { paid: settled.amountPaid, balance: settled.balance, status: settled.status });
+      }], { session });
+      return row;
+    });
+    if (!payment) {
+      return _changed(res, 'Someone else changed this invoice at the same moment. Nothing was recorded. Check the new balance before you continue.');
     }
 
+    if (discount) {
+      AuditService.log({
+        action: 'finance.early_payment_discount_applied', actor: req.jwtUser, schoolId,
+        target: { type: 'invoice', id: invoice.id, label: invoice.invoiceNumber },
+        details: { discountPct: discount.discountPct, newTotal: discount.total }, req,
+      });
+    }
     AuditService.log({ action: 'finance.payment_recorded', actor: req.jwtUser, schoolId, target: { type: 'payment', id: payment.id, label: receiptNumber }, details: { invoiceId: data.invoiceId, amount: data.amount, method: data.method, invoiceStatus: bal.status }, req });
     _notifyPaymentReceived(req, payment.toObject ? payment.toObject() : payment, { currency: invoice.currency, balance: bal.balance }).catch(err => console.error('[finance/payments notify]', err));
     return created(res, {
