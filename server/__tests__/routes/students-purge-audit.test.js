@@ -54,6 +54,7 @@ jest.mock('../../utils/model', () => ({
     if (c === 'students')    return mockStudents;
     if (c === 'invoices')    return mockInvoices;
     if (c === 'payments')    return mockPayments;
+    if (c === 'learner_rates') return { deleteMany: jest.fn(() => Promise.resolve({ deletedCount: 0 })) };
     if (c === 'audit_logs')  return { create: mockAuditLogCreate };
     if (c === 'memberships') return { findOne: jest.fn(() => mockChain(null)) };
     return { find: jest.fn(() => mockChain([])), findOne: jest.fn(() => mockChain(null)) };

@@ -26,7 +26,7 @@ const { applyOptimisticLock } = require('../utils/optimistic-lock');
 const AuditService            = require('../services/audit');
 const shareService            = require('../services/shareService');
 const { linkExistingGuardians, resolveGuardianEmailChange, relinkByEmail } = require('../utils/guardian-linking');
-const { LEARNER_SHAPE, applyLearnerFields, learnerTypesEnabled } = require('../utils/learner-type');
+const { LEARNER_SHAPE, LEARNER_FIELDS, applyLearnerFields, learnerTypesEnabled } = require('../utils/learner-type');
 const { rateFromBody, saveRate } = require('../utils/learner-rates');
 const { canMedical, studentFor } = require('../utils/medical-access');
 const { forbiddenForSelfServiceRole } = require('../utils/self-service-scope');
@@ -1041,12 +1041,16 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
     if (!existing) return E.notFound(res, 'Student not found');
 
     // Regular / part-time, days and hours, and what a part-timer pays (v5.322.0).
-    const admCfg = await _getAdmConfig(schoolId);
-    const learnerError = applyLearnerFields(data, admCfg);
-    if (learnerError) return E.validation(res, learnerError);
-    const pay = await _payFor(req, admCfg);
-    if (pay.forbidden) return E.forbidden(res, pay.forbidden);
-    if (pay.error)     return E.validation(res, pay.error);
+    // Any other edit skips this, so it never depends on the school's settings.
+    let pay = { rate: undefined };
+    if (LEARNER_FIELDS.some(k => data[k] !== undefined) || req.body?.partTimeRate !== undefined) {
+      const admCfg = await _getAdmConfig(schoolId);
+      const learnerError = applyLearnerFields(data, admCfg);
+      if (learnerError) return E.validation(res, learnerError);
+      pay = await _payFor(req, admCfg);
+      if (pay.forbidden) return E.forbidden(res, pay.forbidden);
+      if (pay.error)     return E.validation(res, pay.error);
+    }
 
     // The medical profile has its own row (v5.285.0). Someone without it was not
     // sent it either, so an unchanged or empty field is ignored, never saved over it.

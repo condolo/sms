@@ -115,7 +115,7 @@ const NO_LINK = Object.freeze([
   'grade_boundaries', 'grade_entries', 'growth_activities', 'growth_aspirations', 'growth_awards', 'growth_leadership',
   'growth_projects', 'growth_recommendations', 'growth_service', 'hostel_rooms', 'hostels', 'identities', 'inventory_categories',
   'inventory_items', 'inventory_requisitions', 'inventory_transactions', 'invoice_reminder_config', 'invoices', 'job_applications',
-  'job_vacancies', 'landing_content',
+  'job_vacancies', 'landing_content', 'learner_rates',
   'leave_requests', 'library_config', 'library_loans', 'login_failures', 'memberships', 'message_groups', 'mobile_app_wishlist',
   'mpesa_transactions', 'organizations', 'payments', 'payroll', 'payroll_config', 'payroll_history', 'platform_error_samples',
   'platform_health_samples', 'platform_incidents', 'platform_operators', 'platform_school_day', 'platform_school_hour',

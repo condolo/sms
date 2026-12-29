@@ -26,7 +26,7 @@ jest.mock('../../middleware/plan', () => ({ planGate: () => (_q, _s, n) => n() }
 jest.mock('../../middleware/scopeMiddleware', () => ({ scopeMiddleware: (_q, _s, n) => n() }));
 jest.mock('../../utils/scopeEngine', () => ({ applyToFilter: jest.fn(), hasNoAssignments: jest.fn(() => false) }));
 
-const seen = { stuFind: [], stuCount: [], stuDeleteMany: [], invDeleteMany: [], payDeleteMany: [] };
+const seen = { stuFind: [], stuCount: [], stuDeleteMany: [], invDeleteMany: [], payDeleteMany: [], rateDeleteMany: [] };
 
 function mockChain(r) {
   const c = { sort: () => c, skip: () => c, limit: () => c, select: () => c, lean: () => Promise.resolve(r) };
@@ -40,12 +40,14 @@ const mockStudents = {
 };
 const mockInvoices = { deleteMany: jest.fn((f) => { seen.invDeleteMany.push(f); return Promise.resolve({ deletedCount: 1 }); }) };
 const mockPayments = { deleteMany: jest.fn((f) => { seen.payDeleteMany.push(f); return Promise.resolve({ deletedCount: 1 }); }) };
+const mockRates    = { deleteMany: jest.fn((f) => { seen.rateDeleteMany.push(f); return Promise.resolve({ deletedCount: 1 }); }) };
 
 jest.mock('../../utils/model', () => ({
   _model: jest.fn((c) => {
     if (c === 'students') return mockStudents;
     if (c === 'invoices') return mockInvoices;
     if (c === 'payments') return mockPayments;
+    if (c === 'learner_rates') return mockRates;
     return { find: jest.fn(() => mockChain([])), findOne: jest.fn(() => mockChain(null)) };
   }),
 }));
@@ -84,6 +86,8 @@ describe('students — cross-tenant isolation (authenticated as School A)', () =
     // the cross-collection financial cascade — the dangerous part — scoped to A
     assertScopedToA(seen.invDeleteMany[0]);
     assertScopedToA(seen.payDeleteMany[0]);
+    assertScopedToA(seen.rateDeleteMany[0]);
+    expect(seen.rateDeleteMany[0].studentId).toEqual({ $in: ['s1'] });
     // and it targets this school's student, not a foreign one
     expect(seen.invDeleteMany[0].studentId).toEqual({ $in: ['s1'] });
   });
