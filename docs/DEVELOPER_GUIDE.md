@@ -8187,6 +8187,12 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 - `PUT /api/students/:id` now calls `moveMarksToNewStream` (`server/utils/marks-follow-stream.js`) after a successful save when `doc.streamId` is set, differs from the old one, and `classId` is unchanged. It sets `streamId` on that student's marks in that class whose stream is the old one, null, "" or missing. Nothing else on the mark changes.
 - Not covered: bulk import or any other path that rewrites `students.streamId` without this route. Class moves deliberately leave marks where they are.
 
+## Student form fields must be in the schema (v5.322.1, 2026-12-29)
+
+Zod drops unknown keys, so a field on a student form that is missing from `StudentCreateSchema` (`server/routes/students.js`) is lost while the save still reports success. That happened to `nationality`, `religion`, `email` and `phone`. Add the field to the schema with the form; `student-form-fields-kept.test.js` checks the Edit and Enrol forms.
+
+`gender`: on create, `''` means not given; on update, `''` is stored as `null` (cleared). Readers must accept a missing or null gender.
+
 ## Regular and part-time learners (v5.322.0, 2026-12-29)
 
 **Switch.** `schools.admissionConfig.learnerTypes.enabled === true`, off by default. `GET /settings/school` returns `learnerTypesEnabled` to every role; the client reads it with `useLearnerTypes()`. While off, the server drops the fields from requests and none of the rules below run.

@@ -244,6 +244,8 @@ Click **+ Add Student** (admin/superadmin only). Fill in:
 
 > **Tip**: Students are usually created automatically when an Admissions application is approved. Use manual addition only for direct enrollment.
 
+> **Nationality, religion, personal email and phone (v5.322.1):** these are now kept when you edit a student. Before this version the form showed them but did not save them, so anything typed earlier has to be entered again. Gender can be left blank on an edit.
+
 ### Regular and part-time learners *(v5.322.0)*
 For schools where some learners come only on certain days or hours. An admin turns it on in **Settings → School → Admissions & Payments → Regular and part-time learners**; it is off for every other school.
 
