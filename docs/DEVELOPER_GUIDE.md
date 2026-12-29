@@ -8187,6 +8187,17 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 - `PUT /api/students/:id` now calls `moveMarksToNewStream` (`server/utils/marks-follow-stream.js`) after a successful save when `doc.streamId` is set, differs from the old one, and `classId` is unchanged. It sets `streamId` on that student's marks in that class whose stream is the old one, null, "" or missing. Nothing else on the mark changes.
 - Not covered: bulk import or any other path that rewrites `students.streamId` without this route. Class moves deliberately leave marks where they are.
 
+## Two people editing the same student (v5.323.0, 2026-12-29)
+
+`PUT /api/students/:id` takes the changed fields plus `_base`: what those fields held when the form was opened. `client/src/utils/editChanges.js` builds both; `server/utils/edit-clash.js` compares `_base` with the stored record.
+
+- A field someone else changed returns 409 `EDIT_CLASH` with `error.fields` (names only, never values). The client re-reads the student and shows `components/ui/EditClash.jsx`.
+- The compared values are also in the update filter, so a save landing in between is caught.
+- Linked fields are compared even if unchanged (`GUARDS`): class and stream, learner type and hours, a parent's name with their contacts. Any other field in `_base` counts only if it is being changed, so `_base` cannot be used to test guesses about hidden values.
+- A partial `medical` sent with `_base.medical` is completed from the stored one. Without `_base` it still replaces the whole object.
+- No `_base` means no check (photo, stream buttons, pages opened before the update).
+- Not covered: classes, streams, staff and invoices call `applyOptimisticLock` with a version their schemas drop, so their check does nothing yet.
+
 ## Student form fields must be in the schema (v5.322.1, 2026-12-29)
 
 Zod drops unknown keys, so a field on a student form that is missing from `StudentCreateSchema` (`server/routes/students.js`) is lost while the save still reports success. That happened to `nationality`, `religion`, `email` and `phone`. Add the field to the schema with the form; `student-form-fields-kept.test.js` checks the Edit and Enrol forms.

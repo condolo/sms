@@ -35,6 +35,8 @@ import { studentStage, studentMilestone, demeritTotal, meritTotal, STAGES, MILES
 import LearnerFields, { LearnerBadges, learnerErrors } from '@/components/learners/LearnerFields.jsx';
 import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
 import { useLearnerRate } from '@/hooks/useLearnerRate.js';
+import EditClash from '@/components/ui/EditClash.jsx';
+import { changedFields } from '@/utils/editChanges.js';
 import { TYPE_LABEL, MODE_LABEL, BASIS_LABEL, scheduleLines, lessonInHours } from '@/utils/learnerType.js';
 import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
 
@@ -224,7 +226,14 @@ export default function StudentProfile() {
         else toast.error(s.reason);
       }
     },
-    onError: (err) => {
+    onError: async (err) => {
+      // Load what the other person saved before the form shows both (v5.323.0).
+      if (err?.code === 'EDIT_CLASH') {
+        await Promise.allSettled([
+          qc.refetchQueries({ queryKey: ['students', studentId] }),
+          qc.refetchQueries({ queryKey: ['finance', 'learner-rate', studentId] }),
+        ]);
+      }
       // The server's top-level message for a 422 is always the same generic
       // "Validation failed" regardless of which field or why — the actual
       // reason only ever lives in error.issues (per-field {field, message}),
@@ -544,6 +553,7 @@ td:last-child{font-weight:500}
           >
             {tab === 'overview' && (
               <OverviewTab
+                key={studentId}
                 student={student}
                 houses={houses}
                 houseName={houseName}
@@ -573,7 +583,7 @@ td:last-child{font-weight:500}
               <TimetableTab data={timetableData?.data} loading={timetableLoading} learner={learnerTypes ? student : null} />
             )}
             {tab === 'medical' && (
-              <MedicalTab student={student} saving={saving} onSave={updateStudent} canEdit={can('students', 'update') && student.medicalAccess?.edit !== false} />
+              <MedicalTab key={studentId} student={student} saving={saving} onSave={updateStudent} canEdit={can('students', 'update') && student.medicalAccess?.edit !== false} />
             )}
             {tab === 'portal' && (
               <PortalTab student={student} canEdit={can('students')} />
@@ -588,11 +598,71 @@ td:last-child{font-weight:500}
 /* ══════════════════════════════════════════════════════════════
    OVERVIEW TAB
    ══════════════════════════════════════════════════════════════ */
+/* Fields shown when two people changed the same thing; linked fields share a row. */
+const day = v => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null);
+const CLASH_ROWS = [
+  { keys: ['classId', 'streamId', 'className', 'streamName'], label: 'Class and stream', show: s => [s.className, s.streamName].filter(Boolean).join(' · ') },
+  { keys: ['learnerType', 'partTimeSchedule'], label: 'Regular or part-time, days and hours', show: s => [TYPE_LABEL[s.learnerType] ?? 'Not set', ...(s.learnerType === 'part_time' ? scheduleLines(s) : [])].join('\n') },
+  { keys: ['learningMode'], label: 'Learns', show: s => MODE_LABEL[s.learningMode] },
+  { keys: ['dateOfBirth'], label: 'Date of birth', show: s => day(s.dateOfBirth) },
+  { keys: ['enrollmentDate'], label: 'Enrolment date', show: s => day(s.enrollmentDate) },
+  { keys: ['houseId'], label: 'House' },
+  { keys: ['isDirectorFamily'], label: 'Director family', show: s => !!s.isDirectorFamily },
+  { keys: ['isReferralFamily'], label: 'Referral family', show: s => !!s.isReferralFamily },
+  ...Object.entries({
+    firstName: 'First name', lastName: 'Last name', gender: 'Gender', nationality: 'Nationality', religion: 'Religion',
+    schoolEmail: 'School email', email: 'Personal email', phone: 'Phone', address: 'Address',
+    admissionNumber: 'Admission No.', status: 'Status',
+    parentName: 'Parent or guardian name', parentRelationship: 'Relationship', parentPhone: 'Parent phone', parentEmail: 'Parent email',
+    motherName: "Mother's name", motherPhone: "Mother's phone", motherEmail: "Mother's email", motherIdNumber: "Mother's ID No.",
+    fatherName: "Father's name", fatherPhone: "Father's phone", fatherEmail: "Father's email", fatherIdNumber: "Father's ID No.",
+  }).map(([k, label]) => ({ keys: [k], label })),
+];
+
 function OverviewTab({ student, houses, houseName, learnerTypes, editing, saving, onSave, onCancel }) {
   const [form, setForm] = useState({ ...student });
   function set(k, v) { setForm(f => ({ ...f, [k]: v })); }
   const rate = useLearnerRate({ studentId: student.id ?? student._id, enabled: learnerTypes });
   const [learnerErr, setLearnerErr] = useState({});
+
+  // Each edit starts from the student as last loaded, not from when the tab was
+  // first opened; `opened` is what this person saw, to tell what they changed.
+  const [opened, setOpened] = useState(student);
+  const [clash, setClash]   = useState([]);
+  useEffect(() => {
+    if (!editing) return;
+    setForm({ ...student });
+    setOpened(student);
+    setClash([]);
+    setClassReassigned(false);
+    setStreamError('');
+    setLearnerErr({});
+    rate.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+
+  const clashRows = CLASH_ROWS.filter(r => r.keys.some(k => clash.includes(k))).map(r => {
+    const show = s => (r.keys[0] === 'houseId' ? houses.find(h => (h.id ?? h.name) === s.houseId)?.name ?? s.houseId : r.show ? r.show(s) : s[r.keys[0]]);
+    const done = () => setClash(c => c.filter(k => !r.keys.includes(k)));
+    const take = () => Object.fromEntries(r.keys.map(k => [k, student[k]]));
+    return {
+      id: r.keys[0], label: r.label, theirs: show(student), mine: show(form),
+      onMine:   () => { setOpened(o => ({ ...o, ...take() })); done(); },
+      onTheirs: () => {
+        setOpened(o => ({ ...o, ...take() })); setForm(f => ({ ...f, ...take() }));
+        if (r.keys[0] === 'classId') { setClassReassigned(false); setStreamError(''); }
+        done();
+      },
+    };
+  });
+  if (clash.includes('partTimeRate')) {
+    const show = r => (r?.basis ? `${Number(r.amount).toLocaleString()} ${BASIS_LABEL[r.basis]}` : null);
+    const done = () => setClash(c => c.filter(k => k !== 'partTimeRate'));
+    clashRows.push({
+      id: 'partTimeRate', label: 'What this learner pays', theirs: show(rate.saved), mine: show(rate.value),
+      onMine: () => { rate.keepMine(); done(); }, onTheirs: () => { rate.reset(); done(); },
+    });
+  }
 
   // Class/stream reassignment — reported directly: no way to move a
   // student to a different class after enrollment (e.g. correcting a
@@ -749,7 +819,13 @@ function OverviewTab({ student, houses, houseName, learnerTypes, editing, saving
         if (Object.keys(problems).length) return;
       }
       const pays = learnerTypes && form.learnerType === 'part_time' ? rate.payload() : undefined;
-      onSave(pays === undefined ? form : { ...form, partTimeRate: pays });
+      // Only what this person changed is sent, so it cannot undo someone else's work.
+      const { changes, base } = changedFields(opened, form);
+      if (pays !== undefined) { changes.partTimeRate = pays; base.partTimeRate = rate.opened; }
+      if (!Object.keys(changes).length) { onCancel(); return; }
+      onSave({ ...changes, _base: base }, {
+        onError: err => { if (err?.code === 'EDIT_CLASH') setClash(err.extra?.error?.fields ?? []); },
+      });
     }} className="space-y-4">
       <div className="grid gap-4 md:grid-cols-2">
         {/* Personal */}
@@ -941,11 +1017,13 @@ function OverviewTab({ student, houses, houseName, learnerTypes, editing, saving
         </div>
       </div>
 
+      <EditClash rows={clashRows} />
+
       {/* Actions */}
       <div className="flex items-center gap-3 pt-2">
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || clashRows.length > 0}
           className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-4 py-2 rounded-lg transition"
         >
           {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
@@ -1474,10 +1552,18 @@ function TimetableTab({ data, loading, learner }) {
   );
 }
 
+const MEDICAL_LABELS = {
+  bloodGroup: 'Blood group', allergies: 'Allergies', conditions: 'Conditions', disabilities: 'Disabilities', notes: 'Notes',
+  emergencyName: 'Emergency contact name', emergencyPhone: 'Emergency contact phone', emergencyRelation: 'Emergency contact relationship',
+  doctorName: 'Doctor name', doctorPhone: 'Doctor phone', vaccinations: 'Vaccinations',
+  parentConsentGiven: 'Parent medical consent', parentConsentNotes: 'Consent notes',
+  severeAllergy: 'Severe allergy', hasAsthma: 'Asthma', hasEpilepsy: 'Epilepsy', otherCriticalAlert: 'Other critical alert',
+};
+
 function MedicalTab({ student, saving, onSave, canEdit }) {
   const [editing, setEditing] = useState(false);
   const med = student.medical ?? {};
-  const [form, setForm] = useState({
+  const fromStudent = () => ({
     bloodGroup:        med.bloodGroup        ?? '',
     allergies:         med.allergies         ?? '',
     conditions:        med.conditions        ?? '',
@@ -1495,6 +1581,19 @@ function MedicalTab({ student, saving, onSave, canEdit }) {
     hasAsthma:          med.hasAsthma          ?? false,
     hasEpilepsy:        med.hasEpilepsy        ?? false,
     otherCriticalAlert: med.otherCriticalAlert ?? '',
+  });
+  const [form, setForm]     = useState(fromStudent);
+  const [opened, setOpened] = useState(form);
+  const [clash, setClash]   = useState([]);
+  function startEditing() { const now = fromStudent(); setForm(now); setOpened(now); setClash([]); setEditing(true); }
+  const clashRows = clash.map(f => f.replace('medical.', '')).filter(k => k in form).map(k => {
+    const theirs = fromStudent()[k];
+    const done = () => setClash(c => c.filter(f => f !== `medical.${k}`));
+    return {
+      id: k, label: MEDICAL_LABELS[k], theirs, mine: form[k],
+      onMine:   () => { setOpened(o => ({ ...o, [k]: theirs })); done(); },
+      onTheirs: () => { setOpened(o => ({ ...o, [k]: theirs })); set(k, theirs); done(); },
+    };
   });
   const hasAnyAlert = med.severeAllergy || med.hasAsthma || med.hasEpilepsy || med.otherCriticalAlert;
   function set(k, v) { setForm(f => ({ ...f, [k]: v })); }
@@ -1572,7 +1671,7 @@ function MedicalTab({ student, saving, onSave, canEdit }) {
         {canEdit && (
           <div className="flex justify-end">
             <button
-              onClick={() => setEditing(true)}
+              onClick={startEditing}
               className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 border border-slate-200 hover:border-slate-300 rounded-lg px-3 py-1.5 transition"
             >
               <Edit2 size={13} /> Edit medical info
@@ -1587,7 +1686,12 @@ function MedicalTab({ student, saving, onSave, canEdit }) {
     <form
       onSubmit={e => {
         e.preventDefault();
-        onSave({ medical: form }, { onSuccess: () => setEditing(false) });
+        const { changes, base } = changedFields(opened, form);
+        if (!Object.keys(changes).length) { setEditing(false); return; }
+        onSave({ medical: changes, _base: { medical: base } }, {
+          onSuccess: () => setEditing(false),
+          onError: err => { if (err?.code === 'EDIT_CLASH') setClash(err.extra?.error?.fields ?? []); },
+        });
       }}
       className="space-y-4"
     >
@@ -1721,10 +1825,12 @@ function MedicalTab({ student, saving, onSave, canEdit }) {
         </div>
       </div>
 
+      <EditClash rows={clashRows} />
+
       <div className="flex items-center gap-3 pt-2">
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || clashRows.length > 0}
           className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-4 py-2 rounded-lg transition"
         >
           {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}

@@ -23,11 +23,12 @@ const { nextFreeAdmissionNumber, reserveFreeAdmissionNumbers } = require('../uti
 const { mergeStudentData } = require('../utils/student-merge');
 const { ok, created, fail, paginate, parsePagination, E, strParam } = require('../utils/response');
 const { applyOptimisticLock } = require('../utils/optimistic-lock');
+const { checkEdit, same } = require('../utils/edit-clash');
 const AuditService            = require('../services/audit');
 const shareService            = require('../services/shareService');
 const { linkExistingGuardians, resolveGuardianEmailChange, relinkByEmail } = require('../utils/guardian-linking');
 const { LEARNER_SHAPE, LEARNER_FIELDS, applyLearnerFields, learnerTypesEnabled } = require('../utils/learner-type');
-const { rateFromBody, saveRate } = require('../utils/learner-rates');
+const { rateFromBody, saveRate, getRate } = require('../utils/learner-rates');
 const { canMedical, studentFor } = require('../utils/medical-access');
 const { forbiddenForSelfServiceRole } = require('../utils/self-service-scope');
 const { provisionIdentityForUser } = require('../utils/provision-identities');
@@ -178,6 +179,8 @@ const StudentUpdateSchema = patchOf(StudentCreateSchema).omit({ status: true }).
   // On an edit, '' means "clear it", so it is saved as empty (null). A student
   // with no gender on file can then still have anything else edited.
   gender: z.enum(GENDERS).nullable().or(z.literal('').transform(() => null)).optional(),
+  // What the changed fields held when the form was opened. Compared, never stored.
+  _base: z.record(z.string(), z.unknown()).optional(),
   /* ── Sharing consent (report sharing, Phase 1) ──────────────────
      Two independent switches, both optional (absent = unchanged):
        name  — the child's first name + surname initial may appear on a
@@ -205,6 +208,10 @@ function _validate(schema, data) {
   }
   return { data: result.data };
 }
+
+const _editClash = (res, fields) => fail(res, 'EDIT_CLASH', fields.length
+  ? 'Someone else changed the same details while you were editing. Nothing was saved yet: choose which to keep.'
+  : 'Someone else saved this student at the same moment. Your changes are not saved yet: please save again.', 409, { fields });
 
 async function _getAdmConfig(schoolId) {
   const doc = await _model('schools').findOne({ id: schoolId }, { admissionConfig: 1 }).lean();
@@ -1035,10 +1042,10 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
 
     // Immutable server-generated fields — admissionNumber is handled
     // separately below (it's editable, just never silently changed).
-    const clientVersion = data._v;
+    const base = data._base;
+    delete data._base;
     delete data.schoolId;
     delete data.id;
-    delete data._v;
 
     // Resolve the student first so we can target by _id (always present),
     // which handles pre-migration records that have no UUID `id` field.
@@ -1070,6 +1077,16 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
       }
       delete data.medicalNotes;
     }
+
+    // Two people editing at once (v5.323.0). After the medical check above, so a
+    // clash can never hint at a medical detail the caller may not see.
+    const { clashes, unchanged } = checkEdit(base, data, existing);
+    if (pay.rate !== undefined && base && 'partTimeRate' in base) {
+      const pick = r => r && { basis: r.basis, amount: r.amount };
+      const now = pick(await getRate(tenantContext(req), schoolId, { studentId: existing.id || String(existing._id) }));
+      if (!same(now, base.partTimeRate) && !same(now, pay.rate)) clashes.push('partTimeRate');
+    }
+    if (clashes.length) return _editClash(res, clashes);
 
     // Class reassignment — reported directly (2026-10-13): a student
     // moved to a different class via this form vanished from that
@@ -1198,15 +1215,15 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
       };
     }
 
-    const { doc, conflict } = await applyOptimisticLock(
+    const { doc } = await applyOptimisticLock(
       Students,
-      { _id: existing._id },
-      { ...data, updatedBy: userId },
-      clientVersion
+      { ...unchanged, _id: existing._id },
+      { ...data, updatedBy: userId }
     );
 
-    if (conflict) return E.conflict(res, 'This student record was edited by someone else. Please refresh and try again.');
-    if (!doc)     return E.notFound(res, 'Student not found');
+    // Another save landed between the check above and this one.
+    if (!doc && Object.keys(unchanged).length && await Students.exists({ _id: existing._id, schoolId })) return _editClash(res, []);
+    if (!doc) return E.notFound(res, 'Student not found');
     await saveRate(req, { studentId: existing.id || String(existing._id) }, pay.rate);
 
     // v5.320.0 — Status changed on this form: the logins follow, the same as

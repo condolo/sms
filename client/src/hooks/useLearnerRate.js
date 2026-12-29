@@ -27,6 +27,7 @@ export function useLearnerRate({ studentId, applicationId, enabled = true } = {}
   const saved = data?.data ?? null;
   const [value, setValue]     = useState(EMPTY);
   const [touched, setTouched] = useState(false);
+  const [opened, setOpened]   = useState(null); // the saved rate when this person began changing it
   useEffect(() => {
     if (!touched) setValue(saved ? { basis: saved.basis, amount: String(saved.amount) } : EMPTY);
   }, [saved?.basis, saved?.amount, touched]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -36,7 +37,9 @@ export function useLearnerRate({ studentId, applicationId, enabled = true } = {}
   const good  = !!value.basis && value.amount !== '' && Number(value.amount) >= 0;
   return {
     canSee, canSet, ready, failed: isError, saved, value,
-    set: patch => { setTouched(true); setValue(v => ({ ...v, ...patch })); },
+    opened: opened && { basis: opened.basis, amount: opened.amount },
+    keepMine: () => setOpened(saved),
+    set: patch => { if (!touched) setOpened(saved); setTouched(true); setValue(v => ({ ...v, ...patch })); },
     problem: canSet && touched && !blank && !good ? 'Give both the amount and what it is charged per, or clear both.' : null,
     payload: () => {
       if (!canSet || !ready || !touched) return undefined;

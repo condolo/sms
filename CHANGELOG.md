@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.323.0] - 2026-12-29 - fix(students): two people editing the same student no longer undo each other
+
+### Fixed
+- **One person's save could silently undo another's.** The Edit form sent the student's whole record, so saving put back every old value it had been opened with. It now sends only what was changed. Two people changing different details both keep their work.
+- **The same detail changed by both:** the second save is stopped, nothing is overwritten, and the form shows both values with **Use theirs** or **Keep mine**. Covers the Overview and Medical tabs and the part-time rate.
+- **Medical details** are no longer rewritten by a save on the Overview tab. Staff without the medical permission could be refused when editing a student who has medical details; that no longer happens.
+- **Edit** now always opens with the latest details, including after moving to the next student.
+
+### For developers
+- `utils/edit-clash.js` compares the values each changed field had when the form was opened (`_base`). The version check in `PUT /students/:id` never worked: validation dropped the version.
+
+---
+
 ## [v5.322.1] - 2026-12-29 - fix(students): details on the student form that were refused or lost
 
 ### Fixed
