@@ -6,6 +6,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.322.1] - 2026-12-29 - fix(students): details on the student form that were refused or lost
+
+### Fixed
+- **Nationality, religion, personal email and phone were never saved.** The student's Edit form offered them and said "Student profile saved", but the server dropped all four. They are now kept. What was typed before cannot be recovered and has to be entered again.
+- **A blank gender blocked the whole save.** Editing a student with gender set to "—" was refused, so nothing else on the form was saved either. It now saves.
+- **Enrol Student** marks Gender as required when the school requires it (Settings → Admission Requirements) and says so beside the field. A school that does not require it can leave it blank, there and on applications.
+
+### For developers
+- `student-form-fields-kept.test.js` fails if a student form has a field the server would drop.
+
+---
+
 ## [v5.322.0] - 2026-12-29 - feat(students): regular and part-time learners; fix(elearning): saved meeting links
 
 Asked for by a tuition centre whose learners come for an hour, a day a week, evenings or weekends, each at their own rate. **Off for every school** until its admin turns on **Settings → School → Admissions & Payments → Regular and part-time learners**. While it is off, no screen shows it and the server ignores it.

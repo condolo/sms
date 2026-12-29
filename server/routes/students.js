@@ -101,13 +101,19 @@ const MedicalInfoSchema = z.object({
 });
 
 /* ── Validation schemas ─────────────────────────────────────── */
+const GENDERS = ['male', 'female', 'other', 'prefer_not_to_say'];
 const StudentCreateSchema = z.object({
   admissionNumber: z.string().max(50).trim().optional(), // manual override; server auto-generates if omitted
   firstName:      z.string().min(1).max(100).trim(),
   lastName:       z.string().min(1).max(100).trim(),
   middleName:     z.string().max(100).trim().optional(),
   dateOfBirth:    z.string().optional(),
-  gender:         z.enum(['male', 'female', 'other', 'prefer_not_to_say']).optional(),
+  // The form's blank choice arrives as '': the same as not giving one.
+  gender:         z.preprocess(v => (v === '' ? undefined : v), z.enum(GENDERS).optional()),
+  nationality:    z.string().max(100).trim().optional(),
+  religion:       z.string().max(100).trim().optional(),
+  email:          z.string().trim().email().optional().or(z.literal('')), // the student's own address; schoolEmail is the school's
+  phone:          z.string().max(30).trim().optional(),
   // Association fields — nullable so they can be explicitly cleared (e.g. removing from a stream)
   classId:        z.string().nullish(),
   className:      z.string().nullish(),
@@ -169,6 +175,9 @@ const StudentCreateSchema = z.object({
 
 const StudentUpdateSchema = patchOf(StudentCreateSchema).omit({ status: true }).extend({
   status: z.enum(['active', 'inactive', 'suspended', 'graduated', 'transferred', 'withdrawn']).optional(),
+  // On an edit, '' means "clear it", so it is saved as empty (null). A student
+  // with no gender on file can then still have anything else edited.
+  gender: z.enum(GENDERS).nullable().or(z.literal('').transform(() => null)).optional(),
   /* ── Sharing consent (report sharing, Phase 1) ──────────────────
      Two independent switches, both optional (absent = unchanged):
        name  — the child's first name + surname initial may appear on a

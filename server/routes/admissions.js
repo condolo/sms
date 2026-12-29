@@ -46,7 +46,8 @@ const ApplicationSchema = z.object({
   // rule. Optional here so a school that has turned either off can still
   // save without it.
   dateOfBirth:    z.string().optional(),
-  gender:         z.enum(['male', 'female', 'other', 'prefer_not_to_say']).optional(),
+  // A blank choice arrives as '': the same as not giving one (v5.322.1).
+  gender:         z.preprocess(v => (v === '' ? undefined : v), z.enum(['male', 'female', 'other', 'prefer_not_to_say']).optional()),
   allergies:      z.string().max(1000).optional(),
 
   // House — same denormalized id+name pattern as applyingForClass/Stream

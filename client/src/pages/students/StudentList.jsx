@@ -1282,6 +1282,13 @@ export function AddStudentSlideOver({ classList, onClose, onCreated }) {
   const currentPeriod = useCurrentAcademicPeriod();
   const learnerTypes = useLearnerTypes();
   const rate = useLearnerRate({ enabled: learnerTypes });
+  // The school's own choice (Settings → Admission Requirements), as on New Application.
+  const { data: schoolSettings } = useQuery({
+    queryKey: ['settings', 'school'],
+    queryFn:  () => settingsApi.school.get(),
+    staleTime: 5 * 60_000,
+  });
+  const genderRequired = schoolSettings?.data?.admissionConfig?.requiredFields?.gender !== false;
 
   // Load streams for the selected class
   const { data: streamData } = useQuery({
@@ -1344,6 +1351,7 @@ export function AddStudentSlideOver({ classList, onClose, onCreated }) {
     const e = {};
     if (!form.firstName.trim()) e.firstName = 'Required';
     if (!form.lastName.trim())  e.lastName  = 'Required';
+    if (genderRequired && !form.gender) e.gender = 'Required';
     if (learnerTypes) Object.assign(e, learnerErrors(form, rate, { required: true }));
     return e;
   }
@@ -1407,8 +1415,8 @@ export function AddStudentSlideOver({ classList, onClose, onCreated }) {
               <FormField label="Date of Birth">
                 <input type="date" value={form.dateOfBirth} onChange={e => set('dateOfBirth', e.target.value)} className={inputCls()} />
               </FormField>
-              <FormField label="Gender">
-                <select value={form.gender} onChange={e => set('gender', e.target.value)} className={inputCls()}>
+              <FormField label={`Gender${genderRequired ? ' *' : ''}`} error={errors.gender}>
+                <select value={form.gender} onChange={e => set('gender', e.target.value)} className={inputCls(errors.gender)}>
                   <option value="">Select…</option>
                   <option value="male">Male</option>
                   <option value="female">Female</option>
