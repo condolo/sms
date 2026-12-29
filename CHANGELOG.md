@@ -13,7 +13,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Payment Date was ignored.** The form sent it under a name the server did not read, so every payment was saved with the moment it was entered. The chosen date is now saved. Payments already recorded are not changed.
 - **Balances could end up out of date** when two payments, a payment and an M-Pesa receipt, or a payment and an edit landed together. A payment could also bring a voided invoice back. Each change now applies only to the invoice as it was read.
 - **Void** is refused if a payment was recorded after the list was opened. Void and Issue now show why they were refused; before, nothing appeared. A voided invoice no longer offers Void.
-- **M-Pesa Paybill:** if recording a payment failed, the clean-up step crashed, so M-Pesa's next attempt could be ignored. It now lets go and the next attempt records the payment.
+- **M-Pesa Paybill:** if two payments were processed at the same time and one failed, the clean-up could be applied to the other one, so M-Pesa's next attempt for the failed one was ignored for up to five minutes. Each payment now cleans up after itself.
 - **Early payment:** a pay-by date already changed by someone else is not overwritten. An invoice the discount settles in full is marked paid.
 
 ### For developers

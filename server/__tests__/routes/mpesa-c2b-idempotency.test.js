@@ -232,21 +232,28 @@ describe('POST /api/mpesa/c2b/confirmation — TransID idempotency (P0-4)', () =
     expect(mockReconcileUpdate).toHaveBeenCalledTimes(2);
   });
 
-  test('a recovery that fails lets go of its claim, so the next retry records the payment (v5.324.0)', async () => {
+  test('a recovery that fails while another payment is handled lets go of its own claim (v5.324.0)', async () => {
     const app = buildApp();
     await post(app);
     await until(() => sawLog(/C2B reconciled/));
     mockPayments.length = 0;
     mockTxnStore[0]._id = 'txn_1'; // real rows always have one
     const working = mockPaymentCreate;
-    mockPaymentCreate = jest.fn(async () => { throw new Error('database busy'); });
+    let fail;
+    mockPaymentCreate = jest.fn(() => new Promise((_r, reject) => { fail = () => reject(new Error('database busy')); }));
     await post(app);
+    await until(() => !!fail);
+    // Another payment arrives and finishes before the first one fails.
+    mockPaymentCreate = working;
+    logSpy.mockClear();
+    await supertest(app).post('/api/mpesa/c2b/confirmation').send({ ...BODY, TransID: 'RQ4123XYZ' });
+    await until(() => sawLog(/C2B reconciled/));
+    fail();
     await until(() => errSpy.mock.calls.some(c => /processing error/.test(String(c[0]))));
     expect(mockTxnStore[0].paymentClaimed).toBe(false);
-    mockPaymentCreate = working;
     await post(app);
-    await until(() => mockPayments.length === 1);
-    expect(mockPayments).toHaveLength(1);
+    await until(() => mockPayments.length === 2);
+    expect(mockPayments.map(p => p.mpesaCode).sort()).toEqual(['RQ4123ABC', 'RQ4123XYZ']);
   });
 
   test('two overlapping payment-loss recoveries create exactly one payment (PR59 review F1)', async () => {
