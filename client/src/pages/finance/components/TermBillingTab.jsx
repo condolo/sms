@@ -31,12 +31,12 @@ function EarlyPaymentPanel({ termId, money, canConfirm }) {
   const confirmMut = useMutation({
     mutationFn: (id) => financeApi.termBilling.confirmEarlyPayment(id),
     onSuccess: () => { setError(''); refresh(); },
-    onError: (e) => setError(e.message ?? 'Could not confirm early payment'),
+    onError: (e) => { setError(e.message ?? 'Could not confirm early payment'); refresh(); },
   });
   const changeMut = useMutation({
-    mutationFn: ({ id, deadline }) => financeApi.termBilling.changeEarlyPayment(id, { deadline }),
+    mutationFn: ({ id, deadline, seenDeadline }) => financeApi.termBilling.changeEarlyPayment(id, { deadline, seenDeadline }),
     onSuccess: () => { setError(''); refresh(); },
-    onError: (e) => setError(e.message ?? 'Could not change the deadline'),
+    onError: (e) => { setError(e.message ?? 'Could not change the deadline'); refresh(); },
   });
 
   return (
@@ -76,7 +76,7 @@ function EarlyPaymentPanel({ termId, money, canConfirm }) {
                       <>
                         <button onClick={() => {
                           const deadline = window.prompt('New pay-by date (YYYY-MM-DD)', r.earlyPaymentDeadline);
-                          if (deadline) changeMut.mutate({ id: r.id, deadline });
+                          if (deadline) changeMut.mutate({ id: r.id, deadline, seenDeadline: r.earlyPaymentDeadline });
                         }} className="text-xs text-slate-600 hover:underline mr-3">Change date</button>
                         <button onClick={() => confirmMut.mutate(r.id)} disabled={confirmMut.isPending}
                           className="text-xs text-indigo-600 hover:underline">Confirm early payment</button>

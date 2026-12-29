@@ -41,7 +41,8 @@ export default function RecordPaymentSlideOver({ fmtCurrency, onClose, onCreated
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('cash');
-  const [date,   setDate]   = useState(new Date().toISOString().slice(0, 10));
+  const [today]             = useState(() => new Date().toISOString().slice(0, 10));
+  const [date,   setDate]   = useState(today);
   const [notes,  setNotes]  = useState('');
   const [errors, setErrors] = useState({});
 
@@ -52,10 +53,19 @@ export default function RecordPaymentSlideOver({ fmtCurrency, onClose, onCreated
   });
   const invResults = invData?.data ?? [];
 
+  const qc = useQueryClient();
   const mutation = useMutation({
     mutationFn: data => financeApi.payments.record(data),
     onSuccess:  onCreated,
-    onError:    err => setErrors({ _server: err?.message ?? 'Failed to record payment' }),
+    onError: async (err) => {
+      setErrors({ _server: err?.message ?? 'Failed to record payment' });
+      // Someone else changed the invoice: show its balance now, and let them decide.
+      if (err?.code === 'INVOICE_CHANGED') {
+        qc.invalidateQueries({ queryKey: ['finance'] });
+        const now = await financeApi.invoices.get(selectedInvoice.id ?? selectedInvoice._id).catch(() => null);
+        setSelectedInvoice(now?.data ?? null); // could not be loaded: pick it again
+      }
+    },
   });
 
   function submit() {
@@ -67,7 +77,10 @@ export default function RecordPaymentSlideOver({ fmtCurrency, onClose, onCreated
       invoiceId: selectedInvoice.id ?? selectedInvoice._id,
       studentId: selectedInvoice.studentId,
       amount: Number(amount),
-      method, date, notes,
+      method, notes,
+      // Today keeps the exact time; any other day is saved as chosen.
+      ...(date && date !== today ? { paidAt: date } : {}),
+      ...(typeof selectedInvoice.balance === 'number' ? { seenBalance: selectedInvoice.balance } : {}),
     });
   }
 
@@ -104,7 +117,7 @@ export default function RecordPaymentSlideOver({ fmtCurrency, onClose, onCreated
               <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5">
                 <div>
                   <p className="text-sm font-medium text-emerald-800">{selectedInvoice.invoiceNumber}</p>
-                  <p className="text-xs text-emerald-600">{selectedInvoice.studentName} · Balance: {fmtCurrency(selectedInvoice.balance)}</p>
+                  <p className="text-xs text-emerald-600">{selectedInvoice.studentName ? `${selectedInvoice.studentName} · ` : ''}Balance: {fmtCurrency(selectedInvoice.balance)}</p>
                 </div>
                 <button onClick={() => setSelectedInvoice(null)} className="text-emerald-500 hover:text-emerald-700"><X size={14} /></button>
               </div>

@@ -8196,7 +8196,15 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 - Linked fields are compared even if unchanged (`GUARDS`): class and stream, learner type and hours, a parent's name with their contacts. Any other field in `_base` counts only if it is being changed, so `_base` cannot be used to test guesses about hidden values.
 - A partial `medical` sent with `_base.medical` is completed from the stored one. Without `_base` it still replaces the whole object.
 - No `_base` means no check (photo, stream buttons, pages opened before the update).
-- Not covered: classes, streams, staff and invoices call `applyOptimisticLock` with a version their schemas drop, so their check does nothing yet.
+- Not covered: classes, streams and staff call `applyOptimisticLock` with a version their schemas drop, so their check does nothing yet. Invoices: see the next section.
+
+## Two people on the same invoice (v5.324.0, 2026-12-29)
+
+There is no invoice edit form; the risk is two money actions landing together. `amountPaid`, `balance`, `status` and the totals may only be written with `...versionOf(invoice)` in the filter and `$inc: { _v: 1 }` (`server/utils/invoice-settle.js`). A write that matches nothing means the invoice changed: return 409 `INVOICE_CHANGED`, or use `settleInvoice`, which recounts from the payments and retries.
+
+- `POST /payments` updates the invoice first, then files the payment, and recounts if anything else touched the invoice in between. If filing fails the balance is put back.
+- The screens send what the person saw: `seenBalance` (payment), `seenPaid` (void), `seenDeadline` (pay-by date). They are compared, never stored, and optional.
+- M-Pesa money for a voided invoice still reopens it, as before: the money has already moved.
 
 ## Student form fields must be in the schema (v5.322.1, 2026-12-29)
 

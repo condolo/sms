@@ -711,6 +711,10 @@ Click **Fee Settings** on the Fee Structures tab to configure:
 - Invoices are generated automatically when a new term starts (if configured).
 - Manual invoice: **Finance → Invoices → + New Invoice**.
 
+> **Two people on the same invoice (v5.324.0):** if someone else records a payment while you have the invoice open, yours is not recorded and you see the new balance first. Record it again only if it really is a second payment. An invoice is also not voided if a payment came in after you opened the list.
+>
+> **Payment Date:** the date you choose is the one saved. Before v5.324.0 every payment was saved with the day it was entered.
+
 ### Part-time learners *(v5.322.0)*
 Only for schools that turned on **Regular and part-time learners**. Set each learner's rate on their profile first.
 1. Go to **Finance → Part-time**, choose the first and last day, and click **Show learners**.

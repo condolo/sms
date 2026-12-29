@@ -463,7 +463,8 @@ export const finance = {
     // void action is DELETE /finance/invoices/:id (see _resource's own
     // `remove` above, which already hits the right route). The "Void
     // invoice" button in InvoicesTab.jsx was silently 404ing.
-    void: (id) => _delete(`/finance/invoices/${id}`),
+    // seenPaid: the amount paid as shown on screen, so a payment just recorded by someone else stops the void.
+    void: (id, seenPaid) => _delete(`/finance/invoices/${id}`, { seenPaid }),
     issue: (id) => _patch(`/finance/invoices/${id}/issue`),
   },
   payments: {

@@ -71,7 +71,7 @@ jest.mock('../../utils/model', () => ({
       };
     }
     if (collection === 'invoices') {
-      return { findOne: mockInvoiceFindOne, updateOne: mockInvoicesUpdateOne };
+      return { findOne: mockInvoiceFindOne, findOneAndUpdate: (...a) => ({ lean: async () => { mockInvoicesUpdateOne(...a); return {}; } }) };
     }
     if (collection === 'payments') {
       return { create: mockPaymentsCreate, find: mockPaymentsFind };

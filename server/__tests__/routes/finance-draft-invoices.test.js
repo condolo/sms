@@ -41,7 +41,7 @@ function matchesFilter(doc, filter) {
       if ('$nin' in v)  return !v.$nin.includes(doc[k]);
       if ('$in' in v)   return v.$in.includes(doc[k]);
     }
-    return doc[k] === v;
+    return (doc[k] ?? null) === (v ?? null); // as MongoDB: null matches a missing field
   });
 }
 function mockChainArr(arr) { return { sort: () => mockChainArr(arr), lean: () => Promise.resolve(arr) }; }

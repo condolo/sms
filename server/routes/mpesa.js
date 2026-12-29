@@ -18,6 +18,7 @@ const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { nextReceiptNumber } = require('../utils/counters');
 const mpesa              = require('../utils/mpesa');
+const { settleInvoice }  = require('../utils/invoice-settle');
 const referralService    = require('../services/referralService');
 
 const router = express.Router();
@@ -104,18 +105,12 @@ function _assertSafaricomIP(req, res) {
 async function _reconcileInvoice(invoiceId, schoolId) {
   const Invoices = tenantModel('invoices', { schoolId });
   const Payments = tenantModel('payments', { schoolId });
-  const invoice  = await Invoices.findOne({ id: invoiceId, schoolId }).lean();
-  if (!invoice) return;
-  const all     = await Payments.find({ invoiceId }).lean();
-  const paid    = Math.round((all.reduce((s, p) => s + (p.amount || 0), 0)) * 100) / 100;
-  const balance = Math.max(0, Math.round(((invoice.total || 0) - paid) * 100) / 100);
-  const status  = balance <= 0 ? 'paid' : (paid > 0 ? 'partial' : 'unpaid');
   // amountPaid, not paid — `paid` is a dead field name nothing else in the
   // codebase reads (server/routes/finance.js's own payment-recording path
   // writes amountPaid). Writing the wrong name here left amountPaid stuck
   // at its prior value (0, for an invoice's first M-Pesa payment) forever,
   // breaking the total = amountPaid + balance invariant on that invoice.
-  await Invoices.updateOne({ id: invoiceId }, { $set: { status, balance, amountPaid: paid, updatedAt: new Date().toISOString() } });
+  await settleInvoice(Invoices, Payments, { schoolId, invoiceId, floorAtZero: true, reopenVoided: true, set: { updatedAt: new Date().toISOString() } });
 }
 
 /* ══════════════════════════════════════════════════════════════

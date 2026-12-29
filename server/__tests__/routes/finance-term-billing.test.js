@@ -52,7 +52,7 @@ function matchesFilter(doc, filter) {
       if ('$in' in v) return v.$in.includes(doc[k]);
       if ('$exists' in v) return (doc[k] !== undefined) === v.$exists;
     }
-    return doc[k] === v;
+    return (doc[k] ?? null) === (v ?? null); // as MongoDB: null matches a missing field
   });
 }
 function mockChainArr(arr) {

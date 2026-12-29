@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence } from 'framer-motion';
 import { AlertTriangle, FileText, Search, X, Ban, Printer, Upload, Send } from 'lucide-react';
 import { finance as financeApi } from '@/api/client.js';
+import { useToast } from '@/hooks/useToast.jsx';
 import { Pagination } from '@/components/ui/Pagination.jsx';
 import { RowSkeleton, EmptyOrError } from './FinancePrimitives.jsx';
 import { LIMIT, INV_STATUS_BADGE } from '../constants.js';
@@ -16,6 +17,7 @@ import AcademicPeriodPicker from './AcademicPeriodPicker.jsx';
 
 export default function InvoicesTab({ fmtCurrency, page, onPage, canCreate, school }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const [search,       setSearch]       = useState('');
   const [debSearch,    setDebSearch]    = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -92,9 +94,12 @@ ${itemRows ? `<table><thead><tr><th>Description</th><th style="text-align:center
   const rows       = data?.data       ?? [];
   const pagination = data?.pagination ?? {};
 
-  const { mutate: voidInvoice, variables: voidingId } = useMutation({
-    mutationFn: id => financeApi.invoices.void(id),
+  // Refused or changed by someone else: say so, and show the invoice as it is now.
+  const onRefused = err => { toast.error(err?.message ?? 'That could not be done. Please try again.'); qc.invalidateQueries({ queryKey: ['finance'] }); };
+  const { mutate: voidInvoice } = useMutation({
+    mutationFn: ({ id, seenPaid }) => financeApi.invoices.void(id, seenPaid),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['finance'] }),
+    onError:    onRefused,
   });
 
   // 2026-09: an enrollment-triggered admission invoice sits as 'draft'
@@ -102,6 +107,7 @@ ${itemRows ? `<table><thead><tr><th>Description</th><th style="text-align:center
   const { mutate: issueInvoice, variables: issuingId } = useMutation({
     mutationFn: id => financeApi.invoices.issue(id),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['finance'] }),
+    onError:    onRefused,
   });
 
   function onSearch(v) {
@@ -223,9 +229,9 @@ ${itemRows ? `<table><thead><tr><th>Description</th><th style="text-align:center
                             <Send size={13} />
                           </button>
                         )}
-                        {canCreate && inv.status !== 'void' && inv.status !== 'paid' && (
+                        {canCreate && !['void', 'voided'].includes(inv.status) && inv.status !== 'paid' && (
                           <button
-                            onClick={() => confirm('Void this invoice? This cannot be undone.') && voidInvoice(id)}
+                            onClick={() => confirm('Void this invoice? This cannot be undone.') && voidInvoice({ id, seenPaid: inv.amountPaid ?? 0 })}
                             className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition"
                             title="Void invoice"
                           >

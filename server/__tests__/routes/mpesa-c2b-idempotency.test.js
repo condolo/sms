@@ -64,7 +64,7 @@ let mockTxnStore = [];        // mpesa_transactions rows (the mini "DB")
 let mockTxnCreate = jest.fn();
 let mockPayments = [];        // payments rows
 let mockPaymentCreate = jest.fn();
-let mockReconcileUpdate = jest.fn();   // Invoices.updateOne — one call per _reconcileInvoice
+let mockReconcileUpdate = jest.fn();   // Invoices.findOneAndUpdate — one call per _reconcileInvoice
 
 /* Dotted-path-aware filter matcher ('mpesa.shortCode' etc.), same
    semantics as the other route tests' mockMatches plus $ne/$in/$gte. */
@@ -117,7 +117,7 @@ jest.mock('../../utils/tenant-model', () => ({
     if (collection === 'invoices') {
       return {
         findOne:   (filter) => ({ lean: async () => (mockMatches(mockInvoice, filter) ? mockInvoice : null) }),
-        updateOne: (...a) => mockReconcileUpdate(...a),
+        findOneAndUpdate: (...a) => ({ lean: () => mockReconcileUpdate(...a) }),
       };
     }
     if (collection === 'payments') {

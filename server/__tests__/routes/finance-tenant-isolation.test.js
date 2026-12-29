@@ -43,7 +43,7 @@ const mockInvoices = {
   countDocuments:   jest.fn((f) => { seen.invCount.push(f); return Promise.resolve(0); }),
   findOne:          jest.fn((f) => { seen.invFindOne.push(f); return mockChain({ id: 'inv_1', schoolId: 'school_A', total: 1000, balance: 1000, amountPaid: 0, status: 'unpaid', studentId: 's1' }); }),
   create:           jest.fn((d) => { seen.invCreate.push(d); return Promise.resolve({ ...d }); }),
-  findOneAndUpdate: jest.fn((f, u) => { seen.invFindOneAndUpdate.push({ filter: f, update: u }); return Promise.resolve({}); }),
+  findOneAndUpdate: jest.fn((f, u) => { seen.invFindOneAndUpdate.push({ filter: f, update: u }); return mockChain({}); }),
   aggregate:        jest.fn((p) => { seen.invAggregate.push(p); return Promise.resolve([{ totalInvoiced: 0 }]); }),
 };
 const mockPayments = {

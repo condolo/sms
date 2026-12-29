@@ -16,7 +16,7 @@ const { planGate }                     = require('../middleware/plan');
 const { _model }                       = require('../utils/model');
 const { tenantModel, tenantContext }   = require('../utils/tenant-model');
 const { nextInvoiceNumber, nextReceiptNumber } = require('../utils/counters');
-const { ok, created, paginate, parsePagination, E, strParam } = require('../utils/response');
+const { ok, created, fail, paginate, parsePagination, E, strParam } = require('../utils/response');
 const { applyOptimisticLock } = require('../utils/optimistic-lock');
 const AuditService = require('../services/audit');
 const { notifyGuardiansForStudents } = require('../utils/notify-students');
@@ -28,6 +28,7 @@ const { explicitSub } = require('../middleware/explicit-sub');
 const { learnerTypesEnabled, paysStructure } = require('../utils/learner-type');
 const { getRate } = require('../utils/learner-rates');
 const PartTime = require('../utils/part-time-billing');
+const { versionOf, sumOf, settleInvoice } = require('../utils/invoice-settle');
 
 const router = express.Router();
 const PLAN   = planGate('finance');
@@ -83,7 +84,13 @@ const PaymentCreateSchema = z.object({
   paidAt:       z.string().optional(),   // ISO date; defaults to now
   reference:    z.string().max(100).optional(),
   notes:        z.string().max(500).optional(),
+  // The balance the person saw when they entered this. Checked, never stored.
+  seenBalance:  z.number().optional(),
 });
+
+/* Someone else changed this invoice since the person last saw it. Nothing is
+   written; the screen reloads it and the person decides again. */
+const _changed = (res, message) => fail(res, 'INVOICE_CHANGED', message, 409);
 
 function _validate(schema, data) {
   const r = schema.safeParse(data);
@@ -215,8 +222,10 @@ router.post('/invoices', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
 router.put('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(patchOf(InvoiceCreateSchema), req.body);
+    const { data, error } = _validate(patchOf(InvoiceCreateSchema).extend({ _v: z.number().int().min(0).optional() }), req.body);
     if (error) return E.validation(res, error);
+    const seenVersion = data._v;
+    delete data._v;
 
     // Re-calculate totals if line items / discounts changed
     const Invoices  = tenantModel('invoices', tenantContext(req));
@@ -225,6 +234,9 @@ router.put('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'upda
 
     if (existing.status === 'paid') {
       return E.badRequest(res, 'Cannot edit a fully paid invoice');
+    }
+    if (existing.status === 'voided') {
+      return E.badRequest(res, 'Cannot edit a voided invoice');
     }
 
     // Block ANY edit to an invoice whose year is already archived — not just
@@ -258,18 +270,14 @@ router.put('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'upda
     const payments  = await Payments.find({ invoiceId: req.params.id, schoolId }).lean();
     const bal       = _calcBalance(totals.total, payments);
 
-    const clientVersion = data._v;
-    delete data.invoiceNumber; delete data.schoolId; delete data.id; delete data._v;
-
-    const { doc, conflict } = await applyOptimisticLock(
+    // Written only over the version the caller saw (or, failing that, the one just
+    // read), so a payment or another edit landing meanwhile is never undone.
+    const { doc } = await applyOptimisticLock(
       Invoices,
-      { id: req.params.id, schoolId },
-      { ...data, ...totals, amountPaid: bal.paid, balance: bal.balance, status: bal.status, updatedBy: userId },
-      clientVersion
+      { id: req.params.id, schoolId, ...(seenVersion !== undefined ? { _v: seenVersion } : versionOf(existing)) },
+      { ...data, ...totals, amountPaid: bal.paid, balance: bal.balance, status: existing.status === 'draft' ? 'draft' : bal.status, updatedBy: userId }
     );
-
-    if (conflict) return E.conflict(res, 'This invoice was edited by someone else. Please refresh and try again.');
-    if (!doc)     return E.notFound(res, 'Invoice not found');
+    if (!doc) return _changed(res, 'This invoice was changed by someone else. Refresh to see it, then make your change again.');
     AuditService.log({ action: 'finance.invoice_updated', actor: req.jwtUser, schoolId, target: { type: 'invoice', id: req.params.id }, details: { total: doc.total }, req });
     return ok(res, doc);
   } catch (err) {
@@ -289,18 +297,26 @@ router.delete('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'd
     if (doc.status === 'paid') {
       return E.badRequest(res, 'Cannot void a fully paid invoice. Issue a refund instead.');
     }
+    if (doc.status === 'voided') return E.badRequest(res, 'This invoice is already voided');
+
+    // What the person was looking at when they pressed Void.
+    const seenPaid = req.body?.seenPaid;
+    if (typeof seenPaid === 'number' && _round(seenPaid) !== _round(doc.amountPaid || 0)) {
+      return _changed(res, 'A payment was recorded on this invoice after you opened the list, so it was not voided. Check it, then decide.');
+    }
 
     // Academic Year & Term Dependency Map, finding #5.
     if (await isYearArchived(schoolId, doc.academicYearId)) {
       return E.badRequest(res, `Academic year is locked — this invoice cannot be voided.`);
     }
 
-    await Invoices.findOneAndUpdate(
-      { id: req.params.id, schoolId },
+    const voided = await Invoices.findOneAndUpdate(
+      { id: req.params.id, schoolId, ...versionOf(doc) },
       { $set: { status: 'voided', voidedAt: new Date().toISOString(), voidedBy: userId },
         // A voided part-time invoice no longer blocks its period from being billed again.
-        $unset: { partTimeKey: '' } }
-    );
+        $unset: { partTimeKey: '' }, $inc: { _v: 1 } }
+    ).lean();
+    if (!voided) return _changed(res, 'Someone else changed this invoice at the same moment, so it was not voided. Check it, then decide.');
 
     AuditService.log({ action: 'finance.invoice_voided', actor: req.jwtUser, schoolId, target: { type: 'invoice', id: req.params.id, label: doc.invoiceNumber }, details: { studentId: doc.studentId, total: doc.total }, req });
     return ok(res, { id: req.params.id, voided: true });
@@ -326,10 +342,11 @@ router.patch('/invoices/:id/issue', authMiddleware, PLAN, MODGATE, rbac('finance
     if (doc.status !== 'draft') return E.badRequest(res, `Only a draft invoice can be issued (this one is "${doc.status}")`);
 
     const updated = await Invoices.findOneAndUpdate(
-      { id: req.params.id, schoolId },
-      { status: 'unpaid', issuedAt: new Date().toISOString(), issuedBy: userId },
+      { id: req.params.id, schoolId, status: 'draft', ...versionOf(doc) },
+      { $set: { status: 'unpaid', issuedAt: new Date().toISOString(), issuedBy: userId }, $inc: { _v: 1 } },
       { new: true }
     ).lean();
+    if (!updated) return _changed(res, 'Someone else issued or changed this invoice at the same moment. Check it, then decide.');
 
     AuditService.log({ action: 'finance.invoice_issued', actor: req.jwtUser, schoolId, target: { type: 'invoice', id: req.params.id, label: doc.invoiceNumber }, details: { studentId: doc.studentId, total: doc.total }, req });
     _notifyInvoiceCreated(req, updated).catch(err => console.error('[finance/invoices issue notify]', err));
@@ -402,6 +419,14 @@ router.post('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
       return E.badRequest(res, `Academic year is locked — a payment cannot be recorded against this invoice.`);
     }
 
+    // Two people recording the same money: the second one's screen still shows
+    // the old balance. Tell them instead of adding it twice.
+    const { seenBalance } = data;
+    delete data.seenBalance;
+    if (seenBalance !== undefined && _round(seenBalance) !== _round(invoice.balance ?? 0)) {
+      return _changed(res, 'This invoice changed after you opened it, most likely because someone else recorded a payment. Nothing was recorded. Check the new balance before you continue.');
+    }
+
     const effectivePaidAt = data.paidAt || new Date().toISOString();
 
     // Early Payment discount — stamped onto the invoice at generation time
@@ -421,8 +446,8 @@ router.post('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
         && invoice.earlyPaymentPct > (invoice.discountPct || 0)) {
       const newTotals = _calcInvoiceTotals(invoice.lineItems, invoice.earlyPaymentPct, invoice.taxPct);
       const updated = await Invoices.findOneAndUpdate(
-        { id: invoice.id, schoolId, earlyPaymentApplied: { $ne: true } },
-        { $set: { discountPct: invoice.earlyPaymentPct, ...newTotals, earlyPaymentApplied: true, balance: _round(newTotals.total - (invoice.amountPaid || 0)) } },
+        { id: invoice.id, schoolId, earlyPaymentApplied: { $ne: true }, ...versionOf(invoice) },
+        { $set: { discountPct: invoice.earlyPaymentPct, ...newTotals, earlyPaymentApplied: true, balance: _round(newTotals.total - (invoice.amountPaid || 0)) }, $inc: { _v: 1 } },
         { new: true }
       ).lean();
       if (updated) {
@@ -470,38 +495,48 @@ router.post('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
       if (student) studentName = `${student.firstName} ${student.lastName}`.trim();
     }
 
-    const payment  = await Payments.create({
-      ...data,
-      id:            uuidv4(),
-      schoolId,
-      studentId:     invoice.studentId,
-      studentName,
-      receiptNumber,
-      paidAt:        data.paidAt || new Date().toISOString(),
-      recordedBy:    userId,
-      createdBy:     userId,
-    });
-
-    // Recalculate from ALL payments (including the one just created).
-    // This is safe against concurrent payment recording: if two payments were
-    // created simultaneously and the combined total exceeds the invoice, the
-    // resulting negative balance is caught here, the new payment is rolled back,
-    // and the caller gets a clear error message.
-    const allPayments = await Payments.find({ invoiceId: data.invoiceId, schoolId }).lean();
-    const bal         = _calcBalance(invoice.total, allPayments);
-
+    // The invoice is updated FIRST, and only if it is still the version read
+    // above. Of two people paying (or paying and voiding) at the same moment,
+    // one succeeds and the other is told, before any payment row exists.
+    const onFile = sumOf(await Payments.find({ invoiceId: data.invoiceId, schoolId }).lean());
+    const before = Math.max(onFile, _round(invoice.amountPaid || 0)); // the higher: another payment may be half-way through
+    const bal    = _calcBalance(invoice.total, [{ amount: before }, { amount: data.amount }]);
     if (bal.balance < -0.01) {
-      // Concurrent overpayment detected — delete the just-created payment
-      await Payments.deleteOne({ _id: payment._id });
-      const freshInv = await Invoices.findOne({ id: data.invoiceId, schoolId }).lean();
-      const remaining = _round(freshInv?.balance ?? 0);
-      return E.badRequest(res, `Payment would cause an overpayment. Current outstanding balance is ${remaining}. Please refresh and try again.`);
+      return E.badRequest(res, `Payment would cause an overpayment. Current outstanding balance is ${_round(invoice.total - before)}. Please refresh and try again.`);
+    }
+    const claimed = await Invoices.findOneAndUpdate(
+      { id: data.invoiceId, schoolId, ...versionOf(invoice) },
+      { $set: { amountPaid: bal.paid, balance: bal.balance, status: bal.status, updatedBy: userId }, $inc: { _v: 1 } },
+      { new: true }
+    ).lean();
+    if (!claimed) {
+      return _changed(res, 'Someone else changed this invoice at the same moment. Nothing was recorded. Check the new balance before you continue.');
     }
 
-    await Invoices.findOneAndUpdate(
-      { id: data.invoiceId },
-      { amountPaid: bal.paid, balance: bal.balance, status: bal.status, updatedBy: userId }
-    );
+    let payment;
+    try {
+      payment = await Payments.create({
+        ...data,
+        id:            uuidv4(),
+        schoolId,
+        studentId:     invoice.studentId,
+        studentName,
+        receiptNumber,
+        paidAt:        effectivePaidAt,
+        recordedBy:    userId,
+        createdBy:     userId,
+      });
+    } catch (err) {
+      await settleInvoice(Invoices, Payments, { schoolId, invoiceId: data.invoiceId }); // no payment: put the balance back
+      throw err;
+    }
+    // Anything that touched the invoice while the payment was being filed has not
+    // counted it, so count again from the payments themselves.
+    const after = await Invoices.findOne({ id: data.invoiceId, schoolId }).lean();
+    if (before !== onFile || after?._v !== claimed._v) {
+      const settled = await settleInvoice(Invoices, Payments, { schoolId, invoiceId: data.invoiceId });
+      if (settled) Object.assign(bal, { paid: settled.amountPaid, balance: settled.balance, status: settled.status });
+    }
 
     AuditService.log({ action: 'finance.payment_recorded', actor: req.jwtUser, schoolId, target: { type: 'payment', id: payment.id, label: receiptNumber }, details: { invoiceId: data.invoiceId, amount: data.amount, method: data.method, invoiceStatus: bal.status }, req });
     _notifyPaymentReceived(req, payment.toObject ? payment.toObject() : payment, { currency: invoice.currency, balance: bal.balance }).catch(err => console.error('[finance/payments notify]', err));
@@ -1362,7 +1397,7 @@ router.get('/term-billing/early-payments', authMiddleware, PLAN, MODGATE, explic
 router.put('/invoices/:id/early-payment', authMiddleware, PLAN, MODGATE, explicitSub('finance', 'early_payment', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { deadline, pct } = req.body ?? {};
+    const { deadline, pct, seenDeadline } = req.body ?? {};
     if (deadline === undefined && pct === undefined) {
       return E.validation(res, [{ field: 'deadline', message: 'Give a deadline or a percentage to change' }]);
     }
@@ -1378,16 +1413,19 @@ router.put('/invoices/:id/early-payment', authMiddleware, PLAN, MODGATE, explici
     if (!inv) return E.notFound(res, 'Invoice not found');
     if (!inv.earlyPaymentManual) return E.badRequest(res, 'This invoice has no manual early-payment terms');
     if (inv.earlyPaymentApplied) return E.conflict(res, 'Early payment is already confirmed for this invoice');
+    if (seenDeadline !== undefined && seenDeadline !== inv.earlyPaymentDeadline) {
+      return _changed(res, `Someone else already changed this pay-by date to ${inv.earlyPaymentDeadline}. Yours was not saved. Change it again if it is still wrong.`);
+    }
 
     const $set = { updatedBy: userId };
     if (deadline !== undefined) $set.earlyPaymentDeadline = deadline;
     if (pct !== undefined)      $set.earlyPaymentPct = pct;
     const updated = await Invoices.findOneAndUpdate(
-      { id: req.params.id, schoolId, earlyPaymentApplied: { $ne: true } },
-      { $set },
+      { id: req.params.id, schoolId, earlyPaymentApplied: { $ne: true }, ...versionOf(inv) },
+      { $set, $inc: { _v: 1 } },
       { new: true },
     ).lean();
-    if (!updated) return E.conflict(res, 'Early payment was confirmed while you were editing. Refresh and check.');
+    if (!updated) return _changed(res, 'Someone else changed this invoice at the same moment. Yours was not saved. Check it, then try again.');
 
     AuditService.log({ action: 'finance.early_payment_changed', actor: req.jwtUser, schoolId, target: { type: 'invoice', id: inv.id, label: inv.invoiceNumber }, details: { before: { deadline: inv.earlyPaymentDeadline, pct: inv.earlyPaymentPct }, after: { deadline: updated.earlyPaymentDeadline, pct: updated.earlyPaymentPct } }, req });
     return ok(res, updated);
@@ -1403,6 +1441,7 @@ router.post('/invoices/:id/early-payment/confirm', authMiddleware, PLAN, MODGATE
     if (!inv) return E.notFound(res, 'Invoice not found');
     if (!inv.earlyPaymentManual) return E.badRequest(res, 'This invoice has no manual early-payment terms');
     if (inv.earlyPaymentApplied) return E.conflict(res, 'Early payment is already confirmed for this invoice');
+    if (inv.status === 'voided') return E.badRequest(res, 'This invoice is voided');
     if (!inv.earlyPaymentPct || !inv.earlyPaymentDeadline) return E.badRequest(res, 'This invoice has no early-payment terms set');
     if (inv.earlyPaymentPct <= (inv.discountPct || 0)) {
       return E.badRequest(res, `The early-payment discount (${inv.earlyPaymentPct}%) is not higher than the discount already on this invoice (${inv.discountPct || 0}%)`);
@@ -1419,18 +1458,19 @@ router.post('/invoices/:id/early-payment/confirm', authMiddleware, PLAN, MODGATE
 
     const newTotals = _calcInvoiceTotals(inv.lineItems, inv.earlyPaymentPct, inv.taxPct);
     const updated = await Invoices.findOneAndUpdate(
-      { id: inv.id, schoolId, earlyPaymentApplied: { $ne: true } },
-      { $set: {
+      { id: inv.id, schoolId, earlyPaymentApplied: { $ne: true }, ...versionOf(inv) },
+      { $inc: { _v: 1 }, $set: {
           discountPct: inv.earlyPaymentPct, ...newTotals,
           earlyPaymentApplied: true,
           earlyPaymentConfirmedBy: userId,
           earlyPaymentConfirmedAt: new Date().toISOString(),
           balance: _round(newTotals.total - (inv.amountPaid || 0)),
+          status: _calcBalance(newTotals.total, [{ amount: inv.amountPaid || 0 }]).status, // the discount can settle it in full
           updatedBy: userId,
       } },
       { new: true },
     ).lean();
-    if (!updated) return E.conflict(res, 'Early payment was already confirmed');
+    if (!updated) return _changed(res, 'Someone else changed or confirmed this invoice at the same moment. Check it, then try again.');
 
     AuditService.log({ action: 'finance.early_payment_confirmed', actor: req.jwtUser, schoolId, target: { type: 'invoice', id: inv.id, label: inv.invoiceNumber }, details: { discountPct: inv.earlyPaymentPct, newTotal: newTotals.total, deadline: inv.earlyPaymentDeadline, earlyPaymentsCount: earlyPayments.length }, req });
     return ok(res, updated);

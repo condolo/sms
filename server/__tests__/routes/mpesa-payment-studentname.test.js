@@ -57,7 +57,7 @@ jest.mock('../../utils/tenant-model', () => ({
     if (collection === 'invoices') {
       return {
         findOne: jest.fn(() => mockChainObj(mockInvoiceDoc)),
-        updateOne: jest.fn().mockResolvedValue({}),
+        findOneAndUpdate: jest.fn(() => mockChainObj({})),
       };
     }
     if (collection === 'students') {

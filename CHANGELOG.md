@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.324.0] - 2026-12-29 - fix(finance): two people on the same invoice
+
+### Fixed
+- **The same part-payment could be entered twice.** If two people had an invoice open and each recorded the payment, both were accepted. The second is now told the balance has changed, nothing is recorded, and the form shows the new balance.
+- **Payment Date was ignored.** The form sent it under a name the server did not read, so every payment was saved with the moment it was entered. The chosen date is now saved. Payments already recorded are not changed.
+- **Balances could end up out of date** when two payments, a payment and an M-Pesa receipt, or a payment and an edit landed together. A payment could also bring a voided invoice back. Each change now applies only to the invoice as it was read.
+- **Void** is refused if a payment was recorded after the list was opened. Void and Issue now show why they were refused; before, nothing appeared. A voided invoice no longer offers Void.
+- **Early payment:** a pay-by date already changed by someone else is not overwritten. An invoice the discount settles in full is marked paid.
+
+### For developers
+- `utils/invoice-settle.js`. Every write to an invoice's money fields must match and increase `_v`. New 409 code `INVOICE_CHANGED`.
+
+---
+
 ## [v5.323.0] - 2026-12-29 - fix(students): two people editing the same student no longer undo each other
 
 ### Fixed
