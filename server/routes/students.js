@@ -23,7 +23,7 @@ const { nextFreeAdmissionNumber, reserveFreeAdmissionNumbers } = require('../uti
 const { mergeStudentData } = require('../utils/student-merge');
 const { ok, created, fail, paginate, parsePagination, E, strParam } = require('../utils/response');
 const { applyOptimisticLock } = require('../utils/optimistic-lock');
-const { checkEdit, same } = require('../utils/edit-clash');
+const { checkEdit, same, clashReply } = require('../utils/edit-clash');
 const AuditService            = require('../services/audit');
 const shareService            = require('../services/shareService');
 const { linkExistingGuardians, resolveGuardianEmailChange, relinkByEmail } = require('../utils/guardian-linking');
@@ -209,9 +209,7 @@ function _validate(schema, data) {
   return { data: result.data };
 }
 
-const _editClash = (res, fields) => fail(res, 'EDIT_CLASH', fields.length
-  ? 'Someone else changed the same details while you were editing. Nothing was saved yet: choose which to keep.'
-  : 'Someone else saved this student at the same moment. Your changes are not saved yet: please save again.', 409, { fields });
+const _editClash = (res, fields) => clashReply(res, fields, 'student');
 
 async function _getAdmConfig(schoolId) {
   const doc = await _model('schools').findOne({ id: schoolId }, { admissionConfig: 1 }).lean();

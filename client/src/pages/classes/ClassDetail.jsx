@@ -16,6 +16,8 @@ import { classes as classesApi, streams as streamsApi, teachers as teachersApi, 
 import { teacherPortalApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import { useSections } from '@/hooks/useSections.js';
+import { useSafeEdit } from '@/hooks/useSafeEdit.js';
+import EditClash from '@/components/ui/EditClash.jsx';
 import NeedsStreamNotice from '@/components/NeedsStreamNotice.jsx';
 import { MoveStreamDialog, StreamMoves, useStreamMoves } from './MoveStream.jsx';
 import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
@@ -874,14 +876,20 @@ function iCls(error) {
 
 /* ── Edit Stream Slide-Over ───────────────────────────────── */
 function EditStreamSlideOver({ stream, cls, onClose, onSaved }) {
-  const [form, setForm] = useState({
-    name:          stream.name          ?? '',
-    formTeacherId: stream.formTeacherId ?? '',
-    assistantFormTeacherId: stream.assistantFormTeacherId ?? '',
-    room:          stream.room          ?? '',
-    capacity:      stream.capacity != null ? String(stream.capacity) : '',
-    status:        stream.status        ?? 'active',
+  const edit = useSafeEdit({
+    record: stream,
+    load: () => streamsApi.get(stream.id ?? stream._id),
+    toForm: s => ({
+      name:          s.name          ?? '',
+      formTeacherId: s.formTeacherId ?? '',
+      assistantFormTeacherId: s.assistantFormTeacherId ?? '',
+      room:          s.room          ?? '',
+      capacity:      s.capacity != null ? String(s.capacity) : '',
+      status:        s.status        ?? 'active',
+    }),
+    send: (k, v) => (k === 'capacity' ? (v === '' ? null : Number(v)) : v),
   });
+  const { form, setForm } = edit;
   const [errors, setErrors] = useState({});
 
   const { data: teachersData } = useQuery({
@@ -891,13 +899,20 @@ function EditStreamSlideOver({ stream, cls, onClose, onSaved }) {
   });
   const teacherList = teachersData?.data ?? [];
 
+  const clash = edit.rows(
+    { name: 'Stream name', formTeacherId: 'Form teacher', assistantFormTeacherId: 'Assistant / co-homeroom teacher', room: 'Room', capacity: 'Capacity', status: 'Status' },
+    (k, v) => {
+      if (k === 'status') return v === 'inactive' ? 'Inactive' : 'Active';
+      if (!v || !k.endsWith('TeacherId')) return v;
+      const t = teacherList.find(x => (x.id ?? x._id) === v);
+      return t ? `${t.title ? `${t.title} ` : ''}${t.firstName} ${t.lastName}` : 'Someone no longer in the list';
+    },
+  );
+
   const mutation = useMutation({
-    mutationFn: data => streamsApi.update(stream.id ?? stream._id, {
-      ...data,
-      capacity: data.capacity ? Number(data.capacity) : undefined,
-    }),
+    mutationFn: data => streamsApi.update(stream.id ?? stream._id, data),
     onSuccess:  onSaved,
-    onError:    err => setErrors({ _server: err?.message ?? 'Failed to update stream' }),
+    onError:    async err => { const m = await edit.failed(err, 'Failed to update stream'); setErrors(m ? { _server: m } : {}); },
   });
 
   function set(field, val) {
@@ -915,7 +930,10 @@ function EditStreamSlideOver({ stream, cls, onClose, onSaved }) {
     ev.preventDefault();
     const e = validate();
     if (Object.keys(e).length) { setErrors(e); return; }
-    mutation.mutate(form);
+    if (clash.length) return;
+    const payload = edit.payload();
+    if (!payload) { onClose(); return; }
+    mutation.mutate(payload);
   }
 
   return (
@@ -945,6 +963,8 @@ function EditStreamSlideOver({ stream, cls, onClose, onSaved }) {
               <AlertTriangle size={15} className="shrink-0" />{errors._server}
             </div>
           )}
+
+          <EditClash rows={clash} what="this stream" />
 
           <FField label="Stream Name *" error={errors.name}
             hint="e.g. A, B, East, Red — a short label to identify this teaching group">
@@ -1000,7 +1020,7 @@ function EditStreamSlideOver({ stream, cls, onClose, onSaved }) {
           </button>
           <button
             onClick={submit}
-            disabled={mutation.isPending}
+            disabled={mutation.isPending || clash.length > 0}
             className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-5 py-2 rounded-lg transition-colors"
           >
             {mutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}

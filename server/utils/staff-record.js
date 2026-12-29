@@ -28,6 +28,7 @@ const { escapeRegex } = require('./escape-regex');
 const { BUILTIN_EXTRA_ROLE_VALUES } = require('../config/staffResponsibilities');
 
 /* ── Validation schema ─────────────────────────────────────── */
+const GENDERS = ['male', 'female', 'other', 'prefer_not_to_say'];
 const TeacherCreateSchema = z.object({
   firstName:      z.string().min(1).max(100).trim(),
   lastName:       z.string().min(1).max(100).trim(),
@@ -35,7 +36,8 @@ const TeacherCreateSchema = z.object({
   email:          z.string().email(),
   phone:          z.string().max(30).optional(),
   dateOfBirth:    z.string().optional(),
-  gender:         z.enum(['male', 'female', 'other', 'prefer_not_to_say']).optional(),
+  // The form's blank choice arrives as '': the same as not giving one.
+  gender:         z.preprocess(v => (v === '' ? undefined : v), z.enum(GENDERS).optional()),
   title:          z.string().max(20).optional(),           // Mr, Mrs, Dr, etc.
   qualifications: z.string().max(500).optional(),
   specialization: z.string().max(200).optional(),
@@ -142,4 +144,4 @@ async function createStaffRecord({ schoolId, userId, data }) {
   return { ok: true, doc: doc.toObject ? doc.toObject() : doc, staffId, linkedUserId };
 }
 
-module.exports = { TeacherCreateSchema, validateExtraRoles, createStaffRecord };
+module.exports = { GENDERS, TeacherCreateSchema, validateExtraRoles, createStaffRecord };

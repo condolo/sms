@@ -8196,7 +8196,9 @@ Who writes a slot: Admin (`_isAdminCaller`) or anyone `resolveStep` returns for 
 - Linked fields are compared even if unchanged (`GUARDS`): class and stream, learner type and hours, a parent's name with their contacts. Any other field in `_base` counts only if it is being changed, so `_base` cannot be used to test guesses about hidden values.
 - A partial `medical` sent with `_base.medical` is completed from the stored one. Without `_base` it still replaces the whole object.
 - No `_base` means no check (photo, stream buttons, pages opened before the update).
-- Not covered: classes, streams and staff call `applyOptimisticLock` with a version their schemas drop, so their check does nothing yet. Invoices: see the next section.
+- Classes, streams and staff work the same way (v5.325.0): forms use the `useSafeEdit` hook, routes call `saveEdit` in `server/utils/edit-clash.js`. `departmentId` and `extraRoles` are compared together, because Head of Department means of that department. `PUT /teachers/me` compares only the fields a person may edit themselves.
+- Staff `subjects` in a response are names for display; edit forms must use `subjectIds`.
+- Invoices: see the next section.
 
 ## Two people on the same invoice (v5.324.0, 2026-12-29)
 

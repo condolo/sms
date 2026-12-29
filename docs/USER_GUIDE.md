@@ -711,6 +711,8 @@ Click **Fee Settings** on the Fee Structures tab to configure:
 - Invoices are generated automatically when a new term starts (if configured).
 - Manual invoice: **Finance → Invoices → + New Invoice**.
 
+> **Two people editing the same class, stream or staff member (v5.325.0):** works as it does for students. Changes to different details are both kept. If you both change the same one, you see both values and choose **Use theirs** or **Keep mine**, then save again.
+>
 > **Two people on the same invoice (v5.324.0):** if someone else records a payment while you have the invoice open, yours is not recorded and you see the new balance first. Record it again only if it really is a second payment. An invoice is also not voided if a payment came in after you opened the list.
 >
 > **Payment Date:** the date you choose is the one saved; it cannot be in the future. Before v5.324.0 every payment was saved with the day it was entered.

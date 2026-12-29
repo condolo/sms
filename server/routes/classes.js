@@ -17,7 +17,7 @@ const ScopeEngine         = require('../utils/scopeEngine');
 const { isElective, enrolledStudentIds, canTeachElective } = require('../utils/elective-scope');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, created, paginate, parsePagination, E } = require('../utils/response');
-const { applyOptimisticLock } = require('../utils/optimistic-lock');
+const { saveEdit, clashReply } = require('../utils/edit-clash');
 
 const router = express.Router();
 const PLAN   = planGate('classes');
@@ -30,6 +30,12 @@ const ClassSchema = z.object({
   description: z.string().max(500).optional(),
   status:      z.enum(['active', 'inactive']).default('active'),
   order:       z.number().int().min(0).max(999).optional(), // promotion sequence — lower = earlier
+});
+
+const ClassUpdateSchema = patchOf(ClassSchema).extend({
+  order: ClassSchema.shape.order.unwrap().nullable().optional(), // null clears it
+  // What the changed fields held when the form was opened. Compared, never stored.
+  _base: z.record(z.string(), z.unknown()).optional(),
 });
 
 function _validate(schema, data) {
@@ -487,11 +493,10 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('classes', 'create'), async
 router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('classes', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    const { data, error } = _validate(patchOf(ClassSchema), req.body);
+    const { data, error } = _validate(ClassUpdateSchema, req.body);
     if (error) return E.validation(res, error);
 
-    const clientVersion = data._v;
-    delete data.schoolId; delete data.id; delete data._v;
+    delete data.schoolId; delete data.id;
 
     const paramId = req.params.id;
     const isOid   = /^[a-f\d]{24}$/i.test(paramId);
@@ -499,15 +504,13 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('classes', 'update'), asy
       ? { $or: [{ id: paramId }, { _id: new mongoose.Types.ObjectId(paramId) }], schoolId }
       : { id: paramId, schoolId };
 
-    const { doc, conflict } = await applyOptimisticLock(
-      tenantModel('classes', tenantContext(req)),
-      putFilter,
-      { ...data, updatedBy: userId },
-      clientVersion
-    );
+    const Model    = tenantModel('classes', tenantContext(req));
+    const existing = await Model.findOne(putFilter).lean();
+    if (!existing) return E.notFound(res, 'Class not found');
+    const { doc, clashes } = await saveEdit(Model, existing, data, userId);
+    if (clashes) return clashReply(res, clashes, 'class');
 
-    if (conflict) return E.conflict(res, 'This class record was edited by someone else. Please refresh and try again.');
-    if (!doc)     return E.notFound(res, 'Class not found');
+    if (!doc) return E.notFound(res, 'Class not found');
     return ok(res, doc);
   } catch (err) {
     console.error('[classes PUT/:id]', err);

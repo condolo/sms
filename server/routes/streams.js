@@ -17,7 +17,7 @@ const { scopeMiddleware, invalidateScopeCache } = require('../middleware/scopeMi
 const ScopeEngine         = require('../utils/scopeEngine');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, created, paginate, parsePagination, E } = require('../utils/response');
-const { applyOptimisticLock } = require('../utils/optimistic-lock');
+const { saveEdit, clashReply } = require('../utils/edit-clash');
 const { leftoversOrNone } = require('../utils/whole-class-leftovers');
 const { fail } = require('../utils/response');
 const StreamMove = require('../utils/stream-class-move');
@@ -42,6 +42,13 @@ const StreamSchema = z.object({
   room:          z.string().max(50).optional(),
   capacity:      z.number().int().min(1).max(500).optional(),
   status:        z.enum(['active', 'inactive']).default('active'),
+});
+
+// classId is immutable after creation
+const StreamUpdateSchema = patchOf(StreamSchema.omit({ classId: true })).extend({
+  capacity: StreamSchema.shape.capacity.unwrap().nullable().optional(), // null clears it
+  // What the changed fields held when the form was opened. Compared, never stored.
+  _base: z.record(z.string(), z.unknown()).optional(),
 });
 
 function _validate(schema, data) {
@@ -411,12 +418,10 @@ router.post('/', authMiddleware, PLAN, rbac('classes', 'create'), async (req, re
 router.put('/:id', authMiddleware, PLAN, rbac('classes', 'update'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
-    // classId is immutable after creation
-    const { data, error } = _validate(patchOf(StreamSchema.omit({ classId: true })), req.body);
+    const { data, error } = _validate(StreamUpdateSchema, req.body);
     if (error) return E.validation(res, error);
 
-    const clientVersion = data._v;
-    delete data.schoolId; delete data.id; delete data._v;
+    delete data.schoolId; delete data.id;
 
     const paramId = req.params.id;
     const isOid   = /^[a-f\d]{24}$/i.test(paramId);
@@ -424,15 +429,13 @@ router.put('/:id', authMiddleware, PLAN, rbac('classes', 'update'), async (req, 
       ? { $or: [{ id: paramId }, { _id: new mongoose.Types.ObjectId(paramId) }], schoolId }
       : { id: paramId, schoolId };
 
-    const { doc, conflict } = await applyOptimisticLock(
-      tenantModel('streams', tenantContext(req)),
-      putFilter,
-      { ...data, updatedBy: userId },
-      clientVersion
-    );
+    const Model    = tenantModel('streams', tenantContext(req));
+    const existing = await Model.findOne(putFilter).lean();
+    if (!existing) return E.notFound(res, 'Stream not found');
+    const { doc, clashes } = await saveEdit(Model, existing, data, userId);
+    if (clashes) return clashReply(res, clashes, 'stream');
 
-    if (conflict) return E.conflict(res, 'Stream was edited by someone else. Please refresh and try again.');
-    if (!doc)     return E.notFound(res, 'Stream not found');
+    if (!doc) return E.notFound(res, 'Stream not found');
     return ok(res, doc);
   } catch (err) {
     console.error('[streams PUT/:id]', err);

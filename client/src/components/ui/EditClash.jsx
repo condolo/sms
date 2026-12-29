@@ -2,12 +2,12 @@
    rows: [{ id, label, theirs, mine, onTheirs, onMine }] */
 const text = v => (v === true ? 'Yes' : v === false ? 'No' : v === undefined || v === null || v === '' ? 'Empty' : String(v));
 
-export default function EditClash({ rows }) {
+export default function EditClash({ rows, what = 'this student' }) {
   if (!rows.length) return null;
   return (
     <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
       <div>
-        <p className="text-sm font-semibold text-amber-900">Someone else changed this student while you were editing</p>
+        <p className="text-sm font-semibold text-amber-900">Someone else changed {what} while you were editing</p>
         <p className="text-xs text-amber-800 mt-0.5">Nothing has been overwritten and your changes are still here. Choose which to keep, then save again.</p>
       </div>
       {rows.map(r => (

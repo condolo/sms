@@ -62,7 +62,7 @@ export default function StaffDetailPanel({ teacher: t, departments = [], subject
     ? Object.fromEntries(responsibilities.map(r => [r.value, r.label]))
     : LEGACY_EXTRA_ROLES_LABELS;
   const dept            = departments.find(d => d.id === t.departmentId);
-  const teacherSubjects = subjects.filter(s => (t.subjects ?? []).includes(s.id));
+  const teacherSubjects = subjects.filter(s => (t.subjectIds ?? t.subjects ?? []).includes(s.id));
   const initials        = `${t.firstName?.[0] ?? ''}${t.lastName?.[0] ?? ''}`.toUpperCase();
   const displayName     = [t.title, t.firstName, t.lastName].filter(Boolean).join(' ');
   const hasHRData       = t.nationalId || t.nssfNo || t.shaNo || t.kraPinNo || t.nextOfKin?.name;

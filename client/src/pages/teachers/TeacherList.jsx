@@ -23,6 +23,9 @@ import {
 import { Pagination } from '@/components/ui/Pagination.jsx';
 import useAuthStore from '@/store/auth.js';
 import { useToast } from '@/hooks/useToast.jsx';
+import { useSafeEdit } from '@/hooks/useSafeEdit.js';
+import EditClash from '@/components/ui/EditClash.jsx';
+import { STAFF_LABELS, staffText } from '@/utils/staffClash.js';
 
 const LIMIT = 25;
 
@@ -434,7 +437,29 @@ function TeacherDetailSlideOver({ teacher: initialTeacher, canEdit, canDelete, o
   const [activeTab, setActiveTab] = useState('profile');
   const [editing, setEditing]   = useState(false);
   const [teacher, setTeacher]   = useState(initialTeacher);
-  const [form, setForm]         = useState(null);
+  const edit = useSafeEdit({
+    record: initialTeacher,
+    load: () => teachersApi.get(teacher.id ?? teacher._id),
+    keys: { subjects: ['subjectIds', 'subjects'] }, // `subjects` holds names, for display
+    toForm: t => ({
+      firstName:    t.firstName   ?? '',
+      lastName:     t.lastName    ?? '',
+      middleName:   t.middleName  ?? '',
+      title:        t.title       ?? '',
+      email:        t.email       ?? '',
+      phone:        t.phone       ?? '',
+      gender:       t.gender      ?? '',
+      dateOfBirth:  t.dateOfBirth ? t.dateOfBirth.slice(0,10) : '',
+      qualifications: t.qualifications ?? '',
+      subjects:     t.subjectIds  ?? t.subjects ?? [],
+      contractType: t.contractType ?? 'full_time',
+      status:       t.status      ?? 'active',
+      joinDate:     t.joinDate    ? t.joinDate.slice(0,10) : '',
+      address:      t.address     ?? '',
+      departmentId: t.departmentId ?? '',
+    }),
+  });
+  const { form, setForm } = edit;
   const [subjectSearch, setSubjectSearch] = useState('');
   const [errors, setErrors]     = useState({});
 
@@ -460,39 +485,24 @@ function TeacherDetailSlideOver({ teacher: initialTeacher, canEdit, canDelete, o
   });
   const allSubjects = subsRaw ?? [];
 
+  const clash = edit.rows(STAFF_LABELS, staffText({ departments: allDepts, subjects: allSubjects }));
+
   const av = avatarColor(`${teacher.firstName}${teacher.lastName}`);
   const sts = STATUS_BADGE[teacher.status] ?? STATUS_BADGE.inactive;
 
   const updateMutation = useMutation({
     mutationFn: data => teachersApi.update(teacher.id ?? teacher._id, data),
     onSuccess: updated => {
-      const merged = { ...teacher, ...updated };
+      const merged = { ...teacher, ...(updated?.data ?? updated) };
       setTeacher(merged);
       onUpdated(merged);
       setEditing(false);
     },
-    onError: err => setErrors({ _server: err?.message ?? 'Failed to update' }),
+    onError: async err => { const m = await edit.failed(err, 'Failed to update'); setErrors(m ? { _server: m } : {}); },
   });
 
   function startEdit() {
-    setForm({
-      _v:           teacher._v          ?? undefined,  // carry version for optimistic lock
-      firstName:    teacher.firstName   ?? '',
-      lastName:     teacher.lastName    ?? '',
-      middleName:   teacher.middleName  ?? '',
-      title:        teacher.title       ?? '',
-      email:        teacher.email       ?? '',
-      phone:        teacher.phone       ?? '',
-      gender:       teacher.gender      ?? '',
-      dateOfBirth:  teacher.dateOfBirth ? teacher.dateOfBirth.slice(0,10) : '',
-      qualifications: teacher.qualifications ?? '',
-      subjects:     teacher.subjectIds   ?? teacher.subjects ?? [],
-      contractType: teacher.contractType ?? 'full_time',
-      status:       teacher.status      ?? 'active',
-      joinDate:     teacher.joinDate    ? teacher.joinDate.slice(0,10) : '',
-      address:      teacher.address     ?? '',
-      departmentId: teacher.departmentId ?? '',
-    });
+    edit.start(teacher);
     setErrors({});
     setEditing(true);
   }
@@ -515,7 +525,10 @@ function TeacherDetailSlideOver({ teacher: initialTeacher, canEdit, canDelete, o
     if (!form.lastName.trim())  e.lastName  = 'Required';
     if (!form.email.trim())     e.email     = 'Required';
     if (Object.keys(e).length)  { setErrors(e); return; }
-    updateMutation.mutate(form);
+    if (clash.length) return;
+    const payload = edit.payload();
+    if (!payload) { setEditing(false); return; }
+    updateMutation.mutate(payload);
   }
 
   const fmtDate = d => d ? new Date(d).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' }) : '—';
@@ -692,6 +705,8 @@ function TeacherDetailSlideOver({ teacher: initialTeacher, canEdit, canDelete, o
                 </div>
               )}
 
+              <EditClash rows={clash} what="this staff member" />
+
               <DSection label="Personal">
                 <div className="grid grid-cols-3 gap-3">
                   <DField label="Title">
@@ -839,7 +854,7 @@ function TeacherDetailSlideOver({ teacher: initialTeacher, canEdit, canDelete, o
               <button onClick={() => setEditing(false)} className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-800 transition">Cancel</button>
               <button
                 onClick={save}
-                disabled={updateMutation.isPending}
+                disabled={updateMutation.isPending || clash.length > 0}
                 className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-5 py-2 rounded-lg transition"
               >
                 {updateMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}

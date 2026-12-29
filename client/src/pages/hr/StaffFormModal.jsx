@@ -7,13 +7,17 @@
      subjects    []
      isHR        bool — show sensitive HR fields
      onClose     fn
-     onSave      fn(formData)
+     onSave      fn(formData, { onError }); when editing, only what changed
      saving      bool
    ============================================================ */
 import { useEffect, useRef, useState } from 'react';
 import { X, Save, Loader2, User, Briefcase, Shield, Lock } from 'lucide-react';
 import { BUILTIN_STAFF_RESPONSIBILITIES } from '@/config/staffResponsibilities.js';
 import useFocusTrap from '@/hooks/useFocusTrap.js';
+import { teachers as teachersApi } from '@/api/client.js';
+import { useSafeEdit } from '@/hooks/useSafeEdit.js';
+import EditClash from '@/components/ui/EditClash.jsx';
+import { STAFF_LABELS, staffText } from '@/utils/staffClash.js';
 
 // staffRoles is passed in from HRPage (built-in roles + school custom roles)
 // so the Staff Type dropdown stays in sync with the Roles & Permissions system
@@ -67,36 +71,44 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
   // that link (creating a second, unlinked login-less record instead).
   const emailLocked = isEdit || !!prefill?.email;
 
-  const [form, setForm] = useState({
-    title:          teacher?.title          ?? '',
-    firstName:      teacher?.firstName      ?? prefill?.firstName ?? '',
-    lastName:       teacher?.lastName       ?? prefill?.lastName  ?? '',
-    middleName:     teacher?.middleName     ?? '',
-    email:          teacher?.email          ?? prefill?.email     ?? '',
-    phone:          teacher?.phone          ?? prefill?.phone     ?? '',
-    gender:         teacher?.gender         ?? '',
-    dateOfBirth:    teacher?.dateOfBirth    ?? '',
-    address:        teacher?.address        ?? '',
-    staffType:      teacher?.staffType      ?? prefill?.staffType      ?? 'teacher',
-    contractType:   teacher?.contractType   ?? prefill?.contractType   ?? 'full_time',
-    joinDate:       teacher?.joinDate       ?? '',
-    status:         teacher?.status         ?? 'active',
-    departmentId:   teacher?.departmentId   ?? prefill?.departmentId   ?? '',
-    specialization: teacher?.specialization ?? '',
-    qualifications: teacher?.qualifications ?? '',
-    subjects:       teacher?.subjects       ?? [],
-    extraRoles:     teacher?.extraRoles     ?? [],
-    formClassId:    teacher?.formClassId    ?? '',
-    nationalId:     teacher?.nationalId     ?? '',
-    nssfNo:         teacher?.nssfNo         ?? '',
-    shaNo:          teacher?.shaNo          ?? '',
-    kraPinNo:       teacher?.kraPinNo       ?? '',
-    nextOfKin: {
-      name:         teacher?.nextOfKin?.name         ?? '',
-      phone:        teacher?.nextOfKin?.phone        ?? '',
-      relationship: teacher?.nextOfKin?.relationship ?? '',
-    },
+  const [saveError, setSaveError] = useState(null);
+  const edit = useSafeEdit({
+    record: teacher,
+    load: () => teachersApi.get(teacher.id ?? teacher._id),
+    keys: { subjects: ['subjectIds', 'subjects'] }, // `subjects` holds names, for display
+    toForm: t => ({
+      title:          t?.title          ?? '',
+      firstName:      t?.firstName      ?? prefill?.firstName ?? '',
+      lastName:       t?.lastName       ?? prefill?.lastName  ?? '',
+      middleName:     t?.middleName     ?? '',
+      email:          t?.email          ?? prefill?.email     ?? '',
+      phone:          t?.phone          ?? prefill?.phone     ?? '',
+      gender:         t?.gender         ?? '',
+      dateOfBirth:    t?.dateOfBirth?.slice(0, 10) ?? '',
+      address:        t?.address        ?? '',
+      staffType:      t?.staffType      ?? prefill?.staffType      ?? 'teacher',
+      contractType:   t?.contractType   ?? prefill?.contractType   ?? 'full_time',
+      joinDate:       t?.joinDate?.slice(0, 10) ?? '',
+      status:         t?.status         ?? 'active',
+      departmentId:   t?.departmentId   ?? prefill?.departmentId   ?? '',
+      specialization: t?.specialization ?? '',
+      qualifications: t?.qualifications ?? '',
+      subjects:       t?.subjectIds ?? t?.subjects ?? [],
+      extraRoles:     t?.extraRoles     ?? [],
+      formClassId:    t?.formClassId    ?? '',
+      nationalId:     t?.nationalId     ?? '',
+      nssfNo:         t?.nssfNo         ?? '',
+      shaNo:          t?.shaNo          ?? '',
+      kraPinNo:       t?.kraPinNo       ?? '',
+      nextOfKin: {
+        name:         t?.nextOfKin?.name         ?? '',
+        phone:        t?.nextOfKin?.phone        ?? '',
+        relationship: t?.nextOfKin?.relationship ?? '',
+      },
+    }),
   });
+  const { form, setForm } = edit;
+  const clash = edit.rows(STAFF_LABELS, staffText({ departments, subjects, responsibilities: roleOptions, staffRoles }));
 
   function set(k, v) { setForm(f => ({ ...f, [k]: v })); }
   function setNok(k, v) { setForm(f => ({ ...f, nextOfKin: { ...f.nextOfKin, [k]: v } })); }
@@ -157,16 +169,24 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
           </button>
         </div>
 
-        {serverError && (
+        {(serverError || saveError) && (
           <div role="alert" aria-live="assertive"
             className="mx-6 mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-            {serverError}
+            {serverError || saveError}
           </div>
         )}
 
         <form
           onSubmit={e => {
             e.preventDefault();
+            if (isEdit) {
+              if (clash.length) return;
+              const payload = edit.payload();
+              if (!payload) { onClose(); return; }
+              setSaveError(null);
+              onSave(payload, { onError: async err => setSaveError(await edit.failed(err, 'Failed to save staff profile.')) });
+              return;
+            }
             onSave({
               ...form,
               // Coerce empty strings to undefined so the backend doesn't store blanks
@@ -418,13 +438,15 @@ export default function StaffFormModal({ mode, teacher, prefill, departments = [
             </Section>
           )}
 
+          {clash.length > 0 && <div className="mt-5"><EditClash rows={clash} what="this staff member" /></div>}
+
           {/* Footer */}
           <div className="flex justify-end gap-2 pt-5 border-t border-slate-100 mt-5">
             <button type="button" onClick={onClose}
               className={`rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition ${btnFocus}`}>
               Cancel
             </button>
-            <button type="submit" disabled={saving}
+            <button type="submit" disabled={saving || clash.length > 0}
               className={`rounded-lg bg-violet-700 px-5 py-2 text-sm font-semibold text-white hover:bg-violet-800 flex items-center gap-1.5 disabled:opacity-50 transition ${btnFocus}`}>
               {saving
                 ? <><Loader2 size={13} className="animate-spin" /> Saving…</>

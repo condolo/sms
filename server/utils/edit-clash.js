@@ -18,16 +18,23 @@
 /* Compared even when the user did not change them, because what they did change
    depends on them: a stream belongs to a class, hours to a part-timer, a phone
    number to the parent named beside it. Nothing else may be probed this way. */
-const GUARDS = new Set(['classId', 'streamId', 'learnerType', 'partTimeSchedule', 'parentName', 'motherName', 'fatherName']);
+const GUARDS = new Set(['classId', 'streamId', 'learnerType', 'partTimeSchedule', 'parentName', 'motherName', 'fatherName',
+  'departmentId', 'extraRoles']); // "Head of Department" is of the department beside it
 /* Display copies that GET fills in live, so they can differ from what is stored. */
 const DISPLAY = new Set(['className', 'streamName']);
+
+const { fail } = require('./response');
+const { applyOptimisticLock } = require('./optimistic-lock');
 
 const _isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 function _norm(v) {
   if (v === undefined || v === null || v === '' || v === false) return null;
   if (v instanceof Date) return v.toISOString();
   if (Array.isArray(v)) return v.length ? v.map(_norm) : null;
-  if (_isObj(v)) return Object.fromEntries(Object.keys(v).sort().map(k => [k, _norm(v[k])]).filter(([, x]) => x !== null));
+  if (_isObj(v)) {
+    const set = Object.keys(v).sort().map(k => [k, _norm(v[k])]).filter(([, x]) => x !== null);
+    return set.length ? Object.fromEntries(set) : null; // all blank is the same as none
+  }
   return v;
 }
 /** Empty, missing and unticked count as the same. */
@@ -39,14 +46,14 @@ const same = (a, b) => JSON.stringify(_norm(a)) === JSON.stringify(_norm(b));
  *   unchanged — add to the update filter, so a save landing in between is caught too
  * A partial `medical` is completed from the stored one. Mutates `data.medical`.
  */
-function checkEdit(base, data, existing) {
+function checkEdit(base, data, existing, { guards = true } = {}) {
   const clashes = [], unchanged = {};
   if (!_isObj(base)) return { clashes, unchanged };
   const compare = (name, theirs, was, mine) => {
     if (!same(theirs, was) && (mine === undefined || !same(theirs, mine))) clashes.push(name);
   };
   for (const k of Object.keys(base)) {
-    if (DISPLAY.has(k) || (data[k] === undefined && !GUARDS.has(k))) continue;
+    if (DISPLAY.has(k) || ((!Object.hasOwn(data, k) || data[k] === undefined) && !(guards && GUARDS.has(k)))) continue;
     unchanged[k] = existing[k] ?? null; // null also matches a missing field
     if (k === 'medical' && _isObj(base.medical)) {
       const stored = existing.medical || {};
@@ -61,4 +68,24 @@ function checkEdit(base, data, existing) {
   return { clashes, unchanged };
 }
 
-module.exports = { checkEdit, same };
+const clashReply = (res, fields, what) => fail(res, 'EDIT_CLASH', fields.length
+  ? 'Someone else changed the same details while you were editing. Nothing was saved yet: choose which to keep.'
+  : `Someone else saved this ${what} at the same moment. Your changes are not saved yet: please save again.`, 409, { fields });
+
+/**
+ * Checks and saves an edit in one go: { doc } or { clashes: [field names] }.
+ * `existing` is the record as just read; the write applies only if the fields
+ * being changed still hold what was read. Mutates `data` (drops `_base`).
+ */
+async function saveEdit(Model, existing, data, userId) {
+  const base = data._base;
+  delete data._base;
+  const { clashes, unchanged } = checkEdit(base, data, existing);
+  if (clashes.length) return { clashes };
+  const record = { _id: existing._id, schoolId: existing.schoolId };
+  const { doc } = await applyOptimisticLock(Model, { ...unchanged, ...record }, { ...data, updatedBy: userId });
+  if (!doc && Object.keys(unchanged).length && await Model.exists(record)) return { clashes: [] };
+  return { doc };
+}
+
+module.exports = { checkEdit, same, clashReply, saveEdit };

@@ -15,9 +15,9 @@ const { planGate }        = require('../middleware/plan');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { _model } = require('../utils/model');
 const { ok, created, fail, paginate, parsePagination, E } = require('../utils/response');
-const { applyOptimisticLock } = require('../utils/optimistic-lock');
+const { saveEdit, clashReply, checkEdit } = require('../utils/edit-clash');
 const { revokeUserTokens } = require('../utils/token-version');
-const { TeacherCreateSchema, validateExtraRoles, createStaffRecord } = require('../utils/staff-record');
+const { TeacherCreateSchema, GENDERS, validateExtraRoles, createStaffRecord } = require('../utils/staff-record');
 const AuditService = require('../services/audit');
 const { teacherName, findStaffLogin, removalProblem, endStaffLogin } = require('../utils/staff-removal');
 
@@ -30,6 +30,10 @@ const MODGATE = moduleGate('teachers');
    hire flow validates staff with the exact same contract as this route. */
 const TeacherUpdateSchema = patchOf(TeacherCreateSchema).omit({ email: true }).extend({
   email: z.string().email().optional(),
+  // On an edit a blank choice means "clear it".
+  gender: z.enum(GENDERS).nullable().or(z.literal('').transform(() => null)).optional(),
+  // What the changed fields held when the form was opened. Compared, never stored.
+  _base: z.record(z.string(), z.unknown()).optional(),
 });
 
 function _validate(schema, data) {
@@ -92,6 +96,23 @@ const LIMITED_PROJECTION =
 
 const FULL_PROJECTION = '-__v';
 
+/* The shape every staff read and save returns: `subjects` as names to display,
+   `subjectIds` as stored (the edit forms must use these). Subjects stored as
+   free text are returned as they are. */
+async function _withSubjectNames(req, docs) {
+  const ids  = [...new Set(docs.flatMap(d => d.subjects ?? []).filter(Boolean))];
+  const subs = ids.length
+    ? await tenantModel('subjects', tenantContext(req)).find({ id: { $in: ids }, schoolId: req.jwtUser.schoolId }).select('id name').lean()
+    : [];
+  const name = Object.fromEntries(subs.map(s => [s.id, s.name]));
+  return docs.map(d => ({
+    ...d,
+    id:         d.id || d._id?.toString(),
+    subjectIds: d.subjects ?? [],
+    subjects:   (d.subjects ?? []).map(sid => name[sid] ?? sid),
+  }));
+}
+
 /* Build user filter that handles both custom id and ObjectId-only users */
 function _userFilter(userId, schoolId) {
   const isOid = /^[a-f\d]{24}$/i.test(userId);
@@ -131,15 +152,27 @@ router.put('/me', authMiddleware, async (req, res) => {
     if (!Object.keys(update).length) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'No updatable fields provided.' } });
     }
+    // HR may have changed the same details while this page was open (v5.325.0).
+    let unchanged = {};
+    const Teachers = tenantModel('teachers', tenantContext(req));
+    if (req.body._base) {
+      const existing = await Teachers.findOne({ schoolId, email: user.email }).lean();
+      if (existing) {
+        const check = checkEdit(req.body._base, update, existing, { guards: false });
+        if (check.clashes.length) return clashReply(res, check.clashes, 'record');
+        unchanged = check.unchanged;
+      }
+    }
     update.updatedAt = new Date().toISOString();
     update.updatedBy = userId;
 
-    const doc = await tenantModel('teachers', tenantContext(req)).findOneAndUpdate(
-      { schoolId, email: user.email },
+    const doc = await Teachers.findOneAndUpdate(
+      { ...unchanged, schoolId, email: user.email },
       { $set: update },
       { new: true }
     ).lean();
 
+    if (!doc && Object.keys(unchanged).length && await Teachers.exists({ schoolId, email: user.email })) return clashReply(res, [], 'record');
     if (!doc) return E.notFound(res, 'No staff directory entry found for your account. Contact your administrator to link your profile.');
     return ok(res, _stripSensitive(doc));
   } catch (err) {
@@ -239,23 +272,7 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('teachers', 'read'), async (
       Teachers.countDocuments(filter)
     ]);
 
-    // Resolve subject IDs → names so the client can display names without extra lookups.
-    // Subjects stored as free-text strings are returned as-is (fallback).
-    const allSubjectIds = [...new Set(docs.flatMap(d => d.subjects ?? []).filter(Boolean))];
-    let subjectNameMap = {};
-    if (allSubjectIds.length) {
-      const subs = await tenantModel('subjects', tenantContext(req)).find({ id: { $in: allSubjectIds }, schoolId }).select('id name').lean();
-      for (const s of subs) subjectNameMap[s.id] = s.name;
-    }
-
-    const enriched = docs.map(d => ({
-      ...d,
-      id:         d.id || d._id?.toString(),
-      subjectIds: d.subjects ?? [],
-      subjects:   (d.subjects ?? []).map(sid => subjectNameMap[sid] ?? sid),
-    }));
-
-    return ok(res, enriched, paginate(page, limit, total));
+    return ok(res, await _withSubjectNames(req, docs), paginate(page, limit, total));
   } catch (err) {
     console.error('[teachers GET]', err);
     return E.serverError(res);
@@ -315,8 +332,7 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'read'), asyn
       try { doc = await Teachers.findOne({ _id: new mongoose.Types.ObjectId(paramId), schoolId }).select(projection).lean(); } catch { /* ignore */ }
     }
     if (!doc) return E.notFound(res, 'Teacher not found');
-    if (!doc.id) doc = { ...doc, id: doc._id?.toString() };
-    return ok(res, doc);
+    return ok(res, (await _withSubjectNames(req, [doc]))[0]);
   } catch (err) {
     console.error('[teachers GET/:id]', err);
     return E.serverError(res);
@@ -369,11 +385,9 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'update'), as
     }
 
     // Immutable fields
-    const clientVersion = data._v;
     delete data.staffId;
     delete data.schoolId;
     delete data.id;
-    delete data._v;
 
     // Resolve the record being edited FIRST, dual-id-safe — mirrors GET
     // /:id exactly. Staff records created before the UUID `id` migration
@@ -399,10 +413,8 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'update'), as
     }
     if (!existingDoc) return E.notFound(res, 'Teacher not found');
 
-    // Every save re-submits the whole record (not just the fields on the
-    // currently-open tab), so this runs on every save regardless of
-    // whether email itself changed — correctly re-detecting a standing
-    // conflict, not something newly introduced by this specific edit.
+    // An older open page re-submits the whole record, so this can also
+    // re-detect a standing conflict the edit itself did not introduce.
     if (data.email) {
       const emailConflict = await Teachers.findOne({ schoolId, email: data.email, _id: { $ne: existingDoc._id } }).lean();
       // 'staff member', not 'teacher' — see the POST route's identical note above.
@@ -420,15 +432,10 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'update'), as
     const priorExtraRoles   = data.extraRoles   !== undefined ? (existingDoc.extraRoles ?? [])    : undefined;
     const priorDepartmentId = data.departmentId !== undefined ? (existingDoc.departmentId ?? null) : undefined;
 
-    const { doc, conflict } = await applyOptimisticLock(
-      Teachers,
-      { _id: existingDoc._id, schoolId },
-      { ...data, updatedBy: userId },
-      clientVersion
-    );
-
-    if (conflict) return E.conflict(res, 'This teacher record was edited by someone else. Please refresh and try again.');
-    if (!doc)     return E.notFound(res, 'Teacher not found');
+    // Two people editing at once (v5.325.0): see utils/edit-clash.js.
+    const { doc, clashes } = await saveEdit(Teachers, existingDoc, data, userId);
+    if (clashes) return clashReply(res, clashes, 'staff member');
+    if (!doc) return E.notFound(res, 'Teacher not found');
 
     // staffType/role separation audit (2026-08): this route used to sync
     // `data.staffType` straight onto the linked user's `role` on every
@@ -470,7 +477,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'update'), as
       }
     }
 
-    return ok(res, doc);
+    return ok(res, (await _withSubjectNames(req, [doc]))[0]);
   } catch (err) {
     console.error('[teachers PUT/:id]', err);
     return E.serverError(res);

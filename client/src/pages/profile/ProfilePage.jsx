@@ -4,6 +4,13 @@ import useAuthStore from '@/store/auth.js';
 import { auth as authApi, profile as profileApi, settings as settingsApi } from '@/api/client.js';
 import { roleLabel as resolveRoleLabel } from '@/utils/roleLabels.js';
 import AppLockPinCard from '@/pages/settings/components/AppLockPinCard.jsx';
+import { editPayload } from '@/utils/editChanges.js';
+import { STAFF_LABELS, staffText } from '@/utils/staffClash.js';
+
+const staffForm = r => ({
+  address: r.address ?? '', dateOfBirth: r.dateOfBirth ? r.dateOfBirth.split('T')[0] : null,
+  qualifications: r.qualifications ?? '', specialization: r.specialization ?? '', nextOfKin: r.nextOfKin ?? null,
+});
 
 /* ── client-side image resize using Canvas ────────────────────────────────── */
 function resizeImageToBase64(file, maxPx = 256, quality = 0.82) {
@@ -149,13 +156,7 @@ export default function ProfilePage() {
         const rec = json?.data ?? null;
         setStaffData(rec);
         if (rec) {
-          setSfAddress(rec.address       || '');
-          setSfDob(rec.dateOfBirth ? rec.dateOfBirth.split('T')[0] : '');
-          setSfQuals(rec.qualifications  || '');
-          setSfSpec(rec.specialization   || '');
-          setSfNokName(rec.nextOfKin?.name         || '');
-          setSfNokPhone(rec.nextOfKin?.phone        || '');
-          setSfNokRel(rec.nextOfKin?.relationship   || '');
+          fillStaff(rec);
         }
       })
       .catch(() => setStaffData(null));
@@ -254,26 +255,45 @@ export default function ProfilePage() {
     }
   }
 
+  function fillStaff(rec) {
+    setSfAddress(rec.address       || '');
+    setSfDob(rec.dateOfBirth ? rec.dateOfBirth.split('T')[0] : '');
+    setSfQuals(rec.qualifications  || '');
+    setSfSpec(rec.specialization   || '');
+    setSfNokName(rec.nextOfKin?.name         || '');
+    setSfNokPhone(rec.nextOfKin?.phone        || '');
+    setSfNokRel(rec.nextOfKin?.relationship   || '');
+  }
+
   /* ── staff details save ───────────────────────────── */
   async function handleStaffSave(e) {
     e.preventDefault();
     setStaffSaving(true);
     setStaffBanner({ type: '', msg: '' });
     try {
-      const json = await profileApi.updateStaffRecord({
-        address:        sfAddress.trim(),
-        dateOfBirth:    sfDob || null,
-        qualifications: sfQuals.trim(),
-        specialization: sfSpec.trim(),
-        nextOfKin: {
-          name:         sfNokName.trim(),
-          phone:        sfNokPhone.trim(),
-          relationship: sfNokRel.trim(),
+      // Only what changed is sent, so a correction HR made meanwhile is kept.
+      const payload = editPayload({
+        opened: staffData, toForm: staffForm,
+        form: {
+          address: sfAddress.trim(), dateOfBirth: sfDob || null, qualifications: sfQuals.trim(), specialization: sfSpec.trim(),
+          nextOfKin: { name: sfNokName.trim(), phone: sfNokPhone.trim(), relationship: sfNokRel.trim() },
         },
       });
-      setStaffData(json?.data ?? staffData);
+      const json = payload && await profileApi.updateStaffRecord(payload);
+      // Show what is stored now, or the next save would undo what others added.
+      if (json?.data) { setStaffData(json.data); fillStaff(json.data); }
       setStaffBanner({ type: 'success', msg: 'Staff details updated.' });
     } catch (err) {
+      const names = err?.code === 'EDIT_CLASH' ? err.extra?.error?.fields ?? [] : [];
+      const now   = names.length ? (await profileApi.staffRecord().catch(() => null))?.data : null;
+      if (now) {
+        const text = staffText({});
+        // Saving again now means "keep mine", for these details only: the form
+        // does not show anything else that changed, so it must not send it.
+        setStaffData(d => ({ ...d, ...Object.fromEntries(names.map(k => [k, now[k]])) }));
+        setStaffBanner({ type: 'error', msg: `Your school changed this while the page was open: ${names.map(k => `${STAFF_LABELS[k] ?? k} is now "${text(k, now[k]) || 'empty'}"`).join('; ')}. Nothing was saved. Save again to use what you typed, or reload the page to keep theirs.` });
+        return;
+      }
       setStaffBanner({ type: 'error', msg: err.message || 'Failed to update staff details.' });
     } finally {
       setStaffSaving(false);

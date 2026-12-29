@@ -1049,7 +1049,6 @@ export default function HRPage() {
       setStaffModal(null);
       toast.success('Staff profile saved.');
     },
-    onError: err => toast.error(err?.message ?? 'Failed to save staff profile.'),
   });
 
   const inviteUser = useMutation({
@@ -2059,9 +2058,9 @@ export default function HRPage() {
           isHR={isHR}
           onClose={() => setStaffModal(null)}
           saving={createTeacher.isPending || updateTeacher.isPending}
-          onSave={data => {
+          onSave={(data, options) => {
             if (staffModal.mode === 'edit' && selectedStaff?.id) {
-              updateTeacher.mutate({ id: selectedStaff.id, data });
+              updateTeacher.mutate({ id: selectedStaff.id, data }, options);
             } else {
               createTeacher.mutate(data);
             }

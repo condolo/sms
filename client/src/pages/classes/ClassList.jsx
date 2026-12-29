@@ -16,6 +16,8 @@ import { classes as classesApi, importExport } from '@/api/client.js';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
 import useAuthStore from '@/store/auth.js';
 import { useSections } from '@/hooks/useSections.js';
+import { useSafeEdit } from '@/hooks/useSafeEdit.js';
+import EditClash from '@/components/ui/EditClash.jsx';
 
 const CLASS_COLORS = [
   'from-violet-500 to-purple-600','from-blue-500 to-cyan-500',
@@ -475,21 +477,31 @@ function iCls(error) {
 
 /* ── Edit Class Slide-Over ────────────────────────────────── */
 function EditClassSlideOver({ cls, onClose, onSaved }) {
-  const [form, setForm] = useState({
-    name:        cls.name        ?? '',
-    sectionKey:  cls.sectionKey  ?? '',
-    description: cls.description ?? '',
-    status:      cls.status      ?? 'active',
-    order:       cls.order != null ? String(cls.order) : '',
+  const edit = useSafeEdit({
+    record: cls,
+    load: () => classesApi.get(cls.id ?? cls._id),
+    toForm: c => ({
+      name:        c.name        ?? '',
+      sectionKey:  c.sectionKey  ?? '',
+      description: c.description ?? '',
+      status:      c.status      ?? 'active',
+      order:       c.order != null ? String(c.order) : '',
+    }),
+    send: (k, v) => (k === 'order' ? (v === '' ? null : Number(v)) : v),
   });
+  const { form, setForm } = edit;
   const [errors, setErrors] = useState({});
 
   const { sectionTabs } = useSections();
+  const clash = edit.rows(
+    { name: 'Class name', sectionKey: 'Section', description: 'Description', status: 'Status', order: 'Promotion order' },
+    (k, v) => (k === 'sectionKey' ? sectionTabs.find(s => s.id === v)?.label ?? v : k === 'status' ? (v === 'inactive' ? 'Inactive' : 'Active') : v),
+  );
 
   const mutation = useMutation({
     mutationFn: data => classesApi.update(cls.id ?? cls._id, data),
     onSuccess:  onSaved,
-    onError:    err => setErrors({ _server: err?.message ?? 'Failed to update class' }),
+    onError:    async err => { const m = await edit.failed(err, 'Failed to update class'); setErrors(m ? { _server: m } : {}); },
   });
 
   function set(field, val) {
@@ -507,9 +519,9 @@ function EditClassSlideOver({ cls, onClose, onSaved }) {
     ev.preventDefault();
     const e = validate();
     if (Object.keys(e).length) { setErrors(e); return; }
-    const payload = { ...form };
-    if (payload.order === '' || payload.order === null) delete payload.order;
-    else payload.order = Number(payload.order);
+    if (clash.length) return;
+    const payload = edit.payload();
+    if (!payload) { onClose(); return; }
     mutation.mutate(payload);
   }
 
@@ -538,6 +550,8 @@ function EditClassSlideOver({ cls, onClose, onSaved }) {
               <AlertTriangle size={15} className="shrink-0" />{errors._server}
             </div>
           )}
+
+          <EditClash rows={clash} what="this class" />
 
           <FField label="Class Name *" error={errors.name}>
             <input value={form.name} onChange={e => set('name', e.target.value)}
@@ -583,7 +597,7 @@ function EditClassSlideOver({ cls, onClose, onSaved }) {
           </button>
           <button
             onClick={submit}
-            disabled={mutation.isPending}
+            disabled={mutation.isPending || clash.length > 0}
             className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-5 py-2 rounded-lg transition-colors"
           >
             {mutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}

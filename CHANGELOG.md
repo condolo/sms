@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.325.0] - 2026-12-29 - fix: two people editing the same class, stream or staff member
+
+### Fixed
+- **One person's save undid another's.** The class, stream and staff forms (Teachers page and HR) sent every field, so saving put back older values. They now send only what was changed. If both changed the same detail, nothing is written and the second person sees both values and chooses, as on the student form.
+- **My Profile → staff details** did the same to corrections made by HR. It now sends only what changed and says what the school changed.
+- **HR staff form: Teaching Subjects looked unticked, and ticking one stored subject names in place of codes.** The boxes now show what is saved. Records already holding names are not changed.
+- **Teachers page:** after a save the panel kept showing the old details, so a second edit started from them.
+- A staff member with no gender chosen can be added and edited. Promotion order, stream capacity and staff details can be cleared; before, clearing them on these forms was ignored.
+
+### For developers
+- `useSafeEdit` (client) and `saveEdit` (`server/utils/edit-clash.js`). Staff reads and saves all return `subjects` (names) and `subjectIds` (stored).
+
+---
+
 ## [v5.324.0] - 2026-12-29 - fix(finance): two people on the same invoice
 
 ### Fixed
