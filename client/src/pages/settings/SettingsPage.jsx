@@ -3885,7 +3885,8 @@ function _makeDefaultPerms(modules = PERM_MODULES) {
     deputy_principal: (m, s) => {
       if (m==='finance'    && ['void_invoice','record_payment','payroll_view','payroll_export','mpesa'].includes(s)) return N;
       if (m==='finance'    && s==='fee_structure') return E;
-      if (m==='hr'         && ['payroll_view','payroll_export','documents'].includes(s)) return N;
+      // payroll_release: HR and Admin only, unless a school ticks it (v5.337.0).
+      if (m==='hr'         && ['payroll_view','payroll_export','documents','payroll_release'].includes(s)) return N;
       // 'workflow' deliberately excluded from the blanket E fallback below —
       // repairPermissions.js's server-side defaults only grant
       // 'manage_workflow' to superadmin/admin/hr. Falling through to E here

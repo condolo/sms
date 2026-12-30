@@ -8388,7 +8388,7 @@ Test: `finance-requisitions-real-mongo.test.js`.
 ### NSSF limits by pay month (v5.335.0)
 `utils/statutory/kenya.js` keeps `NSSF_LIMITS`, one row per first pay month. When NSSF announces new limits, add a row and update the tests; do not edit old rows. `computePayrollForPeriod` takes `payPeriod` and asks `ratesFor(payPeriod)`. A calculator for another country must also export `ratesFor`. Saved records are never recalculated by a rate change.
 
-Known gap: calculators are looked up by country code (`KE`), but `schools.country` is free text and usually holds "Kenya", so `getStatutoryCalculator` finds nothing for those schools.
+`schools.country` is free text. `getStatutoryCalculator` reads its last part ("Nairobi, Kenya") by name or code (v5.337.0); a new country needs its names in `NAMES` (`statutory/index.js`). No country saved means no deductions.
 
 ### Strict permission rows (v5.336.0)
 A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until ticked; `boxes` lists the boxes (V, E, D) that its routes check. For a new one:

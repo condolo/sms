@@ -108,6 +108,8 @@ test('opening the screen and saving gives the strict rows to nobody but Admin', 
     const p = await rights(role);
     expect([role, [...STRICT_KEYS].filter(k => p[k]?.length)]).toEqual([role, []]);
   }
+  // Releasing payroll is for HR and Admin (v5.337.0).
+  expect(ROLES.filter(r => Object.values(perms.byRole[r].hr__payroll_release).some(Boolean)).sort()).toEqual(['admin', 'hr', 'superadmin']);
   expect((await rights('finance')).finance__record_payment).toContain('create'); // ordinary rows as before
   // A tick survives the next save, whatever else changes.
   perms.byRole.finance.finance__budgets = cell('V');

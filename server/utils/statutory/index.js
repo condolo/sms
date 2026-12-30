@@ -23,8 +23,14 @@ const CALCULATORS = {
     a school in an unregistered country should degrade to the plain
     gross-minus-manual-deductions calculation, not fail payroll entirely. */
 function getStatutoryCalculator(country) {
-  return CALCULATORS[country] || null;
+  return CALCULATORS[_code(country)] || null;
 }
+
+/* A school types its country itself: "Kenya", "Nairobi, Kenya", "KE". Only the
+   last part counts, and it must be the country's name or code: nothing is guessed
+   from the currency or a town. */
+const NAMES = { kenya: 'KE', ke: 'KE', ken: 'KE', 'republic of kenya': 'KE' };
+const _code = country => NAMES[String(country ?? '').split(',').pop().trim().replace(/\.$/, '').toLowerCase()] || country;
 
 function supportedCountries() {
   return Object.keys(CALCULATORS);

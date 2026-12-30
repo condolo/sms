@@ -6,6 +6,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.337.0] - 2026-12-30 - Payroll: Kenyan deductions for every Kenyan school; releasing is for HR
+
+### Fixed
+- **PAYE, NSSF, SHIF and housing levy** were worked out only when a school's country was saved as "KE". "Kenya" and "Nairobi, Kenya" now count too. This lowers the net pay on pay records saved or copied from now on. Records already saved keep their amounts. A school that uses an outside payroll office can switch it off in HR → Payroll Settings, or on one record. A school with no country saved still gets none.
+
+### Changed
+- **Release Payroll** is no longer ticked by default for Principal and Deputy. HR and Admin have it. A school can still tick it for others.
+
+---
+
 ## [v5.336.0] - 2026-12-30 - Permissions: the new Finance rows stay off until ticked
 
 Found before any of this went live.
@@ -23,9 +33,6 @@ Found before any of this went live.
 
 ### Fixed
 - **NSSF** used the 2025 limits (8,000 and 72,000). Pay months from February 2026 now use 9,000 and 108,000: 6% each side, at most 6,480 each. Earlier months keep the old limits, also when they are entered or corrected later. Records already saved are not changed; saving a draft again recalculates it.
-
-### Known
-- Payroll works out PAYE, NSSF, SHIF and the housing levy only for schools whose country is saved as "KE". Schools saved as "Kenya" get none of them. Not changed here, because it changes net pay.
 
 ### Docs
 - The Finance guide now covers refunds, unmatched M-Pesa, Income, Expenses, Budget, Accounts and Reports.

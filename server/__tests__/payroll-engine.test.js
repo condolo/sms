@@ -66,4 +66,9 @@ describe('statutory registry', () => {
   test('an unknown country resolves to null, not a throw', () => {
     expect(getStatutoryCalculator('ZZ')).toBeNull();
   });
+  test('the country as schools type it', () => {
+    for (const c of ['Kenya', 'kenya ', 'KENYA', 'Nairobi, Kenya', 'Republic of Kenya', 'ke']) expect([c, getStatutoryCalculator(c)?.COUNTRY]).toEqual([c, 'KE']);
+    for (const c of ['', null, undefined, 'Nairobi', 'Uganda', 'Kenya, Uganda', 'constructor']) expect([c, getStatutoryCalculator(c)]).toEqual([c, null]);
+    expect(computePayrollForPeriod({ basicSalary: 200000, country: 'Kenya', payPeriod: '2026-12' }).statutory).toMatchObject({ country: 'KE', nssf: 6480 });
+  });
 });
