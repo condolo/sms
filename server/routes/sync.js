@@ -24,7 +24,7 @@ const SYNC_COLLECTIONS = [
   'schools', 'students', 'teachers', 'classes', 'subjects',
   'timetable', 'attendance', 'grades', 'exams', 'exam_results',
   'invoices', 'payments', 'fee_structures', 'events',
-  'finance_config','finance_items','finance_customers','finance_accounts','finance_transfers','income_invoices','income_receipts','finance_suppliers','expenses','expense_payments','budgets','finance_ticks',
+  'finance_config','finance_items','finance_customers','finance_accounts','finance_transfers','income_invoices','income_receipts','finance_suppliers','expenses','expense_payments','budgets','finance_ticks','finance_statements','finance_statement_lines',
   'behaviour_incidents', 'behaviour_appeals', 'behaviour_categories',
   'merit_milestones', 'demerit_stages', 'houses', 'key_stages',
   'detention_types', 'academic_years', 'role_permissions',

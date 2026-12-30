@@ -62,7 +62,7 @@ export default function AccountStatement({ accounts, may, fmtCurrency }) {
               <table className="w-full"><thead className="bg-slate-50 border-b border-slate-100"><tr><Th>On statement</Th><Th>Date</Th><Th>What</Th><Th right>In</Th><Th right>Out</Th><Th right hide="hidden sm:table-cell">Balance</Th></tr></thead>
                 <tbody className="divide-y divide-slate-50">{shown.map(r => { const what = WHAT[r.kind](r); return (
                   <tr key={r.key} className={r.ticked ? 'bg-emerald-50/40' : ''}>
-                    <Td><input type="checkbox" aria-label={`${what}, ${showDay(r.date)}`} checked={r.ticked} disabled={!may.update || saving} onChange={e => tick([r], e.target.checked)} className="w-4 h-4" /></Td>
+                    <Td><input type="checkbox" aria-label={`${what}, ${showDay(r.date)}`} checked={r.ticked} disabled={!may.update || saving || r.fromUpload} title={r.fromUpload ? 'Ticked from an uploaded statement' : undefined} onChange={e => tick([r], e.target.checked)} className="w-4 h-4" /></Td>
                     <Td className="whitespace-nowrap">{showDay(r.date)}{r.earlier && <span className="block text-xs text-amber-700">Before this period</span>}</Td>
                     <Td>{what}<span className="block text-xs text-slate-500">{[r.number, r.reference].filter(Boolean).join(', ')}</span></Td>
                     <Td right>{r.amount > 0 && fmtCurrency(r.amount)}</Td><Td right>{r.amount < 0 && fmtCurrency(-r.amount)}</Td><Td right hide="hidden sm:table-cell">{fmtCurrency(r.balance)}</Td>

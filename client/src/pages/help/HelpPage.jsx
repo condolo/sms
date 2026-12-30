@@ -576,6 +576,10 @@ const SECTIONS = [
         a: 'Go to Finance → Accounts → Bank matching. Choose the account and dates, tick each line that is on the statement, then type the balance on the statement to see any difference. Ticking changes no amount.',
       },
       {
+        q: 'Can I upload a bank or M-Pesa statement?',
+        a: 'Yes, as a CSV file. Go to Finance → Accounts → Statements, choose the account, then Upload statement. Use the bank\'s own CSV or Download template. It is kept as a draft: Msingi finds what is recorded already and lists the rest, and no balance changes until you confirm the lines, one by one, several, or all that are ready. Uploading the same file twice adds nothing twice.',
+      },
+      {
         q: 'Where are the reports for our accountant?',
         a: 'In Finance → Reports: Income and expenses, Who owes us, Who we owe, Who we paid, and Budget. Choose a period or a school term, then Print or Download for Excel. An Admin must tick Finance Reports for your role.',
       },

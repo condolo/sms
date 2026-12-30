@@ -68,6 +68,8 @@ router.put('/accounts/:id/ticks', authMiddleware, PLAN, MODGATE, ON, adminOrSub(
   const real = new Map((await accountLines(ctx, account, new Date(Date.now() + 864e5).toISOString().slice(0, 10))).map(l => [l.key, l.amount]));
   if (data.lines.some(l => real.get(l.key) !== l.amount)) return fail(res, 'CHANGED', 'A line changed after you opened this. Nothing was ticked. Look at it again.', 409);
   const Ticks = tenantModel('finance_ticks', ctx), keys = data.lines.map(l => l.key), base = { schoolId: ctx.schoolId, accountId: account.id };
+  // These are ticked because an uploaded line stands for them: undo it there, so both stay in step.
+  if (!data.on && await Ticks.exists({ ...base, key: { $in: keys }, lineId: { $nin: [null, ''] } })) return E.badRequest(res, 'A line here was ticked from an uploaded statement. Open it under Statements to undo it');
   await Ticks.bulkWrite(data.lines.map(({ key, amount }) => ({ updateOne: { filter: { ...base, key }, update: { $set: { amount: data.on ? amount : null, by: userId, at: new Date().toISOString() }, $setOnInsert: { id: uuidv4() } }, upsert: true } })), { ordered: false });
   log(req, data.on ? 'account_lines_ticked' : 'account_lines_unticked', { type: 'finance_account', id: account.id, label: account.name }, { lines: keys });
   return ok(res, { done: keys.length });

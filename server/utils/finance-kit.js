@@ -52,7 +52,7 @@ const handler = (label, fn) => async (req, res) => {
   try { await fn(req, res, { schoolId: req.jwtUser.schoolId }, req.jwtUser.userId); }
   catch (err) { console.error(`[finance ${label}]`, err); if (!res.headersSent) E.serverError(res); }
 };
-const refused = (res, { code, message }) => fail(res, code, message, code === 'NOT_FOUND' ? 404 : code === 'FORBIDDEN' ? 403 : ['CHANGED', 'PAYMENT_CHANGED'].includes(code) ? 409 : 400);
+const refused = (res, { code, message }) => fail(res, code, message, code === 'NOT_FOUND' ? 404 : code === 'FORBIDDEN' ? 403 : ['CHANGED', 'PAYMENT_CHANGED', 'INVOICE_CHANGED', 'MAYBE_RECORDED'].includes(code) ? 409 : 400);
 const changed = res => fail(res, 'CHANGED', 'Someone else changed this after you opened it. Yours was not saved. Look at it again, then make your change.', 409);
 const log = (req, action, target, details) => AuditService.log({ action: `finance.${action}`, actor: req.jwtUser, schoolId: req.jwtUser.schoolId, target, details, req });
 const rx = s => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');

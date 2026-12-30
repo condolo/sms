@@ -33,8 +33,9 @@ const _payment = (expense, money, receiptNumber, userId) => ({
   recordedBy: userId, createdBy: userId,
 });
 
-/** Saves an expense, and the payment when it was paid at once, together or not at all. */
-async function createExpense({ schoolId, userId, body, approval, money }) {
+/** Saves an expense, and the payment when it was paid at once, together or not at all.
+    `also(session, payment, expense)` runs with them; a false answer undoes everything. */
+async function createExpense({ schoolId, userId, body, approval, money, also }) {
   const ctx = { schoolId };
   const Expenses = tenantModel('expenses', ctx), Payments = tenantModel('expense_payments', ctx);
   const paid = money ? round(money.amount) : 0;
@@ -48,9 +49,11 @@ async function createExpense({ schoolId, userId, body, approval, money }) {
     if (body.requisitionId && !await Requests(ctx).findOneAndUpdate({ schoolId, id: body.requisitionId, ...TO_BUY }, { $set: { expenseId: doc.id } }, { new: true, session }).lean()) throw LOST;
     const [expense] = await Expenses.create([doc], { session });
     const [payment] = money ? await Payments.create([_payment(doc, money, receiptNumber, userId)], { session }) : [];
-    return { expense: plain(expense), payment: payment && plain(payment) };
+    const saved = { expense: plain(expense), payment: payment && plain(payment) };
+    if (also && !await also(session, saved.payment, saved.expense)) throw LOST;
+    return saved;
   }).catch(err => {
-    if (err === LOST) return refuse('CHANGED', 'This request to buy was already recorded or closed by someone else. Nothing was saved.');
+    if (err === LOST) return refuse('CHANGED', body.requisitionId ? 'This request to buy was already recorded or closed by someone else. Nothing was saved.' : 'Someone else changed this at the same moment. Nothing was saved. Check it, then try again.');
     throw err;
   });
 }
@@ -68,7 +71,7 @@ async function voidExpense({ schoolId, userId, expense, reason }) {
 const _NOT_YET = { pending: 'This expense is still waiting for approval', rejected: 'This expense was not approved', voided: 'This expense is voided' };
 
 /** Records money paid out on an expense. `seenBalance` is what the person had on screen. */
-async function payExpense({ schoolId, userId, expenseId, money, seenBalance }) {
+async function payExpense({ schoolId, userId, expenseId, money, seenBalance, also }) {
   const ctx = { schoolId };
   const Expenses = tenantModel('expenses', ctx), Payments = tenantModel('expense_payments', ctx);
   const expense = await Expenses.findOne({ id: expenseId, schoolId }).lean();
@@ -89,7 +92,9 @@ async function payExpense({ schoolId, userId, expenseId, money, seenBalance }) {
     ).lean();
     if (!after) throw LOST;
     const [row] = await Payments.create([_payment(expense, money, receiptNumber, userId)], { session });
-    return { payment: plain(row), expense: after };
+    const payment = plain(row);
+    if (also && !await also(session, payment)) throw LOST;
+    return { payment, expense: after };
   }).catch(err => {
     if (err === LOST) return refuse('CHANGED', 'Someone else changed this at the same moment. Nothing was recorded. Check it, then try again.');
     throw err;

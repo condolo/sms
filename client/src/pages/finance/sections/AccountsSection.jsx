@@ -4,8 +4,9 @@
    ============================================================ */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeftRight, Landmark, Plus, Smartphone, ListChecks } from 'lucide-react';
+import { FileUp, ArrowLeftRight, Landmark, Plus, Smartphone, ListChecks } from 'lucide-react';
 import AccountStatement from '../components/AccountStatement.jsx';
+import StatementUploads from '../components/StatementUploads.jsx';
 import { finance as financeApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import { hasFinanceRow, isFinanceAdmin } from '@/config/financeSections.js';
@@ -126,11 +127,11 @@ function Transfers({ may, fmtCurrency }) {
   );
 }
 
-function Matching(props) {
+function WithAccounts({ Show, ...props }) {
   const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['finance', 'accounts'], queryFn: () => financeApi.accounts.list() });
   if (isLoading) return <RowSkeleton count={4} />;
   if (isError) return <EmptyOrError msg={error?.message} onRetry={refetch} />;
-  return <AccountStatement accounts={data.data.accounts} {...props} />;
+  return <Show accounts={data.data.accounts} {...props} />;
 }
 
 export default function AccountsSection({ fmtCurrency }) {
@@ -138,13 +139,14 @@ export default function AccountsSection({ fmtCurrency }) {
   const can = useAuthStore(s => s.can);
   const admin = isFinanceAdmin(user);
   const may = Object.fromEntries(['create', 'update', 'delete'].map(a => [a, hasFinanceRow(user, 'accounts', a)]));
-  const tabs = [{ id: 'balances', label: 'Balances', Icon: Landmark }, { id: 'transfers', label: 'Transfers', Icon: ArrowLeftRight }, { id: 'statement', label: 'Bank matching', Icon: ListChecks }, ...(admin || can('finance', 'read', 'payments') ? [{ id: 'matching', label: 'Unmatched M-Pesa', Icon: Smartphone }] : [])];
+  const tabs = [{ id: 'balances', label: 'Balances', Icon: Landmark }, { id: 'transfers', label: 'Transfers', Icon: ArrowLeftRight }, { id: 'uploads', label: 'Statements', Icon: FileUp }, { id: 'statement', label: 'Bank matching', Icon: ListChecks }, ...(admin || can('finance', 'read', 'payments') ? [{ id: 'matching', label: 'Unmatched M-Pesa', Icon: Smartphone }] : [])];
   const [tab, pick] = useSubTab(tabs);
   return (
     <SectionFrame title="Accounts" about="What is in each bank, cash and M-Pesa account" tabs={tabs} tab={tab} onPick={pick}>
       {tab === 'balances'  && <Balances may={may} fmtCurrency={fmtCurrency} />}
       {tab === 'transfers' && <Transfers may={may} fmtCurrency={fmtCurrency} />}
-      {tab === 'statement' && <Matching may={may} fmtCurrency={fmtCurrency} />}
+      {tab === 'uploads'   && <WithAccounts Show={StatementUploads} may={may} fmtCurrency={fmtCurrency} />}
+      {tab === 'statement' && <WithAccounts Show={AccountStatement} may={may} fmtCurrency={fmtCurrency} />}
       {tab === 'matching'  && <UnmatchedMpesa fmtCurrency={fmtCurrency} canFees={admin || can('finance', 'create', 'record_payment')} canIncome={hasFinanceRow(user, 'income', 'create')} />}
     </SectionFrame>
   );

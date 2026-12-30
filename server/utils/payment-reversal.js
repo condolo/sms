@@ -26,6 +26,7 @@ const { round } = require('./invoice-math');
 const { isYearArchived } = require('./archival');
 const { nextReversalNumber } = require('./counters');
 const { depositShare } = require('./income-view');
+const { releaseLines } = require('./statement-lines');
 
 /* The same rules for fee payments, money received on extra invoices, and money
    paid out on expenses (there `invoiceId` is the expense, and a refund is money
@@ -35,6 +36,9 @@ const BOOKS = {
   income:   { payments: c => tenantModel('income_receipts', c),  invoices: c => tenantModel('income_invoices', c), copy: ['kind', 'customerId', 'receivedFrom', 'description', 'categoryId', 'categoryName', 'invoiceNumber'] },
   expenses: { payments: c => tenantModel('expense_payments', c), invoices: c => tenantModel('expenses', c), copy: ['expenseNumber', 'supplierId', 'payeeName', 'title'] },
 };
+
+/* How an account's lines name an entry of each book (utils/account-statement.js). */
+const KEY = { fees: 'fee', income: 'income', expenses: 'expense' };
 
 const LOST = new Error('REVERSAL_CLAIM_LOST');
 const refuse = (code, message) => ({ error: { code, message } });
@@ -114,6 +118,8 @@ async function reversePayment({ book = 'fees', accountId, schoolId, userId, paym
       ...(kind === 'mistake' && payment.reference ? { reference: payment.reference } : {}),
       recordedBy: userId, createdBy: userId, createdAt: now,
     }], { session });
+    // The bank's line it stood for is to be sorted again. A refund is a line of its own.
+    if (kind === 'mistake') await releaseLines(ctx, `${KEY[book]}:${payment.id}`, session);
     return { payment: claimed, reversal: row.toObject ? row.toObject() : row, invoice: after };
   }).catch(err => { if (err === LOST) return null; throw err; });
 

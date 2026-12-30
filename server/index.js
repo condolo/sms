@@ -353,6 +353,7 @@ app.use('/api/finance',         require('./routes/finance-income'));
 app.use('/api/finance',         require('./routes/finance-expenses'));
 app.use('/api/finance',         require('./routes/finance-budgets'));
 app.use('/api/finance',         require('./routes/finance-reports'));
+app.use('/api/finance',         require('./routes/finance-statements'));
 app.use('/api/behaviour',       require('./routes/behaviour'));
 app.use('/api/council',         require('./routes/council'));
 app.use('/api/exams',           require('./routes/exams'));

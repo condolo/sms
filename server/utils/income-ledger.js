@@ -25,9 +25,10 @@ const LOST = new Error('INCOME_CLAIM_LOST');
  * Saves one receipt, and the invoice it pays, together or not at all.
  * `money` = { amount, method, paidAt, reference, notes, accountId }.
  * Give `invoiceId`, or `other` = { categoryId, categoryName, receivedFrom, customerId, description }.
+ * `also(session, receipt)` runs in the same transaction; a false answer undoes everything.
  * With `txnId` the money is an unmatched M-Pesa payment: its method, code and day are used.
  */
-async function receiveIncome({ schoolId, userId, invoiceId, other, money, seenBalance, txnId }) {
+async function receiveIncome({ schoolId, userId, invoiceId, other, money, seenBalance, txnId, also }) {
   const ctx = { schoolId };
   const Invoices = tenantModel('income_invoices', ctx), Receipts = tenantModel('income_receipts', ctx);
   let amount = round(money.amount);
@@ -77,7 +78,9 @@ async function receiveIncome({ schoolId, userId, invoiceId, other, money, seenBa
         : { kind: 'other', ...other }),
       recordedBy: userId, createdBy: userId,
     }], { session });
-    return { receipt: row.toObject ? row.toObject() : row, invoice: after };
+    const receipt = row.toObject ? row.toObject() : row;
+    if (also && !await also(session, receipt)) throw LOST;
+    return { receipt, invoice: after };
   }).catch(err => {
     if (err === LOST) return refuse('CHANGED', 'Someone else changed this at the same moment. Nothing was recorded. Check it, then try again.');
     throw err;

@@ -776,6 +776,19 @@ A payment made by mistake is reversed with a reason. If a supplier gives money b
 
 Spending comes off the account chosen when the payment is recorded. If no account is chosen, no balance changes, and Accounts shows how much that is.
 
+**Uploading a statement.** Under **Accounts → Statements**, choose the account, then **Upload statement**. Use the CSV file from the bank or M-Pesa, or **Download template** and fill it in. Check the first lines Msingi shows, then keep the file as a draft. Nothing changes yet.
+
+Then go through the lines:
+
+- **Ready:** Msingi or a person has settled what it is. **Confirm all ready** does these together.
+- **To check:** a likely answer. Confirm it if it is right, or choose **Change**.
+- **To choose:** say what it is: already recorded, school fees, an extra invoice, other income, a bill, a new expense, or money moved between your accounts. Tick several alike, such as bank charges, and use **Say what they are**.
+- **Leave out** is for lines that should not be added. Give the reason; you can bring them back.
+
+If a line looks recorded already, Msingi says where. When the payment is in no account, first say under **Balances** where that kind of payment goes. Uploading the same file again adds nothing twice. To undo a confirmed line, reverse the payment or expense where it is listed, or choose **Undo match**. Families get the usual message for each fee payment you confirm.
+
+You need the Accounts permission, and the permission for whatever you are adding.
+
 **Bank matching.** Under **Accounts → Bank matching**, choose the account and the dates of the statement, and tick each line you can see on it. Type the balance on the statement to compare. If it differs from the ticked lines, look for something on the statement that is not in Msingi yet, such as bank charges. Ticking changes no amount.
 
 **Budget**

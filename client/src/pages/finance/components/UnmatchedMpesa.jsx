@@ -11,7 +11,7 @@ import { Panel, Field, Problem, inputCls, Sheet, Th, Td, RowBtn, showDay, useSav
 
 const KINDS = [['fees', 'School fees'], ['invoice', 'Extra invoice'], ['other', 'Other income']];
 
-function InvoiceSearch({ kind, value, onPick, fmtCurrency }) {
+export function InvoiceSearch({ kind, value, onPick, fmtCurrency }) {
   const [q, search, setQ] = useDebounced(250);
   const { data } = useQuery({
     queryKey: ['finance', 'match-search', kind, search], enabled: search.length > 1,

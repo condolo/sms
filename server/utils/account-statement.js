@@ -24,9 +24,9 @@ async function accountLines(ctx, account, dateTo) {
   const methods = [...new Set(rules.filter(r => r.accountId === account.id).map(r => r.method))];
   const incoming = { schoolId, paidAt, $or: [{ accountId: account.id }, { accountId: { $in: [null, ''] }, method: { $in: methods } }] };
   const [fees, receipts, paid, salaries, transfers, accounts] = await Promise.all([
-    tenantModel('payments', ctx).find({ $and: [incoming, COLLECTED] }).select('id receiptNumber paidAt amount method studentName accountId reference mpesaCode').lean(),
-    tenantModel('income_receipts', ctx).find(incoming).select('id receiptNumber paidAt amount method receivedFrom accountId reference mpesaCode').lean(),
-    tenantModel('expense_payments', ctx).find({ schoolId, paidAt, accountId: account.id }).select('id receiptNumber paidAt amount method payeeName title reference').lean(),
+    tenantModel('payments', ctx).find({ $and: [incoming, COLLECTED] }).select('id receiptNumber paidAt amount method studentName accountId reference mpesaCode reversesPaymentId reversalKind').lean(),
+    tenantModel('income_receipts', ctx).find(incoming).select('id receiptNumber paidAt amount method receivedFrom accountId reference mpesaCode reversesPaymentId reversalKind').lean(),
+    tenantModel('expense_payments', ctx).find({ schoolId, paidAt, accountId: account.id }).select('id receiptNumber paidAt amount method payeeName title reference reversesPaymentId reversalKind').lean(),
     tenantModel('payroll', ctx).aggregate([
       { $match: { schoolId, status: 'paid', paidAccountId: account.id, paidAt } },
       { $group: { _id: { d: { $substrCP: ['$paidAt', 0, 10] }, p: '$payPeriod', r: '$paidReference' }, amount: { $sum: '$netSalary' }, staff: { $sum: 1 } } },
@@ -36,7 +36,7 @@ async function accountLines(ctx, account, dateTo) {
   ]);
   const mine = r => (r.accountId || accountFor(rules, r.method, dayOf(r.paidAt))) === account.id;
   const nameOf = id => accounts.find(a => a.id === id)?.name || '';
-  const line = (key, r, amount, kind, text) => ({ key, date: dayOf(r.paidAt), number: r.receiptNumber || '', reference: r.reference || r.mpesaCode || '', kind, text: text || '', amount: round(amount) });
+  const line = (key, r, amount, kind, text) => ({ key, date: dayOf(r.paidAt), number: r.receiptNumber || '', reference: r.reference || r.mpesaCode || '', kind, text: text || '', amount: round(amount), ...(r.reversalKind === 'mistake' ? { undone: true } : {}) });
   return [
     ...fees.filter(mine).map(r => line(`fee:${r.id}`, r, r.amount, 'fees', r.studentName)),
     ...receipts.filter(mine).map(r => line(`income:${r.id}`, r, r.amount, 'income', r.receivedFrom)),
@@ -50,12 +50,13 @@ async function accountLines(ctx, account, dateTo) {
 async function accountStatement(ctx, account, { dateFrom, dateTo }) {
   const [lines, ticks] = await Promise.all([
     accountLines(ctx, account, dateTo),
-    tenantModel('finance_ticks', ctx).find({ schoolId: ctx.schoolId, accountId: account.id }).select('key amount').lean(),
+    tenantModel('finance_ticks', ctx).find({ schoolId: ctx.schoolId, accountId: account.id }).select('key amount lineId').lean(),
   ]);
-  const ticked = new Map(ticks.map(t => [t.key, t.amount]));
+  const ticked = new Map(ticks.map(t => [t.key, t.amount])), uploaded = new Set(ticks.filter(t => t.lineId).map(t => t.key));
   let balance = account.openingBalance || 0, ticksOnly = balance, opening = round(balance), missing = 0;
   const rows = [];
-  for (const l of lines) {
+  for (const entry of lines) {
+    const l = uploaded.has(entry.key) ? { ...entry, fromUpload: true } : entry; // stands for a line of an uploaded statement
     const on = ticked.get(l.key) === l.amount;
     balance = round(balance + l.amount);
     if (on) ticksOnly = round(ticksOnly + l.amount); else missing++;

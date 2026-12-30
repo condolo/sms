@@ -532,7 +532,22 @@ export const finance = {
     statement:  (id, params) => _get(`/finance/accounts/${id}/statement`, params),
     tick:       (id, data)   => _put(`/finance/accounts/${id}/ticks`, data),
     options:    ()     => _get('/finance/accounts/options'),
+    uploads: {
+      list:   (id, params) => _get(`/finance/accounts/${id}/statements`, params),
+      check:  (id, data)   => _post(`/finance/accounts/${id}/statements/check`, data),
+      create: (id, data)   => _post(`/finance/accounts/${id}/statements`, data),
+    },
     methodRule: (data) => _put('/finance/accounts/method-rule', data),
+  },
+  // Uploaded bank and M-Pesa statements (v5.333.0): a draft until each line is confirmed.
+  statements: {
+    get:      (id)       => _get(`/finance/statements/${id}`),
+    remove:   (id, data) => _post(`/finance/statements/${id}/remove`, data),
+    match:    (id, data) => _post(`/finance/statements/${id}/match`, data),
+    plan:     (id, data) => _post(`/finance/statements/${id}/plan`, data),
+    leaveOut: (id, data) => _post(`/finance/statements/${id}/leave-out`, data),
+    confirm:  (lineId, data) => _post(`/finance/statement-lines/${lineId}/confirm`, data),
+    reopen:   (lineId, data) => _post(`/finance/statement-lines/${lineId}/reopen`, data),
   },
   transfers: {
     list:   (params)     => _get('/finance/transfers', params),

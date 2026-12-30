@@ -8334,6 +8334,18 @@ Tests: `finance-corrections-real-mongo.test.js`, `finance-income-real-mongo.test
 
 Test: `finance-expenses-real-mongo.test.js`.
 
+### Uploaded statements (v5.333.0)
+
+**Route.** `routes/finance-statements.js` (row `finance__accounts`). Confirming a line also needs the row for what it becomes: `mayConfirm` in `utils/statement-confirm.js`.
+
+**Collections.** `finance_statements` (one file; `removedAt` when taken back) and `finance_statement_lines` (`status` draft, done or left_out; `left`, always positive; `done: [{ key, how, amount }]`, keys as in `utils/account-statement.js`; `plan`, what a person chose; `waitingExpenseId`). `finance_accounts.statementFormat` remembers the last file's columns. The file itself is not kept.
+
+**Three things stop money being counted twice.** The unique index on `mark` (day, amount and reference, or the details when there is no reference) keeps a bank line from being stored twice. `finance_ticks.lineId` lets one entry stand for one line. `MAYBE_RECORDED` refuses a line that shares a reference, or the amount within 5 days, with an entry not matched yet, until the person says it is different money.
+
+**Adding.** `confirmLine` calls the ledgers the forms use (`fee-payment.js`, `income-ledger.js`, `expense-ledger.js`, `transfers.js`), each with `also(session, row)`, so the entry and the line are saved in one transaction. Undoing an entry must call `releaseLines` in its own transaction; `reversePayment` and `cancelTransfer` do. Payroll does not: a matched salary that changes is shown as changed.
+
+**Suggestions** (`utils/statement-view.js`) are worked out on every read and never stored. A fee is never `ready` without a person. `utils/statement-file.js` reads the CSV and refuses to guess: unclear dates are asked about.
+
 ### Budget, Reports and bank matching (v5.331.0)
 
 **Routes.** `routes/finance-budgets.js` (row `finance__budgets`) and `routes/finance-reports.js` (row `finance__reports`; the account statement and ticks use `finance__accounts`). All strict. `/expenses/budget-choices` and `/expenses/budget-check` belong to the expense form and use `finance__expenses`.

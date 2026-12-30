@@ -32,7 +32,7 @@ function _parseCSVLine(line) {
  * Parse CSV text → array of objects (first row = headers).
  * Returns { headers, rows, error? }
  */
-function _parseCSVRows(text) {
+function _parseCSVRows(text, delimiter = ',') {
   const s = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const rows = [];
   let row = [], field = '', inQuotes = false;
@@ -43,7 +43,7 @@ function _parseCSVRows(text) {
       else field += ch;
     } else if (ch === '"' && field === '') {
       inQuotes = true;
-    } else if (ch === ',') {
+    } else if (ch === delimiter) {
       row.push(field); field = '';
     } else if (ch === '\n') {
       row.push(field); field = ''; rows.push(row); row = [];
@@ -101,4 +101,4 @@ function csvCell(v) {
   return '"' + s.replace(/"/g, '""') + '"';
 }
 
-module.exports = { parseCSV, _parseCSVLine, csvCell };
+module.exports = { parseCSV, _parseCSVLine, _parseCSVRows, csvCell };

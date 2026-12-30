@@ -13,20 +13,15 @@
 'use strict';
 const express = require('express');
 const { z } = require('zod');
-const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
 const { moduleGate } = require('../middleware/module-gate');
 const { planGate } = require('../middleware/plan');
 const { rbac } = require('../middleware/rbac');
 const { adminOrSub } = require('../middleware/explicit-sub');
-const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { tenantContext } = require('../utils/tenant-model');
 const { ok, created, fail, E, strParam } = require('../utils/response');
-const { nextReceiptNumber } = require('../utils/counters');
-const { round } = require('../utils/invoice-math');
-const { versionOf, sumOf, together } = require('../utils/invoice-settle');
-const { isYearArchived } = require('../utils/archival');
-const { earlyDiscountFor } = require('../utils/early-discount');
+const { receiveFee } = require('../utils/fee-payment');
 const { isPaidAt, storedPaidAt, METHODS } = require('../utils/payment-rules');
 const { usableAccount } = require('../utils/money-accounts');
 const { reversePayment } = require('../utils/payment-reversal');
@@ -93,60 +88,13 @@ router.post('/mpesa-unmatched/:id/match', authMiddleware, PLAN, MODGATE, rbac('f
   const data = _parse(MatchSchema, req.body, res);
   if (!data) return;
   const { schoolId, userId } = req.jwtUser;
-  const ctx = tenantContext(req);
-  const found = await readUnmatched(ctx, req.params.id);
-  if (!found) return E.notFound(res, 'M-Pesa payment not found');
-  const { txn, left } = found, amount = round(data.amount);
-  if (txn.setAsideAt) return E.badRequest(res, 'This payment was set aside. Bring it back before you match it');
-  if (amount > left) return fail(res, 'PAYMENT_CHANGED', left > 0 ? `Only ${left} of this M-Pesa payment is still unmatched.` : 'This M-Pesa payment was already matched.', 409);
-
-  const Invoices = tenantModel('invoices', ctx), Payments = tenantModel('payments', ctx);
-  const invoice = await Invoices.findOne({ id: data.invoiceId, schoolId }).lean();
-  if (!invoice) return E.notFound(res, 'Invoice not found');
-  if (invoice.status === 'voided') return E.badRequest(res, 'This invoice is voided');
-  if (invoice.status === 'draft') return E.badRequest(res, 'This invoice is still a draft. Issue it first');
-  if (await isYearArchived(schoolId, invoice.academicYearId)) return E.badRequest(res, 'Academic year is locked, so a payment cannot be added to this invoice');
-  if (data.seenBalance !== undefined && round(data.seenBalance) !== round(invoice.balance ?? 0)) {
-    return fail(res, 'INVOICE_CHANGED', 'This invoice changed after you chose it. Nothing was matched. Check the new balance, then try again.', 409);
-  }
-
-  const paidAt = txn.paidAt || txn.createdAt;
-  const discount = earlyDiscountFor(invoice, paidAt);
-  const total = discount ? discount.total : invoice.total;
-  const onFile = sumOf(await Payments.find({ invoiceId: invoice.id, schoolId }).lean());
-  const owed = round(total - onFile);
-  if (amount > owed) return E.badRequest(res, `This invoice owes ${owed}. Match that much here, then match the rest to another invoice`);
-
-  let studentName = invoice.studentName;
-  if (!studentName) {
-    const s = await tenantModel('students', ctx).findOne({ id: invoice.studentId, schoolId }).select('firstName lastName').lean();
-    if (s) studentName = `${s.firstName} ${s.lastName}`.trim();
-  }
-  const receiptNumber = await nextReceiptNumber(schoolId, n => Payments.exists({ schoolId, receiptNumber: n }).then(hit => hit !== null));
-  const balance = round(owed - amount), paid = round(onFile + amount);
-
-  const LOST = new Error('MATCH_LOST');
-  const payment = await together(async session => {
-    if (!await claimTransaction(ctx, txn, {}, session)) throw LOST;
-    const inv = await Invoices.findOneAndUpdate(
-      { id: invoice.id, schoolId, ...versionOf(invoice) },
-      { $set: { ...discount, amountPaid: paid, balance, status: balance <= 0 ? 'paid' : 'partial', updatedBy: userId }, $inc: { _v: 1 } },
-      { new: true, session },
-    ).lean();
-    if (!inv) throw LOST; // undoes the claim too
-    const [row] = await Payments.create([{
-      id: uuidv4(), schoolId, invoiceId: invoice.id, studentId: invoice.studentId, studentName, receiptNumber, amount,
-      method: 'mpesa', mpesaCode: txn.mpesaReceiptNumber, phone: txn.phone, paidAt,
-      note: `M-Pesa ${txn.mpesaReceiptNumber}, matched by hand`, matchedFromTxn: txn.id,
-      recordedBy: userId, createdBy: userId,
-    }], { session });
-    return row.toObject ? row.toObject() : row;
-  }).catch(err => { if (err === LOST) return null; throw err; });
-  if (!payment) return fail(res, 'PAYMENT_CHANGED', 'Someone else changed this payment or invoice at the same moment. Nothing was matched. Check it, then try again.', 409);
+  const r = await receiveFee({ schoolId, userId, invoiceId: data.invoiceId, seenBalance: data.seenBalance, txnId: req.params.id, money: { amount: data.amount } });
+  if (r.error) return fail(res, r.error.code, r.error.message, r.error.code === 'NOT_FOUND' ? 404 : r.error.code === 'BAD_REQUEST' ? 400 : 409);
+  const { payment, invoice, balance, left, txn } = r, { amount, receiptNumber } = payment;
 
   AuditService.log({ action: 'finance.mpesa_matched', actor: req.jwtUser, schoolId, target: { type: 'payment', id: payment.id, label: receiptNumber }, details: { mpesaCode: txn.mpesaReceiptNumber, typedReference: txn.accountRef, invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, amount }, req });
   _notifyPaymentReceived(req, payment, { currency: invoice.currency, balance }).catch(err => console.error('[finance/mpesa match notify]', err));
-  return created(res, { payment, left: round(left - amount), invoiceBalance: balance });
+  return created(res, { payment, left, invoiceBalance: balance });
 }));
 
 const _setAside = aside => _wrap(`POST /mpesa-unmatched/:id/${aside ? 'set-aside' : 'bring-back'}`, async (req, res) => {

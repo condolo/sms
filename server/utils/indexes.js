@@ -705,6 +705,9 @@ const INDEXES = [
   /* Expenses (v5.330.0) ─ see routes/finance-expenses.js */
   { col: 'budgets', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'budget_id', unique: true }, { key: { schoolId: 1, dateFrom: -1 }, name: 'budget_from' }] },
   { col: 'finance_ticks', indexes: [{ key: { schoolId: 1, accountId: 1, key: 1 }, name: 'fintick_line', unique: true }] },
+  /* Uploaded statements (v5.333.0) ─ see routes/finance-statements.js. `mark` keeps one bank line from being kept twice. */
+  { col: 'finance_statements', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finstm_id', unique: true }, { key: { schoolId: 1, accountId: 1, createdAt: -1 }, name: 'finstm_account' }] },
+  { col: 'finance_statement_lines', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finstl_id', unique: true }, { key: { schoolId: 1, accountId: 1, mark: 1 }, name: 'finstl_mark', unique: true }, { key: { schoolId: 1, statementId: 1, row: 1 }, name: 'finstl_statement' }, { key: { schoolId: 1, 'done.key': 1 }, name: 'finstl_done' }] },
   { col: 'finance_suppliers', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finsup_id', unique: true }, { key: { schoolId: 1, name: 1 }, name: 'finsup_name' }] },
   {
     col: 'expenses',

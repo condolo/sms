@@ -6,6 +6,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.333.0] - 2026-12-30 - Finance: upload a bank or M-Pesa statement
+
+Part of the same switch as Income and Accounts, so off until an Admin turns it on.
+
+### Added
+- **Finance → Accounts → Statements:** upload a CSV statement for an account. It is kept as a draft, and no balance, income or expense changes until someone confirms its lines.
+- **Download template,** or use the CSV from the bank or M-Pesa. Match its columns once; the next file laid out the same way is read by itself. PDF and Excel files have to be saved as CSV.
+- **Msingi says what each line could be:** already recorded (then it is only ticked off), a fee payment, an extra invoice, other income, a bill, a new expense, or money moved between the school's accounts. A fee is always for a person to agree to.
+- **Confirm one line, the ticked ones, or all that are ready.** A payment for two children can be split. Lines can be left out with a reason.
+- **Nothing is counted twice:** a line uploaded before is skipped, one record can stand for one line only, and money that looks recorded already is asked about first.
+- **The file is checked:** the running balance has to add up from line to line, and rows that cannot be read are listed, never dropped quietly.
+- Reversing an entry made from a line puts the line back in the draft. An expense that needs approval is sent for it, and the line waits.
+
+### Changed
+- A line ticked from an upload cannot be unticked under Bank matching. Undo it under Statements.
+
+---
+
 ## [v5.332.0] - 2026-12-30 - Finance and Inventory: requisitions, budgets, and shared categories
 
 Part of the same switch, so off until an Admin turns it on. Requisitions work as before in a school that has not.

@@ -32,6 +32,7 @@ const { receiveIncome } = require('../utils/income-ledger');
 const { incomeTotals, incomeRows } = require('../utils/income-view');
 const { reversePayment } = require('../utils/payment-reversal');
 const { listUnmatched } = require('../utils/mpesa-unmatched');
+const { recordTransfer, cancelTransfer } = require('../utils/transfers');
 const { ACCOUNT_TYPES, accountBalances, accountFor, usableAccount } = require('../utils/money-accounts');
 const {
   text, name, Reason, Day, PastDay, amount, version, Categories, Money, ReverseSchema, Contact,
@@ -374,21 +375,17 @@ router.get('/transfers', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance'
 router.post('/transfers', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'accounts', 'create'), _h('POST /transfers', async (req, res, ctx, userId) => {
   const data = _parse(z.object({ fromAccountId: z.string().min(1), toAccountId: z.string().min(1), amount, date: PastDay, reference: text(100).default(''), notes: text(300).default('') }), req.body, res);
   if (!data) return;
-  if (data.fromAccountId === data.toAccountId) return E.badRequest(res, 'Choose two different accounts');
-  const [from, to] = await Promise.all([usableAccount(ctx, data.fromAccountId), usableAccount(ctx, data.toAccountId)]);
-  if (!from || !to) return E.badRequest(res, 'Choose two of the accounts in use');
-  const early = [from, to].find(a => data.date < a.openingDate);
-  if (early) return E.badRequest(res, `${early.name} starts on ${early.openingDate}, so a transfer before that day is already in its opening balance`);
-  const doc = { id: uuidv4(), schoolId: ctx.schoolId, ...data, fromName: from.name, toName: to.name, createdBy: userId };
-  await Transfers(ctx).create(doc);
-  _log(req, 'transfer_recorded', { type: 'finance_transfer', id: doc.id, label: `${from.name} to ${to.name}` }, { amount: doc.amount, date: doc.date });
+  const r = await recordTransfer({ schoolId: ctx.schoolId, userId, data });
+  if (r.error) return _refused(res, r.error);
+  const doc = r.transfer;
+  _log(req, 'transfer_recorded', { type: 'finance_transfer', id: doc.id, label: `${doc.fromName} to ${doc.toName}` }, { amount: doc.amount, date: doc.date });
   return created(res, doc);
 }));
 
 router.post('/transfers/:id/cancel', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'accounts', 'delete'), _h('POST /transfers/:id/cancel', async (req, res, ctx, userId) => {
   const data = _parse(z.object({ reason: Reason }), req.body, res);
   if (!data) return;
-  const doc = await Transfers(ctx).findOneAndUpdate({ schoolId: ctx.schoolId, id: req.params.id, cancelledAt: null }, { $set: { cancelledAt: new Date().toISOString(), cancelledBy: userId, cancelReason: data.reason } }, { new: true }).lean();
+  const doc = await cancelTransfer({ schoolId: ctx.schoolId, userId, id: req.params.id, reason: data.reason });
   if (!doc) return E.badRequest(res, 'This transfer was already cancelled');
   _log(req, 'transfer_cancelled', { type: 'finance_transfer', id: doc.id, label: `${doc.fromName} to ${doc.toName}` }, { amount: doc.amount, reason: data.reason });
   return ok(res, _clean(doc));
