@@ -12,6 +12,7 @@ import CookieConsentBanner from '@/components/CookieConsentBanner.jsx';
 import { initAnalyticsIfConsented } from '@/utils/analytics.js';
 import { detectSchool } from '@/utils/schoolDetect.js';
 import useAuthStore from '@/store/auth.js';
+import { sessionOwnerAction, storedUserId } from '@/utils/sessionOwner.js';
 
 // Marketing analytics (GA) and its consent banner belong to the public
 // marketing site, not a school's own portal — a school subdomain is a
@@ -109,6 +110,14 @@ useAuthStore.subscribe((state) => {
   if (nextUserId === _sessionUserId) return;
   _sessionUserId = nextUserId;
   queryClient.clear();
+});
+
+/* Another tab signed in as someone else: this tab must not go on showing the
+   person before (utils/sessionOwner.js). Fires only in the other tabs. */
+window.addEventListener('storage', (event) => {
+  if (event.key !== 'msingi_session') return;
+  const shownId = useAuthStore.getState().session?.user?.id ?? null;
+  if (sessionOwnerAction(shownId, storedUserId(event.newValue)) === 'reload') window.location.assign('/dashboard');
 });
 
 ReactDOM.createRoot(document.getElementById('root')).render(

@@ -6,6 +6,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.338.0] - 2026-12-30 - A Super Admin's open tab no longer shows one person while signed in as another
+
+### Fixed
+- **"Your role does not have 'read' permission" for a Super Admin.** A browser holds one sign-in for all its tabs. When a teacher or parent signed in from a second tab, the first tab still showed the Super Admin, but the server saw the other person: it refused the modules, and a save would have been recorded under the wrong name. An open tab now moves to the newer sign-in at once, and asks for a sign-in if it cannot tell who it is (`client/src/utils/sessionOwner.js`; `GET /auth/permissions` now returns `userId`).
+- **Log out in the top bar** cleared the screen only. It now ends the sign-in on the server too, as the sidebar's button already did.
+- Someone who holds Super Admin as a second role has full access on screen too, as the server already allowed.
+
+---
+
 ## [v5.337.0] - 2026-12-30 - Payroll: Kenyan deductions for every Kenyan school; releasing is for HR
 
 ### Fixed

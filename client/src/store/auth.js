@@ -189,7 +189,7 @@ const useAuthStore = create((set, get) => ({
     const { session } = get();
     if (!session) return false;
     const { role, permissions = {} } = session.user ?? {};
-    if (role === 'superadmin') return true;
+    if (role === 'superadmin' || session.user?.roles?.includes?.('superadmin')) return true;
     // null permissions means full access (superadmin path above handles this,
     // but guard here too in case permissions arrives as null from the server)
     if (permissions === null) return true;

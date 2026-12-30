@@ -5,6 +5,7 @@ import { AlertTriangle } from 'lucide-react';
 import Sidebar from './Sidebar.jsx';
 import TopBar  from './TopBar.jsx';
 import useAuthStore from '@/store/auth.js';
+import { sessionOwnerAction, storedUserId } from '@/utils/sessionOwner.js';
 import { auth as authApi } from '@/api/client.js';
 import useIdleTimer from '@/hooks/useIdleTimer.js';
 import IdleWarningModal from '@/components/session/IdleWarningModal.jsx';
@@ -55,7 +56,20 @@ export default function AppShell() {
   const refreshPermissions = useCallback(() => {
     if (!sessionUserId) return;
     authApi.permissions()
-      .then(res => { patchUser({ permissions: res.permissions ?? undefined }); })
+      .then(async res => {
+        const check = r => sessionOwnerAction(sessionUserId, storedUserId(localStorage.getItem('msingi_session')), r.userId);
+        let action = check(res);
+        if (action === 'signin') {
+          // A school switch changes the cookie a moment before the saved session.
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          if (useAuthStore.getState().session?.user?.id !== sessionUserId) return;
+          res = await authApi.permissions();
+          action = check(res);
+        }
+        if (action === 'reload') { window.location.assign('/dashboard'); return; }
+        if (action === 'signin') { useAuthStore.getState().logout(); window.location.assign('/login'); return; }
+        patchUser({ permissions: res.permissions ?? undefined });
+      })
       .catch(() => {}); // silent — stale permissions are acceptable
   }, [sessionUserId, patchUser]);
 

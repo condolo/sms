@@ -96,7 +96,9 @@ export default function TopBar({ onMenuClick, collapsed = false, onExpand }) {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  function handleLogout() {
+  async function handleLogout() {
+    // End the sign-in on the server too, as the sidebar's button does.
+    try { await authApi.logout(); } catch { /* ignore */ }
     logout();
     navigate('/login', { replace: true });
   }
