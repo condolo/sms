@@ -857,7 +857,7 @@ router.post('/payroll', payrollManageAccess('create'), async (req, res) => {
     const { grossPay, statutory, totalDeductions, netPay } = computePayrollForPeriod({
       basicSalary, allowances: allowancesTotal,
       manualDeductions: deductionsTotal,
-      applyStatutory, country: school?.country,
+      applyStatutory, country: school?.country, payPeriod: data.payPeriod,
     });
     const grossSalary = grossPay;
     const netSalary    = netPay;
@@ -1195,7 +1195,7 @@ router.post('/payroll/copy', payrollManageAccess('create'), async (req, res) => 
       const { grossPay, statutory, totalDeductions, netPay } = computePayrollForPeriod({
         basicSalary: p.basicSalary || 0, allowances: p.allowances || 0,
         manualDeductions: p.deductions || 0,
-        applyStatutory, country: school?.country,
+        applyStatutory, country: school?.country, payPeriod: targetPeriod,
       });
 
       await Payroll.create({

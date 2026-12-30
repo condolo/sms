@@ -8,7 +8,8 @@
    tiers, SHIF rates, and the Housing Levy rate are all set by
    government and change on their own schedule (PAYE bands were last
    revised by the Finance Act 2023; SHIF replaced NHIF in Oct 2024;
-   NSSF's tiered contributions finished phasing in Feb 2025). Confirm
+   NSSF's limits go up each February — see NSSF_LIMITS, the one part that
+   was checked against published notices, on 2026-12-30). Confirm
    every figure below against the current official source before this
    is used for a real payroll run. This file exists specifically so
    that verification/correction touches ONE place, not several.
@@ -24,10 +25,22 @@
 const COUNTRY = 'KE';
 
 /* ── Rate configuration — the part that needs periodic verification ── */
+
+/* NSSF earnings limits by the first pay month they apply to, oldest first.
+   A new year's limits are ADDED here, never edited over the last ones, so an
+   older month that is entered or corrected later still uses its own.
+   Feb 2026 (Year 4): KPMG and PwC tax alerts, and the notice to employers on
+   gaa.go.ke — lower 9,000, upper 108,000, 6% each side (at most 6,480 each).
+   Months before Feb 2025 use the first row: earlier limits are not kept. */
+const NSSF_LIMITS = [
+  { from: '2025-02', lowerEarningsLimit: 8_000, upperEarningsLimit: 72_000 },
+  { from: '2026-02', lowerEarningsLimit: 9_000, upperEarningsLimit: 108_000 },
+];
+
 const RATES = {
   country:       COUNTRY,
-  effectiveFrom: '2025-02-01', // NSSF's final tier phase-in date, the most recent of the changes below
-  source:        'Populated from model training-data knowledge — NOT independently verified. Confirm against KRA/NSSF/SHIF/Housing-Levy official publications before production use.',
+  effectiveFrom: '2026-02-01', // the latest NSSF limits, the most recent of the changes below
+  source:        'NSSF limits checked against published 2026 notices. PAYE, SHIF and Housing Levy populated from model training-data knowledge — confirm against official publications before production use.',
 
   /* PAYE — monthly bands, per the Finance Act 2023 structure.
      Bands are cumulative thresholds on TAXABLE income (gross pay less
@@ -48,8 +61,8 @@ const RATES = {
      the LEL and the Upper Earnings Limit), both at 6% employee-side.
      Earnings above the UEL are not subject to further NSSF deduction. */
   nssf: {
-    lowerEarningsLimit: 8_000,
-    upperEarningsLimit: 72_000,
+    lowerEarningsLimit: NSSF_LIMITS.at(-1).lowerEarningsLimit,
+    upperEarningsLimit: NSSF_LIMITS.at(-1).upperEarningsLimit,
     employeeRate:       0.06,
   },
 
@@ -67,6 +80,13 @@ const RATES = {
     employeeRate: 0.015,
   },
 };
+
+/** The rates for one pay month ('YYYY-MM'). Without a month, the latest. */
+function ratesFor(payPeriod) {
+  if (!payPeriod) return RATES;
+  const { from, ...limits } = NSSF_LIMITS.filter(l => l.from <= payPeriod).at(-1) || NSSF_LIMITS[0];
+  return { ...RATES, effectiveFrom: `${from}-01`, nssf: { ...RATES.nssf, ...limits } };
+}
 
 /* ── Pure calculation functions ──────────────────────────────────── */
 
@@ -150,6 +170,7 @@ function _round2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
 module.exports = {
   COUNTRY,
   RATES,
+  ratesFor,
   calculateNSSF,
   calculateSHIF,
   calculateHousingLevy,

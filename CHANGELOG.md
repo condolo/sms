@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.335.0] - 2026-12-30 - Payroll: NSSF limits of February 2026
+
+### Fixed
+- **NSSF** used the 2025 limits (8,000 and 72,000). Pay months from February 2026 now use 9,000 and 108,000: 6% each side, at most 6,480 each. Earlier months keep the old limits, also when they are entered or corrected later. Records already saved are not changed; saving a draft again recalculates it.
+
+### Known
+- Payroll works out PAYE, NSSF, SHIF and the housing levy only for schools whose country is saved as "KE". Schools saved as "Kenya" get none of them. Not changed here, because it changes net pay.
+
+### Docs
+- The Finance guide now covers refunds, unmatched M-Pesa, Income, Expenses, Budget, Accounts and Reports.
+
+---
+
 ## [v5.334.0] - 2026-12-30 - Finance: gaps found by auditing the whole module
 
 Every Finance route was tried with the ids of another school, and none read or changed anything of theirs.

@@ -78,6 +78,7 @@ Click **Add Entry** (or edit an existing one). Enter:
 - **Allowances** — itemized, using the allowance types your school has configured (see Payroll Settings below)
 - **Deductions** — itemized the same way
 - **Apply statutory deductions (PAYE/NSSF/SHIF/Housing Levy)** — toggle this on to have Kenyan statutory deductions computed automatically from gross pay when you save. The net pay shown before saving does **not** include statutory deductions yet — the actual net pay is lower once they're applied.
+  - NSSF is 6% of pay, on at most KSh 108,000 from February 2026 (KSh 72,000 before that). Msingi uses the limits of the pay month, also when you enter an older month later. A record already saved keeps its amounts until you save it again.
 
 ### Payroll Settings
 

@@ -317,6 +317,15 @@ describe('POST /api/hr/payroll — Kenya statutory integration (Payroll Phase 1,
     expect(copied.statutoryDeductions).not.toBeNull();
     expect(copied.statutoryDeductions.country).toBe('KE');
   });
+
+  test('each month uses the NSSF limits of that month, saved or copied', async () => {
+    mockStores.schools = makeStore([{ id: SCHOOL, name: 'Test School', currency: 'KES', country: 'KE' }]);
+    const app = buildApp();
+    await supertest(app).post('/api/hr/payroll').send({ staffId: 'u_staff_1', payPeriod: '2026-01', basicSalary: 200000 });
+    await supertest(app).post('/api/hr/payroll/copy').send({ sourcePeriod: '2026-01', targetPeriod: '2026-02' });
+    const nssf = p => mockStores.payroll._docs().find(d => d.payPeriod === p).statutoryDeductions.nssf;
+    expect([nssf('2026-01'), nssf('2026-02')]).toEqual([4320, 6480]);
+  });
 });
 
 describe('GET/PUT /api/hr/payroll-config — school policy (Payroll Phase 1, Step 4)', () => {

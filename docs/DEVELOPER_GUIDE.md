@@ -8384,3 +8384,9 @@ Test: `finance-budgets-real-mongo.test.js`.
 **`POST /inventory/requisitions/:id/fulfill`** takes `itemId`, or `newItem {itemCode, categoryId}` (needs the right to add items) when the requisition was for something new.
 
 Test: `finance-requisitions-real-mongo.test.js`.
+
+### NSSF limits by pay month (v5.335.0)
+`utils/statutory/kenya.js` keeps `NSSF_LIMITS`, one row per first pay month. When NSSF announces new limits, add a row and update the tests; do not edit old rows. `computePayrollForPeriod` takes `payPeriod` and asks `ratesFor(payPeriod)`. A calculator for another country must also export `ratesFor`. Saved records are never recalculated by a rate change.
+
+Known gap: calculators are looked up by country code (`KE`), but `schools.country` is free text and usually holds "Kenya", so `getStatutoryCalculator` finds nothing for those schools.
+
