@@ -7955,6 +7955,7 @@ A whole-class assignment saved before the class had an active stream, or before 
 - `_teacherStatusProblem(teacher)` refuses `terminated`/`inactive` on POST and on `PUT /:id/teacher`; `on_leave` is allowed.
 - `allocation.js`: teachers carry `staffStatus`; each assignment has `teacherStatus`; rows have `teacherOnLeave` / `teacherNotCurrent`; the panel lists `active` + `on_leave`; summary adds `rowsTeacherOnLeave`, `rowsTeacherNotCurrent` (`teachersWithNoClasses` counts active teachers only).
 - Client: `TeacherList.jsx` `TeacherAssignmentsTab` is view-only (`TogetherPanel` removed) and links to `/timetable?view=allocation&teacher=<teacher.id>`; `TimetablePage.jsx` reads `view`/`teacher` from the query string; `AllocationView.jsx` has `initialTeacher`, a **Together** panel (link/unlink via the existing routes) and the away filter.
+- `AllocationView.jsx` tiles (v5.326.0): `FILTERS` holds each tile's label, explanation, icon, colour (`TONES`) and `test(row)`; counts come from the same `test` over the rows left by the pickers and search, so a tile's number always equals the rows it lists. `rare: true` tiles are hidden at 0. Rows edited in the current view stay listed (`keep`) and are the one exception.
 
 ## Settings sections (v5.275.0, 2026-11-16)
 

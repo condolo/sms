@@ -290,6 +290,10 @@ const SECTIONS = [
         a: 'In Timetable → Subject allocation (timetabler, admin, principal or deputy). Find the class and subject, click Assign teacher and pick the teacher; where the class has streams, each stream has its own row. Set lessons per week there too. A teacher\'s profile shows their assignments read-only, with a button that opens Subject allocation for them. The subject must already be in that class\'s curriculum (Subjects → Curriculum).',
       },
       {
+        q: 'What do the coloured boxes in Subject allocation mean?',
+        a: 'Each box is a count and a filter: click it to see only those subjects. Needs attention: everything not finished. No teacher: nobody is assigned. No lessons/week: there is a teacher, but lessons per week is missing. To place: some lessons are not on the timetable yet. Too many: more lessons on the timetable than it needs. Needs a stream: the teacher is on the whole class and must be moved to a stream. Teacher away: the teacher is on leave or no longer at the school. Not in curriculum: assigned, but the class does not take the subject. Done: teacher set and lessons placed. Some boxes appear only when there is something in them.',
+      },
+      {
         q: 'Subject allocation says "Needs a stream", or says to select which stream a teacher covers. What do I do?',
         a: 'That teacher was assigned to the whole class before the class had a stream, or before the subject was compulsory there. Now each stream needs its own teacher. On that row click Move to stream (lessons per week, doubles and room are kept), or × if they do not teach it. To assign a different teacher, use the row just below that names the stream. Put every student in their stream first (Classes → the class): a teacher assigned to a stream sees only the students in that stream.',
       },

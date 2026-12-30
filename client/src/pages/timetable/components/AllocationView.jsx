@@ -17,15 +17,15 @@
    ============================================================ */
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, HelpCircle, ArrowUpCircle, UserX, Loader2, Users, Plus, X, Repeat, ChevronDown, ChevronRight, ExternalLink, ArrowRight } from 'lucide-react';
+import { AlertCircle, AlertTriangle, BookX, CalendarPlus, GitBranch, Layers, UserMinus, CheckCircle2, HelpCircle, ArrowUpCircle, UserX, Loader2, Users, Plus, X, Repeat, ChevronDown, ChevronRight, ExternalLink, ArrowRight } from 'lucide-react';
 import { timetable as ttApi, teachingAssignments as taApi } from '@/api/client.js';
 
 const STATUS = {
   no_teacher: { label: 'No teacher',   cls: 'bg-red-50 text-red-700 border-red-200',             Icon: UserX },
-  no_target:  { label: 'No lessons/wk', cls: 'bg-slate-100 text-slate-600 border-slate-200',      Icon: HelpCircle },
-  short:      { label: 'To place',     cls: 'bg-amber-50 text-amber-700 border-amber-200',       Icon: AlertCircle },
+  no_target:  { label: 'No lessons/wk', cls: 'bg-amber-50 text-amber-800 border-amber-300',       Icon: HelpCircle },
+  short:      { label: 'To place',     cls: 'bg-blue-50 text-blue-700 border-blue-200',          Icon: CalendarPlus },
   over:       { label: 'Too many',     cls: 'bg-sky-50 text-sky-700 border-sky-200',             Icon: ArrowUpCircle },
-  needs_stream: { label: 'Needs a stream', cls: 'bg-amber-50 text-amber-700 border-amber-200', Icon: AlertCircle },
+  needs_stream: { label: 'Needs a stream', cls: 'bg-orange-50 text-orange-800 border-orange-200', Icon: GitBranch },
   done:       { label: 'Done',         cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', Icon: CheckCircle2 },
 };
 /* Leftover whole-class row: saved before the class had a stream, or before the subject
@@ -33,14 +33,47 @@ const STATUS = {
 const isLeftover = r => r.note === 'whole_class_row_for_streamed_subject';
 const looseText = r => `${r.studentsWithoutStream} student${r.studentsWithoutStream === 1 ? '' : 's'} in ${r.className} ${r.studentsWithoutStream === 1 ? 'is' : 'are'} not in a stream yet. A stream teacher doesn't see them. Put them in their stream first (Classes → ${r.className}).`;
 const isOpen = r => r.status !== 'done' || r.teacherOnLeave || r.teacherNotCurrent || isLeftover(r);
+/* The coloured tiles (v5.326.0): each is a count and a filter in one, and says what
+   it means. `rare` tiles show only when there is something in them. */
 const FILTERS = [
-  { id: 'open',       label: 'Needs attention', test: isOpen },
-  { id: 'no_teacher', label: 'No teacher',      test: r => r.status === 'no_teacher' },
-  { id: 'no_target',  label: 'No lessons/wk',   test: r => r.status === 'no_target' },
-  { id: 'leftover',   label: 'Needs a stream',  test: isLeftover },
-  { id: 'away',       label: 'Teacher away',    test: r => r.teacherOnLeave || r.teacherNotCurrent },
-  { id: 'all',        label: 'All',             test: () => true },
+  { id: 'open',       label: 'Needs attention',  hint: 'Everything that is not finished yet',                  Icon: AlertTriangle, tone: 'indigo',    test: isOpen },
+  { id: 'no_teacher', label: 'No teacher',       hint: 'Nobody is assigned to teach it',                       Icon: UserX,         tone: 'red',     test: r => r.status === 'no_teacher' },
+  { id: 'no_target',  label: 'No lessons/week',  hint: 'Has a teacher, but not how many lessons a week',       Icon: HelpCircle,    tone: 'amber',   test: r => r.status === 'no_target' },
+  { id: 'short',      label: 'To place',         hint: 'Some of its lessons are not on the timetable yet',     Icon: CalendarPlus,  tone: 'blue',    test: r => r.status === 'short' },
+  { id: 'over',       label: 'Too many',         hint: 'More lessons on the timetable than it needs',          Icon: ArrowUpCircle, tone: 'sky',     rare: true, test: r => r.status === 'over' },
+  { id: 'leftover',   label: 'Needs a stream',   hint: 'Teacher is on the whole class: choose their stream',   Icon: GitBranch,     tone: 'orange',  rare: true, test: isLeftover },
+  { id: 'away',       label: 'Teacher away',     hint: 'Teacher is on leave or no longer at the school',       Icon: UserMinus,     tone: 'violet',  rare: true, test: r => r.teacherOnLeave || r.teacherNotCurrent },
+  { id: 'outside',    label: 'Not in curriculum', hint: 'Assigned, but the class does not take this subject',  Icon: BookX,         tone: 'fuchsia', rare: true, test: r => !r.inCurriculum },
+  { id: 'done',       label: 'Done',             hint: 'Teacher set and every lesson placed',                  Icon: CheckCircle2,  tone: 'emerald', test: r => !isOpen(r) },
+  { id: 'all',        label: 'All subjects',     hint: 'Every subject in every class',                         Icon: Layers,        tone: 'slate',   test: () => true },
 ];
+const TONES = { // [resting tile, icon badge, chosen tile]
+  indigo:  ['bg-indigo-50 border-indigo-200 text-indigo-900 hover:border-indigo-400',     'bg-indigo-600',  'bg-indigo-700 border-indigo-700'],
+  red:     ['bg-red-50 border-red-200 text-red-900 hover:border-red-400',                 'bg-red-600',     'bg-red-700 border-red-700'],
+  amber:   ['bg-amber-50 border-amber-300 text-amber-900 hover:border-amber-500',         'bg-amber-600',   'bg-amber-700 border-amber-700'],
+  blue:    ['bg-blue-50 border-blue-200 text-blue-900 hover:border-blue-400',             'bg-blue-600',    'bg-blue-700 border-blue-700'],
+  sky:     ['bg-sky-50 border-sky-200 text-sky-900 hover:border-sky-400',                 'bg-sky-600',     'bg-sky-700 border-sky-700'],
+  orange:  ['bg-orange-50 border-orange-200 text-orange-900 hover:border-orange-400',     'bg-orange-600',  'bg-orange-700 border-orange-700'],
+  violet:  ['bg-violet-50 border-violet-200 text-violet-900 hover:border-violet-400',     'bg-violet-600',  'bg-violet-700 border-violet-700'],
+  fuchsia: ['bg-fuchsia-50 border-fuchsia-200 text-fuchsia-900 hover:border-fuchsia-400', 'bg-fuchsia-600', 'bg-fuchsia-700 border-fuchsia-700'],
+  emerald: ['bg-emerald-50 border-emerald-200 text-emerald-900 hover:border-emerald-400', 'bg-emerald-600', 'bg-emerald-700 border-emerald-700'],
+  slate:   ['bg-slate-50 border-slate-300 text-slate-900 hover:border-slate-500',         'bg-slate-600',   'bg-slate-800 border-slate-800'],
+};
+
+function Tile({ f, count, active, onClick }) {
+  const [rest, badge, chosen] = TONES[f.tone];
+  return (
+    <button type="button" onClick={onClick} aria-pressed={active}
+      className={`flex flex-col text-left rounded-xl border p-3 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${active ? `${chosen} text-white shadow-md` : rest}`}>
+      <span className="w-full flex items-center justify-between gap-2">
+        <span className="text-2xl font-bold leading-none">{count}</span>
+        <span className={`shrink-0 rounded-lg p-1.5 text-white ${active ? 'bg-white/20' : badge}`}><f.Icon size={15} /></span>
+      </span>
+      <span className="block text-sm font-semibold mt-1.5">{f.label}</span>
+      <span className="block text-xs mt-0.5 leading-snug">{f.hint}</span>
+    </button>
+  );
+}
 
 function Chip({ status }) {
   const s = STATUS[status] ?? STATUS.done;
@@ -187,17 +220,22 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
   }, [res.rows, section]);
   const teacherById = useMemo(() => new Map(res.teachers.map(t => [String(t.teacherId), t])), [res.teachers]);
 
-  const rows = useMemo(() => {
-    const f = FILTERS.find(x => x.id === filter) ?? FILTERS[0];
+  // What the pickers and search leave; the tiles count and filter these.
+  const inView = useMemo(() => {
     const q = search.trim().toLowerCase();
     return res.rows.filter(r =>
-      (f.test(r) || keep.has(r.key))
-      && (!section || r.sectionKey === section)
+      (!section || r.sectionKey === section)
       && (!klass || r.classId === klass)
       && (!dept || r.departmentId === dept)
       && (!teacherFilter || r.assignments.some(a => String(a.teacherKey) === String(teacherFilter)))
       && (!q || `${r.className} ${r.streamName || ''} ${r.subjectName} ${r.assignments.map(a => a.teacherName).join(' ')}`.toLowerCase().includes(q)));
-  }, [res.rows, filter, section, dept, search, teacherFilter, klass, keep]);
+  }, [res.rows, section, dept, search, teacherFilter, klass]);
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map(f => [f.id, inView.filter(f.test).length])), [inView]);
+  const rows = useMemo(() => {
+    const f = FILTERS.find(x => x.id === filter) ?? FILTERS[0];
+    return inView.filter(r => f.test(r) || keep.has(r.key));
+  }, [inView, filter, keep]);
+  const donePct = counts.all ? Math.floor((counts.done / counts.all) * 100) : 0;
   // A different view starts clean.
   useEffect(() => { setKeep(new Set()); }, [filter, section, dept, search, teacherFilter, klass]);
 
@@ -231,50 +269,51 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
         <div className={`fixed bottom-6 right-6 z-50 text-sm px-4 py-2.5 rounded-lg shadow-lg ${toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-slate-900 text-white'}`}>{toast.msg}</div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">Subject allocation</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Every subject in each class&apos;s curriculum, who teaches it and how many lessons a week it needs. The allocation (and the lessons on the timetable) decide who can
-            take a class&apos;s register, enter its marks and see its lesson plans from then on; records already taken never change.
-          </p>
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="bg-gradient-to-r from-indigo-700 to-violet-700 text-white px-4 py-4 sm:px-5 flex flex-wrap items-center gap-x-8 gap-y-3">
+          <div className="flex-1 min-w-[16rem]">
+            <h3 className="text-lg font-bold">Subject allocation</h3>
+            <p className="text-sm mt-1 max-w-3xl">
+              Who teaches each subject in each class, and how many lessons a week it needs. This decides who can take a class&apos;s register,
+              enter its marks and see its lesson plans from now on. Records already taken never change.
+            </p>
+          </div>
+          <div className="w-full sm:w-52">
+            <p className="text-sm font-semibold">{counts.done} of {counts.all} done</p>
+            <div className="h-2.5 rounded-full bg-white/25 mt-1.5 overflow-hidden" role="progressbar" aria-label="Subjects done" aria-valuemin={0} aria-valuemax={100} aria-valuenow={donePct}>
+              <div className="h-full rounded-full bg-emerald-300" style={{ width: `${donePct}%` }} />
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2 text-[11px]">
-          <span className="px-2 py-1 rounded-md bg-slate-100 text-slate-700">{s.rows ?? 0} class subjects</span>
-          <span className={`px-2 py-1 rounded-md ${s.noTeacher ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-500'}`}>{s.noTeacher ?? 0} with no teacher</span>
-          <span className={`px-2 py-1 rounded-md ${s.noTarget ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{s.noTarget ?? 0} with no lessons/week</span>
-          <span className="px-2 py-1 rounded-md bg-slate-100 text-slate-700">{s.short ?? 0} still to place</span>
-          <span className={`px-2 py-1 rounded-md ${s.teachersWithNoClasses ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{s.teachersWithNoClasses ?? 0} of {s.teachers ?? 0} teachers with no classes</span>
-          {s.needsStream > 0 && <button onClick={() => setFilter('leftover')} className="px-2 py-1 rounded-md bg-amber-50 text-amber-700 hover:underline">{s.needsStream} need{s.needsStream === 1 ? 's' : ''} a stream</button>}
-          {s.outsideCurriculum > 0 && <span className="px-2 py-1 rounded-md bg-amber-50 text-amber-700">{s.outsideCurriculum} outside the curriculum</span>}
-          {s.rowsTeacherOnLeave > 0 && <span className="px-2 py-1 rounded-md bg-amber-50 text-amber-700">{s.rowsTeacherOnLeave} taught by a teacher on leave</span>}
-          {s.rowsTeacherNotCurrent > 0 && <span className="px-2 py-1 rounded-md bg-red-50 text-red-700">{s.rowsTeacherNotCurrent} with a teacher no longer current</span>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {FILTERS.map(f => (
-            <button key={f.id} onClick={() => setFilter(f.id)} className={`text-xs px-2.5 py-1 rounded-full border ${filter === f.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}`}>{f.label}</button>
+        <div className="p-4 sm:px-5 space-y-3">
+        <p className="text-sm font-medium text-slate-700">Choose a box to see only those subjects. A subject can be in more than one box.</p>
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5">
+          {FILTERS.filter(f => !f.rare || counts[f.id] > 0 || filter === f.id).map(f => (
+            <Tile key={f.id} f={f} count={counts[f.id]} active={filter === f.id} onClick={() => setFilter(f.id)} />
           ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           {sections.length > 1 && (
-            <select value={section} onChange={e => { setSection(e.target.value); setKlass(''); }} className="text-xs border border-slate-200 rounded-md px-2 py-1 bg-white">
+            <select aria-label="Section" value={section} onChange={e => { setSection(e.target.value); setKlass(''); }} className="text-sm text-slate-800 border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
               <option value="">All sections</option>
               {sections.map(x => <option key={x} value={x}>{x}</option>)}
             </select>
           )}
           {classOptions.length > 1 && (
-            <select value={klass} onChange={e => setKlass(e.target.value)} className="text-xs border border-slate-200 rounded-md px-2 py-1 bg-white" aria-label="Class">
+            <select value={klass} onChange={e => setKlass(e.target.value)} className="text-sm text-slate-800 border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white" aria-label="Class">
               <option value="">All classes</option>
               {classOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           )}
           {res.departments?.length > 0 && (
-            <select value={dept} onChange={e => setDept(e.target.value)} className="text-xs border border-slate-200 rounded-md px-2 py-1 bg-white">
+            <select aria-label="Department" value={dept} onChange={e => setDept(e.target.value)} className="text-sm text-slate-800 border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
               <option value="">All departments</option>
               {res.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           )}
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search class, subject or teacher" className="text-xs border border-slate-200 rounded-md px-2 py-1 w-56" />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search class, subject or teacher" aria-label="Search class, subject or teacher" className="text-sm text-slate-800 border border-slate-300 rounded-lg px-2.5 py-1.5 w-full sm:w-72" />
           {byClass.length > 1 && (
-            <button onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(byClass.map(([cid]) => cid)))} className="text-xs px-2 py-1 rounded-md border border-slate-200 text-slate-600 bg-white hover:bg-slate-50">
+            <button onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(byClass.map(([cid]) => cid)))} className="text-sm px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50">
               {allCollapsed ? 'Expand all' : 'Collapse all'}
             </button>
           )}
@@ -283,6 +322,7 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
               {teacherById.get(String(teacherFilter))?.name} <X size={11} />
             </button>
           )}
+        </div>
         </div>
       </div>
 
@@ -329,15 +369,15 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
               {res.rows.length === 0 ? 'No subjects in any class curriculum yet. Add subjects to classes under Classes → Curriculum.' : 'Nothing matches this filter.'}
             </p>
           ) : byClass.map(([cid, g]) => (
-            <div key={cid} className="border-b border-slate-100 last:border-b-0">
+            <div key={cid} className={`border-b border-slate-100 last:border-b-0 border-l-4 ${g.counts?.noTeacher > 0 ? 'border-l-red-500' : g.counts?.open > 0 ? 'border-l-amber-500' : 'border-l-emerald-500'}`}>
               <div className="flex items-center gap-2 px-4 py-2 bg-slate-50 hover:bg-slate-100">
-                <button onClick={() => toggleClass(cid)} aria-expanded={!collapsed.has(cid)} className="flex-1 flex items-center gap-1.5 text-left text-xs font-semibold text-slate-700">
+                <button onClick={() => toggleClass(cid)} aria-expanded={!collapsed.has(cid)} className="flex-1 flex items-center gap-1.5 text-left text-sm font-semibold text-slate-900">
                   {collapsed.has(cid) ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
                   {g.className}
-                  <span className="font-normal text-slate-400">
+                  <span className="font-normal text-xs text-slate-500">
                     · {g.counts?.total ?? g.rows.length} subject{(g.counts?.total ?? g.rows.length) === 1 ? '' : 's'}
                     {g.counts?.noTeacher > 0 && <span className="text-red-600"> · {g.counts.noTeacher} no teacher</span>}
-                    {g.counts?.open > 0 ? <span className="text-amber-600"> · {g.counts.open} need attention</span> : <span className="text-emerald-600"> · all done</span>}
+                    {g.counts?.open > 0 ? <span className="text-amber-700"> · {g.counts.open} need{g.counts.open === 1 ? 's' : ''} attention</span> : <span className="text-emerald-700"> · all done</span>}
                   </span>
                 </button>
                 {onOpenClass && (
@@ -513,11 +553,14 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden self-start">
-          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-            <span className="text-sm font-semibold text-slate-900 inline-flex items-center gap-1.5"><Users size={13} /> Teachers</span>
-            <label className="text-[11px] text-slate-600 flex items-center gap-1.5">
-              <input type="checkbox" checked={onlyNoClasses} onChange={e => setOnlyNoClasses(e.target.checked)} /> No classes only
-            </label>
+          <div className="px-4 py-3 border-b border-indigo-100 bg-indigo-50 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-slate-900 inline-flex items-center gap-1.5"><Users size={14} className="text-indigo-700" /> Teachers</span>
+            {s.teachersWithNoClasses > 0 || onlyNoClasses ? (
+              <label className="text-xs font-medium text-amber-900 bg-amber-100 border border-amber-300 rounded-lg px-2 py-1 flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" checked={onlyNoClasses} onChange={e => setOnlyNoClasses(e.target.checked)} />
+                Show only the {s.teachersWithNoClasses ?? 0} of {s.teachers ?? 0} with no classes
+              </label>
+            ) : s.teachers > 0 && <span className="text-xs text-emerald-800">Every teacher has a class</span>}
           </div>
           <div className="divide-y divide-slate-50 max-h-[70vh] overflow-y-auto">
             {teachers.map(t => (

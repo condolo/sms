@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.326.0] - 2026-12-30 - feat(timetable): clearer, more colourful Subject allocation
+
+### Changed
+- **Timetable → Subject allocation:** the small grey counts and the separate filter buttons are now one set of coloured boxes. Each shows its number, its name and a short explanation, and clicking it filters the list.
+- The numbers follow the section, class, department, teacher and search chosen. Before, they always covered the whole school.
+- New boxes: **To place**, **Too many**, **Not in curriculum** and **Done**. Boxes for rarer problems appear only when there is something in them.
+- A bar shows how many subjects are done. Each class has a red, amber or green side bar. Text and pickers are larger.
+- Teachers with no classes are counted in the Teachers panel, next to the tick box that lists them.
+
+Display only: no change to what is saved, who can edit, or any school's data.
+
+---
+
 ## [v5.325.0] - 2026-12-29 - fix: two people editing the same class, stream or staff member
 
 ### Fixed
