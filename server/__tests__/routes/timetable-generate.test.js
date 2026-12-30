@@ -77,6 +77,8 @@ function seed() {
       { id: 'tch1', schoolId: S, userId: 'u_t1', firstName: 'Amos', lastName: 'Kip' },
       { id: 'tch2', schoolId: S, userId: 'u_t2', firstName: 'Beth', lastName: 'Oduor' },
     ],
+    // An assignment can only be made for a subject in the class's curriculum.
+    class_subjects: ['c1', 'c2', 'c3'].flatMap(classId => ['math', 'eng'].map(subjectId => ({ id: `${classId}${subjectId}`, schoolId: S, classId, subjectId, isCompulsoryForClass: true }))),
     teaching_assignments: [
       { id: 'ta1', schoolId: S, classId: 'c1', className: 'Form 1A', subjectId: 'math', subjectName: 'Mathematics', teacherId: 'u_t1', teacherName: 'Amos Kip', periodsPerWeek: 3, doubleLessons: 1 },
       { id: 'ta2', schoolId: S, classId: 'c1', className: 'Form 1A', subjectId: 'eng', subjectName: 'English', teacherId: 'u_t2', teacherName: 'Beth Oduor', periodsPerWeek: 2 },
@@ -287,11 +289,10 @@ describe('option blocks (electives), v5.269.1', () => {
       { id: 'tch3', schoolId: S, userId: 'u_t3', firstName: 'Cy', lastName: 'Phys' },
       { id: 'tch4', schoolId: S, userId: 'u_t4', firstName: 'Di', lastName: 'Hist' },
     );
-    mockDb.data.class_subjects = [
+    mockDb.data.class_subjects.push(
       { schoolId: S, classId: 'c1', subjectId: 'phy', isCompulsoryForClass: false },
       { schoolId: S, classId: 'c1', subjectId: 'his', isCompulsoryForClass: false },
-      { schoolId: S, classId: 'c1', subjectId: 'math', isCompulsoryForClass: true },
-    ];
+    );
     mockDb.data.students = [
       { id: 'st1', schoolId: S, classId: 'c1', streamId: 'sA', status: 'active' },
       { id: 'st2', schoolId: S, classId: 'c1', streamId: 'sB', status: 'active' },

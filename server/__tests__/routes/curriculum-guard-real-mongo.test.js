@@ -187,6 +187,7 @@ describe('a teacher left on a subject the class does not take', () => {
   test('gets no lessons from the generator', async () => {
     const r = await api.post('/api/timetable/generate/precheck').send({ scope: { classIds: ['c11'] } });
     expect(JSON.stringify(r.body)).toMatch(/Nothing to place/);
+    expect(JSON.stringify(r.body)).toMatch(/1 old teaching assignment is for a subject the class no longer takes.*Pure Maths/);
   });
   test('cannot be assigned in the first place', async () => {
     await col('teaching_assignments').deleteMany({ schoolId: S });

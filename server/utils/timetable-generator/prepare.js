@@ -517,6 +517,8 @@ async function buildProblem(schoolId, ctx, scope = {}) {
   if (unknownEnrolment.length) {
     add('warning', 'elective_no_enrolment', `No students are recorded as taking ${unknownEnrolment.slice(0, 5).join(', ')}${unknownEnrolment.length > 5 ? '…' : ''} (Students → Subjects), so ${unknownEnrolment.length === 1 ? 'it is' : 'they are'} kept apart from every other lesson of the class instead of sharing periods with other options.`);
   }
+  const notTaken = allAssignments.filter(a => !curriculum.has(a.classId, a.subjectId));
+  if (notTaken.length) add('warning', 'not_in_curriculum', `${notTaken.length} old teaching assignment${notTaken.length === 1 ? ' is' : 's are'} for a subject the class no longer takes and will be left out: ${notTaken.slice(0, 5).map(a => rowLabel(a, ck(a.classId))).join('; ')}. Remove ${notTaken.length === 1 ? 'it' : 'them'} in Subject allocation.`);
   if (missing.length) {
     add('warning', 'no_target', `${missing.length} teaching assignment${missing.length === 1 ? ' has' : 's have'} no periods per week set and will be left out: ${missing.slice(0, 5).join('; ')}${missing.length > 5 ? '…' : ''}`);
   }

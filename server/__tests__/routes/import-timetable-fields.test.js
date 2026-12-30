@@ -104,6 +104,7 @@ beforeEach(() => {
     // No saved schedules: the resolver falls back to the built-in periods, which the fixtures use.
     bell_schedules: { find: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([]) }), lean: () => Promise.resolve([]) })), findOne: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve(null) }), lean: () => Promise.resolve(null) })) },
     timetable: makeStore([]),
+    class_subjects: makeStore([]),   // no curriculum entered yet: any subject may be imported
     classes:   makeStore([{ id: 'cls_yr7', schoolId: SCHOOL, name: 'Year 7' }]),
     streams:   makeStore([
       { id: 'strm_7i',  schoolId: SCHOOL, classId: 'cls_yr7', name: '7i' },
