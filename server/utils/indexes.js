@@ -702,6 +702,27 @@ const INDEXES = [
   { col: 'finance_customers', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'fincust_id', unique: true }, { key: { schoolId: 1, name: 1 }, name: 'fincust_name' }] },
   { col: 'finance_accounts',  indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finacc_id', unique: true }] },
   { col: 'finance_transfers', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'fintr_id', unique: true }, { key: { schoolId: 1, date: -1 }, name: 'fintr_date' }] },
+  /* Expenses (v5.330.0) ─ see routes/finance-expenses.js */
+  { col: 'finance_suppliers', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finsup_id', unique: true }, { key: { schoolId: 1, name: 1 }, name: 'finsup_name' }] },
+  {
+    col: 'expenses',
+    indexes: [
+      { key: { schoolId: 1, id: 1 },            name: 'exp_id', unique: true },
+      { key: { schoolId: 1, expenseNumber: 1 }, name: 'exp_number', unique: true },
+      { key: { schoolId: 1, status: 1, dueDate: 1 }, name: 'exp_status_due' },
+      { key: { schoolId: 1, supplierId: 1 },    name: 'exp_supplier' },
+      { key: { schoolId: 1, payrollPeriod: 1 }, name: 'exp_payroll_period' },
+    ],
+  },
+  {
+    col: 'expense_payments',
+    indexes: [
+      { key: { schoolId: 1, id: 1 },            name: 'exppay_id', unique: true },
+      { key: { schoolId: 1, receiptNumber: 1 }, name: 'exppay_number', unique: true },
+      { key: { schoolId: 1, paidAt: -1 },       name: 'exppay_paid_at' },
+      { key: { schoolId: 1, invoiceId: 1 },     name: 'exppay_expense' },
+    ],
+  },
   {
     col: 'income_invoices',
     indexes: [

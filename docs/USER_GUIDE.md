@@ -744,8 +744,8 @@ Nothing is deleted. Both entries stay in the list with the reason. The family is
 ### M-Pesa payments with the wrong invoice number *(v5.329.0)*
 **Fees → Payments → Unmatched M-Pesa** lists money the school received that is on no invoice. Click **Match** and choose the invoice. If one payment covers two children, match part, then match the rest. **Set aside** money that will never be matched, with a reason; you can bring it back.
 
-### Income and Accounts *(v5.329.0)*
-An Admin switches these on from **Finance**, then ticks **Income** and **Money Accounts & Transfers** for the bursar in **Settings → Roles & Permissions**. The Finance menu then opens into Overview, Fees, Income, Accounts and Settings.
+### Income, Expenses and Accounts *(v5.329.0, v5.330.0)*
+An Admin switches these on from **Finance**, then ticks **Income**, **Expenses**, **Record Payments of Expenses** and **Money Accounts & Transfers** for the bursar in **Settings → Roles & Permissions**. The Finance menu then opens into Overview, Fees, Income, Expenses, Accounts and Settings.
 
 **Income**
 - **All income:** everything received, by date. Fee payments appear by themselves. Refundable deposits, and money collected before the school used Msingi, are shown but not counted as income.
@@ -755,12 +755,25 @@ An Admin switches these on from **Finance**, then ticks **Income** and **Money A
 
 An extra invoice can name a learner. It never shows on their fees, report card or parent portal.
 
+**Expenses**
+- **New expense:** who was paid, what for, and an amount for each category. If nobody has to approve it, say whether it is already paid. If not, it waits under **Bills to pay**.
+- **Bills to pay:** open one to record a payment, in full or in part. Msingi records the payment; it does not send money.
+- **Suppliers:** saved with how they are paid, so you do not retype them.
+- **Approvals:** what waits for you. Approve it, or send it back with a reason. The person who recorded it can change it and send it again.
+- **Payroll:** totals for a month, never one person's pay. **Record as a bill** fills in PAYE, NSSF, SHIF and housing levy. Check the amounts against the official returns first.
+
+A payment made by mistake is reversed with a reason. If a supplier gives money back, record it the same way.
+
+**Who approves.** An Admin sets the steps in **Finance → Settings**, for example Finance for any amount, then Principal from 10,000. Nobody can approve an expense they recorded themselves.
+
+**Salaries.** In **HR → Payroll**, mark one salary as paid, or **Mark all confirmed as paid**, and give the date, how, and which account. It then counts as money out. If that was a mistake, use **Mark as not paid**. A paid salary cannot be deleted.
+
 **Accounts**
 1. Add each bank, cash and M-Pesa account, with what was in it and the day to start counting.
-2. Under **Where each kind of payment goes**, choose the account for cash, M-Pesa and so on. A change applies from the day you choose.
+2. Under **Where each kind of payment received goes**, choose the account for cash, M-Pesa and so on. A change applies from the day you choose.
 3. Record a **transfer** when money moves between two accounts, such as banking cash. Msingi records it; it does not move money.
 
-Balances do not include spending yet. That comes with Expenses.
+Spending comes off the account chosen when the payment is recorded. If no account is chosen, no balance changes, and Accounts shows how much that is.
 
 ### Finance Dashboard
 Shows:

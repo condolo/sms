@@ -229,6 +229,16 @@ async function nextIncomeReceiptNumber(schoolId, isTaken) {
   return _nextFreeNumber(`income_receipt_${schoolId}_${year}`, (seq) => `OIN-${year}-${String(seq).padStart(6, '0')}`, isTaken, 'income receipt', schoolId);
 }
 
+/** Expenses: EXP-2026-000001, and each payment made on them: PV-2026-000001. */
+async function nextExpenseNumber(schoolId, isTaken) {
+  const year = new Date().getFullYear();
+  return _nextFreeNumber(`expense_${schoolId}_${year}`, (seq) => `EXP-${year}-${String(seq).padStart(6, '0')}`, isTaken, 'expense', schoolId);
+}
+async function nextExpensePaymentNumber(schoolId, isTaken) {
+  const year = new Date().getFullYear();
+  return _nextFreeNumber(`expense_payment_${schoolId}_${year}`, (seq) => `PV-${year}-${String(seq).padStart(6, '0')}`, isTaken, 'expense payment', schoolId);
+}
+
 /**
  * Atomically reserve a contiguous range of N sequence numbers in a single DB round-trip.
  * Returns the FIRST number in the range; caller uses start, start+1, ... start+n-1.
@@ -376,6 +386,8 @@ module.exports = {
   nextReversalNumber,
   nextIncomeInvoiceNumber,
   nextIncomeReceiptNumber,
+  nextExpenseNumber,
+  nextExpensePaymentNumber,
   nextId,
   peekAdmissionCounter,
   setAdmissionCounter,

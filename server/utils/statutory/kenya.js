@@ -61,9 +61,8 @@ const RATES = {
   },
 
   /* Affordable Housing Levy — employee-side only; the matching
-     employer 1.5% is a cost to the school, not a payroll deduction,
-     so it's out of scope for this calculator (which computes what
-     comes OFF an employee's pay). */
+     employer 1.5% is a cost to the school, not a payroll deduction:
+     see employerShare below. */
   housingLevy: {
     employeeRate: 0.015,
   },
@@ -142,6 +141,10 @@ function computeStatutoryDeductions(grossPay, rates = RATES) {
   };
 }
 
+/** What the school pays on top of the deductions stored on a record: NSSF and
+    the Housing Levy are matched by the employer; SHIF and PAYE are not. */
+const employerShare = ({ nssf = 0, housingLevy = 0 }) => ({ nssf, housingLevy });
+
 function _round2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
 
 module.exports = {
@@ -154,4 +157,5 @@ module.exports = {
   calculatePAYE,
   computeTaxableIncome,
   computeStatutoryDeductions,
+  employerShare,
 };

@@ -54,7 +54,7 @@ export default function FeesSection({ full, fmtCurrency, school }) {
   );
   return (
     <SectionFrame title={full ? 'Fees' : 'Finance'} about={full ? 'School fee invoices and payments' : 'Invoices, payments, and financial overview'} actions={actions} tabs={tabs} tab={tab} onPick={pick}>
-      {tab === 'summary' && !full && admin && <TurnOnCard />}
+      {tab === 'summary' && full === false && admin && <TurnOnCard />}
       {tab === 'summary'  && <SummaryTab      fmtCurrency={fmtCurrency} />}
       {tab === 'invoices' && <InvoicesTab     fmtCurrency={fmtCurrency} page={page} onPage={setPage} school={school}
         canImport={canCreate} canIssue={may('update', 'create_invoice')} canVoid={may('delete', 'void_invoice')} />}

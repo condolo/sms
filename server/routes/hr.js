@@ -24,6 +24,10 @@ const { dispatchNotification, createSystemMessage } = require('../utils/notify-d
 const email = require('../utils/email');
 const { computePayrollForPeriod } = require('../utils/payroll-engine');
 const { getStatutoryCalculator, supportedCountries } = require('../utils/statutory');
+const { METHODS, isPaidAt, storedPaidAt } = require('../utils/payment-rules');
+const { usableAccount } = require('../utils/money-accounts');
+const { isFullFinance } = require('../utils/full-finance');
+const { standIns } = require('../utils/expense-approval');
 const { _buildPayslipPDF } = require('../utils/payslip-engine');
 const {
   getWorkflowConfig, saveWorkflowConfig, resolveStep, resolveAssigneeLabel,
@@ -86,6 +90,26 @@ async function hrFloorOnly(req, res, next) {
 async function _canReleasePayroll(req, action) {
   if (ADMIN_ROLES.has(req.jwtUser?.role)) return true;
   return hasExplicitSubGrant(req, 'hr', 'payroll_release', action);
+}
+/* When, how and from which account a salary was paid (v5.330.0). Cleared when the
+   record is no longer paid; the payroll_history copy keeps what it said. */
+const NOT_PAID = { paidAt: null, paidMethod: null, paidAccountId: null, paidReference: null, paidBy: null };
+
+/* A confirmed or paid record is copied here before it is changed back or removed. */
+function _keepPayrollCopy(req, doc, reason) {
+  const now = new Date().toISOString();
+  return tenantModel('payroll_history', tenantContext(req)).create({
+    id: `payh_${uuidv4().slice(0, 8)}`, schoolId: req.jwtUser.schoolId, payrollId: doc.id, staffId: doc.staffId, payPeriod: doc.payPeriod,
+    snapshot: { ...doc }, supersededAt: now, supersededBy: req.jwtUser.userId, reason, createdAt: now,
+  });
+}
+
+/* Nobody approves their own salary, or a record they entered. When that leaves
+   nobody at the step, an Admin who is neither may (v5.330.0). */
+async function _payrollApprovers(ctx, schoolId, step, record) {
+  const barred = new Set([record.staffId, record.createdBy]);
+  const named = (await resolveStep(ctx, schoolId, step)).filter(u => !barred.has(u.id));
+  return named.length ? named : standIns(ctx, barred);
 }
 function payrollManageAccess(action) {
   return async (req, res, next) => {
@@ -575,10 +599,10 @@ function _payrollSummary(doc) {
   return `${doc.staffName || 'A staff member'} — payroll for ${doc.payPeriod}, net ${doc.currency || 'KES'} ${Number(doc.netSalary || 0).toLocaleString()}.`;
 }
 
-async function _notifyPayrollStep(req, step, text) {
+async function _notifyPayrollStep(req, step, text, record) {
   try {
     const { schoolId } = req.jwtUser;
-    const eligible = await resolveStep(tenantContext(req), schoolId, step);
+    const eligible = await _payrollApprovers(tenantContext(req), schoolId, step, record);
     for (const u of eligible) await _sendSystemMessage(req, u.id, 'Payroll record pending your review', text);
   } catch (err) { console.error('[hr/payroll notify step]', err); }
 }
@@ -856,18 +880,7 @@ router.post('/payroll', payrollManageAccess('create'), async (req, res) => {
     // a shallow copy, not a live reference — `existing` must never be
     // mutated by anything that runs after this point.
     if (wasLocked) {
-      await tenantModel('payroll_history', tenantContext(req)).create({
-        id:           `payh_${uuidv4().slice(0, 8)}`,
-        schoolId,
-        payrollId:    existing.id,
-        staffId:      existing.staffId,
-        payPeriod:    existing.payPeriod,
-        snapshot:     { ...existing },
-        supersededAt: now,
-        supersededBy: userId,
-        reason:       'edited_while_locked',
-        createdAt:    now,
-      });
+      await _keepPayrollCopy(req, existing, 'edited_while_locked');
     }
 
     const doc = await tenantModel('payroll', tenantContext(req)).findOneAndUpdate(
@@ -888,7 +901,7 @@ router.post('/payroll', payrollManageAccess('create'), async (req, res) => {
           notes:       data.notes,
           updatedBy:   userId,
           updatedAt:   now,
-          ...(wasLocked ? { status: 'draft', currentStepOrder: initialStepOrder } : {}),
+          ...(wasLocked ? { status: 'draft', currentStepOrder: initialStepOrder, ...NOT_PAID } : {}),
         },
         $setOnInsert: {
           id:        `pay_${uuidv4().slice(0, 8)}`,
@@ -919,6 +932,20 @@ router.post('/payroll', payrollManageAccess('create'), async (req, res) => {
   }
 });
 
+/* GET /api/hr/payroll/pay-accounts: names of the school's accounts, for whoever marks
+   salaries as paid. They may have no Finance rights at all. */
+router.get('/payroll/pay-accounts', payrollManageAccess('update'), async (req, res) => {
+  try {
+    if (!(await _canReleasePayroll(req, 'update'))) return E.forbidden(res, 'Only Admin, or a role with "Release Payroll" (HR), can mark payroll as paid');
+    const { schoolId } = req.jwtUser;
+    if (!await isFullFinance(schoolId)) return ok(res, []);
+    return ok(res, await tenantModel('finance_accounts', tenantContext(req)).find({ schoolId, active: { $ne: false } }).select('id name type -_id').sort({ name: 1 }).lean());
+  } catch (err) {
+    console.error('[hr/payroll/pay-accounts]', err);
+    return E.serverError(res);
+  }
+});
+
 /* PATCH /api/hr/payroll/:id/status — advance payroll lifecycle */
 router.patch('/payroll/:id/status', payrollManageAccess('update'), async (req, res) => {
   try {
@@ -940,13 +967,28 @@ router.patch('/payroll/:id/status', payrollManageAccess('update'), async (req, r
     const Payroll  = tenantModel('payroll', tenantContext(req));
     const existing = await Payroll.findOne({ id: req.params.id, schoolId }).lean();
     if (!existing) return E.notFound(res, 'Payroll record not found');
+    if (status === 'paid' && existing.status === 'paid') return E.badRequest(res, 'This salary is already marked as paid');
+    const unpaying = existing.status === 'paid';
+    if (unpaying && !(await _canReleasePayroll(req, 'update'))) {
+      return E.forbidden(res, 'Only Admin, or a role with "Release Payroll" (HR), can change a salary that was paid');
+    }
+
+    let payment = {};
+    if (status === 'paid') {
+      const { paidAt, method, accountId, reference } = req.body;
+      if (paidAt && !(typeof paidAt === 'string' && isPaidAt(paidAt))) return E.badRequest(res, 'Enter the day it was paid, not in the future');
+      if (method && !METHODS.includes(method)) return E.badRequest(res, 'Choose how it was paid');
+      if (accountId && !(typeof accountId === 'string' && await usableAccount(tenantContext(req), accountId))) return E.badRequest(res, 'Choose one of the accounts in use');
+      payment = { paidAt: storedPaidAt(paidAt), paidMethod: method || null, paidAccountId: accountId || null, paidReference: typeof reference === 'string' ? reference.trim().slice(0, 100) || null : null, paidBy: userId };
+    } else if (unpaying) payment = NOT_PAID;
 
     // Step 6 — if a payroll approval chain is configured, draft→confirmed
     // requires it to be fully walked first (mirrors leave's /resolve
     // guard exactly: currentStepOrder must have advanced past the last
     // configured step via PATCH /payroll/:id/advance). Schools with no
     // chain configured keep today's direct-confirm behavior, unchanged.
-    if (status === 'confirmed') {
+    // v5.330.0: going straight from draft to paid does not skip the chain either.
+    if (status !== 'draft' && !['confirmed', 'paid'].includes(existing.status)) {
       const workflowConfig = await getWorkflowConfig(tenantContext(req), schoolId, PAYROLL_WORKFLOW_KEY);
       if (workflowConfig && (existing.currentStepOrder ?? 0) <= workflowConfig.steps.length) {
         return E.badRequest(res, 'The configured approval chain has not been fully cleared yet');
@@ -965,11 +1007,13 @@ router.patch('/payroll/:id/status', payrollManageAccess('update'), async (req, r
       school = await _model('schools').findOne({ id: schoolId }, { name: 1, systemEmail: 1 }).lean();
     }
 
+    if (unpaying) await _keepPayrollCopy(req, existing, 'marked_not_paid');
     const doc = await Payroll.findOneAndUpdate(
-      { id: req.params.id, schoolId },
+      // Only over the status and pay that were read: two people cannot both pay it, nor pay changed figures.
+      { id: req.params.id, schoolId, ...(existing.status ? { status: existing.status } : {}), ...(existing.netSalary != null ? { netSalary: existing.netSalary } : {}) },
       {
         $set: {
-          status, updatedBy: userId, updatedAt: new Date().toISOString(),
+          status, ...payment, updatedBy: userId, updatedAt: new Date().toISOString(),
           ...(status === 'confirmed' ? { schoolName: school?.name || '' } : {}),
           // Reverting to draft restarts the chain from step 1, same as a
           // locked-record edit does in POST /payroll.
@@ -979,6 +1023,8 @@ router.patch('/payroll/:id/status', payrollManageAccess('update'), async (req, r
       { new: true }
     ).lean();
 
+    if (!doc) return E.conflict(res, 'Someone else changed this payroll record at the same moment. Nothing was changed. Check it, then try again');
+
     // 'paid' is the highest-stakes transition (money has actually moved,
     // per the admin's own attestation) — same 'critical' treatment
     // report_card.publish gets; everything else stays at the catalogue's
@@ -986,8 +1032,8 @@ router.patch('/payroll/:id/status', payrollManageAccess('update'), async (req, r
     await AuditService.log({
       action: 'payroll.status_changed', actor: { userId, role, email: req.jwtUser.email },
       schoolId, target: { type: 'payroll', id: doc.id },
-      details: { staffId: doc.staffId, payPeriod: doc.payPeriod, status },
-      ...(status === 'paid' ? { severity: 'critical' } : {}), req,
+      details: { staffId: doc.staffId, payPeriod: doc.payPeriod, status, ...(status === 'paid' ? { paidAt: doc.paidAt, method: doc.paidMethod } : unpaying ? { wasPaid: true } : {}) },
+      ...(status === 'paid' || unpaying ? { severity: 'critical' } : {}), req,
     });
 
     // Notify the staff member their payroll moved — only for the two
@@ -1058,9 +1104,9 @@ router.patch('/payroll/:id/advance', authMiddleware, async (req, res) => { // rb
     const step = config.steps.find(s => s.order === stepOrder);
     if (!step) return E.serverError(res);
 
-    const eligible = await resolveStep(ctx, schoolId, step);
+    const eligible = await _payrollApprovers(ctx, schoolId, step, existing);
     if (!eligible.some(u => u.id === userId)) {
-      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'You are not an approver at this step' } });
+      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: [existing.staffId, existing.createdBy].includes(userId) ? 'This is your own salary, or a record you entered, so someone else has to approve it' : 'You are not an approver at this step' } });
     }
 
     const resolvedRoleLabel = await resolveAssigneeLabel(ctx, schoolId, step.assigneeType, step.assigneeValue);
@@ -1100,7 +1146,7 @@ router.patch('/payroll/:id/advance', authMiddleware, async (req, res) => { // rb
 
     if (nextStepOrder <= config.steps.length) {
       const nextStep = config.steps.find(s => s.order === nextStepOrder);
-      if (nextStep) await _notifyPayrollStep(req, nextStep, _payrollSummary(doc));
+      if (nextStep) await _notifyPayrollStep(req, nextStep, _payrollSummary(doc), doc);
     } else {
       await _notifyHrPayroll(req, `${_payrollSummary(doc)} Cleared the full approval chain — ready to confirm.`);
     }
@@ -1203,7 +1249,12 @@ router.delete('/payroll/:id', payrollManageAccess('delete'), async (req, res) =>
       return E.forbidden(res, 'Only Admin, or a role with "Release Payroll" (HR), can delete confirmed or paid payroll records');
     }
 
-    await tenantModel('payroll', tenantContext(req)).findOneAndDelete({ id: req.params.id, schoolId });
+    // Money left the school: take the payment back first, so it is never lost without a trace (v5.330.0).
+    if (doc.status === 'paid') return E.badRequest(res, 'This salary was paid, so it cannot be deleted. Mark it as not paid first');
+    if (isLocked) await _keepPayrollCopy(req, doc, 'deleted_while_confirmed');
+
+    const gone = await tenantModel('payroll', tenantContext(req)).findOneAndDelete({ id: req.params.id, schoolId, ...(doc.status ? { status: doc.status } : {}) }).lean();
+    if (!gone) return E.conflict(res, 'Someone else changed this payroll record at the same moment. Nothing was deleted');
 
     // Deleting a confirmed/paid record removes a financial record an admin
     // already attested was real money — same 'critical' bar as marking one

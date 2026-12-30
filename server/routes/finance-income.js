@@ -21,18 +21,22 @@ const { rbac } = require('../middleware/rbac');
 const { adminOrSub } = require('../middleware/explicit-sub');
 const { _model } = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
-const { ok, created, fail, paginate, parsePagination, E, strParam } = require('../utils/response');
+const { ok, created, paginate, parsePagination, E, strParam } = require('../utils/response');
 const { nextIncomeInvoiceNumber } = require('../utils/counters');
 const { round, calcInvoiceTotals } = require('../utils/invoice-math');
 const { versionOf } = require('../utils/invoice-settle');
-const { METHODS, isPaidAt, storedPaidAt } = require('../utils/payment-rules');
+const { METHODS, storedPaidAt } = require('../utils/payment-rules');
 const { isFullFinance, requireFullFinance } = require('../utils/full-finance');
 const { receiveIncome } = require('../utils/income-ledger');
 const { incomeTotals, incomeRows } = require('../utils/income-view');
 const { reversePayment } = require('../utils/payment-reversal');
 const { listUnmatched } = require('../utils/mpesa-unmatched');
 const { ACCOUNT_TYPES, accountBalances, accountFor, usableAccount } = require('../utils/money-accounts');
-const AuditService = require('../services/audit');
+const {
+  text, name, Reason, Day, PastDay, amount, version, Categories, Money, ReverseSchema, Contact,
+  parse: _parse, handler: _h, refused: _refused, changed: _changed, log: _log, rx: _rx, range: _range, clean: _clean, today: _today, isAdmin,
+  config: _config, saveConfig: _saveConfig, nextCategories, accountOk: _accountOk, listHandlers,
+} = require('../utils/finance-kit');
 
 const router = express.Router();
 const PLAN = planGate('finance');
@@ -40,25 +44,8 @@ const MODGATE = moduleGate('finance');
 const ON = requireFullFinance;
 
 /* ── Shapes ─────────────────────────────────────────────────── */
-const text = max => z.string().trim().max(max);
-const name = z.string().trim().min(1, 'Give it a name').max(150);
-const Reason = z.string().trim().min(3, 'Say why, in a few words').max(300);
-const isDay = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
-const Day = z.string().refine(isDay, 'Enter a real date');
-const PastDay = Day.refine(isPaidAt, 'Enter a date that is not in the future');
-const amount = z.number().positive('Enter an amount above 0').max(1e12).refine(n => round(n) === n, 'Use at most 2 decimal places');
-const version = z.number().nullable(); // the _v the person had on screen
-
-const Money = {
-  amount, method: z.enum(METHODS),
-  paidAt: z.string().refine(isPaidAt, 'Enter a real date that is not in the future').optional(),
-  reference: text(100).optional(), notes: text(500).optional(), accountId: z.string().max(60).nullish(),
-};
 const ItemSchema = z.object({ name, description: text(200).default(''), unitPrice: z.number().min(0).max(1e12), categoryId: z.string().max(60).nullish(), active: z.boolean().default(true) });
-const CustomerSchema = z.object({
-  name, phone: text(40).default(''), email: z.union([z.literal(''), z.string().trim().email('Check the email address').max(200)]).default(''),
-  address: text(300).default(''), notes: text(500).default(''), studentId: z.string().max(60).nullish(), active: z.boolean().default(true),
-});
+const CustomerSchema = z.object({ ...Contact, studentId: z.string().max(60).nullish() });
 const InvoiceSchema = z.object({
   customerId: z.string().min(1, 'Choose who it is for'),
   title: z.string().trim().min(1, 'Say what it is for').max(200),
@@ -71,76 +58,28 @@ const InvoiceSchema = z.object({
   notes: text(1000).default(''),
 }).refine(d => !d.dueDate || d.dueDate >= d.invoiceDate, { path: ['dueDate'], message: 'The due date is before the invoice date' });
 const OtherSchema = z.object({ ...Money, categoryId: z.string().min(1, 'Choose a category'), receivedFrom: z.string().trim().min(1, 'Say who it came from').max(150), description: text(300).default('') });
-const ReverseSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('mistake'), reason: Reason }),
-  z.object({ ...Money, kind: z.literal('refund'), reason: Reason, stillOwed: z.boolean() }),
-]);
 const AccountSchema = z.object({ name, type: z.enum(ACCOUNT_TYPES), openingBalance: z.number().min(-1e12).max(1e12), openingDate: PastDay, active: z.boolean().default(true) });
 const SettingsSchema = z.object({
-  categories: z.array(z.object({ id: z.string().max(60).nullish(), name, active: z.boolean().default(true) })).min(1).max(60),
+  categories: Categories,
   invoiceNotes: text(1000).default(''), paymentDetails: text(1000).default(''),
   version,
 });
 
-/* ── Helpers ────────────────────────────────────────────────── */
-function _parse(schema, body, res) {
-  const r = schema.safeParse(body ?? {});
-  if (r.success) return r.data;
-  E.validation(res, r.error.issues.map(i => ({ field: i.path.join('.'), message: i.message })));
-  return null;
-}
-const _h = (label, fn) => async (req, res) => {
-  try { await fn(req, res, { schoolId: req.jwtUser.schoolId }, req.jwtUser.userId); }
-  catch (err) { console.error(`[finance ${label}]`, err); if (!res.headersSent) E.serverError(res); }
-};
-const _refused = (res, { code, message }) => fail(res, code, message, code === 'NOT_FOUND' ? 404 : ['CHANGED', 'PAYMENT_CHANGED'].includes(code) ? 409 : 400);
-const _changed = res => fail(res, 'CHANGED', 'Someone else changed this after you opened it. Yours was not saved. Look at it again, then make your change.', 409);
-const _log = (req, action, target, details) => AuditService.log({ action: `finance.${action}`, actor: req.jwtUser, schoolId: req.jwtUser.schoolId, target, details, req });
-const _rx = s => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-const _day = v => (isDay(v || '') ? v : undefined);
-const _clean = ({ _id, __v, ...d }) => d;
-const _today = () => new Date().toISOString().slice(0, 10);
-
-/* What a school starts with; saved as its own the first time it changes them. */
-const DEFAULT_CATEGORIES = [['uniform_books', 'Uniforms and books'], ['hire', 'Hire of hall, bus or grounds'], ['events', 'Events and trips'], ['donations', 'Donations and grants'], ['other', 'Other']]
-  .map(([id, label]) => ({ id, name: label, active: true }));
-
-async function _config(ctx) {
-  const c = await tenantModel('finance_config', ctx).findOne({ schoolId: ctx.schoolId }).lean();
-  return { categories: c?.categories?.length ? c.categories : DEFAULT_CATEGORIES, invoiceNotes: c?.invoiceNotes || '', paymentDetails: c?.paymentDetails || '', methodRules: c?.methodRules || [], version: c?._v ?? null };
-}
-/** Saves part of the one settings row, only over the version that was read. */
-async function _saveConfig(ctx, seen, $set) {
-  const Config = tenantModel('finance_config', ctx);
-  if (seen === null) {
-    try { return (await Config.create({ id: uuidv4(), schoolId: ctx.schoolId, _v: 1, ...$set })); }
-    catch (err) { if (err?.code === 11000) return null; throw err; } // someone else just saved the first one
-  }
-  return Config.findOneAndUpdate({ schoolId: ctx.schoolId, _v: seen }, { $set, $inc: { _v: 1 } }, { new: true }).lean();
-}
-
-/* An account may be left out (the method's rule then decides), but never wrong. */
-async function _accountOk(ctx, id, res) {
-  if (!id || await usableAccount(ctx, id)) return true;
-  E.validation(res, [{ field: 'accountId', message: 'Choose one of the accounts in use' }]);
-  return false;
-}
-
 /* ── The switch ─────────────────────────────────────────────── */
 router.put('/full-finance', authMiddleware, PLAN, MODGATE, /* rbac: dynamic, Admin only (checked first below) */ _h('PUT /full-finance', async (req, res, ctx, userId) => {
-  const { role, roles = [] } = req.jwtUser;
-  if (![role, ...roles].some(r => r === 'admin' || r === 'superadmin')) return E.forbidden(res, 'Only an Admin can switch this on or off');
+  if (!isAdmin(req.jwtUser)) return E.forbidden(res, 'Only an Admin can switch this on or off');
   const data = _parse(z.object({ enabled: z.boolean() }), req.body, res);
   if (!data) return;
   await _model('schools').updateOne({ id: ctx.schoolId }, { $set: { fullFinance: { enabled: data.enabled, changedAt: new Date().toISOString(), changedBy: userId } } });
-  _log(req, 'full_finance_switched', { type: 'school', id: ctx.schoolId, label: 'Income and Accounts' }, { enabled: data.enabled });
+  _log(req, 'full_finance_switched', { type: 'school', id: ctx.schoolId, label: 'Income, Expenses and Accounts' }, { enabled: data.enabled });
   return ok(res, { enabled: data.enabled });
 }));
 
 /* ── Settings ───────────────────────────────────────────────── */
+const _incomeSettings = ({ categories, invoiceNotes, paymentDetails, version: v }) => ({ categories, invoiceNotes, paymentDetails, version: v });
+
 router.get('/income/settings', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'read'), _h('GET /income/settings', async (req, res, ctx) => {
-  const { methodRules, ...rest } = await _config(ctx);
-  return ok(res, rest);
+  return ok(res, _incomeSettings(await _config(ctx)));
 }));
 
 router.put('/income/settings', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'update'), _h('PUT /income/settings', async (req, res, ctx) => {
@@ -148,50 +87,20 @@ router.put('/income/settings', authMiddleware, PLAN, MODGATE, ON, adminOrSub('fi
   if (!data) return;
   const before = await _config(ctx);
   if (before.version !== data.version) return _changed(res);
-  const categories = data.categories.map(c => ({ id: c.id || uuidv4(), name: c.name, active: c.active }));
-  // Money already carries these, so one can be switched off but not dropped.
-  const gone = before.categories.filter(c => !categories.some(n => n.id === c.id));
-  if (gone.length) return E.badRequest(res, `Switch off "${gone[0].name}" instead of removing it, so past income keeps its category`);
-  if (new Set(categories.map(c => c.name.toLowerCase())).size !== categories.length) return E.badRequest(res, 'Two categories have the same name');
+  const categories = nextCategories(before.categories, data.categories, res);
+  if (!categories) return;
   const saved = await _saveConfig(ctx, data.version, { categories, invoiceNotes: data.invoiceNotes, paymentDetails: data.paymentDetails });
   if (!saved) return _changed(res);
   _log(req, 'income_settings_changed', { type: 'finance_config', id: ctx.schoolId, label: 'Income settings' }, { before: { categories: before.categories }, after: { categories } });
-  const { methodRules, ...rest } = await _config(ctx);
-  return ok(res, rest);
+  return ok(res, _incomeSettings(await _config(ctx)));
 }));
 
 /* ── Items and customers: the same four routes ──────────────── */
-function _list(path, open, schema, label, searchKeys, prepare = async () => ({})) {
-  router.get(`/income/${path}`, authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'read'), _h(`GET /income/${path}`, async (req, res, ctx) => {
-    const { page, limit, skip } = parsePagination(req.query);
-    const q = strParam(req.query.search);
-    const filter = { schoolId: ctx.schoolId, ...(strParam(req.query.all) === '1' ? {} : { active: { $ne: false } }), ...(q ? { $or: searchKeys.map(k => ({ [k]: _rx(q) })) } : {}) };
-    const [docs, total] = await Promise.all([open(ctx).find(filter).sort({ name: 1, _id: 1 }).skip(skip).limit(limit).lean(), open(ctx).countDocuments(filter)]);
-    return ok(res, docs.map(_clean), paginate(page, limit, total));
-  }));
-  router.post(`/income/${path}`, authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'create'), _h(`POST /income/${path}`, async (req, res, ctx, userId) => {
-    const data = _parse(schema, req.body, res);
-    if (!data) return;
-    const extra = await prepare(ctx, data, res);
-    if (!extra) return;
-    const doc = { id: uuidv4(), schoolId: ctx.schoolId, ...data, ...extra, _v: 1, createdBy: userId };
-    await open(ctx).create(doc);
-    _log(req, `${label}_created`, { type: label, id: doc.id, label: doc.name }, {});
-    return created(res, doc);
-  }));
-  router.put(`/income/${path}/:id`, authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'update'), _h(`PUT /income/${path}/:id`, async (req, res, ctx, userId) => {
-    const data = _parse(schema.extend({ version }), req.body, res);
-    if (!data) return;
-    const { version: seen, ...set } = data;
-    const before = await open(ctx).findOne({ schoolId: ctx.schoolId, id: req.params.id }).lean();
-    if (!before) return E.notFound(res, 'Not found');
-    const extra = await prepare(ctx, data, res);
-    if (!extra) return;
-    const saved = await open(ctx).findOneAndUpdate({ schoolId: ctx.schoolId, id: req.params.id, _v: seen }, { $set: { ...set, ...extra, updatedBy: userId }, $inc: { _v: 1 } }, { new: true }).lean();
-    if (!saved) return _changed(res);
-    _log(req, `${label}_changed`, { type: label, id: saved.id, label: saved.name }, { before: Object.fromEntries(Object.keys(set).filter(k => before[k] !== saved[k]).map(k => [k, before[k]])) });
-    return ok(res, _clean(saved));
-  }));
+function _list(path, open, schema, label, searchKeys, prepare) {
+  const h = listHandlers({ path: `/income/${path}`, open, schema, label, searchKeys, prepare });
+  router.get(`/income/${path}`, authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'read'), h.list);
+  router.post(`/income/${path}`, authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'create'), h.create);
+  router.put(`/income/${path}/:id`, authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'update'), h.change);
 }
 _list('items', ctx => tenantModel('finance_items', ctx), ItemSchema, 'item', ['name', 'description'], async (ctx, d, res) => {
   if (!d.categoryId || (await _config(ctx)).categories.some(c => c.id === d.categoryId)) return {};
@@ -347,8 +256,6 @@ router.post('/income/receipts/:id/reverse', authMiddleware, PLAN, MODGATE, ON, a
 }));
 
 /* ── All income, and the Finance overview ───────────────────── */
-const _range = q => ({ dateFrom: _day(strParam(q.dateFrom)), dateTo: _day(strParam(q.dateTo)) });
-
 router.get('/income', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'read'), _h('GET /income', async (req, res, ctx) => {
   const { page, limit, skip } = parsePagination(req.query);
   const range = _range(req.query), source = strParam(req.query.source);

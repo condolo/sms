@@ -26,7 +26,7 @@ import clsx from 'clsx';
 import useAuthStore from '@/store/auth.js';
 import { auth as authApi } from '@/api/client.js';
 import { financeSections } from '@/config/financeSections.js';
-import { useFullFinance } from '@/hooks/useFullFinance.js';
+import { useApprovals, useFullFinance } from '@/hooks/useFullFinance.js';
 import { deriveNavModules, buildModuleConfigMap } from '@/config/moduleNav.js';
 
 const SECTION_ORDER = ['Academic Management', 'Student Services', 'Operations', 'Communication', 'Analytics'];
@@ -174,11 +174,12 @@ export default function Sidebar({ collapsed = false, onToggle, onClose }) {
   const configurableModules = deriveNavModules(moduleRegistry);
   const navSections    = computeNav(configurableModules, moduleConfig, userRole, userPermissions);
 
-  // Finance drop-down — only once the school switched Income and Accounts on,
+  // Finance drop-down — only once the school switched full finance on,
   // and only for someone who can open more than Fees. Otherwise one plain link.
   const seesFinance = navSections.some(s => s.items.some(i => i.key === 'finance'));
   const full        = useFullFinance(seesFinance);
-  const financeSubs = financeSections(user, full);
+  const { approver, waiting } = useApprovals(full);
+  const financeSubs = financeSections(user, full, approver);
   const [financeOpen, setFinanceOpen] = useState(() => location.pathname.startsWith('/finance'));
 
   // Section accordion — collapsed by default, except whichever section
@@ -449,7 +450,8 @@ export default function Sidebar({ collapsed = false, onToggle, onClose }) {
                                 <NavLink to={`/finance/${s.id}`} onClick={onClose} aria-current={on ? 'page' : undefined}
                                   className={clsx('flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[13px] transition-colors duration-150', on ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:bg-white/5 hover:text-white')}>
                                   <s.Icon className="w-3.5 h-3.5 shrink-0" />
-                                  <span>{s.label}</span>
+                                  <span className="flex-1">{s.label}</span>
+                                  {s.id === 'expenses' && waiting > 0 && <span title={`${waiting} waiting for your approval`} className="rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-slate-950">{waiting}</span>}
                                 </NavLink>
                               </li>
                             );

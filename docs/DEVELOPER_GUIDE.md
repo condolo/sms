@@ -8317,3 +8317,19 @@ Tests: `server/__tests__/routes/enrolment-owns-marks-real-mongo.test.js`.
 **Two people at once.** Money routes take `seenBalance`; edits take `version` (`_v`). A mismatch is 409 and nothing is saved. Invoice, receipt and M-Pesa claim are written in one transaction (`utils/income-ledger.js`).
 
 Tests: `finance-corrections-real-mongo.test.js`, `finance-income-real-mongo.test.js`.
+
+### Expenses (v5.330.0)
+
+**Routes.** `routes/finance-expenses.js`, under `/finance/expenses`. Shapes and helpers shared with Income are in `utils/finance-kit.js`. Rows `finance__expenses` and `finance__pay_expenses` are strict; undoing a payment uses `finance__reverse_payment`. Approving needs only finance read and being named by the rules.
+
+**Collections.** `finance_suppliers`, `expenses` (EXP-), `expense_payments` (PV-, minus rows REV-). Expense categories and `approvalSteps` are in `finance_config`, which has one `version` for all its parts.
+
+**Approvals** (`utils/expense-approval.js`). The steps are copied onto the expense when it is saved, so a later rule change does not move what is already waiting. Who can decide is worked out at read time. The recorder and anyone who already approved are left out; if a step then has nobody, an Admin stands in. A payment is refused until the expense is approved.
+
+**Payroll is read, never copied** (`utils/expense-view.js`). Money out is net pay of `payroll` rows with status `paid`, by `paidAt`, grouped by day, method and account; if one person alone was paid, that total is their net pay. `employerShare` in `utils/statutory/` gives the school's own part. What was held back from staff counts as money out only when the bill for it is paid.
+
+**Accounts.** Money in without an `accountId` follows the method rules. Money out never does: only the account named on the payment is reduced, and the rest is returned as `spentNotInAccount`.
+
+**Payroll status** (`PATCH /hr/payroll/:id/status`) takes `paidAt`, `method`, `accountId` and `reference` with `paid`. `GET /hr/payroll/pay-accounts` gives the account names to whoever holds Release Payroll, who may have no Finance rights. Leaving `paid` needs Release Payroll and writes a copy to `payroll_history`.
+
+Test: `finance-expenses-real-mongo.test.js`.

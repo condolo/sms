@@ -1,6 +1,5 @@
 /* ============================================================
-   Finance → Overview: money in for a period, and what needs a look.
-   Money out is added with Expenses.
+   Finance → Overview: money in and out for a period, and what needs a look.
    ============================================================ */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -48,25 +47,59 @@ export function IncomeTotals({ totals, fmtCurrency }) {
   );
 }
 
-export default function OverviewSection({ fmtCurrency, seesAccounts }) {
+export function ExpenseTotals({ totals, categories, fmtCurrency }) {
+  const parts = [...totals.byCategory.map(c => [categories.find(x => x.id === c.categoryId)?.name ?? 'No category', c.amount]), ...(totals.payroll ? [['Salaries, net pay', totals.payroll]] : [])].sort((a, b) => b[1] - a[1]);
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-5">
+      <p className="text-xs font-medium text-slate-500">Money out</p>
+      <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-1">{fmtCurrency(totals.total)}</p>
+      {parts.length > 0 && <dl className="mt-4 grid sm:grid-cols-3 gap-4">{parts.map(([l, v]) => <div key={l}><dt className="text-xs text-slate-500">{l}</dt><dd className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5">{fmtCurrency(v)}</dd></div>)}</dl>}
+    </div>
+  );
+}
+
+const Owed = ({ title, amount, children, fmtCurrency }) => (
+  <div className="bg-white rounded-xl border border-slate-200 p-5">
+    <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
+    <p className="text-xl font-semibold text-slate-900 tabular-nums mt-2">{fmtCurrency(amount)}</p>
+    <p className="text-xs text-slate-500 mt-1">{children}</p>
+  </div>
+);
+const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export default function OverviewSection({ fmtCurrency, sees, waiting }) {
   const [period, setPeriod] = useState({ id: 'month' });
   const range = periodRange(period.id, { dateFrom: period.dateFrom, dateTo: period.dateTo });
-  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['finance', 'income-overview', range], queryFn: () => financeApi.income.overview(range), placeholderData: p => p });
-  if (isError) return <EmptyOrError icon={<AlertTriangle size={24} className="text-red-400" />} msg={error?.message} onRetry={refetch} />;
-  const d = data?.data;
-  if (isLoading || !d) return <div className="h-40 bg-white rounded-xl border border-slate-200 animate-pulse" />;
-  const loose = d.accounts.notInAccount;
+  const income = useQuery({ queryKey: ['finance', 'income-overview', range], queryFn: () => financeApi.income.overview(range), placeholderData: p => p, enabled: sees.income });
+  const spent  = useQuery({ queryKey: ['finance', 'expense-overview', range], queryFn: () => financeApi.expenses.overview(range), placeholderData: p => p, enabled: sees.expenses });
+  const { data: kinds } = useQuery({ queryKey: ['finance', 'expense-settings'], queryFn: () => financeApi.expenses.settings.get(), enabled: sees.expenses });
+  const failed = [income, spent].find(q => q.isError);
+  if (failed) return <EmptyOrError icon={<AlertTriangle size={24} className="text-red-400" />} msg={failed.error?.message} onRetry={failed.refetch} />;
+  const d = income.data?.data, out = spent.data?.data;
+  if ((sees.income && !d) || (sees.expenses && !out)) return <div className="h-40 bg-white rounded-xl border border-slate-200 animate-pulse" />;
+  const loose = d?.accounts.notInAccount;
   const look = [
-    d.unmatched.count > 0 && { to: '/finance/fees?tab=payments', text: `${d.unmatched.count} M-Pesa payment${d.unmatched.count === 1 ? '' : 's'} not matched to an invoice`, amount: d.unmatched.amount },
-    d.extraOwed.overdue > 0 && { to: '/finance/income?tab=invoices&status=overdue', text: `${d.extraOwed.overdue} extra invoice${d.extraOwed.overdue === 1 ? '' : 's'} past the due date` },
-    d.drafts > 0 && { to: '/finance/income?tab=invoices&status=draft', text: `${d.drafts} extra invoice${d.drafts === 1 ? '' : 's'} still a draft` },
-    seesAccounts && d.accounts.count > 0 && loose.count > 0 && { to: '/finance/accounts', text: `Money not in an account (${Object.keys(loose.byMethod).map(methodLabel).join(', ')})`, amount: loose.amount },
-    seesAccounts && d.accounts.count === 0 && { to: '/finance/accounts', text: 'Add the school\'s bank, cash and M-Pesa accounts to see what is in each' },
+    waiting > 0 && { to: '/finance/expenses?tab=approvals', text: `${some(waiting, 'expense')} waiting for your approval` },
+    out?.overdue.count > 0 && { to: '/finance/expenses?tab=bills', text: `${some(out.overdue.count, 'bill')} past the date to pay`, amount: out.overdue.amount },
+    d?.unmatched.count > 0 && { to: '/finance/fees?tab=payments', text: `${d.unmatched.count} M-Pesa payment${d.unmatched.count === 1 ? '' : 's'} not matched to an invoice`, amount: d.unmatched.amount },
+    d?.extraOwed.overdue > 0 && { to: '/finance/income?tab=invoices&status=overdue', text: `${d.extraOwed.overdue} extra invoice${d.extraOwed.overdue === 1 ? '' : 's'} past the due date` },
+    d?.drafts > 0 && { to: '/finance/income?tab=invoices&status=draft', text: `${d.drafts} extra invoice${d.drafts === 1 ? '' : 's'} still a draft` },
+    sees.accounts && d?.accounts.count > 0 && loose.count > 0 && { to: '/finance/accounts', text: `Money not in an account (${Object.keys(loose.byMethod).map(methodLabel).join(', ')})`, amount: loose.amount },
+    sees.accounts && d?.accounts.count === 0 && { to: '/finance/accounts', text: 'Add the school\'s bank, cash and M-Pesa accounts to see what is in each' },
   ].filter(Boolean);
   return (
     <div className="space-y-5">
       <PeriodPicker value={period} onChange={setPeriod} />
-      <IncomeTotals totals={d.totals} fmtCurrency={fmtCurrency} />
+      <div className="grid lg:grid-cols-2 gap-5">
+        {d && <IncomeTotals totals={d.totals} fmtCurrency={fmtCurrency} />}
+        {out && <ExpenseTotals totals={out.totals} categories={kinds?.data?.categories ?? []} fmtCurrency={fmtCurrency} />}
+      </div>
+      {d && out && (
+        <div className="bg-white rounded-xl border border-slate-200 px-5 py-4 flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-sm font-medium text-slate-700">{d.totals.total >= out.totals.total ? 'Left over: money in less money out' : 'More went out than came in, by'}</p>
+          <p className={`text-xl font-semibold tabular-nums ${d.totals.total >= out.totals.total ? 'text-emerald-700' : 'text-red-700'}`}>{fmtCurrency(Math.abs(d.totals.total - out.totals.total))}</p>
+        </div>
+      )}
       <div className="grid lg:grid-cols-2 gap-5">
         <div className="bg-white rounded-xl border border-slate-200 p-5">
           <h2 className="text-sm font-semibold text-slate-800">Needs a look</h2>
@@ -76,10 +109,9 @@ export default function OverviewSection({ fmtCurrency, seesAccounts }) {
             ))}</ul>
           ) : <p className="flex items-center gap-2 text-sm text-slate-500 mt-3"><CheckCircle2 size={16} className="text-emerald-500" />Nothing waiting</p>}
         </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-5">
-          <h2 className="text-sm font-semibold text-slate-800">Still owed on extra invoices</h2>
-          <p className="text-xl font-semibold text-slate-900 tabular-nums mt-2">{fmtCurrency(d.extraOwed.amount)}</p>
-          <p className="text-xs text-slate-500 mt-1">{d.extraOwed.count} unpaid invoice{d.extraOwed.count === 1 ? '' : 's'}, as of today. School fees owed are under Fees.</p>
+        <div className="grid sm:grid-cols-2 gap-5 content-start">
+          {out && <Owed title="Bills to pay" amount={out.owed.amount} fmtCurrency={fmtCurrency}>{some(out.owed.count, 'bill')}, as of today.{out.pending.count > 0 && ` Another ${some(out.pending.count, 'expense')} (${fmtCurrency(out.pending.amount)}) waiting for approval.`}</Owed>}
+          {d && <Owed title="Still owed on extra invoices" amount={d.extraOwed.amount} fmtCurrency={fmtCurrency}>{some(d.extraOwed.count, 'unpaid invoice')}, as of today. School fees owed are under Fees.</Owed>}
         </div>
       </div>
     </div>

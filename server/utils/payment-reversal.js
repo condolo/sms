@@ -27,10 +27,13 @@ const { isYearArchived } = require('./archival');
 const { nextReversalNumber } = require('./counters');
 const { depositShare } = require('./income-view');
 
-/* The same rules for fee payments and for money received on extra invoices. */
+/* The same rules for fee payments, money received on extra invoices, and money
+   paid out on expenses (there `invoiceId` is the expense, and a refund is money
+   the school got back). `copy` is what the new row repeats from the payment. */
 const BOOKS = {
-  fees:   { payments: c => tenantModel('payments', c),        invoices: c => tenantModel('invoices', c) },
-  income: { payments: c => tenantModel('income_receipts', c), invoices: c => tenantModel('income_invoices', c) },
+  fees:     { payments: c => tenantModel('payments', c),         invoices: c => tenantModel('invoices', c), copy: ['studentId', 'studentName'] },
+  income:   { payments: c => tenantModel('income_receipts', c),  invoices: c => tenantModel('income_invoices', c), copy: ['kind', 'customerId', 'receivedFrom', 'description', 'categoryId', 'categoryName', 'invoiceNumber'] },
+  expenses: { payments: c => tenantModel('expense_payments', c), invoices: c => tenantModel('expenses', c), copy: ['expenseNumber', 'supplierId', 'payeeName', 'title'] },
 };
 
 const LOST = new Error('REVERSAL_CLAIM_LOST');
@@ -99,9 +102,7 @@ async function reversePayment({ book = 'fees', accountId, schoolId, userId, paym
       id: uuidv4(), schoolId,
       reversesPaymentId: payment.id, reversalKind: kind, reason,
       ...(onInvoice ? { invoiceId: invoice.id } : { relatedInvoiceId: payment.invoiceId || null }),
-      ...(book === 'fees'
-        ? { studentId: payment.studentId, studentName: payment.studentName, ...(depositAmount ? { depositAmount } : {}) }
-        : { kind: payment.kind, customerId: payment.customerId, receivedFrom: payment.receivedFrom, description: payment.description, categoryId: payment.categoryId, categoryName: payment.categoryName, invoiceNumber: payment.invoiceNumber }),
+      ...Object.fromEntries(BOOKS[book].copy.map(k => [k, payment[k]])), ...(depositAmount ? { depositAmount } : {}),
       receiptNumber: number, amount: -back,
       method: kind === 'mistake' ? payment.method : method,
       paidAt: kind === 'mistake' ? payment.paidAt : paidAt,

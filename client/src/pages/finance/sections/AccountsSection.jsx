@@ -26,7 +26,7 @@ function AccountPanel({ account, onClose }) {
       <Field label="Name"><input value={f.name} maxLength={150} onChange={e => set('name', e.target.value)} className={inputCls} placeholder="Main bank account" /></Field>
       <Field label="Kind"><select value={f.type} onChange={e => set('type', e.target.value)} className={inputCls}>{Object.entries(TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
       <Field label="Start counting from"><input type="date" required max={localDay()} value={f.openingDate} onChange={e => set('openingDate', e.target.value)} className={inputCls} /></Field>
-      <Field label="What was in it at the start of that day" hint="Money received from that day on is added to this. Anything earlier is taken to be in it already."><input type="number" step="0.01" value={f.openingBalance} onChange={e => set('openingBalance', e.target.value)} className={inputCls} /></Field>
+      <Field label="What was in it at the start of that day" hint="Money received and spent from that day on is counted. Anything earlier is taken to be in it already."><input type="number" step="0.01" value={f.openingBalance} onChange={e => set('openingBalance', e.target.value)} className={inputCls} /></Field>
       {account && <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={f.active} onChange={e => set('active', e.target.checked)} />In use</label>}
     </Panel>
   );
@@ -49,7 +49,7 @@ function Balances({ may, fmtCurrency }) {
   const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['finance', 'accounts'], queryFn: () => financeApi.accounts.list() });
   if (isLoading) return <RowSkeleton count={3} />;
   if (isError) return <EmptyOrError msg={error?.message} onRetry={refetch} />;
-  const { accounts, methodRules, notInAccount: loose, total, version } = data.data;
+  const { accounts, methodRules, notInAccount: loose, spentNotInAccount: spentLoose, total, version } = data.data;
   const today = localDay();
   const ruleFor = m => methodRules.filter(r => r.method === m && r.from <= today).sort((a, b) => b.from.localeCompare(a.from))[0];
   const close = () => setOpen(null);
@@ -59,19 +59,19 @@ function Balances({ may, fmtCurrency }) {
         <div><p className="text-xs text-slate-500">In all accounts</p><p className="text-2xl font-semibold text-slate-900 tabular-nums">{fmtCurrency(total)}</p></div>
         {may.create && <button type="button" onClick={() => setOpen({ account: null })} className={primaryBtn}><Plus size={15} />New account</button>}
       </div>
-      <p className="text-xs text-slate-500">Money in and transfers only, so far. Money the school spends will come off once Expenses is added.</p>
       <Sheet>
         {!accounts.length ? <EmptyOrError icon={<Landmark size={26} className="opacity-40" />} msg="No accounts yet. Add the bank, cash and M-Pesa accounts the school uses." /> : (
-          <table className="w-full"><thead className="bg-slate-50 border-b border-slate-100"><tr><Th>Account</Th><Th right hide="hidden md:table-cell">At the start</Th><Th right hide="hidden sm:table-cell">Received</Th><Th right hide="hidden md:table-cell">Moved</Th><Th right>Balance</Th><Th /></tr></thead>
+          <table className="w-full"><thead className="bg-slate-50 border-b border-slate-100"><tr><Th>Account</Th><Th right hide="hidden md:table-cell">At the start</Th><Th right hide="hidden sm:table-cell">Received</Th><Th right hide="hidden sm:table-cell">Spent</Th><Th right hide="hidden md:table-cell">Moved</Th><Th right>Balance</Th><Th /></tr></thead>
             <tbody className="divide-y divide-slate-50">{accounts.map(a => (
-              <tr key={a.id} className={a.active === false ? 'opacity-60' : ''}><Td className="font-medium">{a.name}<span className="block text-xs font-normal text-slate-500">{TYPES[a.type]}, since {showDay(a.openingDate)}{a.active === false && ', not in use'}</span></Td><Td right hide="hidden md:table-cell">{fmtCurrency(a.openingBalance)}</Td><Td right hide="hidden sm:table-cell">{fmtCurrency(a.received)}</Td><Td right hide="hidden md:table-cell">{fmtCurrency(a.movedIn - a.movedOut)}</Td><Td right className="font-semibold">{fmtCurrency(a.balance)}</Td><Td right>{may.update && <RowBtn onClick={() => setOpen({ account: a })}>Change</RowBtn>}</Td></tr>
+              <tr key={a.id} className={a.active === false ? 'opacity-60' : ''}><Td className="font-medium">{a.name}<span className="block text-xs font-normal text-slate-500">{TYPES[a.type]}, since {showDay(a.openingDate)}{a.active === false && ', not in use'}</span></Td><Td right hide="hidden md:table-cell">{fmtCurrency(a.openingBalance)}</Td><Td right hide="hidden sm:table-cell">{fmtCurrency(a.received)}</Td><Td right hide="hidden sm:table-cell">{fmtCurrency(a.spent)}</Td><Td right hide="hidden md:table-cell">{fmtCurrency(a.movedIn - a.movedOut)}</Td><Td right className="font-semibold">{fmtCurrency(a.balance)}</Td><Td right>{may.update && <RowBtn onClick={() => setOpen({ account: a })}>Change</RowBtn>}</Td></tr>
             ))}</tbody></table>
         )}
       </Sheet>
       {accounts.length > 0 && (
         <>
           {loose.count > 0 && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">{fmtCurrency(loose.amount)} is not in an account: {Object.entries(loose.byMethod).map(([m, n]) => `${methodLabel(m)} ${fmtCurrency(n)}`).join(', ')}. Choose where each goes below.</p>}
-          <section><h2 className="text-sm font-semibold text-slate-800 mb-2">Where each kind of payment goes</h2>
+          {spentLoose.count > 0 && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">{fmtCurrency(spentLoose.amount)} was paid out without naming an account, so it did not come off any balance.</p>}
+          <section><h2 className="text-sm font-semibold text-slate-800 mb-2">Where each kind of payment received goes</h2>
             <Sheet><table className="w-full"><tbody className="divide-y divide-slate-50">{Object.keys(METHOD_LABELS).map(m => { const r = ruleFor(m), acc = r && accounts.find(a => a.id === r.accountId); return (
               <tr key={m}><Td className="font-medium">{methodLabel(m)}</Td><Td>{acc ? <>{acc.name}<span className="text-xs text-slate-500"> since {showDay(r.from)}</span></> : <span className="text-slate-500">No account</span>}</Td><Td right>{may.update && <RowBtn onClick={() => setOpen({ method: m, now: acc?.id })}>Change</RowBtn>}</Td></tr>); })}</tbody></table></Sheet>
           </section>

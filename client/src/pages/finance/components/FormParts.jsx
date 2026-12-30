@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { AlertTriangle, Loader2, X } from 'lucide-react';
-import { finance as financeApi } from '@/api/client.js';
+import { finance as financeApi, hr as hrApi } from '@/api/client.js';
 import { useToast } from '@/hooks/useToast.jsx';
 
 // Today where the person is, which can be a day ahead of UTC.
@@ -74,14 +74,25 @@ export function useSave(fn, { done, said } = {}) {
   return { save: m.mutate, saving: m.isPending, problem: m.error ? (m.error.message || 'That could not be saved. Please try again.') : null, clear: m.reset };
 }
 
+const NO_ACCOUNT = 'none';
 /** "Paid into" (or "Paid from"). Shown only when the school has accounts. */
-export function AccountPicker({ label = 'Paid into', method, value, onChange }) {
-  const { data } = useQuery({ queryKey: ['finance', 'account-options'], queryFn: () => financeApi.accounts.options(), staleTime: 60_000 });
+export function AccountPicker({ label, method, value, onChange, spending, salaries }) {
+  const { data } = useQuery({ queryKey: ['finance', 'account-options', !!salaries], queryFn: () => (salaries ? hrApi.payroll.accounts() : financeApi.accounts.options()), staleTime: 60_000, retry: false });
   const accounts = data?.data ?? [];
   if (!accounts.length) return null;
+  // Where money coming in goes has a rule; what spending was taken from has to be said.
+  if (spending) return (
+    <Field label={label ?? 'Paid from'}>
+      <select required value={value} onChange={e => onChange(e.target.value)} className={inputCls}>
+        <option value="">Choose</option>
+        {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+        <option value={NO_ACCOUNT}>None of these accounts</option>
+      </select>
+    </Field>
+  );
   const usual = accounts.find(a => a.methods?.includes(method));
   return (
-    <Field label={label}>
+    <Field label={label ?? 'Paid into'}>
       <select value={value} onChange={e => onChange(e.target.value)} className={inputCls}>
         <option value="">{usual ? `Usual for ${methodLabel(method)}: ${usual.name}` : `No usual account for ${methodLabel(method)}`}</option>
         {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
@@ -95,24 +106,24 @@ export const emptyMoney = amount => ({ amount: amount === undefined ? '' : Strin
 export const moneyBody = m => ({
   amount: Number(m.amount), method: m.method,
   ...(m.date && m.date !== localDay() ? { paidAt: m.date } : {}),
-  ...(m.accountId ? { accountId: m.accountId } : {}),
+  ...(m.accountId && m.accountId !== NO_ACCOUNT ? { accountId: m.accountId } : {}),
   ...(m.reference?.trim() ? { reference: m.reference.trim() } : {}),
 });
 export const badAmount = v => !(Number(v) > 0);
 
-export function MoneyFields({ value, onChange, dateLabel = 'Date received', accountLabel }) {
+export function MoneyFields({ value, onChange, dateLabel = 'Date received', accountLabel, spending, salaries, noAmount }) {
   const set = (k, v) => onChange({ ...value, [k]: v });
   return (
     <>
       <div className="grid grid-cols-2 gap-4">
-        <Field label="Amount"><input type="number" min="0.01" step="0.01" required value={value.amount} onChange={e => set('amount', e.target.value)} className={inputCls} /></Field>
+        {!noAmount && <Field label="Amount"><input type="number" min="0.01" step="0.01" required value={value.amount} onChange={e => set('amount', e.target.value)} className={inputCls} /></Field>}
         <Field label={dateLabel}><input type="date" required max={localDay()} value={value.date} onChange={e => set('date', e.target.value)} className={inputCls} /></Field>
       </div>
       <div className="grid grid-cols-2 gap-4">
         <Field label="How"><select value={value.method} onChange={e => set('method', e.target.value)} className={inputCls}>{Object.entries(METHOD_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         <Field label="Reference (optional)"><input value={value.reference} maxLength={100} onChange={e => set('reference', e.target.value)} className={inputCls} placeholder="Slip or code" /></Field>
       </div>
-      <AccountPicker label={accountLabel} method={value.method} value={value.accountId} onChange={v => set('accountId', v)} />
+      <AccountPicker spending={spending} salaries={salaries} label={accountLabel} method={value.method} value={value.accountId} onChange={v => set('accountId', v)} />
     </>
   );
 }

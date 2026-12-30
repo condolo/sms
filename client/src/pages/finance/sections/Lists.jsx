@@ -11,7 +11,7 @@ import { RowSkeleton, EmptyOrError } from '../components/FinancePrimitives.jsx';
 import { LIMIT } from '../constants.js';
 import { Panel, Field, inputCls, primaryBtn, Sheet, Th, Td, RowBtn, useSave, useDebounced } from '../components/FormParts.jsx';
 
-const InUse = ({ on, onChange }) => <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={on} onChange={e => onChange(e.target.checked)} />In use</label>;
+export const InUse = ({ on, onChange }) => <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={on} onChange={e => onChange(e.target.checked)} />In use</label>;
 
 function ItemPanel({ item, categories, onClose }) {
   const [f, setF] = useState({ name: item?.name ?? '', description: item?.description ?? '', unitPrice: item ? String(item.unitPrice) : '', categoryId: item?.categoryId ?? '', active: item?.active !== false });
@@ -54,7 +54,8 @@ export function CustomerPanel({ customer, start = '', onClose, onSaved }) {
   );
 }
 
-function List({ kind, empty, Icon, add, api, head, row, may, panel }) {
+/** A list the school keeps: search, page, add, change, switch off. */
+export function List({ kind, empty, Icon, add, api, head, row, may, panel }) {
   const [q, search, setQ] = useDebounced();
   const [page, setPage] = useState(1);
   const [all, setAll] = useState(false);

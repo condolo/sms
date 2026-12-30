@@ -307,6 +307,9 @@ const MODULE_REGISTRY = [
     { key: 'reverse_payment', label: 'Reverse or Refund Payments' },
     { key: 'income',         label: 'Income: Extra Invoices, Items, Customers, Other Income' },
     { key: 'accounts',       label: 'Money Accounts & Transfers' },
+    // v5.330.0, strict like the rows above. Approving needs no row: the school's approval rules name the people.
+    { key: 'expenses',       label: 'Expenses: Bills, Suppliers, Categories, Payroll Totals' },
+    { key: 'pay_expenses',   label: 'Record Payments of Expenses' },
   ]},
   { key: 'messages', label: 'Messages', section: 'Communication', icon: 'MessageSquare', navRoute: '/messages', navOrder: 11, subs: [
     { key: 'view',   label: 'View Messages' },

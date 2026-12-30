@@ -480,7 +480,7 @@ export const finance = {
     setAside:    (id, reason) => _post(`/finance/mpesa-unmatched/${id}/set-aside`, { reason }),
     bringBack:   (id)         => _post(`/finance/mpesa-unmatched/${id}/bring-back`, {}),
   },
-  // Income and Accounts, for schools that switched them on (v5.329.0).
+  // Income, Expenses and Accounts, for schools that switched them on (v5.329.0, v5.330.0).
   fullFinance: (enabled) => _put('/finance/full-finance', { enabled }),
   income: {
     overview: (params)   => _get('/finance/income/overview', params),
@@ -495,6 +495,22 @@ export const finance = {
       issue:   (id)         => _post(`/finance/income/invoices/${id}/issue`, {}),
       void:    (id, reason) => _post(`/finance/income/invoices/${id}/void`, { reason }),
       receive: (id, data)   => _post(`/finance/income/invoices/${id}/payments`, data),
+    },
+  },
+  expenses: {
+    overview:  (params)   => _get('/finance/expenses/overview', params),
+    list:      (params)   => _get('/finance/expenses', params),
+    reverse:   (id, data) => _post(`/finance/expenses/payments/${id}/reverse`, data),
+    payroll:   (params)   => _get('/finance/expenses/payroll', params),
+    suppliers: _resource('finance/expenses/suppliers'),
+    settings:  { get: () => _get('/finance/expenses/settings'), save: (data) => _put('/finance/expenses/settings', data) },
+    rules:     { get: () => _get('/finance/expenses/approval-rules'), save: (data) => _put('/finance/expenses/approval-rules', data) },
+    approvals: { list: () => _get('/finance/expenses/approvals'), mine: () => _get('/finance/expenses/approvals/mine') },
+    bills: {
+      ..._resource('finance/expenses/bills'),
+      void:   (id, reason) => _post(`/finance/expenses/bills/${id}/void`, { reason }),
+      pay:    (id, data)   => _post(`/finance/expenses/bills/${id}/payments`, data),
+      decide: (id, data)   => _post(`/finance/expenses/bills/${id}/decide`, data),
     },
   },
   accounts: {
@@ -1043,9 +1059,10 @@ export const hr = {
   payroll: {
     list:      (params)  => _get('/hr/payroll', params),
     mine:      (params)  => _get('/hr/payroll/mine', params),
+    accounts:  ()        => _get('/hr/payroll/pay-accounts'),
     save:      (data)    => _post('/hr/payroll', data),
     remove:    (id)      => _delete(`/hr/payroll/${id}`),
-    setStatus: (id, status) => _patch(`/hr/payroll/${id}/status`, { status }),
+    setStatus: (id, status, payment = {}) => _patch(`/hr/payroll/${id}/status`, { status, ...payment }),
     copy:      (data)    => _post('/hr/payroll/copy', data),
     pdf:       (id, filename) => _downloadPdf(`/hr/payroll/${id}/pdf`, filename ?? `payslip-${id}.pdf`),
     history: {

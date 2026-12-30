@@ -104,6 +104,8 @@ const ROLE_FLOOR_SUB_KEYS = new Set([
   'finance__reverse_payment',
   // v5.329.0: Income and Accounts (routes/finance-income.js).
   'finance__income', 'finance__accounts',
+  // v5.330.0: Expenses (routes/finance-expenses.js).
+  'finance__expenses', 'finance__pay_expenses',
 ]);
 
 module.exports = { explicitSub, adminOrSub, withFinanceSubGrants, EXPLICIT_SUB_KEYS, FINANCE_SUB_GRANTS, ROLE_FLOOR_SUB_KEYS };

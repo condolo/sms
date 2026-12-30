@@ -30,4 +30,7 @@ function supportedCountries() {
   return Object.keys(CALCULATORS);
 }
 
-module.exports = { getStatutoryCalculator, supportedCountries };
+/** The employer's own contributions that go with a record's stored deductions. */
+const employerShare = stored => (stored && getStatutoryCalculator(stored.country)?.employerShare?.(stored)) || {};
+
+module.exports = { getStatutoryCalculator, supportedCountries, employerShare };

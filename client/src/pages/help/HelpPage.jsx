@@ -541,11 +541,23 @@ const SECTIONS = [
       },
       {
         q: 'How do I invoice for something that is not a school fee, such as hall hire?',
-        a: 'An Admin first switches on Income and Accounts in Finance, and ticks Income for your role in Roles & Permissions. Then go to Finance → Income → Invoices → New invoice. It never shows on a learner\'s fees, report card or parent portal.',
+        a: 'An Admin first switches on Income, Expenses and Accounts in Finance, and ticks Income for your role in Roles & Permissions. Then go to Finance → Income → Invoices → New invoice. It never shows on a learner\'s fees, report card or parent portal.',
       },
       {
         q: 'How do I see what is in each bank, cash or M-Pesa account?',
-        a: 'Go to Finance → Accounts. Add each account with its starting balance, then choose where each kind of payment goes. Balances do not include spending yet.',
+        a: 'Go to Finance → Accounts. Add each account with its starting balance, then choose where each kind of payment received goes. Spending comes off the account you choose when you record the payment.',
+      },
+      {
+        q: 'How do I record something the school paid for, or a bill to pay later?',
+        a: 'Go to Finance → Expenses → New expense. Enter who is paid, what for, the category and the amount. If it is not paid yet, it waits under Bills to pay. An Admin must tick Expenses for your role, and Record Payments of Expenses if you also record payments.',
+      },
+      {
+        q: 'How do we choose who approves expenses?',
+        a: 'An Admin opens Finance → Settings → Who approves expenses and adds steps, such as Finance for any amount, then Principal from 10,000. Nobody can approve an expense they recorded. Approvers get a notification and see what waits for them in Finance → Expenses → Approvals.',
+      },
+      {
+        q: 'How do salaries show in Finance?',
+        a: 'When HR marks a salary as paid in HR → Payroll, with the date and account. Finance sees the total for the day, not what each person earns. To correct a mistake, use Mark as not paid; a paid salary cannot be deleted.',
       },
       {
         q: "How do I bill part-time learners?",
@@ -597,7 +609,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Invoices\n• Create Invoice\n• Void Invoice\n• View Payments\n• Record Payment\n• Print Receipts / Invoices\n• Manage Fee Structures\n• Import Finance Data (CSV)\n• Configure M-Pesa Integration\n• Run Term Billing\n• Confirm Early Payment\n• Manage Extra-Curricular Activities & Enrolments\n• Reverse or Refund Payments\n• Income: Extra Invoices, Items, Customers, Other Income\n• Money Accounts & Transfers\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Invoices\n• Create Invoice\n• Void Invoice\n• View Payments\n• Record Payment\n• Print Receipts / Invoices\n• Manage Fee Structures\n• Import Finance Data (CSV)\n• Configure M-Pesa Integration\n• Run Term Billing\n• Confirm Early Payment\n• Manage Extra-Curricular Activities & Enrolments\n• Reverse or Refund Payments\n• Income: Extra Invoices, Items, Customers, Other Income\n• Expenses: Bills, Suppliers, Categories, Payroll Totals\n• Record Payments of Expenses\n• Money Accounts & Transfers\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },

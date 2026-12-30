@@ -6,6 +6,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.330.0] - 2026-12-30 - Finance: Expenses, approvals, and payroll as money out
+
+Second of four stages. Part of the same switch as Income and Accounts, so off until an Admin turns it on.
+
+### Added
+- **Finance → Expenses:** all expenses, bills to pay, suppliers, approvals, and payroll totals. Expenses are numbered EXP-, payments PV-. Nothing is deleted: a mistake is voided or reversed with a reason.
+- **Approvals each school sets up** in Finance → Settings: up to five steps, each a role or one person, from any amount. With no steps, expenses need no approval. Nobody approves an expense they recorded, or approves twice. Changing who is paid, what for or an amount sends it for approval again.
+- **Payroll as money out.** Marking a salary as paid now asks the date, how, and which account. Finance shows monthly totals only, plus what is owed to the authorities with the school's own share of NSSF and housing levy, ready to record as a bill.
+- **Mark all confirmed as paid,** and **Mark as not paid,** in HR payroll.
+- **Overview** shows money out and what is left over. **Accounts** now take spending off balances.
+- Two permission rows, off for everyone but Admin until ticked: **Expenses** and **Record Payments of Expenses**. Someone who only approves needs no extra row.
+
+### Changed
+- **Paid payroll cannot be deleted.** Mark it as not paid first, which needs Release Payroll. A copy of what it said is kept.
+- **Nobody approves their own salary, or a payroll entry they typed in.** An Admin stands in where that leaves nobody.
+- A draft salary can no longer be marked paid without its approval steps.
+
+---
+
 ## [v5.329.0] - 2026-12-30 - Finance: Income, Accounts, and fee corrections
 
 First of four stages towards full school finance (then Expenses, Budget, Reports).
