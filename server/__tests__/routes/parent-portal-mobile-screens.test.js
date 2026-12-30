@@ -90,6 +90,7 @@ function valueMatches(docVal, cond) {
       const test = (x) => typeof x === 'string' && re.test(x);
       return Array.isArray(docVal) ? docVal.some(test) : test(docVal);
     }
+    if ('$nin' in cond) return !cond.$nin.includes(docVal);
     if ('$ne' in cond) return docVal !== cond.$ne;
     if ('$exists' in cond) return cond.$exists ? docVal !== undefined : docVal === undefined;
     if ('$size' in cond) return Array.isArray(docVal) && docVal.length === cond.$size;
@@ -406,8 +407,22 @@ describe('GET /api/parent-portal/fees/:childId', () => {
     expect(res.body.data.nextDueDate).toBe(expectedNext.toISOString().slice(0, 10));
 
     expect(res.body.data.receipts[0]).toEqual({
-      id: 'pay_1', code: 'QK47X2L9', amount: 7500, paidAt: '2026-08-12', method: 'mpesa', invoiceId: 'inv_2',
+      id: 'pay_1', code: 'QK47X2L9', amount: 7500, paidAt: '2026-08-12', method: 'mpesa', invoiceId: 'inv_2', refundedAmount: 0,
     });
+  });
+
+  test('voided and draft invoices, and a payment undone as a mistake, are never shown', async () => {
+    const inv = (id, status, balance) => ({ id, status, balance, schoolId: SCHOOL, studentId: CHILD, total: 100, dueDate: '2026-01-01' });
+    mockCollections.invoices._seed.push(inv('a', 'unpaid', 100), inv('b', 'voided', 100), inv('c', 'draft', 100));
+    const pay = (id, extra) => ({ id, schoolId: SCHOOL, studentId: CHILD, amount: 50, paidAt: '2026-08-12', method: 'cash', ...extra });
+    mockCollections.payments._seed.push(
+      pay('kept', { reversalKind: 'refund', reversedAmount: 20 }), pay('wrong', { reversalKind: 'mistake', reversedAmount: 50 }),
+      pay('undo', { reversalKind: 'mistake', reversesPaymentId: 'wrong', amount: -50 }), pay('back', { reversalKind: 'refund', reversesPaymentId: 'kept', amount: -20 }),
+    );
+    const { data } = (await supertest(buildApp()).get(`/api/parent-portal/fees/${CHILD}`)).body;
+    expect(data.invoices.map(i => i.id)).toEqual(['a']);
+    expect(data.balance).toBe(100);
+    expect(data.receipts.map(r => [r.id, r.refundedAmount])).toEqual([['kept', 20]]);
   });
 
   test('an invoice with no number still gets an identity, never a blank row', async () => {
