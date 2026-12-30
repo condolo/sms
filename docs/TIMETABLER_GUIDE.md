@@ -38,10 +38,12 @@ The Timetable module has these views: **Class Grid, Subject allocation, Lessons 
 
 - **Class Grid** — the weekly grid for one class at a time: every period, every day, editable directly.
 - **Lessons to place** — see §9.
-- **Teacher View** — the same grid, but for one teacher across all their classes — read-only, for checking a teacher's own load.
+- **Teacher View** — the same grid, but for one teacher across all their classes — read-only, for checking a teacher's own load. Each lesson shows the class (and stream) first.
 - **Institution** — a school-wide overview across every class at once.
 - **Rooms** — see §6.
 - **Cover/Subs** — see §7.
+
+**Colours** (v5.328.0). A class's timetable is coloured by subject and a teacher's by class, on screen and in print. Rooms are coloured by subject; a double-booking is outlined in red. Common subjects have the same colour in every class. Colours are chosen for you and can't be changed.
 
 ---
 

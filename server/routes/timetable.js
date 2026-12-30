@@ -786,7 +786,8 @@ router.get('/teacher/:teacherId', authMiddleware, PLAN, MODGATE, timetableManage
       .select('-__v')
       .lean();
 
-    return ok(res, await shared.attachShared(tenantContext(req), schoolId, tenantModel('timetable', tenantContext(req)), docs));
+    return ok(res, await shared.attachShared(tenantContext(req), schoolId, tenantModel('timetable', tenantContext(req)),
+      await shared.attachClassLabels(tenantContext(req), schoolId, docs)));
   } catch (err) { console.error('[timetable GET /teacher/:teacherId]', err); return E.serverError(res); }
 });
 
@@ -1232,7 +1233,7 @@ router.get('/my', authMiddleware, async (req, res) => {
       if (section) filter.section = section;
       const slots = await (await timetableReaderFor(req)).find(filter)
         .sort({ day: 1, startTime: 1, period: 1 }).limit(5000).lean();
-      return ok(res, { slots, section: section ?? 'all', role: 'section_head' });
+      return ok(res, { slots: await shared.attachClassLabels(tenantContext(req), schoolId, slots), section: section ?? 'all', role: 'section_head' });
     }
 
     if (!teacher) {
@@ -1246,9 +1247,9 @@ router.get('/my', authMiddleware, async (req, res) => {
       .limit(500).lean();
     // Lessons store only the class id: name it (with its stream), and the other
     // classes of a shared lesson (v5.321.0).
-    const names = await shared.loadNames(tenantContext(req), schoolId, rows);
+    const labelled = await shared.attachClassLabels(tenantContext(req), schoolId, rows);
     const slots = await shared.attachShared(tenantContext(req), schoolId, reader,
-      rows.map(s => ({ ...s, className: s.className || shared.rowLabel(s, names) })));
+      labelled.map(s => ({ ...s, className: s.className || s.classLabel })));
     return ok(res, {
       slots,
       teacher: { id: teacher.id, firstName: teacher.firstName, lastName: teacher.lastName },

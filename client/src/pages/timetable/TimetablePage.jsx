@@ -44,6 +44,7 @@ import TimetableSettingsModal from './components/TimetableSettingsModal.jsx';
 import AvailabilityModal      from './components/AvailabilityModal.jsx';
 import { Toast }              from './components/TimetablePrimitives.jsx';
 import { lessonTeachers, lessonIsForStream, lessonClasses, sharedClassNames, mergeSharedLessons } from '@/utils/lessonLabels.js';
+import { subjectColors, classColors, colorStyle } from '@/utils/lessonColors.js';
 
 const VIEWS = [
   { id: 'class',    label: 'Class Grid',   Icon: LayoutGrid                    },
@@ -253,6 +254,10 @@ export default function TimetablePage() {
     ? teacherData.data
     : (teacherData?.data?.slots ?? []));
 
+  // A teacher's lessons are coloured by class (with its stream), a class's by subject (v5.328.0).
+  const teacherClassOf = s => lessonClasses(s, s.classLabel || classNameById[s.classId]);
+  const teacherColorOf = classColors(teacherSlots, teacherClassOf);
+
   const teacherLessonCount = teacherSlots.filter(s => !s.type || s.type === 'lesson').length;
   const teacherByDay = daysToShow(workingDays, teacherSlots).map(d => ({
     day: d, count: teacherSlots.filter(s => (s.day || '').toLowerCase() === d).length,
@@ -370,24 +375,27 @@ export default function TimetablePage() {
     const DAY_LIST = daysToShow(workingDays, classSlots);
     const schoolName = school?.name ?? 'Msingi School';
     const periods = bell.filter(b => !b.isBreak);
+    const colorOf = subjectColors(classSlots);
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
 
     const tableRows = periods.map(b => {
       const cells = DAY_LIST.map(day => {
         const slot = classSlots.find(s => String(s.period) === String(b.p) && s.day === day);
         if (!slot) return '<td class="empty">—</td>';
-        return `<td>
-          <div class="subj">${slot.subject || '—'}</div>
-          ${lessonTeachers(slot)      ? `<div class="meta">${lessonTeachers(slot)}</div>`        : ''}
-          ${slot.assistantTeacherName ? `<div class="meta">+ ${slot.assistantTeacherName}</div>` : ''}
-          ${sharedClassNames(slot).length ? `<div class="meta">with ${sharedClassNames(slot).join(', ')}</div>` : ''}
-          ${slot.room                 ? `<div class="meta">${slot.room}</div>`                   : ''}
+        const c = colorOf(slot);
+        return `<td style="background:${c.bg};color:${c.text}">
+          <div class="subj">${esc(slot.subject || '—')}</div>
+          ${lessonTeachers(slot)      ? `<div class="meta">${esc(lessonTeachers(slot))}</div>`        : ''}
+          ${slot.assistantTeacherName ? `<div class="meta">+ ${esc(slot.assistantTeacherName)}</div>` : ''}
+          ${sharedClassNames(slot).length ? `<div class="meta">with ${esc(sharedClassNames(slot).join(', '))}</div>` : ''}
+          ${slot.room                 ? `<div class="meta">${esc(slot.room)}</div>`                   : ''}
         </td>`;
       }).join('');
       return `<tr><td class="period"><b>P${b.p}</b><br/><span>${b.start}–${b.end}</span></td>${cells}</tr>`;
     }).join('');
 
     const html = `<!DOCTYPE html><html><head>
-      <title>${selectedClass.name} — Timetable</title>
+      <title>${esc(selectedClass.name)} — Timetable</title>
       <style>
         body { font-family: Arial, sans-serif; font-size: 11px; margin: 20px; color: #111; }
         h2 { margin: 0 0 2px; font-size: 16px; }
@@ -399,12 +407,14 @@ export default function TimetablePage() {
         td.period span { font-size: 9px; color: #94a3b8; display: block; }
         td.empty { color: #cbd5e1; text-align: center; }
         .subj { font-weight: 600; font-size: 11px; }
-        .meta { font-size: 9px; color: #64748b; margin-top: 2px; }
+        .meta { font-size: 9px; margin-top: 2px; }
+        /* Browsers leave background colours out of a printout unless told to keep them. */
+        td, th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         @media print { @page { margin: 15mm; } }
       </style>
     </head><body>
-      <h2>${schoolName}</h2>
-      <div class="sub">${selectedClass.name} — Weekly Timetable · Printed ${new Date().toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' })}</div>
+      <h2>${esc(schoolName)}</h2>
+      <div class="sub">${esc(selectedClass.name)} — Weekly Timetable · Printed ${new Date().toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' })}</div>
       <table>
         <thead><tr>
           <th>Period</th>
@@ -861,13 +871,13 @@ export default function TimetablePage() {
                 const link = t ? (t.zoomPMILink || t.meetLink || null) : null;
                 const platform = t?.zoomPMILink ? 'Zoom' : t?.meetLink ? 'Meet' : null;
                 return (
-                  <div className="rounded-md bg-slate-50 border border-slate-200 px-2 py-1">
-                    <p className="text-[11px] font-semibold text-slate-800 truncate">{s.subject || '—'}</p>
-                    <p className="text-[10px] text-slate-500 truncate">
-                      {lessonClasses(s, classNameById[s.classId] ?? s.classId ?? '')}{s.room ? ` · ${s.room}` : ''}
+                  <div className="rounded-md border px-2 py-1" style={colorStyle(teacherColorOf(s))}>
+                    <p className="text-[12px] font-bold truncate" title={teacherClassOf(s)}>{teacherClassOf(s) || '—'}</p>
+                    <p className="text-[10px] truncate">
+                      {s.subject || '—'}{s.room ? ` · ${s.room}` : ''}
                     </p>
                     {s.scheduleStale && (
-                      <p className="text-[9px] font-semibold text-amber-700">⚠ Period not in schedule — review</p>
+                      <p className="text-[9px] font-semibold text-amber-800 bg-white/80 rounded px-1">⚠ Period not in schedule — review</p>
                     )}
                     {link && (
                       <a href={link} target="_blank" rel="noopener noreferrer"

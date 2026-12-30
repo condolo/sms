@@ -27,8 +27,9 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { DoorOpen, AlertTriangle } from 'lucide-react';
-import { DAYS, DAY_FULL, DAY_SHORT, UNTIMED_BAND, slotColor, bandKeyOf, timeBandsFromSlots, daysToShow } from '../constants.js';
+import { DAYS, DAY_FULL, DAY_SHORT, UNTIMED_BAND, bandKeyOf, timeBandsFromSlots, daysToShow } from '../constants.js';
 import { lessonTeachers, lessonClasses, mergeSharedLessons } from '@/utils/lessonLabels.js';
+import { subjectColors, colorStyle } from '@/utils/lessonColors.js';
 
 /* ── Build room-slot map: { [room]: { [day]: { [period]: slot[] } } } ── */
 function buildRoomMap(slots) {
@@ -47,7 +48,7 @@ function buildRoomMap(slots) {
 }
 
 /* ── Single occupancy cell ───────────────────────────────────── */
-function RoomCell({ entries, conflictSlotIds }) {
+function RoomCell({ entries, conflictSlotIds, colorOf }) {
   if (!entries || entries.length === 0) {
     return <div className="h-full min-h-[68px]" />;
   }
@@ -63,16 +64,13 @@ function RoomCell({ entries, conflictSlotIds }) {
   return (
     <div className="h-full min-h-[68px] space-y-1">
       {entries.map((s, i) => {
-        const col = slotColor(s.subject ?? '');
         const thisEntryConflicts = clashes(s);
         return (
           <div
             key={i}
-            className={`rounded-md border px-2 py-1 ${
-              thisEntryConflicts
-                ? 'bg-red-50 border-red-300'
-                : `${col.bg} ${col.border}`
-            }`}
+            // A clash is outlined on white, so it can't be taken for a red subject.
+            className={`rounded-md border px-2 py-1 ${thisEntryConflicts ? 'bg-white border-red-500 ring-1 ring-red-500' : ''}`}
+            style={thisEntryConflicts ? undefined : colorStyle(colorOf(s))}
           >
             {thisEntryConflicts && i === firstConflictIdx && (
               <div className="flex items-center gap-1 mb-0.5">
@@ -80,19 +78,19 @@ function RoomCell({ entries, conflictSlotIds }) {
                 <span className="text-[9px] font-semibold text-red-600">Double-booked</span>
               </div>
             )}
-            <p className={`text-[11px] font-semibold leading-tight truncate ${thisEntryConflicts ? 'text-red-800' : col.text}`}>
+            <p className={`text-[11px] font-semibold leading-tight truncate ${thisEntryConflicts ? 'text-red-800' : ''}`}>
               {s.subject || '—'}
             </p>
             {s.scheduleStale && (
-              <p className="text-[9px] font-semibold text-amber-700">⚠ Period not in schedule — review</p>
+              <p className="text-[9px] font-semibold text-amber-800 bg-white/80 rounded px-1">⚠ Period not in schedule — review</p>
             )}
             {lessonTeachers(s) && (
-              <p className={`text-[10px] truncate ${thisEntryConflicts ? 'text-red-600' : col.sub} opacity-80`}>
+              <p className={`text-[10px] truncate ${thisEntryConflicts ? 'text-red-700' : ''}`}>
                 {lessonTeachers(s)}
               </p>
             )}
             {lessonClasses(s) && (
-              <p className={`text-[10px] truncate ${thisEntryConflicts ? 'text-red-500' : col.sub} opacity-60`}>
+              <p className={`text-[10px] truncate ${thisEntryConflicts ? 'text-red-700' : ''}`}>
                 {lessonClasses(s)}
               </p>
             )}
@@ -104,7 +102,7 @@ function RoomCell({ entries, conflictSlotIds }) {
 }
 
 /* ── Room grid for one room ──────────────────────────────────── */
-function RoomGrid({ roomName, slotMap, bands, conflictSlotIds, days }) {
+function RoomGrid({ roomName, colorOf, slotMap, bands, conflictSlotIds, days }) {
   // Count grid cells that actually contain a server-confirmed conflict —
   // matches exactly what the grid below highlights in red, so the badge
   // and the grid can never tell a different story from each other.
@@ -131,6 +129,9 @@ function RoomGrid({ roomName, slotMap, bands, conflictSlotIds, days }) {
         )}
       </div>
 
+      {/* The header scrolls with its columns, so a day is never above another day's lessons */}
+      <div className="overflow-x-auto">
+        <div style={{ minWidth: '540px' }}>
       {/* Day header row */}
       <div className="flex bg-slate-50 border-b border-slate-200">
         <div className="shrink-0 border-r border-slate-200" style={{ width: '80px', minWidth: '80px' }} />
@@ -145,9 +146,6 @@ function RoomGrid({ roomName, slotMap, bands, conflictSlotIds, days }) {
         ))}
       </div>
 
-      {/* Period rows */}
-      <div className="overflow-x-auto">
-        <div style={{ minWidth: '540px' }}>
           {bands.map(b => (
             <div key={b.key} className="flex border-b border-slate-100" style={{ minHeight: '72px' }}>
               <div className="flex flex-col justify-center px-2 border-r border-slate-100 shrink-0" style={{ width: '80px', minWidth: '80px' }}>
@@ -166,7 +164,7 @@ function RoomGrid({ roomName, slotMap, bands, conflictSlotIds, days }) {
                     className={`flex-1 p-1.5 ${i < days.length - 1 ? 'border-r border-slate-100' : ''}`}
                     style={{ minWidth: 0 }}
                   >
-                    <RoomCell entries={entries} conflictSlotIds={conflictSlotIds} />
+                    <RoomCell entries={entries} colorOf={colorOf} conflictSlotIds={conflictSlotIds} />
                   </div>
                 );
               })}
@@ -255,6 +253,7 @@ export default function RoomView({ slots: rows = [], rooms = [], conflicts = [],
         >
           <RoomGrid
             roomName={selectedRoom}
+            colorOf={subjectColors(slots.filter(s => (s.room || '').trim() === selectedRoom))}
             slotMap={slotMap}
             bands={bands}
             conflictSlotIds={conflictSlotIds}

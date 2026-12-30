@@ -39,6 +39,7 @@ import EditClash from '@/components/ui/EditClash.jsx';
 import { changedFields } from '@/utils/editChanges.js';
 import { TYPE_LABEL, MODE_LABEL, BASIS_LABEL, scheduleLines, lessonInHours } from '@/utils/learnerType.js';
 import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
+import { subjectColors, colorStyle } from '@/utils/lessonColors.js';
 
 /* ── Tab config ─────────────────────────────────────────────── */
 const TABS = [
@@ -1518,6 +1519,7 @@ function TimetableTab({ data, loading, learner }) {
     byDay.get(day).push(slot);
   }
   const orderedDays = WEEKDAY_ORDER.filter(d => byDay.has(d));
+  const colorOf = subjectColors(slots);
 
   return (
     <div className="space-y-4">
@@ -1537,7 +1539,8 @@ function TimetableTab({ data, loading, learner }) {
                     {slot.startTime}{slot.endTime ? `–${slot.endTime}` : ''}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-800 truncate">{slot.subject || '—'}
+                    <p className="text-sm font-medium text-slate-800 truncate">
+                      <span className="inline-block rounded-md border px-2 py-0.5" style={colorStyle(colorOf(slot))}>{slot.subject || '—'}</span>
                       {!lessonInHours(learner, slot) && <span className="ml-2 text-[11px] font-normal text-amber-700">Outside their hours</span>}</p>
                     <p className="text-xs text-slate-400 truncate">
                       {lessonTeachers(slot)}{slot.room ? `${lessonTeachers(slot) ? ' · ' : ''}${slot.room}` : ''}

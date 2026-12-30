@@ -21,23 +21,9 @@ import useAuthStore from '@/store/auth.js';
 import RoleGuide from '@/components/RoleGuide.jsx';
 import { DAYS, DAY_SHORT, DAY_FULL, daysToShow } from './constants.js';
 import { lessonTeachers, lessonClasses, mergeSharedLessons } from '@/utils/lessonLabels.js';
+import { subjectColors, classColors, colorStyle } from '@/utils/lessonColors.js';
 
 /* ── Days: Monday–Friday, plus Saturday/Sunday when there are lessons on them (v5.265.0) ── */
-
-/* ── Colour palette (deterministic by subject) ───────────────── */
-const PALETTE = [
-  { bg: 'bg-violet-50', border: 'border-violet-200', text: 'text-violet-700', sub: 'text-violet-500' },
-  { bg: 'bg-blue-50',   border: 'border-blue-200',   text: 'text-blue-700',   sub: 'text-blue-500'   },
-  { bg: 'bg-emerald-50',border: 'border-emerald-200',text: 'text-emerald-700',sub: 'text-emerald-500' },
-  { bg: 'bg-amber-50',  border: 'border-amber-200',  text: 'text-amber-700',  sub: 'text-amber-500'  },
-  { bg: 'bg-rose-50',   border: 'border-rose-200',   text: 'text-rose-700',   sub: 'text-rose-500'   },
-  { bg: 'bg-indigo-50', border: 'border-indigo-200', text: 'text-indigo-700', sub: 'text-indigo-500' },
-  { bg: 'bg-teal-50',   border: 'border-teal-200',   text: 'text-teal-700',   sub: 'text-teal-500'   },
-  { bg: 'bg-orange-50', border: 'border-orange-200', text: 'text-orange-700', sub: 'text-orange-500' },
-];
-function slotColor(subject = '') {
-  return PALETTE[(subject.charCodeAt(0) || 0) % PALETTE.length];
-}
 
 /* ── Build period-ordered time rows from slots ───────────────── */
 function buildRows(slots) {
@@ -74,8 +60,10 @@ function buildSlotMap(slots) {
   return m;
 }
 
-/* ── Shared read-only timetable grid ─────────────────────────── */
-function ReadGrid({ slots, days: baseDays = DAYS }) {
+/* ── Shared read-only timetable grid ───────────────────────────
+   byClass: a teacher's lessons, coloured by class. Otherwise by subject. */
+function ReadGrid({ slots, byClass = false, days: baseDays = DAYS }) {
+  const colorOf = byClass ? classColors(slots, s => lessonClasses(s)) : subjectColors(slots);
   const days    = daysToShow(baseDays, slots);
   const rows    = buildRows(slots);
   const slotMap = buildSlotMap(slots);
@@ -91,6 +79,9 @@ function ReadGrid({ slots, days: baseDays = DAYS }) {
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden print:shadow-none print:border-slate-300">
+      {/* The header scrolls with its columns, so a day is never above another day's lessons */}
+      <div className="overflow-x-auto">
+        <div style={{ minWidth: '520px' }}>
       {/* Day header */}
       <div className="flex bg-slate-50 border-b border-slate-200 print:bg-slate-100">
         <div className="shrink-0 border-r border-slate-200" style={{ width: '90px', minWidth: '90px' }} />
@@ -105,9 +96,6 @@ function ReadGrid({ slots, days: baseDays = DAYS }) {
         ))}
       </div>
 
-      {/* Rows */}
-      <div className="overflow-x-auto">
-        <div style={{ minWidth: '520px' }}>
           {rows.map(row => {
             const hasAny = days.some(d => slotMap[d]?.[cellKey(row)]);
             if (!hasAny) return null;
@@ -123,26 +111,27 @@ function ReadGrid({ slots, days: baseDays = DAYS }) {
                 {/* Day cells */}
                 {days.map((day, i) => {
                   const slot = slotMap[day]?.[cellKey(row)];
-                  const col  = slot ? slotColor(slot.subject ?? '') : null;
                   const isLast = i === days.length - 1;
                   return (
                     <div key={day} className={`flex-1 p-1.5 ${isLast ? '' : 'border-r border-slate-100'}`} style={{ minWidth: 0 }}>
                       {slot ? (
-                        <div className={`h-full rounded-lg border px-2 py-1.5 ${col.bg} ${col.border}`}>
-                          <p className={`text-[11px] font-semibold leading-tight truncate ${col.text}`}>
-                            {slot.subject || '—'}
+                        <div className="h-full rounded-lg border px-2 py-1.5" style={colorStyle(colorOf(slot))}>
+                          {/* A teacher looks for the class first; a class looks for the subject. */}
+                          <p className="text-[12px] font-bold leading-tight truncate" title={byClass ? lessonClasses(slot) : undefined}>
+                            {(byClass ? lessonClasses(slot) : slot.subject) || '—'}
                           </p>
+                          {byClass && <p className="text-[10px] mt-0.5 truncate">{slot.subject || '—'}</p>}
                           {lessonTeachers(slot) && (
-                            <p className={`text-[10px] mt-0.5 truncate ${col.sub} opacity-80`}>{lessonTeachers(slot)}</p>
+                            <p className="text-[10px] mt-0.5 truncate">{lessonTeachers(slot)}</p>
                           )}
                           {slot.assistantTeacherName && (
-                            <p className={`text-[10px] truncate ${col.sub} opacity-60`}>+ {slot.assistantTeacherName}</p>
+                            <p className="text-[10px] truncate">+ {slot.assistantTeacherName}</p>
                           )}
                           {slot.room && (
-                            <p className={`text-[10px] truncate ${col.sub} opacity-60`}>{slot.room}</p>
+                            <p className="text-[10px] truncate">{slot.room}</p>
                           )}
-                          {lessonClasses(slot) && (
-                            <p className={`text-[10px] truncate ${col.sub} opacity-60`} title={lessonClasses(slot)}>{lessonClasses(slot)}</p>
+                          {!byClass && lessonClasses(slot) && (
+                            <p className="text-[10px] truncate" title={lessonClasses(slot)}>{lessonClasses(slot)}</p>
                           )}
                         </div>
                       ) : (
@@ -252,7 +241,7 @@ function TeacherPortalView() {
 
       {/* Grid */}
       <div id="print-timetable">
-        <ReadGrid slots={slots} />
+        <ReadGrid slots={slots} byClass />
       </div>
     </div>
   );
@@ -451,7 +440,7 @@ function SectionHeadView() {
 
       {/* Grid */}
       <div id="print-timetable">
-        <ReadGrid slots={displaySlots} />
+        <ReadGrid slots={displaySlots} byClass={!activeClass} />
       </div>
     </div>
   );

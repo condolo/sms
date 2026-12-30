@@ -472,6 +472,10 @@ const SECTIONS = [
         a: 'Go to Profile → Online Meeting Links → paste your Zoom PMI URL and/or Google Meet URL → Save. These links appear automatically when Emergency Mode is active.',
       },
       {
+        q: 'What do the colours on a timetable mean?',
+        a: "On a class's or student's timetable each subject has its own colour. On a teacher's timetable each class (or stream) has its own colour. Printed timetables use the same colours. In Rooms, a double-booking is outlined in red.",
+      },
+      {
         q: 'Why do I only see "My Timetable" instead of the full scheduling console?',
         a: 'The whole-school Scheduling Engine (Class Grid, Teacher View, Institution overview, Rooms, Cover/Subs) is a separate, more restrictive grant — Manage Whole-School Timetable (Admin Console), below. Everyone else — teachers, section heads, parents, students — automatically gets the read-only Portal instead: your own weekly schedule, your children\'s, or your section\'s. This is not something you can be "half-granted" into: you either see your own Portal, or (with the Admin Console permission, or if your role is Admin/Principal/Deputy/Timetabler) the full console.',
       },

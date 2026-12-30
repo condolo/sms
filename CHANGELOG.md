@@ -6,6 +6,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.328.0] - 2026-12-30 - Coloured timetables
+
+### Changed
+- **A class's timetable is coloured by subject** and **a teacher's timetable by class**, on screen and in print: the timetable page, the teacher, student and parent timetables, the room view and the student profile. Subjects or classes on one timetable have different colours (up to 22). Common subjects have the same colour in every class.
+- A teacher's timetable shows the class first, then the subject.
+
+### Fixed
+- Colours came from a subject's first letter, so Physics, PE and Psychology always matched.
+- The admin's teacher view did not say which stream a lesson was for, so Year 8 I and Year 8 II both read "Year 8".
+- On a phone, the day names stayed still while the lessons scrolled, so a lesson could sit under the wrong day.
+- The printed class timetable had no colour. Names in it are now escaped.
+
+### For developers
+- `client/src/utils/lessonColors.js` gives every timetable its colours; `slotColor` and both `PALETTE` copies are gone. `GET /timetable/teacher/:id` and `/timetable/my` add `classLabel` (class with its stream). No stored data changes.
+
+---
+
 ## [v5.327.0] - 2026-12-30 - Lessons is now called Lesson Plan
 
 ### Changed

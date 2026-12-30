@@ -39,7 +39,7 @@ export function sharedClassNames(slot) {
 
 /** "Year 12 + Year 13" — this row's class and every class it is taught with. */
 export function lessonClasses(slot, ownName) {
-  return [ownName ?? slot?.className, ...sharedClassNames(slot)].filter(Boolean)
+  return [ownName || slot?.classLabel || slot?.className, ...sharedClassNames(slot)].filter(Boolean)
     .sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })).join(' + ');
 }
 

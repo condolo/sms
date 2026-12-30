@@ -33,21 +33,6 @@ export const DEFAULT_BELL = [
   { p: '8', start: '16:00', end: '17:00', label: 'Period 8',    isBreak: false },
 ];
 
-/* ── Slot colour palette (deterministic by subject name) ─────── */
-export const PALETTE = [
-  { bg: 'bg-violet-50',  border: 'border-violet-200',  text: 'text-violet-700',  sub: 'text-violet-500'  },
-  { bg: 'bg-blue-50',    border: 'border-blue-200',    text: 'text-blue-700',    sub: 'text-blue-500'    },
-  { bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700', sub: 'text-emerald-500' },
-  { bg: 'bg-amber-50',   border: 'border-amber-200',   text: 'text-amber-700',   sub: 'text-amber-500'   },
-  { bg: 'bg-rose-50',    border: 'border-rose-200',    text: 'text-rose-700',    sub: 'text-rose-500'    },
-  { bg: 'bg-indigo-50',  border: 'border-indigo-200',  text: 'text-indigo-700',  sub: 'text-indigo-500'  },
-  { bg: 'bg-teal-50',    border: 'border-teal-200',    text: 'text-teal-700',    sub: 'text-teal-500'    },
-  { bg: 'bg-orange-50',  border: 'border-orange-200',  text: 'text-orange-700',  sub: 'text-orange-500'  },
-];
-export function slotColor(subject = '') {
-  return PALETTE[(subject.charCodeAt(0) || 0) % PALETTE.length];
-}
-
 /* ── Section inference from class name ────────────────────────── */
 export function inferSection(name = '') {
   const n = name.toLowerCase();

@@ -16,6 +16,8 @@ export default function TimeBandGrid({ slots = [], renderEntry, days: workingDay
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="overflow-x-auto">
+        <div style={{ minWidth: '600px' }}>
       <div className="flex bg-slate-50 border-b border-slate-200">
         <div className="shrink-0 border-r border-slate-200" style={{ width: '88px', minWidth: '88px' }} />
         {days.map((day, i) => (
@@ -29,8 +31,7 @@ export default function TimeBandGrid({ slots = [], renderEntry, days: workingDay
       {bands.length === 0 ? (
         <p className="px-4 py-10 text-center text-sm text-slate-400">No lessons to show.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <div style={{ minWidth: '600px' }}>
+        <>
             {bands.map(b => (
               <div key={b.key} className="flex border-b border-slate-100" style={{ minHeight: '72px' }}>
                 <div className="flex flex-col justify-center px-2 border-r border-slate-100 shrink-0" style={{ width: '88px', minWidth: '88px' }}>
@@ -53,9 +54,10 @@ export default function TimeBandGrid({ slots = [], renderEntry, days: workingDay
                 })}
               </div>
             ))}
-          </div>
-        </div>
+        </>
       )}
+        </div>
+      </div>
     </div>
   );
 }

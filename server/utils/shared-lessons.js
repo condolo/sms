@@ -89,6 +89,13 @@ const _label = (row, names) => {
   return `${names.className(row.classId)}${st ? ` ${st.map(names.streamName).join(' + ')}` : ''}`;
 };
 
+/** Add `classLabel` ("Year 8 I") to each row, so a teacher of two streams can tell them apart. */
+async function attachClassLabels(ctx, schoolId, rows) {
+  const names = await loadNames(ctx, schoolId, rows);
+  // A class that no longer exists has no name: keep whatever the lesson stored.
+  return rows.map(r => ({ ...r, classLabel: names.className(r.classId) === String(r.classId || '') ? (r.className || '') : _label(r, names) }));
+}
+
 /**
  * Add `sharedWith` to each row of a shared lesson: the other classes in it.
  * [{ id, classId, className, streamId, streamIds, label, inStep }] — inStep
@@ -132,5 +139,5 @@ async function tidyShared(ctx, schoolId, ids) {
 }
 
 module.exports = {
-  MAX_CLASSES, sameSharedLesson, sharedKey, uniqueLessons, driftWarnings, loadNames, rowLabel: _label, attachShared, tidyShared,
+  MAX_CLASSES, sameSharedLesson, sharedKey, uniqueLessons, driftWarnings, loadNames, rowLabel: _label, attachClassLabels, attachShared, tidyShared,
 };

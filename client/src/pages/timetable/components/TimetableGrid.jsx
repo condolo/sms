@@ -12,14 +12,13 @@
    ============================================================ */
 import { motion } from 'framer-motion';
 import { Plus, Trash2, Play, Lock } from 'lucide-react';
-import { DAYS, DAY_FULL, DAY_SHORT, DEFAULT_BELL, buildSlotMap, slotColor, daysToShow } from '../constants.js';
+import { DAYS, DAY_FULL, DAY_SHORT, DEFAULT_BELL, buildSlotMap, daysToShow } from '../constants.js';
 import TimeBandGrid from './TimeBandGrid.jsx';
 import { lessonTeachers, sharedClassNames } from '@/utils/lessonLabels.js';
+import { subjectColors, colorStyle } from '@/utils/lessonColors.js';
 
 /* ── Slot card ───────────────────────────────────────────────── */
-function SlotCard({ slot, onDelete, onEdit, canEdit, emergencyMode, teacherMap }) {
-  const col = slotColor(slot.subject ?? '');
-
+function SlotCard({ slot, color, onDelete, onEdit, canEdit, emergencyMode, teacherMap }) {
   // Emergency mode: resolve teacher's meeting link if available
   const teacher   = slot.teacherId ? teacherMap?.[slot.teacherId] : null;
   const joinLink  = emergencyMode && teacher
@@ -33,39 +32,40 @@ function SlotCard({ slot, onDelete, onEdit, canEdit, emergencyMode, teacherMap }
     <motion.div
       initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
       onClick={() => canEdit && onEdit && onEdit(slot)}
-      className={`h-full rounded-lg border px-2 py-1.5 group relative ${col.bg} ${col.border} ${canEdit ? 'cursor-pointer hover:shadow-sm hover:brightness-95 transition' : ''}`}
+      style={colorStyle(color)}
+      className={`h-full rounded-lg border px-2 py-1.5 group relative ${canEdit ? 'cursor-pointer hover:shadow-sm hover:brightness-95 transition' : ''}`}
     >
       {slot.locked && (
-        <span className="absolute top-1 right-1 p-0.5 text-slate-500" title="Locked — unlock it to change or remove it">
+        <span className="absolute top-1 right-1 p-0.5" title="Locked — unlock it to change or remove it">
           <Lock size={10} />
         </span>
       )}
       {canEdit && !slot.locked && (
         <button
           onClick={e => { e.stopPropagation(); onDelete(slot.id ?? slot._id, slot); }}
-          className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-white/80 text-slate-400 hover:text-red-500 transition"
+          className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-white/80 hover:text-red-600 transition"
           title="Delete slot"
         >
           <Trash2 size={10} />
         </button>
       )}
-      <p className={`text-[11px] font-semibold leading-tight truncate pr-4 ${col.text}`}>
+      <p className="text-[12px] font-bold leading-tight truncate pr-4">
         {slot.subject || '—'}
       </p>
       {lessonTeachers(slot) && (
-        <p className={`text-[10px] mt-0.5 truncate ${col.sub} opacity-80`}>{lessonTeachers(slot)}</p>
+        <p className="text-[10px] mt-0.5 truncate">{lessonTeachers(slot)}</p>
       )}
       {sharedClassNames(slot).length > 0 && (
-        <p className={`text-[10px] truncate font-medium ${col.sub}`} title={`One lesson with ${sharedClassNames(slot).join(', ')}`}>with {sharedClassNames(slot).join(', ')}</p>
+        <p className="text-[10px] truncate font-medium" title={`One lesson with ${sharedClassNames(slot).join(', ')}`}>with {sharedClassNames(slot).join(', ')}</p>
       )}
       {slot.scheduleStale && (
-        <p className="text-[9px] font-semibold text-amber-700 mt-0.5">⚠ Period not in schedule — review</p>
+        <p className="text-[9px] font-semibold text-amber-800 bg-white/80 rounded px-1 mt-0.5">⚠ Period not in schedule — review</p>
       )}
       {slot.assistantTeacherName && (
-        <p className={`text-[10px] truncate ${col.sub} opacity-60`}>+ {slot.assistantTeacherName}</p>
+        <p className="text-[10px] truncate">+ {slot.assistantTeacherName}</p>
       )}
       {slot.room && (
-        <p className={`text-[10px] truncate ${col.sub} opacity-60`}>{slot.room}</p>
+        <p className="text-[10px] truncate">{slot.room}</p>
       )}
       {/* Emergency Online Mode — Join button */}
       {joinLink && (
@@ -114,7 +114,7 @@ function BreakRow({ bell }) {
 }
 
 /* ── Period row ──────────────────────────────────────────────── */
-function PeriodRow({ bell, days, slotMap, onDelete, onEdit, onAdd, canEdit, emergencyMode, teacherMap }) {
+function PeriodRow({ bell, colorOf, days, slotMap, onDelete, onEdit, onAdd, canEdit, emergencyMode, teacherMap }) {
   return (
     <div className="flex border-b border-slate-100" style={{ minHeight: '72px' }}>
       <div
@@ -135,7 +135,7 @@ function PeriodRow({ bell, days, slotMap, onDelete, onEdit, onAdd, canEdit, emer
             style={{ minWidth: 0 }}
           >
             {slot
-              ? <SlotCard slot={slot} onDelete={onDelete} onEdit={onEdit} canEdit={canEdit}
+              ? <SlotCard slot={slot} color={colorOf(slot)} onDelete={onDelete} onEdit={onEdit} canEdit={canEdit}
                   emergencyMode={emergencyMode} teacherMap={teacherMap} />
               : <EmptyCell onAdd={() => onAdd(day, bell.p)} canEdit={canEdit} />
             }
@@ -149,6 +149,7 @@ function PeriodRow({ bell, days, slotMap, onDelete, onEdit, onAdd, canEdit, emer
 /* ── Timetable grid (public export) ─────────────────────────── */
 export default function TimetableGrid({ slots, onDelete, onEdit, onAdd, canEdit, bell = DEFAULT_BELL, emergencyMode = false, teacherMap = {}, days: workingDays = DAYS }) {
   const slotMap = buildSlotMap(slots);
+  const colorOf = subjectColors(slots);
   const days    = daysToShow(workingDays, slots);
   // Lessons whose period is not a row of this class's schedule (its period was removed, or it
   // was moved to another schedule). They are shown for review, not dropped.
@@ -157,6 +158,9 @@ export default function TimetableGrid({ slots, onDelete, onEdit, onAdd, canEdit,
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      {/* The header scrolls with its columns, so a day is never above another day's lessons */}
+      <div className="overflow-x-auto">
+        <div style={{ minWidth: '600px' }}>
       {/* Day header */}
       <div className="flex bg-slate-50 border-b border-slate-200">
         <div className="shrink-0 border-r border-slate-200" style={{ width: '88px', minWidth: '88px' }} />
@@ -173,9 +177,6 @@ export default function TimetableGrid({ slots, onDelete, onEdit, onAdd, canEdit,
         ))}
       </div>
 
-      {/* Period rows */}
-      <div className="overflow-x-auto">
-        <div style={{ minWidth: '600px' }}>
           {bell.map(b =>
             b.isBreak
               ? <BreakRow key={b.p} bell={b} />
@@ -183,6 +184,7 @@ export default function TimetableGrid({ slots, onDelete, onEdit, onAdd, canEdit,
                 <PeriodRow
                   key={b.p}
                   bell={b}
+                  colorOf={colorOf}
                   days={days}
                   slotMap={slotMap}
                   onDelete={onDelete}
@@ -205,7 +207,7 @@ export default function TimetableGrid({ slots, onDelete, onEdit, onAdd, canEdit,
             slots={outside}
             days={workingDays}
             renderEntry={slot => (
-              <SlotCard slot={slot} onDelete={onDelete} onEdit={onEdit} canEdit={canEdit}
+              <SlotCard slot={slot} color={colorOf(slot)} onDelete={onDelete} onEdit={onEdit} canEdit={canEdit}
                 emergencyMode={emergencyMode} teacherMap={teacherMap} />
             )}
           />
