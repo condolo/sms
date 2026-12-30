@@ -15,6 +15,7 @@
 'use strict';
 const express = require('express');
 const { z } = require('zod');
+const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
 const { moduleGate } = require('../middleware/module-gate');
@@ -28,7 +29,8 @@ const { versionOf } = require('../utils/invoice-settle');
 const { storedPaidAt } = require('../utils/payment-rules');
 const { requireFullFinance } = require('../utils/full-finance');
 const { reversePayment } = require('../utils/payment-reversal');
-const { createExpense, payExpense } = require('../utils/expense-ledger');
+const { Requests, TO_BUY, withCategory } = require('../utils/purchase-requests');
+const { createExpense, voidExpense, payExpense } = require('../utils/expense-ledger');
 const { expenseTotals, expenseRows, payrollMonth } = require('../utils/expense-view');
 const { budgetWarnings } = require('../utils/budget-use');
 const { peopleAt, decidersOf, approverOptions, labelled, startApproval, tell } = require('../utils/expense-approval');
@@ -54,7 +56,7 @@ const ExpenseFields = {
   lineItems: z.array(z.object({ description: text(200).default(''), categoryId: z.string().min(1, 'Choose a category').max(60), amount })).min(1, 'Add at least one line').max(100),
 };
 const dueAfter = [d => !d.dueDate || d.dueDate >= d.date, { path: ['dueDate'], message: 'The due date is before the bill date' }];
-const NewExpense = z.object({ ...ExpenseFields, payrollPeriod: Month.nullish(), seenRecorded: z.number().nullish(), payment: z.object({ ...Money, amount: amount.optional() }).nullish() }).refine(...dueAfter);
+const NewExpense = z.object({ ...ExpenseFields, requisitionId: z.string().max(60).nullish(), payrollPeriod: Month.nullish(), seenRecorded: z.number().nullish(), payment: z.object({ ...Money, amount: amount.optional() }).nullish() }).refine(...dueAfter);
 const ChangedExpense = z.object({ ...ExpenseFields, version }).refine(...dueAfter);
 const RulesSchema = z.object({
   steps: z.array(z.object({ assigneeType: z.enum(['role', 'user']), assigneeValue: z.string().min(1, 'Choose who approves').max(100), minAmount: z.number().min(0).max(1e12).default(0) })).max(5, 'Use at most 5 steps'),
@@ -86,6 +88,35 @@ router.put('/expenses/settings', authMiddleware, PLAN, MODGATE, ON, adminOrSub('
   if (!await saveConfig(ctx, data.version, { expenseCategories })) return changed(res);
   log(req, 'expense_settings_changed', { type: 'finance_config', id: ctx.schoolId, label: 'Expense categories' }, { before: before.expenseCategories, after: expenseCategories });
   return ok(res, await _settings(ctx));
+}));
+
+/* Which kind of expense each Inventory category is bought under, so neither list is typed twice.
+   `asNew` adds the Inventory category's name to the kinds of expense, or uses the one already called that. */
+const _stock = async ctx => {
+  const [{ stockCategories, version: v }, list] = await Promise.all([config(ctx), tenantModel('inventory_categories', ctx).find({ schoolId: ctx.schoolId }).sort({ name: 1 }).select('id name isActive -_id').lean()]);
+  return { version: v, links: list.filter(c => c.isActive !== false).map(c => ({ stockCategoryId: c.id, name: c.name, categoryId: stockCategories.find(s => s.stockCategoryId === c.id)?.categoryId || null })) };
+};
+router.get('/expenses/stock-categories', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'expenses', 'update'), handler('GET /expenses/stock-categories', async (req, res, ctx) => ok(res, await _stock(ctx))));
+
+router.put('/expenses/stock-categories', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'expenses', 'update'), handler('PUT /expenses/stock-categories', async (req, res, ctx) => {
+  const data = parse(z.object({ links: z.array(z.object({ stockCategoryId: z.string().min(1).max(60), categoryId: z.string().max(60).nullish(), asNew: z.boolean().default(false) })).max(200), version }), req.body, res);
+  if (!data) return;
+  const [before, { links: known }] = await Promise.all([config(ctx), _stock(ctx)]);
+  if (before.version !== data.version) return changed(res);
+  const expenseCategories = before.expenseCategories.map(c => ({ ...c })), stockCategories = [];
+  for (const l of data.links) {
+    const stock = known.find(k => k.stockCategoryId === l.stockCategoryId);
+    if (!stock) return changed(res);
+    let to = l.asNew ? expenseCategories.find(c => c.name.toLowerCase() === stock.name.toLowerCase()) : expenseCategories.find(c => c.id === l.categoryId);
+    if (l.asNew && !to) { to = { id: uuidv4(), name: stock.name, active: true }; expenseCategories.push(to); }
+    if (l.asNew) to.active = true;
+    if (l.categoryId && !to) return E.validation(res, [{ field: 'links', message: 'Choose one of the kinds of expense' }]);
+    if (to) stockCategories.push({ stockCategoryId: stock.stockCategoryId, categoryId: to.id });
+  }
+  if (expenseCategories.length > 60) return E.badRequest(res, 'A school can have at most 60 kinds of expense');
+  if (!await saveConfig(ctx, data.version, { stockCategories, expenseCategories })) return changed(res);
+  log(req, 'expense_settings_changed', { type: 'finance_config', id: ctx.schoolId, label: 'Inventory categories' }, { before: before.stockCategories, after: stockCategories, added: expenseCategories.slice(before.expenseCategories.length).map(c => c.name) });
+  return ok(res, await _stock(ctx));
 }));
 
 const _rules = async ctx => { const c = await config(ctx); return { steps: await labelled(ctx, c.approvalSteps), version: c.version }; };
@@ -162,8 +193,8 @@ const _late = () => ({ ...OWING, dueDate: { $lt: today(), $ne: null } });
 
 router.get('/expenses/overview', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'expenses', 'read'), handler('GET /expenses/overview', async (req, res, ctx) => {
   const { schoolId } = ctx, sum = match => Expenses(ctx).aggregate([{ $match: { schoolId, ...match } }, { $group: { _id: null, amount: { $sum: '$balance' }, count: { $sum: 1 } } }]).then(([r]) => ({ amount: round(r?.amount || 0), count: r?.count || 0 }));
-  const [totals, owed, overdue, pending] = await Promise.all([expenseTotals(ctx, range(req.query)), sum(OWING), sum(_late()), sum({ status: 'pending' })]);
-  return ok(res, { totals, owed, overdue, pending });
+  const [totals, owed, overdue, pending, toBuy] = await Promise.all([expenseTotals(ctx, range(req.query)), sum(OWING), sum(_late()), sum({ status: 'pending' }), Requests(ctx).countDocuments({ schoolId, ...TO_BUY })]);
+  return ok(res, { totals, owed, overdue, pending, toBuy });
 }));
 
 router.get('/expenses/bills', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'expenses', 'read'), handler('GET /expenses/bills', async (req, res, ctx) => {
@@ -182,12 +213,13 @@ router.get('/expenses/bills/:id', authMiddleware, PLAN, MODGATE, ON, rbac('finan
   const doc = await Expenses(ctx).findOne({ schoolId: ctx.schoolId, id: req.params.id }).lean();
   const shown = doc && await _shown(ctx, doc, userId);
   if (!doc || !(await maySee(req) || shown.canDecide || doc.approval?.log.some(l => l.by === userId))) return E.notFound(res, 'Expense not found');
-  const [payments, budget, overBudget] = await Promise.all([
+  const [payments, budget, overBudget, request] = await Promise.all([
     tenantModel('expense_payments', ctx).find({ schoolId: ctx.schoolId, $or: [{ invoiceId: doc.id }, { relatedInvoiceId: doc.id }] }).sort({ createdAt: 1, _id: 1 }).lean(),
     doc.budgetId ? tenantModel('budgets', ctx).findOne({ schoolId: ctx.schoolId, id: doc.budgetId }).select('name').lean() : null,
     doc.status === 'pending' ? budgetWarnings(ctx, doc, doc.id) : [], // for whoever decides
+    doc.requisitionId ? Requests(ctx).findOne({ schoolId: ctx.schoolId, id: doc.requisitionId }).select('itemName description quantity unit requesterName estimatedCost status -_id').lean() : null,
   ]);
-  return ok(res, { ...shown, budgetName: budget?.name || null, overBudget, payments: payments.map(clean) });
+  return ok(res, { ...shown, budgetName: budget?.name || null, overBudget, request, payments: payments.map(clean) });
 }));
 
 router.post('/expenses/bills', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'expenses', 'create'), handler('POST /expenses/bills', async (req, res, ctx, userId) => {
@@ -203,11 +235,12 @@ router.post('/expenses/bills', authMiddleware, PLAN, MODGATE, ON, adminOrSub('fi
     if (body.total > month.left) return E.badRequest(res, `Only ${month.left} of the ${data.payrollPeriod} payroll deductions is not recorded yet`);
     body.payrollPeriod = data.payrollPeriod;
   }
+  if (data.requisitionId) body.requisitionId = data.requisitionId; // checked and claimed when it is saved
   const approval = await startApproval(ctx, (await config(ctx)).approvalSteps, body.total, userId);
   const money = data.payment && { ...data.payment, amount: data.payment.amount ?? body.total, paidAt: storedPaidAt(data.payment.paidAt) };
   const r = await createExpense({ schoolId: ctx.schoolId, userId, body, approval, money });
   if (r.error) return refused(res, r.error);
-  log(req, 'expense_recorded', { type: 'expense', id: r.expense.id, label: r.expense.expenseNumber }, { payee: body.payeeName, total: body.total, status: r.expense.status, ...(r.payment ? { paid: r.payment.amount, method: r.payment.method } : {}) });
+  log(req, 'expense_recorded', { type: 'expense', id: r.expense.id, label: r.expense.expenseNumber }, { payee: body.payeeName, total: body.total, status: r.expense.status, ...(body.requisitionId ? { requisitionId: body.requisitionId } : {}), ...(r.payment ? { paid: r.payment.amount, method: r.payment.method } : {}) });
   if (approval) await _askDeciders(ctx, r.expense, userId);
   return created(res, await _shown(ctx, r.expense, userId));
 }));
@@ -251,7 +284,7 @@ router.post('/expenses/bills/:id/void', authMiddleware, PLAN, MODGATE, ON, admin
   if (!doc) return E.notFound(res, 'Expense not found');
   if (doc.status === 'voided') return E.badRequest(res, 'This expense is already voided');
   if (doc.amountPaid > 0) return E.badRequest(res, 'Money was paid on this expense. Reverse the payment first, then void the expense');
-  const saved = await Expenses(ctx).findOneAndUpdate({ schoolId: ctx.schoolId, id: doc.id, ...versionOf(doc) }, { $set: { status: 'voided', voidedAt: new Date().toISOString(), voidedBy: userId, voidReason: data.reason }, $inc: { _v: 1 } }, { new: true }).lean();
+  const saved = await voidExpense({ schoolId: ctx.schoolId, userId, expense: doc, reason: data.reason });
   if (!saved) return changed(res);
   log(req, 'expense_voided', { type: 'expense', id: doc.id, label: doc.expenseNumber }, { total: doc.total, reason: data.reason });
   return ok(res, clean(saved));
@@ -275,6 +308,23 @@ router.post('/expenses/payments/:id/reverse', authMiddleware, PLAN, MODGATE, ON,
   if (r.error) return refused(res, r.error);
   log(req, data.kind === 'mistake' ? 'expense_payment_reversed' : 'expense_refunded', { type: 'expense_payment', id: r.original.id, label: r.original.receiptNumber }, { reversal: r.reversal.receiptNumber, amount: -r.reversal.amount, reason: data.reason });
   return created(res, { payment: clean(r.payment), reversal: clean(r.reversal), invoiceBalance: r.invoice?.balance ?? null });
+}));
+
+/* ── Requests to buy: approved requisitions with no expense yet ── */
+router.get('/expenses/requests', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'expenses', 'read'), handler('GET /expenses/requests', async (req, res, ctx) => {
+  const { page, limit, skip } = parsePagination(req.query), filter = { schoolId: ctx.schoolId, ...TO_BUY };
+  const [docs, total] = await Promise.all([Requests(ctx).find(filter).sort({ resolvedAt: 1, _id: 1 }).skip(skip).limit(limit).select('id itemName description itemId categoryId quantity unit requesterName departmentName estimatedCost budgetId status resolvedAt -_id').lean(), Requests(ctx).countDocuments(filter)]);
+  const names = new Map((await tenantModel('budgets', ctx).find({ schoolId: ctx.schoolId, id: { $in: docs.map(d => d.budgetId).filter(Boolean) } }).select('id name').lean()).map(b => [b.id, b.name]));
+  return ok(res, (await withCategory(ctx, docs)).map(d => ({ ...d, budgetName: names.get(d.budgetId) || null })), paginate(page, limit, total));
+}));
+
+router.post('/expenses/requests/:id/close', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'expenses', 'update'), handler('POST /expenses/requests/:id/close', async (req, res, ctx, userId) => {
+  const data = parse(z.object({ reason: Reason }), req.body, res);
+  if (!data) return;
+  const doc = await Requests(ctx).findOneAndUpdate({ schoolId: ctx.schoolId, id: req.params.id, ...TO_BUY }, { $set: { noPurchaseAt: new Date().toISOString(), noPurchaseBy: userId, noPurchaseReason: data.reason } }, { new: true }).lean();
+  if (!doc) return changed(res);
+  log(req, 'purchase_request_closed', { type: 'inventory_requisition', id: doc.id, label: doc.itemName || doc.description }, { reason: data.reason });
+  return ok(res, { id: doc.id });
 }));
 
 /* ── Approvals ──────────────────────────────────────────────── */

@@ -489,6 +489,7 @@ export const finance = {
     reverse:  (id, data) => _post(`/finance/income/receipts/${id}/reverse`, data),
     settings:  { get: () => _get('/finance/income/settings'), save: (data) => _put('/finance/income/settings', data) },
     items:     _resource('finance/income/items'),
+    stockItems: (params) => _get('/finance/income/stock-items', params),
     customers: _resource('finance/income/customers'),
     invoices: {
       ..._resource('finance/income/invoices'),
@@ -502,6 +503,8 @@ export const finance = {
     list:      (params)   => _get('/finance/expenses', params),
     reverse:   (id, data) => _post(`/finance/expenses/payments/${id}/reverse`, data),
     payroll:   (params)   => _get('/finance/expenses/payroll', params),
+    stockCategories: { get: () => _get('/finance/expenses/stock-categories'), save: (data) => _put('/finance/expenses/stock-categories', data) },
+    requests:  { list: (params) => _get('/finance/expenses/requests', params), close: (id, reason) => _post(`/finance/expenses/requests/${id}/close`, { reason }) },
     budgetChoices: ()     => _get('/finance/expenses/budget-choices'),
     budgetCheck: (data)   => _post('/finance/expenses/budget-check', data),
     suppliers: _resource('finance/expenses/suppliers'),
@@ -515,7 +518,7 @@ export const finance = {
       decide: (id, data)   => _post(`/finance/expenses/bills/${id}/decide`, data),
     },
   },
-  budgets: _resource('finance/budgets'),
+  budgets: { ..._resource('finance/budgets'), periods: () => _get('/finance/budgets/periods') },
   reports: {
     periods:      ()       => _get('/finance/reports/periods'),
     money:        (params) => _get('/finance/reports/money', params),
@@ -610,6 +613,7 @@ export const inventory = {
     list:    (params)     => _get('/inventory/requisitions', params),
     create:  (data)       => _post('/inventory/requisitions', data),
     advance: (id, data)   => _patch(`/inventory/requisitions/${id}/advance`, data),
+    financeOptions: ()    => _get('/inventory/requisitions/finance-options'),
     fulfill: (id, data)   => _post(`/inventory/requisitions/${id}/fulfill`, data ?? {}),
     workflowConfig: {
       get:  ()     => _get('/inventory/requisitions/workflow-config'),

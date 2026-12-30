@@ -44,7 +44,7 @@ const MODGATE = moduleGate('finance');
 const ON = requireFullFinance;
 
 /* ── Shapes ─────────────────────────────────────────────────── */
-const ItemSchema = z.object({ name, description: text(200).default(''), unitPrice: z.number().min(0).max(1e12), categoryId: z.string().max(60).nullish(), active: z.boolean().default(true) });
+const ItemSchema = z.object({ stockItemId: z.string().max(60).nullish(), name, description: text(200).default(''), unitPrice: z.number().min(0).max(1e12), categoryId: z.string().max(60).nullish(), active: z.boolean().default(true) });
 const CustomerSchema = z.object({ ...Contact, studentId: z.string().max(60).nullish() });
 const InvoiceSchema = z.object({
   customerId: z.string().min(1, 'Choose who it is for'),
@@ -102,7 +102,23 @@ function _list(path, open, schema, label, searchKeys, prepare) {
   router.post(`/income/${path}`, authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'create'), h.create);
   router.put(`/income/${path}/:id`, authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'update'), h.change);
 }
-_list('items', ctx => tenantModel('finance_items', ctx), ItemSchema, 'item', ['name', 'description'], async (ctx, d, res) => {
+/* Names of stock items not used here yet, for whoever adds items. No quantities or costs. */
+router.get('/income/stock-items', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'create'), _h('GET /income/stock-items', async (req, res, ctx) => {
+  const q = strParam(req.query.search);
+  if (!q) return ok(res, []);
+  const used = await tenantModel('finance_items', ctx).distinct('stockItemId', { schoolId: ctx.schoolId, stockItemId: { $nin: [null, ''] } });
+  return ok(res, await tenantModel('inventory_items', ctx).find({ schoolId: ctx.schoolId, name: _rx(q), id: { $nin: used }, status: { $ne: 'discontinued' } }).sort({ name: 1 }).limit(6).select('id name categoryName -_id').lean());
+}));
+_list('items', ctx => tenantModel('finance_items', ctx), ItemSchema, 'item', ['name', 'description'], async (ctx, d, res, before) => {
+  // One stock item, one item here, so the same thing is never kept twice.
+  if (d.stockItemId && d.stockItemId !== before?.stockItemId) {
+    const [stock, twin] = await Promise.all([
+      tenantModel('inventory_items', ctx).findOne({ schoolId: ctx.schoolId, id: d.stockItemId }).select('id').lean(),
+      tenantModel('finance_items', ctx).findOne({ schoolId: ctx.schoolId, stockItemId: d.stockItemId }).select('name').lean(),
+    ]);
+    if (!stock) { E.validation(res, [{ field: 'stockItemId', message: 'That stock item was not found' }]); return null; }
+    if (twin) { E.validation(res, [{ field: 'stockItemId', message: `This stock item is already here as ${twin.name}` }]); return null; }
+  }
   if (!d.categoryId || (await _config(ctx)).categories.some(c => c.id === d.categoryId)) return {};
   E.validation(res, [{ field: 'categoryId', message: 'Choose one of the school\'s categories' }]);
   return null;

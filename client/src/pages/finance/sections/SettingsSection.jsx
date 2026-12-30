@@ -38,9 +38,37 @@ function ExpenseKinds({ saved }) {
   const { save, saving, problem } = useSave(b => financeApi.expenses.settings.save(b), { said: 'Kinds of expense saved' });
   return (
     <form onSubmit={e => { e.preventDefault(); save({ categories: catBody(cats), version: saved.version }); }} className={cardCls}>
-      <Categories title="Kinds of expense" note="One no longer needed is switched off, so past expenses keep its name." cats={cats} setCats={setCats} />
+      <Categories title="Kinds of expense" note="One no longer needed is switched off, so past expenses keep its name. Budget uses this same list." cats={cats} setCats={setCats} />
       <Problem>{problem}</Problem>
       <button type="submit" disabled={saving || cats.some(c => !c.name.trim())} className={primaryBtn}>Save kinds of expense</button>
+    </form>
+  );
+}
+
+/* Inventory keeps its own, finer list. This says which kind of expense each one is bought under. */
+function StockKinds({ saved }) {
+  const { data } = useQuery({ queryKey: ['finance', 'expense-settings'], queryFn: () => financeApi.expenses.settings.get() });
+  const cats = data?.data?.categories ?? [];
+  const [links, setLinks] = useState(saved.links);
+  const { save, saving, problem } = useSave(b => financeApi.expenses.stockCategories.save(b), { said: 'Inventory categories saved' });
+  const has = name => cats.some(c => c.name.toLowerCase() === name.toLowerCase());
+  const pick = (n, v) => setLinks(p => p.map((l, i) => (i === n ? { ...l, asNew: v === 'new', categoryId: v === 'new' ? null : v || null } : l)));
+  return (
+    <form onSubmit={e => { e.preventDefault(); save({ version: saved.version, links: links.map(({ stockCategoryId, categoryId, asNew }) => ({ stockCategoryId, categoryId, asNew: !!asNew })) }); }} className={cardCls}>
+      <fieldset className="space-y-2"><legend className="text-sm font-semibold text-slate-800 mb-1">Inventory categories</legend>
+        <p className="text-sm text-slate-600 pb-1">Say which kind of expense each one is bought under. A requisition then arrives in Expenses with its category filled in, and counts in the right line of the budget.</p>
+        {!links.length && <p className="text-sm text-slate-500">Inventory has no categories yet. They are added in Inventory, under Categories.</p>}
+        {links.map((l, n) => (
+          <div key={l.stockCategoryId} className="grid sm:grid-cols-2 gap-x-3 gap-y-1 items-center"><span className="text-sm text-slate-800">{l.name}</span>
+            <select aria-label={`${l.name} is bought under`} value={l.asNew ? 'new' : l.categoryId ?? ''} onChange={e => pick(n, e.target.value)} className={inputCls}>
+              <option value="">Choose each time</option>{!has(l.name) && <option value="new">Add “{l.name}” as a kind of expense</option>}
+              {cats.filter(c => c.active !== false || c.id === l.categoryId).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+        ))}
+      </fieldset>
+      <Problem>{problem}</Problem>
+      {links.length > 0 && <button type="submit" disabled={saving} className={primaryBtn}>Save Inventory categories</button>}
     </form>
   );
 }
@@ -117,6 +145,7 @@ export default function SettingsSection() {
       <div className="space-y-5">
         {admin && <Part name="approval-rules" load={() => financeApi.expenses.rules.get()} View={ApprovalRules} />}
         {hasFinanceRow(user, 'expenses', 'update') && <Part name="expense-settings" load={() => financeApi.expenses.settings.get()} View={ExpenseKinds} />}
+        {hasFinanceRow(user, 'expenses', 'update') && <Part name="stock-categories" load={() => financeApi.expenses.stockCategories.get()} View={StockKinds} />}
         {hasFinanceRow(user, 'income', 'update') && <Part name="income-settings" load={() => financeApi.income.settings.get()} View={IncomeForm} />}
       </div>
     </SectionFrame>

@@ -21,6 +21,7 @@ const { tenantModel } = require('../utils/tenant-model');
 const { ok, created, paginate, parsePagination, E, strParam } = require('../utils/response');
 const { requireFullFinance } = require('../utils/full-finance');
 const { SALARIES, budgetUse, budgetWarnings } = require('../utils/budget-use');
+const { schoolPeriods } = require('../utils/finance-reports');
 const { text, name, Day, amount, version, parse, handler, changed, log, rx, clean, config } = require('../utils/finance-kit');
 
 const router = express.Router();
@@ -58,6 +59,9 @@ router.get('/budgets', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 
   for (const b of docs) { const { totals, over } = await budgetUse(ctx, b); rows.push({ ...clean(b), totals, over }); }
   return ok(res, rows, paginate(page, limit, total));
 }));
+
+/** Terms and years, to choose the dates of a budget from. Before /:id. */
+router.get('/budgets/periods', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'budgets', 'read'), handler('GET /budgets/periods', async (req, res, ctx) => ok(res, await schoolPeriods(ctx))));
 
 router.get('/budgets/:id', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'budgets', 'read'), handler('GET /budgets/:id', async (req, res, ctx) => {
   const b = await Budgets(ctx).findOne({ schoolId: ctx.schoolId, id: req.params.id }).lean();

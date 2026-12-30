@@ -13,12 +13,22 @@ import { Panel, Field, inputCls, primaryBtn, Sheet, Th, Td, RowBtn, useSave, use
 
 export const InUse = ({ on, onChange }) => <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={on} onChange={e => onChange(e.target.checked)} />In use</label>;
 
+/* Something kept in Inventory is picked, not typed again. */
+function StockPicker({ value, onPick }) {
+  const [q, search, setQ] = useDebounced(250);
+  const { data } = useQuery({ queryKey: ['finance', 'stock-pick', search], queryFn: () => financeApi.income.stockItems({ search }), enabled: search.trim().length > 0 && !value });
+  const rows = data?.data ?? [];
+  if (value) return <div className="flex justify-between bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm"><span>Linked to a stock item in Inventory</span><RowBtn onClick={() => { setQ(''); onPick(null); }}>Remove</RowBtn></div>;
+  return <div className="space-y-1.5"><input aria-label="Find it in Inventory" value={q} onChange={e => setQ(e.target.value)} placeholder="Find it in Inventory" className={inputCls} />{search.trim() && data && !rows.length && <p className="text-xs text-slate-500">Nothing in Inventory with that name that is not already here.</p>}{search.trim() && rows.map(s => <button type="button" key={s.id} onClick={() => onPick(s)} className="block w-full text-left text-sm border border-slate-200 rounded-lg px-3 py-2 hover:bg-slate-50">{s.name} <span className="text-xs text-slate-500">{s.categoryName}</span></button>)}</div>;
+}
+
 function ItemPanel({ item, categories, onClose }) {
-  const [f, setF] = useState({ name: item?.name ?? '', description: item?.description ?? '', unitPrice: item ? String(item.unitPrice) : '', categoryId: item?.categoryId ?? '', active: item?.active !== false });
+  const [f, setF] = useState({ stockItemId: item?.stockItemId ?? null, name: item?.name ?? '', description: item?.description ?? '', unitPrice: item ? String(item.unitPrice) : '', categoryId: item?.categoryId ?? '', active: item?.active !== false });
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
   const { save, saving, problem } = useSave(b => (item ? financeApi.income.items.update(item.id, { ...b, version: item._v ?? null }) : financeApi.income.items.create(b)), { said: 'Item saved', done: onClose });
   return (
     <Panel title={item ? 'Change item' : 'New item'} onClose={onClose} saving={saving} problem={problem} saveDisabled={!f.name.trim() || f.unitPrice === ''} onSubmit={() => save({ ...f, name: f.name.trim(), unitPrice: Number(f.unitPrice), categoryId: f.categoryId || null })}>
+      <div><p className="text-xs font-medium text-slate-700 mb-1.5">Is it something in stock? (optional)</p><StockPicker value={f.stockItemId} onPick={s => setF(p => ({ ...p, stockItemId: s?.id ?? null, name: s ? s.name : p.name }))} /><p className="text-[11px] text-slate-500 mt-1">Putting it on an invoice does not take it out of stock. Record that in Inventory.</p></div>
       <Field label="Name"><input value={f.name} maxLength={150} onChange={e => set('name', e.target.value)} className={inputCls} placeholder="Hall hire, half day" /></Field>
       <Field label="Usual price" hint="It can be changed on each invoice."><input type="number" min="0" step="0.01" value={f.unitPrice} onChange={e => set('unitPrice', e.target.value)} className={inputCls} /></Field>
       <Field label="Category"><select value={f.categoryId} onChange={e => set('categoryId', e.target.value)} className={inputCls}><option value="">None</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>

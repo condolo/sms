@@ -52,6 +52,13 @@ async function moneyReport(ctx, range) {
   };
 }
 
+/** The school's years and terms that have dates, newest year first. */
+async function schoolPeriods(ctx) {
+  const years = await tenantModel('academic_years', ctx).find({ schoolId: ctx.schoolId }).sort({ startDate: -1 }).limit(4).select('id name startDate endDate terms').lean();
+  const row = (id, label, a, b) => { const [dateFrom, dateTo] = [day(a), day(b)]; return dateFrom && dateTo && dateTo >= dateFrom ? [{ id, label, dateFrom, dateTo }] : []; };
+  return years.flatMap(y => [...row(`year:${y.id}`, `Year ${y.name}`, y.startDate, y.endDate), ...(y.terms || []).flatMap((t, n) => row(`term:${y.id}:${t.id || n}`, `${t.name || `Term ${n + 1}`}, ${y.name}`, t.startDate, t.endDate))]);
+}
+
 const STAGES = ['notDue', 'd30', 'd60', 'd90', 'older'];
 function _stage(due, today) {
   if (!due || due >= today) return 'notDue';
@@ -113,4 +120,4 @@ async function paidTo(ctx, range) {
   return { rows: list, total: round(list.reduce((s, r) => s + r.amount, 0)) };
 }
 
-module.exports = { STAGES, monthsOf, moneyReport, owedToSchool, owedBySchool, paidTo };
+module.exports = { STAGES, schoolPeriods, monthsOf, moneyReport, owedToSchool, owedBySchool, paidTo };

@@ -6,6 +6,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.332.0] - 2026-12-30 - Finance and Inventory: requisitions, budgets, and shared categories
+
+Part of the same switch, so off until an Admin turns it on. Requisitions work as before in a school that has not.
+
+### Added
+- **Budget periods:** choose one month, one of the school's terms or academic years, or any dates. **Planned and spent** has a month-by-month table.
+- **A requisition can carry an estimated cost and the activity it is for.** Whoever approves it sees what is still free in that budget, after other requests. Going over is a warning only.
+- **Finance → Expenses → Requests to buy:** approved requisitions. **Record purchase** opens an expense already filled in, and the two stay linked. One requisition makes one expense; voiding the expense puts it back. **Not buying** takes it off the list, with a reason.
+- **Finance → Settings → Inventory categories:** say which kind of expense each Inventory category is bought under, or add it as a new kind without typing it. A requisition then arrives with its category filled in.
+- **An item under Income can be picked from Inventory** instead of typed again. A stock item can be there only once.
+
+### Fixed
+- **Receive Stock never worked for a requisition of something new**, because it could not say which stock item it was. Now choose the item, or add it from the requisition itself with only a code.
+- The Help page said receiving a requisition reduces stock. It adds to it.
+
+---
+
 ## [v5.331.0] - 2026-12-30 - Finance: Budget, Reports and bank matching
 
 Third and fourth of four stages. Part of the same switch, so off until an Admin turns it on.

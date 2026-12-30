@@ -21,7 +21,7 @@ const { adminOrSub } = require('../middleware/explicit-sub');
 const { tenantModel } = require('../utils/tenant-model');
 const { ok, fail, E } = require('../utils/response');
 const { requireFullFinance } = require('../utils/full-finance');
-const { moneyReport, owedToSchool, owedBySchool, paidTo } = require('../utils/finance-reports');
+const { schoolPeriods, moneyReport, owedToSchool, owedBySchool, paidTo } = require('../utils/finance-reports');
 const { accountLines, accountStatement } = require('../utils/account-statement');
 const { parse, handler, log, range, today, config, isDay } = require('../utils/finance-kit');
 
@@ -35,9 +35,7 @@ const _asOf = q => (typeof q.today === 'string' && isDay(q.today) && Math.abs(Da
 
 /** Terms and years, to choose a period from. */
 router.get('/reports/periods', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'reports', 'read'), handler('GET /reports/periods', async (req, res, ctx) => {
-  const years = await tenantModel('academic_years', ctx).find({ schoolId: ctx.schoolId }).sort({ startDate: -1 }).limit(4).select('id name startDate endDate terms').lean();
-  const row = (id, label, a, b) => { const [dateFrom, dateTo] = [a, b].map(v => (v instanceof Date ? v.toISOString() : String(v || '')).slice(0, 10)); return isDay(dateFrom) && isDay(dateTo) ? [{ id, label, dateFrom, dateTo }] : []; };
-  return ok(res, years.flatMap(y => [...row(`year:${y.id}`, `Year ${y.name}`, y.startDate, y.endDate), ...(y.terms || []).flatMap((t, n) => row(`term:${y.id}:${t.id || n}`, `${t.name || `Term ${n + 1}`}, ${y.name}`, t.startDate, t.endDate))]));
+  return ok(res, await schoolPeriods(ctx));
 }));
 
 router.get('/reports/money', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'reports', 'read'), handler('GET /reports/money', async (req, res, ctx) => {

@@ -78,6 +78,7 @@ async function config(ctx) {
     categories: c?.categories?.length ? c.categories : DEFAULT_CATEGORIES,
     expenseCategories: c?.expenseCategories?.length ? c.expenseCategories : DEFAULT_EXPENSE_CATEGORIES,
     approvalSteps: c?.approvalSteps || [],
+    stockCategories: c?.stockCategories || [], // [{ stockCategoryId, categoryId }]: which kind of expense an Inventory category is bought under
     invoiceNotes: c?.invoiceNotes || '', paymentDetails: c?.paymentDetails || '', methodRules: c?.methodRules || [], version: c?._v ?? null,
   };
 }
@@ -134,7 +135,7 @@ function listHandlers({ path, open, schema, label, searchKeys, prepare = async (
       const { version: seen, ...set } = data;
       const before = await open(ctx).findOne({ schoolId: ctx.schoolId, id: req.params.id }).lean();
       if (!before) return E.notFound(res, 'Not found');
-      const extra = await prepare(ctx, data, res);
+      const extra = await prepare(ctx, data, res, before);
       if (!extra) return;
       const saved = await open(ctx).findOneAndUpdate({ schoolId: ctx.schoolId, id: req.params.id, _v: seen }, { $set: { ...set, ...extra, updatedBy: userId }, $inc: { _v: 1 } }, { new: true }).lean();
       if (!saved) return changed(res);

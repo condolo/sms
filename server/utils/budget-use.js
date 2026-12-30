@@ -13,6 +13,8 @@
      toPay    approved but not paid yet
      waiting  still waiting for approval
      left     planned - spent - toPay
+   An activity also has `requested`: estimates of requisitions not bought yet
+   (purchase-requests.js). They are shown, never taken off.
    Unlike Money out, an expense counts on its own date, not the day it was paid:
    December's unpaid bill uses December's budget. A budget warns, it never blocks.
    ============================================================ */
@@ -31,29 +33,31 @@ async function _salaries(ctx, { dateFrom, dateTo }) {
     { $match: { schoolId: ctx.schoolId, status: { $in: ['confirmed', 'paid'] }, payPeriod: { $gte: dateFrom.slice(0, 7), $lte: dateTo.slice(0, 7) } } },
     { $group: { _id: { p: '$payPeriod', s: '$status' }, n: { $sum: '$netSalary' } } },
   ]);
-  const of = status => round(rows.filter(r => r._id.s === status && monthEnd(r._id.p) >= dateFrom && monthEnd(r._id.p) <= dateTo).reduce((s, r) => s + r.n, 0));
-  return { spent: of('paid'), toPay: of('confirmed') };
+  return rows.filter(r => monthEnd(r._id.p) >= dateFrom && monthEnd(r._id.p) <= dateTo).map(r => ({ month: r._id.p, key: r._id.s === 'paid' ? 'spent' : 'toPay', amount: round(r.n) }));
 }
 
 /** One budget line by line. `exceptId`: leave one expense out (to ask "and with this one?"). */
 async function budgetUse(ctx, budget, exceptId = null) {
-  const { schoolId } = ctx, used = new Map();
-  const add = (id, key, n) => { const u = used.get(id) || { spent: 0, toPay: 0, waiting: 0 }; u[key] = round(u[key] + n); used.set(id, u); };
+  const { schoolId } = ctx, used = new Map(), byMonth = new Map();
+  const put1 = (map, id, key, n) => { const u = map.get(id) || { spent: 0, toPay: 0, waiting: 0 }; u[key] = round(u[key] + n); map.set(id, u); };
+  const add = (id, key, n, month) => { put1(used, id, key, n); put1(byMonth, month, key, n); };
   const expenses = await tenantModel('expenses', ctx).find({
     schoolId, status: { $in: COUNTED }, ...(exceptId ? { id: { $ne: exceptId } } : {}),
     ...(budget.kind === 'activity' ? { budgetId: budget.id } : { date: { $gte: budget.dateFrom, $lte: budget.dateTo } }),
-  }).select('id total amountPaid status lineItems').lean();
+  }).select('id date total amountPaid status lineItems').lean();
   // Money a supplier gave back on an expense that stays settled: the row names the expense in relatedInvoiceId.
   const back = new Map((expenses.length ? await tenantModel('expense_payments', ctx).aggregate([
     { $match: { schoolId, relatedInvoiceId: { $in: expenses.map(e => e.id) } } }, { $group: { _id: '$relatedInvoiceId', n: { $sum: '$amount' } } },
   ]) : []).map(r => [r._id, r.n]));
   for (const e of expenses) {
-    const put = (key, n) => { if (n) for (const [id, part] of spreadOverLines(n, e.lineItems, e.total)) add(id, key, part); };
+    const put = (key, n) => { if (n) for (const [id, part] of spreadOverLines(n, e.lineItems, e.total)) add(id, key, part, e.date.slice(0, 7)); };
     if (e.status === 'pending') { put('waiting', e.total); continue; }
     put('spent', round((e.amountPaid || 0) + (back.get(e.id) || 0)));
     put('toPay', round(e.total - (e.amountPaid || 0)));
   }
-  if (budget.kind === 'school') { const s = await _salaries(ctx, budget); if (s.spent) add(SALARIES, 'spent', s.spent); if (s.toPay) add(SALARIES, 'toPay', s.toPay); }
+  let requested = 0;
+  if (budget.kind === 'school') for (const s of await _salaries(ctx, budget)) add(SALARIES, s.key, s.amount, s.month);
+  else requested = round((await tenantModel('inventory_requisitions', ctx).find({ schoolId, budgetId: budget.id, inFinance: true, expenseId: null, noPurchaseAt: null, status: { $ne: 'rejected' } }).select('estimatedCost').lean()).reduce((s, r) => s + (r.estimatedCost || 0), 0));
 
   const none = { spent: 0, toPay: 0, waiting: 0 };
   const row = (categoryId, planned, note = '') => { const u = used.get(categoryId) || none; return { categoryId, planned, note, ...u, left: round((planned || 0) - u.spent - u.toPay) }; };
@@ -62,7 +66,8 @@ async function budgetUse(ctx, budget, exceptId = null) {
     ...[...used.keys()].filter(id => !budget.lines.some(l => l.categoryId === id)).map(id => row(id, null)), // spent on, but not in the plan
   ];
   const sum = k => round(rows.reduce((s, r) => s + (r[k] || 0), 0));
-  return { rows, totals: { planned: sum('planned'), spent: sum('spent'), toPay: sum('toPay'), waiting: sum('waiting'), left: sum('left') }, over: rows.filter(r => r.planned !== null && r.left < 0).length };
+  const months = [...byMonth].map(([month, u]) => ({ month, spent: u.spent, toPay: u.toPay })).filter(m => m.spent || m.toPay).sort((a, b) => (a.month < b.month ? -1 : 1));
+  return { rows, months, requested, totals: { planned: sum('planned'), spent: sum('spent'), toPay: sum('toPay'), waiting: sum('waiting'), left: sum('left') }, over: rows.filter(r => r.planned !== null && r.left < 0).length };
 }
 
 /**

@@ -744,7 +744,7 @@ Nothing is deleted. Both entries stay in the list with the reason. The family is
 ### M-Pesa payments with the wrong invoice number *(v5.329.0)*
 **Fees → Payments → Unmatched M-Pesa** lists money the school received that is on no invoice. Click **Match** and choose the invoice. If one payment covers two children, match part, then match the rest. **Set aside** money that will never be matched, with a reason; you can bring it back.
 
-### Income, Expenses, Budget, Accounts and Reports *(v5.329.0 to v5.331.0)*
+### Income, Expenses, Budget, Accounts and Reports *(v5.329.0 to v5.332.0)*
 An Admin switches these on from **Finance**, then ticks **Income**, **Expenses**, **Record Payments of Expenses**, **Budgets**, **Money Accounts & Transfers** and **Finance Reports** for the bursar in **Settings → Roles & Permissions**. The Finance menu then opens into Overview, Fees, Income, Expenses, Budget, Accounts, Reports and Settings.
 
 **Income**
@@ -758,6 +758,7 @@ An extra invoice can name a learner. It never shows on their fees, report card o
 **Expenses**
 - **New expense:** who was paid, what for, and an amount for each category. If nobody has to approve it, say whether it is already paid. If not, it waits under **Bills to pay**.
 - **Bills to pay:** open one to record a payment, in full or in part. Msingi records the payment; it does not send money.
+- **Requests to buy:** requisitions approved in Inventory. **Record purchase** opens an expense already filled in: enter who is paid and the real price. **Not buying** takes one off the list, with a reason.
 - **Suppliers:** saved with how they are paid, so you do not retype them.
 - **Approvals:** what waits for you. Approve it, or send it back with a reason. The person who recorded it can change it and send it again.
 - **Payroll:** totals for a month, never one person's pay. **Record as a bill** fills in PAYE, NSSF, SHIF and housing levy. Check the amounts against the official returns first.
@@ -779,11 +780,26 @@ Spending comes off the account chosen when the payment is recorded. If no accoun
 
 **Budget**
 1. **New budget:** for the whole school, or for one activity, department or project, such as Sports Day.
-2. Give it dates and an amount for each category. A whole-school budget can also have a line for salaries.
+2. Choose the period: one month, a term, an academic year, or your own dates. Terms and years come from the dates in Settings. Then give an amount for each category. A whole-school budget can also have a line for salaries.
 3. When recording an expense for an activity, choose it under **Activity, department or project**. A whole-school budget counts every expense in its dates by itself.
 4. **Planned and spent** shows what is spent, approved but not paid, and left.
 
 If an expense goes over, Msingi warns the person recording it and the person approving it. It never stops the expense. An expense counts on its bill date, not the day it was paid.
+
+**Example: Sports Day, from budget to payment**
+1. In **Budget**, make a budget named Sports Day, with an amount for each category.
+2. For things to buy through a requisition: in **Inventory → Requisitions**, ask for them, with an estimated cost and Sports Day as the activity. The approver sees what is still free.
+3. Once approved, it appears in **Finance → Expenses → Requests to buy**. Click **Record purchase** and enter the real price.
+4. For anything else, such as transport or a referee, use **New expense** and choose Sports Day.
+5. **Budget → Planned and spent** shows the total. An estimate is not counted as spent. Issuing things already in the store is not counted again, because they counted when they were bought.
+
+A requisition can be approved only after an **Approval Chain** is set in Inventory, and an approver needs **View Inventory & Categories** to see it. The purchase then follows the approval steps for expenses, if there are any.
+
+**Categories and items, without typing them twice**
+- Kinds of expense and income are the school's own list, in **Finance → Settings**. Budget uses the same kinds of expense.
+- Inventory has its own categories, in **Inventory → Categories**. In **Finance → Settings → Inventory categories**, choose which kind of expense each is bought under, or add it as a new kind.
+- Under **Income → Items**, find something the school keeps in stock and pick it. Invoicing it does not take it out of stock.
+- When a requisition was for something new, **Receive Stock** can add it as a stock item. You only type a code.
 
 **Reports:** Income and expenses, Who owes us, Who we owe, Who we paid, and Budget. Choose the dates, a school term or a year, then **Print** or **Download for Excel**. Whoever can open Reports sees totals from all of Finance, so tick it with care.
 

@@ -193,6 +193,7 @@ const ACTIONS = {
   'finance.expense_paid':            { severity: 'info' },
   'finance.expense_payment_reversed':{ severity: 'warn' },
   'finance.expense_refunded':        { severity: 'warn' },
+  'finance.purchase_request_closed': { severity: 'info' },
   'finance.budget_created':          { severity: 'info' },
   'finance.budget_changed':          { severity: 'info' },
   'finance.account_lines_ticked':    { severity: 'info' },

@@ -2,7 +2,7 @@
    Finance → Budget: what the school plans to spend, and how far it has got.
    Over budget is a warning. It never stops an expense.
    ============================================================ */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ListChecks, Plus, Target, Trash2 } from 'lucide-react';
 import { finance as financeApi } from '@/api/client.js';
@@ -13,7 +13,7 @@ import { SectionFrame, useSubTab } from '../components/SubTabs.jsx';
 import { RowSkeleton, EmptyOrError } from '../components/FinancePrimitives.jsx';
 import ReportSheet, { ReportActions } from '../components/ReportSheet.jsx';
 import { LIMIT } from '../constants.js';
-import { Panel, Field, inputCls, primaryBtn, plainBtn, Sheet, Th, Td, RowBtn, badAmount, showDay, useSave } from '../components/FormParts.jsx';
+import { Panel, Field, inputCls, primaryBtn, plainBtn, Sheet, Th, Td, RowBtn, badAmount, localDay, showDay, useSave } from '../components/FormParts.jsx';
 import { Choice } from '../components/ReversePanel.jsx';
 import { InUse } from './Lists.jsx';
 
@@ -22,6 +22,44 @@ const KIND = { school: 'Whole school', activity: 'Activity, department or projec
 export const categoryName = (categories, id) => (id === SALARIES ? SALARIES_NAME : categories.find(c => c.id === id)?.name ?? 'No category');
 const useCategories = () => useQuery({ queryKey: ['finance', 'expense-settings'], queryFn: () => financeApi.expenses.settings.get() }).data?.data?.categories ?? [];
 const blank = () => ({ categoryId: '', amount: '', note: '' });
+
+const lastDay = m => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10);
+const showMonth = m => new Date(`${m}-15T12:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+
+/** A month, one of the school's terms or years, or any dates. Whichever it is, the budget keeps only the two dates. */
+function BudgetDates({ from, to, onChange }) {
+  const { data } = useQuery({ queryKey: ['finance', 'budget-periods'], queryFn: () => financeApi.budgets.periods(), staleTime: 5 * 60_000 });
+  const periods = data?.data ?? [];
+  const same = periods.find(p => p.dateFrom === from && p.dateTo === to);
+  const isMonth = from.endsWith('-01') && to === lastDay(from.slice(0, 7));
+  const [mode, setMode] = useState(null); // chosen here, else read from the dates
+  const now = mode ?? (same ? same.id : isMonth ? 'month' : from || to ? 'custom' : '');
+  const month = m => m && onChange({ dateFrom: `${m}-01`, dateTo: lastDay(m) }, showMonth(m));
+  const choose = id => {
+    setMode(id);
+    const p = periods.find(x => x.id === id);
+    if (p) onChange({ dateFrom: p.dateFrom, dateTo: p.dateTo }, p.label);
+    else if (id === 'month') month(isMonth ? from.slice(0, 7) : localDay().slice(0, 7));
+  };
+  return (
+    <div className="space-y-3">
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Period" hint={data && !periods.length ? 'To choose a term or an academic year, first add their dates under Settings.' : undefined}>
+          <select value={now} onChange={e => choose(e.target.value)} className={inputCls}>
+            <option value="" disabled>Choose a period</option><option value="month">One month</option>{periods.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}<option value="custom">Choose dates</option>
+          </select>
+        </Field>
+        {now === 'month' && <Field label="Month"><input type="month" required value={from.slice(0, 7)} onChange={e => month(e.target.value)} className={inputCls} /></Field>}
+      </div>
+      {now === 'custom' ? (
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="From"><input type="date" required value={from} onChange={e => onChange({ dateFrom: e.target.value })} className={inputCls} /></Field>
+          <Field label="To"><input type="date" required min={from} value={to} onChange={e => onChange({ dateTo: e.target.value })} className={inputCls} /></Field>
+        </div>
+      ) : from && to && <p className="text-xs text-slate-500">{showDay(from)} to {showDay(to)}</p>}
+    </div>
+  );
+}
 
 /** from: an earlier budget to start a new one with the same lines. */
 function BudgetPanel({ budget, from, categories, fmtCurrency, onClose }) {
@@ -32,6 +70,10 @@ function BudgetPanel({ budget, from, categories, fmtCurrency, onClose }) {
   const [lines, setLines] = useState(() => (start?.lines ?? [blank()]).map(l => ({ ...l, amount: String(l.amount) })));
   const { save, saving, problem } = useSave(b => (budget ? financeApi.budgets.update(budget.id, { ...b, version: budget._v ?? null }) : financeApi.budgets.create({ ...b, kind })), { said: 'Budget saved', done: onClose });
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  // A budget for the whole school is named after its period until a name is typed.
+  const [named, setNamed] = useState(null);
+  useEffect(() => { if (kind === 'school' && !budget && named) setF(p => (p.name === '' || p.name === named.before ? { ...p, name: named.now } : p)); }, [named, kind, budget]);
+  const setDates = (dates, label) => { setF(p => ({ ...p, ...dates })); if (label) setNamed(n => ({ before: n?.now ?? '', now: label })); };
   const setLine = (n, patch) => setLines(p => p.map((l, i) => (i === n ? { ...l, ...patch } : l)));
   const total = Math.round(lines.reduce((s, l) => s + (Number(l.amount) || 0), 0) * 100) / 100;
   const cats = categories.filter(c => c.active !== false || lines.some(l => l.categoryId === c.id));
@@ -48,10 +90,7 @@ function BudgetPanel({ budget, from, categories, fmtCurrency, onClose }) {
         </div>
       )}
       <Field label="Name"><input value={f.name} maxLength={150} onChange={e => set('name', e.target.value)} className={inputCls} placeholder={kind === 'activity' ? 'Sports Day' : 'Year 2027'} /></Field>
-      <div className="grid grid-cols-2 gap-4">
-        <Field label="From"><input type="date" required value={f.dateFrom} onChange={e => set('dateFrom', e.target.value)} className={inputCls} /></Field>
-        <Field label="To"><input type="date" required min={f.dateFrom} value={f.dateTo} onChange={e => set('dateTo', e.target.value)} className={inputCls} /></Field>
-      </div>
+      <BudgetDates from={f.dateFrom} to={f.dateTo} onChange={setDates} />
       <fieldset className="space-y-3"><legend className="text-xs font-medium text-slate-700 mb-1.5">Planned spending</legend>
         {lines.map((l, n) => (
           <div key={n} className="grid grid-cols-[1fr_auto] sm:grid-cols-[12rem_1fr_8rem_auto] gap-2 items-center">
@@ -132,8 +171,8 @@ export function BudgetReport({ fmtCurrency, chosen, onChoose }) {
     tables: [{
       head: ['Category', 'Planned', 'Spent', 'Approved, to pay', 'Left', 'Waiting for approval'],
       rows: [...b.rows.map(r => [categoryName(categories, r.categoryId) + (r.note ? ` (${r.note})` : ''), planned(r), r.spent, r.toPay, r.left, r.waiting]), { bold: true, cells: ['Total', b.totals.planned, b.totals.spent, b.totals.toPay, b.totals.left, b.totals.waiting] }],
-      note: `${b.kind === 'school' ? 'Counts every expense dated in this period, and salaries of its months.' : 'Counts only the expenses put in this budget.'} An expense counts on its bill date, so the figures can differ from Money out, which goes by the day of payment. Expenses waiting for approval are not taken off yet.`,
-    }],
+      note: `${b.kind === 'school' ? 'Counts every expense dated in this period, and salaries of its months.' : 'Counts only the expenses put in this budget.'} An expense counts on its bill date, so the figures can differ from Money out, which goes by the day of payment. Expenses waiting for approval are not taken off yet.${b.requested ? ` Requisitions not bought yet come to about ${fmtCurrency(b.requested)}, also not taken off.` : ''}`,
+    }, ...(b.months.length > 1 ? [{ title: 'Month by month', head: ['Month', 'Spent', 'Approved, to pay'], rows: b.months.map(m => [showMonth(m.month), m.spent, m.toPay]) }] : [])],
   };
   return (
     <div className="space-y-5">

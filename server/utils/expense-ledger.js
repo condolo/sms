@@ -15,6 +15,7 @@ const { v4: uuidv4 } = require('uuid');
 const { tenantModel } = require('./tenant-model');
 const { round } = require('./invoice-math');
 const { versionOf, sumOf, together } = require('./invoice-settle');
+const { Requests, TO_BUY } = require('./purchase-requests');
 const { nextExpenseNumber, nextExpensePaymentNumber } = require('./counters');
 
 const refuse = (code, message) => ({ error: { code, message } });
@@ -43,9 +44,24 @@ async function createExpense({ schoolId, userId, body, approval, money }) {
   const receiptNumber = money && await _number(Payments, 'receiptNumber', nextExpensePaymentNumber, schoolId);
   const doc = { id: uuidv4(), schoolId, expenseNumber, ...body, amountPaid: paid, balance: round(body.total - paid), status: approval ? 'pending' : statusOf(body.total, paid), approval, _v: 1, createdBy: userId };
   return together(async session => {
+    // One request, one expense: whoever saves first has it.
+    if (body.requisitionId && !await Requests(ctx).findOneAndUpdate({ schoolId, id: body.requisitionId, ...TO_BUY }, { $set: { expenseId: doc.id } }, { new: true, session }).lean()) throw LOST;
     const [expense] = await Expenses.create([doc], { session });
     const [payment] = money ? await Payments.create([_payment(doc, money, receiptNumber, userId)], { session }) : [];
     return { expense: plain(expense), payment: payment && plain(payment) };
+  }).catch(err => {
+    if (err === LOST) return refuse('CHANGED', 'This request to buy was already recorded or closed by someone else. Nothing was saved.');
+    throw err;
+  });
+}
+
+/** Voids an expense and frees the request it was for, together. Null when it changed meanwhile. */
+async function voidExpense({ schoolId, userId, expense, reason }) {
+  const ctx = { schoolId };
+  return together(async session => {
+    const saved = await tenantModel('expenses', ctx).findOneAndUpdate({ schoolId, id: expense.id, ...versionOf(expense) }, { $set: { status: 'voided', voidedAt: new Date().toISOString(), voidedBy: userId, voidReason: reason }, $inc: { _v: 1 } }, { new: true, session }).lean();
+    if (saved && expense.requisitionId) await Requests(ctx).updateOne({ schoolId, id: expense.requisitionId, expenseId: expense.id }, { $set: { expenseId: null } }, { session });
+    return saved;
   });
 }
 
@@ -80,4 +96,4 @@ async function payExpense({ schoolId, userId, expenseId, money, seenBalance }) {
   });
 }
 
-module.exports = { createExpense, payExpense, statusOf };
+module.exports = { createExpense, voidExpense, payExpense, statusOf };

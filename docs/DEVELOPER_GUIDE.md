@@ -8347,3 +8347,19 @@ Test: `finance-expenses-real-mongo.test.js`.
 **Account statement** (`utils/account-statement.js`) follows the same rules as `accountBalances`; change both together. A tick stores the amount it was made at, and counts only while the line still has it.
 
 Test: `finance-budgets-real-mongo.test.js`.
+
+### Requisitions, stock and Finance (v5.332.0)
+
+**On the requisition:** `inFinance` (raised while full finance was on; older ones are never listed for Finance), `estimatedCost`, `budgetId`, `expenseId`, `noPurchaseAt/By/Reason`. The server refuses cost and budget while full finance is off. `utils/purchase-requests.js` holds what "to buy" means (`TO_BUY`).
+
+**One expense per requisition.** `createExpense` claims `expenseId` in the transaction that writes the expense, and `voidExpense` frees it. Do not set it anywhere else.
+
+**Budget figures on a requisition** (`money`) go only to someone who may decide the current step, or who holds the Budgets row. Estimates (`requested` in `utils/budget-use.js`) are shown but never counted as spent.
+
+**Two category lists, linked and not merged.** `finance_config.expenseCategories` and `inventory_categories` stay separate because stock needs a finer list. `finance_config.stockCategories` maps `stockCategoryId` to `categoryId`; `withCategory` reads it, and ignores a kind that is switched off. Routes: `GET` and `PUT /finance/expenses/stock-categories`.
+
+**`finance_items.stockItemId`** points at `inventory_items.id`, at most once per school. Invoicing never changes `quantity`: stock moves only through `inventory_transactions`.
+
+**`POST /inventory/requisitions/:id/fulfill`** takes `itemId`, or `newItem {itemCode, categoryId}` (needs the right to add items) when the requisition was for something new.
+
+Test: `finance-requisitions-real-mongo.test.js`.

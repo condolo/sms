@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ClipboardCheck, List as ListIcon, Plus, Receipt, Truck, Users, Wallet } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, List as ListIcon, Plus, Receipt, ShoppingCart, Truck, Users, Wallet } from 'lucide-react';
 import { finance as financeApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import { hasFinanceRow } from '@/config/financeSections.js';
@@ -16,7 +16,7 @@ import { LIMIT } from '../constants.js';
 import { inputCls, primaryBtn, Sheet, Th, Td, RowBtn, localDay, showDay, methodLabel, METHOD_LABELS, useDebounced } from '../components/FormParts.jsx';
 import { PeriodPicker, periodRange, ExpenseTotals } from './OverviewSection.jsx';
 import { List } from './Lists.jsx';
-import { ExpensePanel, ExpenseView, ExpenseStatus, SupplierPanel, EXPENSE_STATUS } from './ExpensePanels.jsx';
+import { ExpensePanel, ExpenseView, ExpenseStatus, SupplierPanel, EXPENSE_STATUS, SayWhy } from './ExpensePanels.jsx';
 
 const showMonth = p => new Date(`${p}-15T12:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 const NewButton = ({ may, onClick }) => (may.create ? <button type="button" onClick={onClick} className={`${primaryBtn} ml-auto`}><Plus size={15} />New expense</button> : null);
@@ -93,6 +93,40 @@ function Bills(shared) {
       </Sheet>
       <Pagination page={page} totalPages={p.pages ?? 1} total={p.total ?? 0} limit={LIMIT} onPage={setPage} />
       <Opened open={open} setOpen={setOpen} {...shared} />
+    </div>
+  );
+}
+
+/* Approved requisitions from Inventory that nobody has recorded the purchase of. */
+function Requests(shared) {
+  const { may, fmtCurrency } = shared;
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState(null);
+  const params = { page, limit: LIMIT }, close = () => setOpen(null);
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['finance', 'purchase-requests', params], queryFn: () => financeApi.expenses.requests.list(params), placeholderData: p => p });
+  const rows = data?.data ?? [], p = data?.pagination ?? {};
+  const what = r => r.itemName || r.description;
+  const asExpense = r => ({ requisitionId: r.id, title: `${what(r)}, ${r.quantity} ${r.unit}`.slice(0, 200), budgetId: r.budgetId, budgetName: r.budgetName, lineItems: [{ categoryId: r.categoryId ?? '', description: '', amount: r.estimatedCost || '' }] });
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-600">Requisitions approved in Inventory. Record each purchase here once you know the real price, so it counts as an expense.</p>
+      <Sheet>
+        {isLoading ? <RowSkeleton count={4} /> : isError ? <EmptyOrError msg={error?.message} onRetry={refetch} /> : !rows.length ? <EmptyOrError icon={<ShoppingCart size={26} className="opacity-40" />} msg="Nothing to buy. Requisitions appear here once they are approved in Inventory." /> : (
+          <table className="w-full"><thead className="bg-slate-50 border-b border-slate-100"><tr><Th>Request</Th><Th hide="hidden md:table-cell">Asked for by</Th><Th hide="hidden sm:table-cell">Budget</Th><Th right hide="hidden sm:table-cell">Estimate</Th><Th /></tr></thead>
+            <tbody className="divide-y divide-slate-50">{rows.map(r => (
+              <tr key={r.id}>
+                <Td><span className="font-medium text-slate-900">{what(r)}</span><span className="block text-xs text-slate-500">{r.quantity} {r.unit}{r.status === 'fulfilled' && ', already received into stock'}</span><span className="block text-xs text-slate-500 sm:hidden">{[r.budgetName, r.estimatedCost && `about ${fmtCurrency(r.estimatedCost)}`].filter(Boolean).join(', ')}</span></Td>
+                <Td hide="hidden md:table-cell">{r.requesterName || '—'}{r.departmentName && <span className="block text-xs text-slate-500">{r.departmentName}</span>}</Td>
+                <Td hide="hidden sm:table-cell">{r.budgetName ?? '—'}</Td>
+                <Td right hide="hidden sm:table-cell">{r.estimatedCost ? fmtCurrency(r.estimatedCost) : '—'}</Td>
+                <Td right><span className="inline-flex flex-col sm:flex-row gap-x-3 gap-y-1.5 items-end">{may.create && <RowBtn onClick={() => setOpen({ record: r })}>Record purchase</RowBtn>}{may.update && <RowBtn onClick={() => setOpen({ drop: r })}>Not buying</RowBtn>}</span></Td>
+              </tr>
+            ))}</tbody></table>
+        )}
+      </Sheet>
+      <Pagination page={page} totalPages={p.pages ?? 1} total={p.total ?? 0} limit={LIMIT} onPage={setPage} />
+      {open?.record && <ExpensePanel {...shared} start={asExpense(open.record)} onClose={close} />}
+      {open?.drop && <SayWhy title="Not buying this" label="Reason" about={`${what(open.drop)}: it leaves this list and no expense is recorded. The requisition stays in Inventory.`} saveLabel="Remove from the list" said="Removed from the list" send={reason => financeApi.expenses.requests.close(open.drop.id, reason)} onClose={close} />}
     </div>
   );
 }
@@ -174,6 +208,7 @@ const Suppliers = ({ may }) => (
 const TABS = [
   { id: 'all', label: 'All expenses', Icon: ListIcon, Tab: AllExpenses },
   { id: 'bills', label: 'Bills to pay', Icon: Receipt, Tab: Bills },
+  { id: 'requests', label: 'Requests to buy', Icon: ShoppingCart, Tab: Requests },
   { id: 'suppliers', label: 'Suppliers', Icon: Truck, Tab: Suppliers },
   { id: 'approvals', label: 'Approvals', Icon: ClipboardCheck, Tab: Approvals },
   { id: 'payroll', label: 'Payroll', Icon: Users, Tab: Payroll },

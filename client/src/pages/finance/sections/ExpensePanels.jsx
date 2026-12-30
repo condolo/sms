@@ -60,11 +60,11 @@ function PayeePicker({ value, onChange }) {
 const blank = () => ({ categoryId: '', description: '', amount: '' });
 const words = steps => steps.map(s => s.label).join(', then ');
 
-/** start: { title, lines, payrollPeriod, seenRecorded } fills in a new one. */
+/** start: { title, lineItems, payrollPeriod, seenRecorded, budgetId, budgetName, requisitionId } fills in a new one. */
 export function ExpensePanel({ expense, start, categories, may, fmtCurrency, onClose, onDone }) {
   const from = expense ?? start ?? {};
   const [payee, setPayee] = useState({ supplierId: expense?.supplierId ?? '', payeeName: expense?.payeeName ?? '' });
-  const [f, setF] = useState({ title: from.title ?? '', date: expense?.date ?? localDay(), dueDate: expense?.dueDate ?? '', billNumber: expense?.billNumber ?? '', notes: expense?.notes ?? '', budgetId: expense?.budgetId ?? '' });
+  const [f, setF] = useState({ title: from.title ?? '', date: expense?.date ?? localDay(), dueDate: expense?.dueDate ?? '', billNumber: expense?.billNumber ?? '', notes: expense?.notes ?? '', budgetId: from.budgetId ?? '' });
   const { data: plans } = useQuery({ queryKey: ['finance', 'budget-choices'], queryFn: () => financeApi.expenses.budgetChoices(), staleTime: 60_000 });
   const [lines, setLines] = useState(() => (from.lineItems ?? [blank()]).map(l => ({ ...blank(), ...l, amount: String(l.amount ?? '') })));
   const [paid, setPaid] = useState(null);
@@ -89,7 +89,7 @@ export function ExpensePanel({ expense, start, categories, may, fmtCurrency, onC
     save({
       supplierId: payee.supplierId || null, payeeName: payee.payeeName.trim(), title: f.title.trim(), date: f.date, dueDate: f.dueDate || null, budgetId: f.budgetId || null, billNumber: f.billNumber.trim(), notes: f.notes,
       lineItems: lines.map(l => ({ categoryId: l.categoryId, description: l.description.trim(), amount: Number(l.amount) })),
-      ...(expense ? { version: expense._v ?? null } : { ...(start?.payrollPeriod ? { payrollPeriod: start.payrollPeriod, seenRecorded: start.seenRecorded } : {}), ...(askPaid && paid ? { payment } : {}) }),
+      ...(expense ? { version: expense._v ?? null } : { ...(start?.payrollPeriod ? { payrollPeriod: start.payrollPeriod, seenRecorded: start.seenRecorded } : {}), ...(start?.requisitionId ? { requisitionId: start.requisitionId } : {}), ...(askPaid && paid ? { payment } : {}) }),
     });
   };
   return (
@@ -118,7 +118,7 @@ export function ExpensePanel({ expense, start, categories, may, fmtCurrency, onC
       </fieldset>
       {(plans?.data?.length > 0 || f.budgetId) && (
         <Field label="Activity, department or project (optional)" hint="Its budget then counts this expense.">
-          <select value={f.budgetId} onChange={e => set('budgetId', e.target.value)} className={inputCls}><option value="">None</option>{f.budgetId && !plans?.data?.some(b => b.id === f.budgetId) && <option value={f.budgetId}>{expense?.budgetName ?? 'Closed budget'}</option>}{plans?.data?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+          <select value={f.budgetId} onChange={e => set('budgetId', e.target.value)} className={inputCls}><option value="">None</option>{f.budgetId && !plans?.data?.some(b => b.id === f.budgetId) && <option value={f.budgetId}>{from.budgetName ? `${from.budgetName}, closed` : 'Closed budget'}</option>}{plans?.data?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
         </Field>
       )}
       {total > 0 && <BudgetWarnings list={warned?.data} categories={categories} fmtCurrency={fmtCurrency} />}
@@ -152,7 +152,7 @@ function PayPanel({ expense, fmtCurrency, onClose }) {
   );
 }
 
-function SayWhy({ title, label, about, optional, saveLabel, said, send, onClose }) {
+export function SayWhy({ title, label, about, optional, saveLabel, said, send, onClose }) {
   const [note, setNote] = useState('');
   const { save, saving, problem } = useSave(send, { said, done: onClose });
   return <Panel title={title} onClose={onClose} saving={saving} problem={problem} saveLabel={saveLabel} saveDisabled={!optional && note.trim().length < 3} onSubmit={() => save(note.trim())}><p className="text-sm text-slate-600">{about}</p><Field label={label}><textarea rows={3} maxLength={300} value={note} onChange={e => setNote(e.target.value)} className={inputCls} /></Field></Panel>;
@@ -179,6 +179,7 @@ export function ExpenseView({ id, categories, may, fmtCurrency, onClose }) {
             <div className="text-sm text-slate-600"><b className="text-slate-900">{e.payeeName}</b><br />{showDay(e.date)}{e.dueDate && `, pay by ${showDay(e.dueDate)}`}{e.billNumber && <><br />Bill {e.billNumber}</>}{e.createdByName && <><br />Recorded by {e.createdByName}</>}</div>
             <ExpenseStatus e={e} />
           </div>
+          {e.request && <p className="text-sm text-slate-600">Requisition by {e.request.requesterName || 'a staff member'}: {e.request.quantity} {e.request.unit} of {e.request.itemName || e.request.description}{e.request.estimatedCost ? `, estimated at ${fmtCurrency(e.request.estimatedCost)}` : ''}. {e.request.status === 'fulfilled' ? 'Received into stock.' : 'Not received into stock yet.'}</p>}
           {e.budgetName && <p className="text-sm text-slate-600">Budget: {e.budgetName}</p>}
           <BudgetWarnings list={e.overBudget} categories={categories} fmtCurrency={fmtCurrency} />
           {e.status === 'pending' && (

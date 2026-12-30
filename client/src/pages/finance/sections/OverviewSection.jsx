@@ -86,6 +86,7 @@ export default function OverviewSection({ fmtCurrency, sees, waiting }) {
   const look = [
     waiting > 0 && { to: '/finance/expenses?tab=approvals', text: `${some(waiting, 'expense')} waiting for your approval` },
     out?.overdue.count > 0 && { to: '/finance/expenses?tab=bills', text: `${some(out.overdue.count, 'bill')} past the date to pay`, amount: out.overdue.amount },
+    out?.toBuy > 0 && { to: '/finance/expenses?tab=requests', text: `${some(out.toBuy, 'approved request')} to buy` },
     ...over.map(b => ({ to: '/finance/budget', text: `${b.name}: ${some(b.over, 'category', 'categories')} over budget` })),
     d?.unmatched.count > 0 && { to: '/finance/fees?tab=payments', text: `${d.unmatched.count} M-Pesa payment${d.unmatched.count === 1 ? '' : 's'} not matched to an invoice`, amount: d.unmatched.amount },
     d?.extraOwed.overdue > 0 && { to: '/finance/income?tab=invoices&status=overdue', text: `${d.extraOwed.overdue} extra invoice${d.extraOwed.overdue === 1 ? '' : 's'} past the due date` },

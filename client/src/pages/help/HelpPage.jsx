@@ -556,8 +556,16 @@ const SECTIONS = [
         a: 'An Admin opens Finance → Settings → Who approves expenses and adds steps, such as Finance for any amount, then Principal from 10,000. Nobody can approve an expense they recorded. Approvers get a notification and see what waits for them in Finance → Expenses → Approvals.',
       },
       {
+        q: 'I budgeted for Sports Day. Where do I record what we actually spend?',
+        a: 'Go to Finance → Expenses → New expense and choose Sports Day under Activity, department or project. For things asked for through Inventory → Requisitions, open Finance → Expenses → Requests to buy and click Record purchase. Finance → Budget → Planned and spent then shows what is spent and what is left.',
+      },
+      {
+        q: 'How do we change the categories, and do we type them again for Inventory?',
+        a: 'Kinds of expense and income are in Finance → Settings. Inventory has its own categories, in Inventory → Categories. In Finance → Settings → Inventory categories, choose which kind of expense each one is bought under, or add it as a new kind without typing it.',
+      },
+      {
         q: 'How do I set a budget, and what happens if we go over it?',
-        a: 'Go to Finance → Budget → New budget. Make one for the whole school, or for one activity, department or project such as Sports Day. Msingi warns the person recording an expense and the person approving it when it goes over. It never stops the expense.',
+        a: 'Go to Finance → Budget → New budget. Make one for the whole school, or for one activity, department or project such as Sports Day. Choose a month, a term, an academic year or your own dates. Msingi warns the person recording an expense and the person approving it when it goes over. It never stops the expense.',
       },
       {
         q: 'How do I check our records against the bank statement?',
@@ -1337,7 +1345,7 @@ const SECTIONS = [
       },
       {
         q: 'How do requisitions work?',
-        a: 'A staff member raises a requisition for the items and quantities they need. It moves through the approval workflow configured for your school — once approved, the requisition can be fulfilled, which issues the stock and reduces the level automatically.',
+        a: 'A staff member raises a requisition for the items and quantities they need. It moves through the approval workflow configured for your school — once approved, click Receive Stock when the items arrive, which adds them to stock. If it was for something new, choose the stock item or add it there. If your school uses Expenses and Budget, the requisition can also carry an estimated cost and an activity, and Finance records the purchase.',
       },
       {
         q: 'Who configures the requisition approval workflow?',
