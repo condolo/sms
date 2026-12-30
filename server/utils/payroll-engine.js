@@ -35,6 +35,7 @@ function _round2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
  * @param {boolean} [input.applyStatutory=true] — whether to compute statutory deductions at all
  * @param {string} [input.country]           — ISO-ish country code (e.g. 'KE'); no statutory calc applied if omitted
  *                                              or unregistered in statutory/index.js
+ * @param {string} [input.payPeriod]         — 'YYYY-MM'; the rates of that month apply (the latest if omitted)
  * @returns {{
  *   grossPay: number,
  *   manualDeductions: number,
@@ -45,7 +46,7 @@ function _round2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
  */
 function computePayrollForPeriod({
   basicSalary = 0, allowances = 0, manualDeductions = 0,
-  applyStatutory = true, country = null,
+  applyStatutory = true, country = null, payPeriod = null,
 }) {
   const grossPay = _round2(basicSalary + allowances);
 
@@ -53,7 +54,7 @@ function computePayrollForPeriod({
   if (applyStatutory && country) {
     const calculator = getStatutoryCalculator(country);
     if (calculator) {
-      statutory = calculator.computeStatutoryDeductions(grossPay);
+      statutory = calculator.computeStatutoryDeductions(grossPay, calculator.ratesFor(payPeriod));
     }
   }
 

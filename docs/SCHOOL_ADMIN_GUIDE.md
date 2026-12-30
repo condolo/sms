@@ -369,6 +369,17 @@ Parents now see the name of the staff member who logged each behaviour entry (di
 
 So that replies reach someone, make sure each stream has a form teacher set and that teachers' HR records are linked to their login accounts. If neither the logger nor a form teacher has an active account, the parent is told to use **Messages** instead. Replies arrive in staff **Messages** and the bell; the email follows your **New Message** notification setting (Settings → Notifications), the same as any other direct message. Admin, Principal, Deputy Principal, HOD and the Discipline Committee can open and answer any entry's conversations from **Behaviour → Incidents**; other staff only see the ones they're part of. No new permission needs ticking.
 
+### Full school finance: who may do what *(2026-12)*
+
+Income, Expenses, Budget, Accounts and Reports are off until an Admin switches them on from **Finance**. School fees keep working as before.
+
+1. Open **Finance** and switch the sections on.
+2. In **Settings → Roles & Permissions → Finance**, tick what each role needs: Income, Expenses, Record Payments of Expenses, Budgets, Money Accounts & Transfers, Finance Reports, and Reverse or Refund Payments. Only Admins have these until you tick them. Parents and students can never have them. **V** opens the section, **E** lets them add and change, and **D** lets them void or cancel. Tick **V** together with **E**. Record Payments of Expenses and Reverse or Refund Payments have only **E**, and are used from inside the section, so tick **V** on Expenses or Income too.
+3. In **Finance → Settings**, set who approves expenses. Nobody can approve an expense they recorded themselves, so choose at least two people.
+4. For requisitions, set the approval steps in Inventory too. The people who approve them also need to see Inventory.
+
+A person with Finance Reports sees the totals of all finance, including total salaries, but not one person's pay. The [Finance guide](FINANCE_GUIDE.md) covers the daily work.
+
 ### Who can review submitted marks *(2026-10)*
 
 Teachers enter marks directly in **Exams → Markbook**; the current workflow does not require a submit-for-review step. Report-card publication locks the relevant marks. The **Review** tab remains for reviewing submission records and handling locked-mark correction/unlock workflows. The **Review / Approve Mark Submissions** Grades permission controls applicable review actions; check the Review screen's displayed status and action before making a correction. Do not tell teachers they must submit marks for approval before they can continue entering them (see changelog v5.177.0).
@@ -422,6 +433,8 @@ These settings are used across reports, letters, and the app header.
 **Your logo in emails:** once uploaded, every notification Msingi sends on your school's behalf (behaviour incidents, fee invoices, exam results, welcome credentials, password resets, and more) shows your own logo at the top instead of the generic Msingi mark — "Powered by Msingi" stays in the small print at the bottom. If you haven't uploaded a logo yet, those emails show your school's name instead, never a broken image. A change here (upload or remove) takes effect on the next email sent — no need to wait or log out.
 
 ---
+
+**M-Pesa:** a Paybill or Till number can belong to one school only. If another school in Msingi already uses it, saving is refused.
 
 ## 11. eLearning Settings — Emergency Online Learning Mode
 

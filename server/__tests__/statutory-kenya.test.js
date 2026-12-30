@@ -9,7 +9,7 @@
 const {
   calculateNSSF, calculateSHIF, calculateHousingLevy,
   calculatePAYEGross, calculatePAYE, computeTaxableIncome,
-  computeStatutoryDeductions, RATES,
+  computeStatutoryDeductions, RATES, ratesFor,
 } = require('../utils/statutory/kenya');
 
 describe('calculateNSSF', () => {
@@ -17,14 +17,20 @@ describe('calculateNSSF', () => {
     expect(calculateNSSF(5000)).toBe(300); // 5000 * 6%
   });
   test('gross at exactly the LEL', () => {
-    expect(calculateNSSF(8000)).toBe(480); // 8000 * 6%
+    expect(calculateNSSF(9000)).toBe(540); // 9000 * 6%
   });
   test('gross between LEL and UEL — Tier I + Tier II', () => {
-    expect(calculateNSSF(50000)).toBe(3000); // tier1: 8000*6%=480, tier2: (50000-8000)*6%=2520, total 3000
+    expect(calculateNSSF(50000)).toBe(3000); // tier1: 9000*6%=540, tier2: (50000-9000)*6%=2460, total 3000
   });
   test('gross at or above the UEL — capped', () => {
-    expect(calculateNSSF(72000)).toBe(4320); // 8000*6% + 64000*6% = 480+3840
-    expect(calculateNSSF(200000)).toBe(4320); // same cap, earnings above UEL untouched
+    expect(calculateNSSF(108000)).toBe(6480); // 9000*6% + 99000*6% = 540+5940
+    expect(calculateNSSF(200000)).toBe(6480); // same cap, earnings above UEL untouched
+  });
+  test('each month keeps its own limits: they went up in February 2026', () => {
+    const cap = month => calculateNSSF(200000, ratesFor(month));
+    expect(['2024-06', '2025-02', '2026-01', '2026-02', '2026-12', '2027-01'].map(cap)).toEqual([4320, 4320, 4320, 6480, 6480, 6480]);
+    expect(ratesFor('2026-01').effectiveFrom).toBe('2025-02-01');
+    expect(ratesFor()).toBe(RATES);
   });
 });
 
@@ -88,12 +94,12 @@ describe('calculatePAYE — after personal relief', () => {
 describe('computeStatutoryDeductions — full breakdown, internally consistent', () => {
   test('gross of 100,000: matches the hand-calculated full chain', () => {
     const result = computeStatutoryDeductions(100000);
-    expect(result.nssf).toBe(4320);
+    expect(result.nssf).toBe(6000);
     expect(result.shif).toBe(2750);
     expect(result.housingLevy).toBe(1500);
-    expect(result.taxableIncome).toBe(91430);
-    expect(result.paye).toBeCloseTo(19812.35, 2);
-    expect(result.total).toBeCloseTo(4320 + 2750 + 1500 + 19812.35, 2);
+    expect(result.taxableIncome).toBe(89750);
+    expect(result.paye).toBeCloseTo(19308.35, 2);
+    expect(result.total).toBeCloseTo(6000 + 2750 + 1500 + 19308.35, 2);
     expect(result.country).toBe('KE');
     expect(result.ratesEffectiveFrom).toBe(RATES.effectiveFrom);
   });

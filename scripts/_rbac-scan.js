@@ -89,7 +89,7 @@ const ROUTE_RE = /router\.(get|post|put|patch|delete)\s*\(\s*['"`]([^'"`]+)['"`]
 //                              to confirm every other isAdmin(req) use in
 //                              lessons.js is a scope-narrowing check, not a
 //                              stand-in for a missing gate, before adding it)
-const RBAC_RE  = /rbac\s*\(|\/[/*] rbac:|planGate\(|_pdfAccess|_can\(|_typeGuard|behaviourAccess\(|timetableManageAccess\(|attendanceConflictAccess\(|_hasBulkImportGrant\(|hasExplicitSubGrant\(|explicitSub\(|payrollManageAccess\(|hrFloorOnly|_canWriteSubjectComments|requirePlatformCapability|!isAdmin\(req\)\)\s*return/;
+const RBAC_RE  = /rbac\s*\(|\/[/*] rbac:|planGate\(|_pdfAccess|_can\(|_typeGuard|behaviourAccess\(|timetableManageAccess\(|attendanceConflictAccess\(|_hasBulkImportGrant\(|hasExplicitSubGrant\(|explicitSub\(|adminOrSub\(|payrollManageAccess\(|hrFloorOnly|_canWriteSubjectComments|requirePlatformCapability|!isAdmin\(req\)\)\s*return/;
 const AUTH_RE  = /authMiddleware/;
 // Some files apply authMiddleware once, file-wide, via router.use(...)
 // rather than repeating it on every individual route line (e.g.

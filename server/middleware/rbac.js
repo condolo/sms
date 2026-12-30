@@ -18,6 +18,8 @@
    Cache TTL: 5 minutes per schoolId::role pair.
    ============================================================ */
 const { _model } = require('../utils/model');
+const { STRICT_KEYS, ORDINARY_FINANCE_KEYS } = require('../config/moduleRegistry');
+const { roleFinance, accountFinance } = require('../utils/family-finance');
 
 /* ── In-memory permission cache ─────────────────────────────── */
 const _cache = new Map();          // key → { perms, expiresAt }
@@ -106,9 +108,15 @@ function _mergeUserOverrides(rolePerms, userPerms) {
   for (const mod of touchedModules) {
     const actions = new Set(Array.isArray(rolePerms[mod]) ? rolePerms[mod] : []);
     for (const [key, arr] of Object.entries(merged)) {
-      if (key.startsWith(`${mod}__`) && Array.isArray(arr)) arr.forEach(a => actions.add(a));
+      if (key.startsWith(`${mod}__`) && Array.isArray(arr) && !STRICT_KEYS.has(key)) arr.forEach(a => actions.add(a));
     }
     merged[mod] = [...actions];
+    if (mod === 'finance' && !actions.has('read') && [...STRICT_KEYS].some(k => merged[k]?.includes('read'))) {
+      // Only a strict row opens Finance for this person: the ordinary rows,
+      // which would fall back to the module's list, stay as they were.
+      for (const key of ORDINARY_FINANCE_KEYS) if (!Array.isArray(merged[key])) merged[key] = [...actions];
+      merged.finance.push('read');
+    }
   }
   return merged;
 }
@@ -127,7 +135,7 @@ async function _loadPerms(schoolId, role) {
   }
 
   // doc.permissions is an object: { module: ['action', ...] }
-  const perms = doc?.permissions || {};
+  const perms = roleFinance(role, doc?.permissions || {});
   _setCache(schoolId, role, perms);
   return perms;
 }
@@ -202,7 +210,7 @@ async function _effectivePerms(jwtUser) {
     rolePerms = Object.fromEntries(Object.entries(merged).map(([mod, set]) => [mod, [...set]]));
   }
   const userPerms = await _loadUserPerms(schoolId, userId);
-  return userPerms ? _mergeUserOverrides(rolePerms, userPerms) : rolePerms;
+  return accountFinance(keys, userPerms ? _mergeUserOverrides(rolePerms, userPerms) : rolePerms);
 }
 
 async function _isAllowed(jwtUser, mod, action, subKey) {

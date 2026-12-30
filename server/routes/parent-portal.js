@@ -27,6 +27,7 @@ const { attendanceRate } = require('../services/student-insights');
 const PLAN = planGate('parent_portal');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { OWED, STANDING } = require('../utils/payment-rules');
 const { sortReportsByPeriod } = require('../utils/report-order');
 const { coverageStreamOr: ticksFor } = require('../utils/topic-coverage');
 const { medicalSettings } = require('../utils/medical-access');
@@ -105,7 +106,7 @@ router.get('/family-summary', authMiddleware, PLAN, async (req, res) => {
     // of real unread messages, silently disagreeing with the bell's own
     // (correct) count.
     const [invoices, todayAtt, unreadMsgs, eventCount] = await Promise.all([
-      FeeInvoices.find({ schoolId, studentId: { $in: ids }, balance: { $gt: 0 } })
+      FeeInvoices.find({ schoolId, studentId: { $in: ids }, balance: { $gt: 0 }, ...OWED })
         .select('studentId balance').lean().catch(() => []),
       Attendance.find({ schoolId, studentId: { $in: ids }, date: todayISO })
         .select('studentId status').lean().catch(() => []),
@@ -305,9 +306,9 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
     let [attRecords, invoices, recentPayments, reportCards, coverageSubjectIdsRaw, offeredSubjectDocs] = await Promise.all([
       Attendance.find({ schoolId, studentId: childId, ...attDateFilter })
         .select('status date').lean(),
-      FeeInvoices.find({ schoolId, studentId: childId })
+      FeeInvoices.find({ schoolId, studentId: childId, ...OWED })
         .select('total balance status dueDate termId').lean(),
-      FeePayments.find({ schoolId, studentId: childId })
+      FeePayments.find({ schoolId, studentId: childId, ...STANDING })
         .sort({ paidAt: -1 }).limit(5)
         .select('amount paidAt mpesaCode method reference').lean(),
       Reports.find({
@@ -634,7 +635,7 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
             .then(rows => rows.map(s => ({ ...s, subjectName: s.subject }))) // alias — see student-portal.js
             .catch(() => [])
         : [],
-      FeeInvoices.findOne({ schoolId, studentId: childId, balance: { $gt: 0 }, dueDate: { $gte: todayISO } })
+      FeeInvoices.findOne({ schoolId, studentId: childId, ...OWED, balance: { $gt: 0 }, dueDate: { $gte: todayISO } })
         .sort({ dueDate: 1 }).select('dueDate').lean().catch(() => null),
       LibraryLoans.find({ schoolId, borrowerId: childId, status: { $in: ['active', 'overdue', 'lost'] } })
         .sort({ dueDate: 1 })
@@ -1501,13 +1502,13 @@ router.get('/fees/:childId', authMiddleware, PLAN, async (req, res) => {
     const Schools     = _model('schools');
 
     const [invoices, payments, school] = await Promise.all([
-      FeeInvoices.find({ schoolId, studentId: childId })
+      FeeInvoices.find({ schoolId, studentId: childId, ...OWED })
         .sort({ dueDate: -1 })
         .select('id invoiceNumber total balance status dueDate currency termId termName issuedAt')
         .lean(),
-      FeePayments.find({ schoolId, studentId: childId })
+      FeePayments.find({ schoolId, studentId: childId, ...STANDING })
         .sort({ paidAt: -1 }).limit(50)
-        .select('id receiptNumber amount paidAt mpesaCode method reference invoiceId status')
+        .select('id receiptNumber amount reversedAmount paidAt mpesaCode method reference invoiceId status')
         .lean(),
       Schools.findOne({ id: schoolId }).select('name logoUrl mpesa').lean(),
     ]);
@@ -1547,6 +1548,7 @@ router.get('/fees/:childId', authMiddleware, PLAN, async (req, res) => {
         id: p.id,
         code: p.receiptNumber || p.mpesaCode || p.reference || '',
         amount: p.amount ?? 0,
+        refundedAmount: p.reversedAmount ?? 0,
         paidAt: p.paidAt || null,
         method: p.method || (p.mpesaCode ? 'mpesa' : 'other'),
         invoiceId: p.invoiceId || null,
@@ -1571,7 +1573,7 @@ router.get('/receipts/:paymentId', authMiddleware, PLAN, async (req, res) => {
     const Students    = tenantModel('students', tenantContext(req));
     const Schools     = _model('schools');
 
-    const payment = await FeePayments.findOne({ id: req.params.paymentId, schoolId }).lean();
+    const payment = await FeePayments.findOne({ id: req.params.paymentId, schoolId, ...STANDING }).lean();
     if (!payment) return E.notFound(res, 'Receipt not found.');
     // A receipt is a money document: it may only be opened by a guardian of
     // the child it belongs to. No id guessing, no cross-family leak.
@@ -1592,6 +1594,7 @@ router.get('/receipts/:paymentId', authMiddleware, PLAN, async (req, res) => {
         id: payment.id,
         code: payment.receiptNumber || payment.mpesaCode || payment.reference || '',
         amount: payment.amount ?? 0,
+        refundedAmount: payment.reversedAmount ?? 0,
         paidAt: payment.paidAt || payment.createdAt || null,
         method: payment.method || (payment.mpesaCode ? 'mpesa' : 'other'),
         reference: payment.reference || null,

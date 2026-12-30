@@ -56,6 +56,15 @@ function explicitSub(mod, sub, action) {
   };
 }
 
+/** As explicitSub, but a school admin always may (rows in ROLE_FLOOR_SUB_KEYS). */
+function adminOrSub(mod, sub, action) {
+  const ticked = explicitSub(mod, sub, action);
+  return (req, res, next) => {
+    const { role, roles = [] } = req.jwtUser || {};
+    return [role, ...roles].some(r => r === 'admin' || r === 'superadmin') ? next() : ticked(req, res, next);
+  };
+}
+
 /**
  * Returns a copy of a role's (or user's) permission map with the explicit
  * finance keys added where the map already holds the matching finance
@@ -91,6 +100,14 @@ const ROLE_FLOOR_SUB_KEYS = new Set([
   'messages__oversight',
   // v5.307.0: moves a whole stream's records at once (routes/streams.js).
   'classes__move_stream',
+  // v5.329.0: undoing or refunding a fee payment (routes/finance-corrections.js).
+  'finance__reverse_payment',
+  // v5.329.0: Income and Accounts (routes/finance-income.js).
+  'finance__income', 'finance__accounts',
+  // v5.330.0: Expenses (routes/finance-expenses.js).
+  'finance__expenses', 'finance__pay_expenses',
+  // v5.331.0: Budgets and Reports (routes/finance-budgets.js, finance-reports.js).
+  'finance__budgets', 'finance__reports',
 ]);
 
-module.exports = { explicitSub, withFinanceSubGrants, EXPLICIT_SUB_KEYS, FINANCE_SUB_GRANTS, ROLE_FLOOR_SUB_KEYS };
+module.exports = { explicitSub, adminOrSub, withFinanceSubGrants, EXPLICIT_SUB_KEYS, FINANCE_SUB_GRANTS, ROLE_FLOOR_SUB_KEYS };

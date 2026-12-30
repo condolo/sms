@@ -13,11 +13,12 @@
 const express = require('express');
 const crypto  = require('crypto');
 const { authMiddleware } = require('../middleware/auth');
-const { hasExplicitSubGrant } = require('../middleware/rbac');
+const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { nextReceiptNumber } = require('../utils/counters');
 const mpesa              = require('../utils/mpesa');
+const { placePaybill }   = require('../utils/income-ledger');
 const { settleInvoice }  = require('../utils/invoice-settle');
 const referralService    = require('../services/referralService');
 
@@ -519,9 +520,16 @@ router.post('/c2b/confirmation', async (req, res) => {
 
     // Identify school by Paybill short code
     const Schools = _model('schools');
-    const school  = await Schools.findOne({ 'mpesa.shortCode': String(BusinessShortCode) }).lean();
+    const holder  = { 'mpesa.shortCode': String(BusinessShortCode), isDemo: { $ne: true } };
+    const school  = await Schools.findOne(holder).lean();
     if (!school) {
       console.warn(`[mpesa] C2B: unknown shortCode ${BusinessShortCode}`);
+      return;
+    }
+    // Two schools with one Paybill: never guess whose money it is. Settings refuses the second one (v5.334.0).
+    const twin = await Schools.findOne({ ...holder, id: { $ne: school.id } }).lean();
+    if (twin && twin.id !== school.id) {
+      console.error(`[mpesa] C2B ${TransID} NOT recorded: shortCode ${BusinessShortCode} is set on both ${school.id} and ${twin.id}`);
       return;
     }
 
@@ -624,8 +632,12 @@ router.post('/c2b/confirmation', async (req, res) => {
     const Invoices = tenantModel('invoices', { schoolId: school.id });
     const invoice  = await Invoices.findOne({ schoolId: school.id, invoiceNumber: BillRefNumber }).lean();
     if (!invoice) {
-      console.log(`[mpesa] C2B ${transId} received — no matching invoice for ref "${BillRefNumber}"`);
+      // An extra (not school fee) invoice? Otherwise it waits under Finance → Payments → Unmatched M-Pesa (v5.329.0).
       await releaseRecoveryClaim();
+      const row = await Transactions.findOne({ schoolId: school.id, mpesaReceiptNumber: transId, type: 'c2b' }).select('id').lean();
+      const placed = row && await placePaybill({ schoolId: school.id, txnId: row.id, typedRef: BillRefNumber });
+      if (placed) { console.log(`[mpesa] ✓ C2B ${transId} placed on ${placed.receipt.invoiceNumber}`); return; }
+      console.log(`[mpesa] C2B ${transId} received — no matching invoice for ref "${BillRefNumber}"`);
       return;
     }
 
@@ -677,7 +689,8 @@ router.post('/c2b/confirmation', async (req, res) => {
 /* ══════════════════════════════════════════════════════════════
    TRANSACTIONS — list M-Pesa transactions for this school
    ══════════════════════════════════════════════════════════════ */
-router.get('/transactions', authMiddleware, async (req, res) => {
+// v5.329.0: every sign-in, parents included, could list the school's M-Pesa payments and phone numbers.
+router.get('/transactions', authMiddleware, rbac('finance', 'read', 'payments'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const Transactions = tenantModel('mpesa_transactions', tenantContext(req));

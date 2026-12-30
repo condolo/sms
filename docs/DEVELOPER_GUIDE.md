@@ -8296,3 +8296,106 @@ Tests: `server/__tests__/routes/leavers-hidden-real-mongo.test.js`.
 **Audit:** `enrolment.added`, `enrolment.removed`, `enrolment.marks_set_aside`, `enrolment.marks_kept`.
 
 Tests: `server/__tests__/routes/enrolment-owns-marks-real-mongo.test.js`.
+
+---
+
+## Finance: corrections, Income and Accounts (v5.329.0, 2026-12-30)
+
+**Switch.** `schools.fullFinance.enabled`, changed only by `PUT /finance/full-finance` (Admin). While off, the routes in `routes/finance-income.js` answer 403 `FULL_FINANCE_OFF` (`utils/full-finance.js`). The corrections below work for every school.
+
+**Permissions.** `finance__income`, `finance__accounts` and `finance__reverse_payment` are strict (`middleware/explicit-sub.js` `adminOrSub`). The other finance routes now pass their row to `rbac()`. `utils/family-finance.js` strips every `finance*` right from parent, guardian and student roles, in `rbac.js` and in the login payload. The menu and the client's own checks are in `client/src/config/financeSections.js`.
+
+**Payments are never edited or deleted.** `utils/payment-reversal.js` adds a row with a minus amount and `reversesPaymentId`, for both `payments` and `income_receipts`. A reader that sums `amount` is right without changes. Use the filters in `utils/payment-rules.js`: `COLLECTED` (leaves out opening balances), `STANDING` (what families see) and `OWED` (not draft, not voided).
+
+**Collections.** `finance_config` (one per school: categories, invoice words, `methodRules`), `finance_items`, `finance_customers`, `finance_accounts`, `finance_transfers`, `income_invoices` (EXT-), `income_receipts` (OIN-). An extra invoice is deliberately not in `invoices`, so nothing that reads fees can count it.
+
+**Worked out, never stored:**
+- *Income* (`utils/income-view.js`): fee payments + receipts, by `paidAt`. The refundable share of an invoice's lines is a deposit, not income.
+- *Account of a payment* (`utils/money-accounts.js`): its `accountId`, else the method's rule in force on that day. A new rule therefore never moves earlier money.
+- *Unmatched M-Pesa* (`utils/mpesa-unmatched.js`): amount received less every row that carries the code.
+
+**Two people at once.** Money routes take `seenBalance`; edits take `version` (`_v`). A mismatch is 409 and nothing is saved. Invoice, receipt and M-Pesa claim are written in one transaction (`utils/income-ledger.js`).
+
+Tests: `finance-corrections-real-mongo.test.js`, `finance-income-real-mongo.test.js`.
+
+### Expenses (v5.330.0)
+
+**Routes.** `routes/finance-expenses.js`, under `/finance/expenses`. Shapes and helpers shared with Income are in `utils/finance-kit.js`. Rows `finance__expenses` and `finance__pay_expenses` are strict; undoing a payment uses `finance__reverse_payment`. Approving needs only finance read and being named by the rules.
+
+**Collections.** `finance_suppliers`, `expenses` (EXP-), `expense_payments` (PV-, minus rows REV-). Expense categories and `approvalSteps` are in `finance_config`, which has one `version` for all its parts.
+
+**Approvals** (`utils/expense-approval.js`). The steps are copied onto the expense when it is saved, so a later rule change does not move what is already waiting. Who can decide is worked out at read time. The recorder and anyone who already approved are left out; if a step then has nobody, an Admin stands in. A payment is refused until the expense is approved.
+
+**Payroll is read, never copied** (`utils/expense-view.js`). Money out is net pay of `payroll` rows with status `paid`, by `paidAt`, grouped by day, method and account; if one person alone was paid, that total is their net pay. `employerShare` in `utils/statutory/` gives the school's own part. What was held back from staff counts as money out only when the bill for it is paid.
+
+**Accounts.** Money in without an `accountId` follows the method rules. Money out never does: only the account named on the payment is reduced, and the rest is returned as `spentNotInAccount`.
+
+**Payroll status** (`PATCH /hr/payroll/:id/status`) takes `paidAt`, `method`, `accountId` and `reference` with `paid`. `GET /hr/payroll/pay-accounts` gives the account names to whoever holds Release Payroll, who may have no Finance rights. Leaving `paid` needs Release Payroll and writes a copy to `payroll_history`.
+
+Test: `finance-expenses-real-mongo.test.js`.
+
+### Uploaded statements (v5.333.0)
+
+**Route.** `routes/finance-statements.js` (row `finance__accounts`). Confirming a line also needs the row for what it becomes: `mayConfirm` in `utils/statement-confirm.js`.
+
+**Collections.** `finance_statements` (one file; `removedAt` when taken back) and `finance_statement_lines` (`status` draft, done or left_out; `left`, always positive; `done: [{ key, how, amount }]`, keys as in `utils/account-statement.js`; `plan`, what a person chose; `waitingExpenseId`). `finance_accounts.statementFormat` remembers the last file's columns. The file itself is not kept.
+
+**Three things stop money being counted twice.** The unique index on `mark` (day, amount and reference, or the details when there is no reference) keeps a bank line from being stored twice. `finance_ticks.lineId` lets one entry stand for one line. `MAYBE_RECORDED` refuses a line that shares a reference, or the amount within 5 days, with an entry not matched yet, until the person says it is different money.
+
+**Adding.** `confirmLine` calls the ledgers the forms use (`fee-payment.js`, `income-ledger.js`, `expense-ledger.js`, `transfers.js`), each with `also(session, row)`, so the entry and the line are saved in one transaction. Undoing an entry must call `releaseLines` in its own transaction; `reversePayment` and `cancelTransfer` do. Payroll does not: a matched salary that changes is shown as changed.
+
+**Suggestions** (`utils/statement-view.js`) are worked out on every read and never stored. A fee is never `ready` without a person. `utils/statement-file.js` reads the CSV and refuses to guess: unclear dates are asked about.
+
+### Finance audit (v5.334.0)
+- `routes/finance-audit-real-mongo.test.js` reads its list of routes from the Finance routers. A new route with `:id` fails the first test until it has a case there, which then tries it with another school's id.
+- *Undoing a refund* (`utils/payment-reversal.js`, `_undoRefund`): a third row points at the refund, both carry `reversalKind: 'mistake'`, the refund keeps `wasRefund: true`, and the payment's `reversedAmount` goes back down. Refused when the invoice was paid again since. A row that undoes a deposit refund has a minus `depositAmount`.
+- *Purge*: `DELETE /students/purge` refuses learners with fee payments while `isFullFinance`.
+- *Paybill*: `PUT /settings/school` answers 409 `PAYBILL_IN_USE`; the C2B confirmation records nothing when two schools hold the number. Demo schools neither block nor receive.
+- *New collections* holding a school's records go in `TENANT_COLS` (platform.js). Backups include them by themselves. An id inside a longer string (`fee:ID`) has to be handled in `demoService`'s `remap`.
+
+### Budget, Reports and bank matching (v5.331.0)
+
+**Routes.** `routes/finance-budgets.js` (row `finance__budgets`) and `routes/finance-reports.js` (row `finance__reports`; the account statement and ticks use `finance__accounts`). All strict. `/expenses/budget-choices` and `/expenses/budget-check` belong to the expense form and use `finance__expenses`.
+
+**Collections.** `budgets` (`kind`: `school` or `activity`; closed with `active: false`, never deleted) and `finance_ticks`. `expenses.budgetId` names an `activity` budget.
+
+**Use of a budget is worked out at read time** (`utils/budget-use.js`). A `school` budget counts expenses whose `date` is inside its dates, and payroll of months whose last day is. An `activity` budget counts only expenses with its id, whatever their date. This goes by bill date; money out (`expense-view.js`) goes by payment date, so the two can differ. Warnings also count expenses waiting for approval. Nothing here may block an expense.
+
+**Reports** (`utils/finance-reports.js`) reuse `incomeTotals` and `expenseTotals`, so they agree with Overview. On the client a report is plain data (`components/ReportSheet.jsx`) from which the screen, the print and the CSV are all made. Use `utils/csv.js` for any new CSV: it stops typed text from running as a formula.
+
+**Account statement** (`utils/account-statement.js`) follows the same rules as `accountBalances`; change both together. A tick stores the amount it was made at, and counts only while the line still has it.
+
+Test: `finance-budgets-real-mongo.test.js`.
+
+### Requisitions, stock and Finance (v5.332.0)
+
+**On the requisition:** `inFinance` (raised while full finance was on; older ones are never listed for Finance), `estimatedCost`, `budgetId`, `expenseId`, `noPurchaseAt/By/Reason`. The server refuses cost and budget while full finance is off. `utils/purchase-requests.js` holds what "to buy" means (`TO_BUY`).
+
+**One expense per requisition.** `createExpense` claims `expenseId` in the transaction that writes the expense, and `voidExpense` frees it. Do not set it anywhere else.
+
+**Budget figures on a requisition** (`money`) go only to someone who may decide the current step, or who holds the Budgets row. Estimates (`requested` in `utils/budget-use.js`) are shown but never counted as spent.
+
+**Two category lists, linked and not merged.** `finance_config.expenseCategories` and `inventory_categories` stay separate because stock needs a finer list. `finance_config.stockCategories` maps `stockCategoryId` to `categoryId`; `withCategory` reads it, and ignores a kind that is switched off. Routes: `GET` and `PUT /finance/expenses/stock-categories`.
+
+**`GET /finance/income/parents`** (`utils/parent-search.js`) reads parents from student records and parent logins, for whoever may create Income. The customer is a copy: later changes on the student record do not reach it.
+
+**`finance_items.stockItemId`** points at `inventory_items.id`, at most once per school. Invoicing never changes `quantity`: stock moves only through `inventory_transactions`.
+
+**`POST /inventory/requisitions/:id/fulfill`** takes `itemId`, or `newItem {itemCode, categoryId}` (needs the right to add items) when the requisition was for something new.
+
+Test: `finance-requisitions-real-mongo.test.js`.
+
+### NSSF limits by pay month (v5.335.0)
+`utils/statutory/kenya.js` keeps `NSSF_LIMITS`, one row per first pay month. When NSSF announces new limits, add a row and update the tests; do not edit old rows. `computePayrollForPeriod` takes `payPeriod` and asks `ratesFor(payPeriod)`. A calculator for another country must also export `ratesFor`. Saved records are never recalculated by a rate change.
+
+`schools.country` is free text. `getStatutoryCalculator` reads its last part ("Nairobi, Kenya") by name or code (v5.337.0); a new country needs its names in `NAMES` (`statutory/index.js`). No country saved means no deductions.
+
+### Strict permission rows (v5.336.0)
+A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until ticked; `boxes` lists the boxes (V, E, D) that its routes check. For a new one:
+1. Add it to `ROLE_FLOOR_SUB_KEYS` (`middleware/explicit-sub.js`) and to the fallback `PERM_MODULES` in `SettingsPage.jsx`, and guard its routes with `adminOrSub`.
+2. The screen's role defaults skip strict rows. Without the flag, a role with the whole module gets the row on the next save.
+3. In the module-wide list a strict row counts as `read` at most (`moduleActions`), and a per-person tick does not widen the ordinary Finance rows (`_mergeUserOverrides`).
+4. `GET /settings/modules` names strict rows only with `?strict=1`, so an app loaded before this version cannot pre-tick them.
+
+`routes/finance-permission-rows-real-mongo.test.js` runs the screen's own defaults through the real save, then tries every box against every Finance route.
+

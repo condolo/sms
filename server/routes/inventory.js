@@ -23,7 +23,7 @@ const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
 const { moduleGate }     = require('../middleware/module-gate');
-const { rbac, hasPermission } = require('../middleware/rbac');
+const { rbac, hasPermission, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, created, paginate, parsePagination, E, strParam } = require('../utils/response');
@@ -33,6 +33,9 @@ const {
   getWorkflowConfig, saveWorkflowConfig, resolveStep, resolveAssigneeLabel,
 } = require('../utils/workflow-config');
 const { createSystemMessage } = require('../utils/notify-dispatch');
+const { isFullFinance } = require('../utils/full-finance');
+const { withBudget } = require('../utils/purchase-requests');
+const { isAdmin } = require('../utils/finance-kit');
 
 const REQ_WORKFLOW_KEY = 'inventory_requisition';
 
@@ -418,6 +421,19 @@ const RequisitionSchema = z.object({
   description:   z.string().min(1).max(1000),
   quantity:      z.number().int().positive(),
   unit:          z.string().max(30).trim().default('pcs'),
+  // v5.332.0, only while the school has full finance on: utils/purchase-requests.js
+  estimatedCost: z.number().min(0).max(1e12).nullish(), // for the whole quantity
+  budgetId:      z.string().max(60).nullish(),
+});
+
+/* What the request form may ask for. Budget names only, no amounts. */
+router.get('/requisitions/finance-options', authMiddleware, PLAN, MODGATE, rbac('inventory', 'create', 'requisition'), async (req, res) => {
+  try {
+    const { schoolId } = req.jwtUser;
+    if (!await isFullFinance(schoolId)) return ok(res, { on: false, budgets: [] });
+    const budgets = await tenantModel('budgets', tenantContext(req)).find({ schoolId, kind: 'activity', active: { $ne: false } }).sort({ name: 1 }).select('id name -_id').lean();
+    return ok(res, { on: true, budgets });
+  } catch (err) { console.error('[inventory/requisitions/finance-options GET]', err); return E.serverError(res); }
 });
 
 router.get('/requisitions/workflow-config', authMiddleware, PLAN, MODGATE, rbac('inventory', 'update', 'workflow'), async (req, res) => {
@@ -480,7 +496,8 @@ router.get('/requisitions', authMiddleware, PLAN, MODGATE, rbac('inventory', 're
       }
     }
 
-    return ok(res, docs, paginate(page, limit, total));
+    const seesBudgets = docs.some(d => d.budgetId) && (isAdmin(req.jwtUser) || await hasExplicitSubGrant(req, 'finance', 'budgets', 'read'));
+    return ok(res, await withBudget({ ...tenantContext(req), schoolId }, docs, { userId, seesBudgets }), paginate(page, limit, total));
   } catch (err) { console.error('[inventory/requisitions GET]', err); return E.serverError(res); }
 });
 
@@ -506,6 +523,11 @@ router.post('/requisitions', authMiddleware, PLAN, MODGATE, rbac('inventory', 'c
       if (dept) data.departmentName = dept.name;
     }
 
+    const { estimatedCost, budgetId, ...request } = data;
+    const inFinance = await isFullFinance(schoolId);
+    if (!inFinance && (estimatedCost || budgetId)) return E.badRequest(res, 'Costs and budgets are not switched on for this school');
+    if (budgetId && !await tenantModel('budgets', ctx).exists({ schoolId, id: budgetId, kind: 'activity', active: { $ne: false } })) return E.badRequest(res, 'Choose one of the open budgets');
+
     // Reported directly 2026-10-27: every requisition ever raised had
     // requesterName permanently baked in as '' — req.jwtUser has no
     // `name` claim at all (userId, schoolId, role, roles, email, …),
@@ -517,7 +539,7 @@ router.post('/requisitions', authMiddleware, PLAN, MODGATE, rbac('inventory', 'c
     const config = await getWorkflowConfig(ctx, schoolId, REQ_WORKFLOW_KEY);
 
     const doc = await tenantModel('inventory_requisitions', ctx).create({
-      ...data, id: uuidv4(), schoolId,
+      ...request, ...(inFinance ? { inFinance: true, estimatedCost: estimatedCost ?? null, budgetId: budgetId || null, expenseId: null } : {}), id: uuidv4(), schoolId,
       requesterId: userId, requesterName: requester?.name || '',
       status: 'pending', currentStepOrder: config ? 1 : null,
       createdBy: userId, createdAt: new Date().toISOString(),
@@ -661,7 +683,24 @@ router.post('/requisitions/:id/fulfill', authMiddleware, PLAN, MODGATE, rbac('in
     // A requisition raised for a brand-new item (no itemId at creation)
     // must be linked to a real catalogue item at fulfillment time —
     // either one just created via POST /items, or an existing one.
-    const itemId = existing.itemId || strParam(req.body.itemId);
+    // `newItem` makes it from the request itself, so nothing is typed twice (v5.332.0).
+    let itemId = existing.itemId || strParam(req.body.itemId), madeId = null;
+    if (!itemId && req.body.newItem) {
+      if (!await hasPermission(req, 'inventory', 'create', 'manage')) return E.forbidden(res, 'Your role may not add stock items. Ask someone who can, then receive it');
+      const { data, error } = _validate(ItemSchema.pick({ itemCode: true, categoryId: true }), { ...req.body.newItem, categoryId: strParam(req.body.newItem.categoryId) || existing.categoryId });
+      if (error) return E.validation(res, error);
+      const Items = tenantModel('inventory_items', ctx), name = (existing.itemName || existing.description).trim().slice(0, 200);
+      const [category, code, twin] = await Promise.all([
+        tenantModel('inventory_categories', ctx).findOne({ id: data.categoryId, schoolId }).select('name').lean(),
+        Items.findOne({ schoolId, itemCode: data.itemCode }).select('name').lean(),
+        Items.findOne({ schoolId, name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }).select('itemCode').lean(),
+      ]);
+      if (!category) return E.badRequest(res, 'Choose a category for the new item');
+      if (code) return E.conflict(res, `Code ${data.itemCode} is already used by ${code.name}`);
+      if (twin) return E.conflict(res, `${name} is already a stock item (${twin.itemCode}). Choose it from the list instead`);
+      madeId = itemId = uuidv4();
+      await Items.create({ id: madeId, schoolId, itemCode: data.itemCode, name, categoryId: data.categoryId, categoryName: category.name, quantity: 0, unit: existing.unit || 'pcs', status: 'active', createdBy: userId, updatedBy: userId });
+    }
     if (!itemId) return E.badRequest(res, 'itemId is required — link this requisition to a catalogue item before fulfilling.');
 
     const Items = tenantModel('inventory_items', ctx);
@@ -688,6 +727,7 @@ router.post('/requisitions/:id/fulfill', authMiddleware, PLAN, MODGATE, rbac('in
       { new: true }
     ).lean();
     if (!claimed) {
+      if (madeId) await Items.deleteOne({ id: madeId, schoolId, quantity: 0 }); // someone else received it first
       return E.badRequest(res, 'This requisition was already fulfilled (or is no longer approved) — refresh and check its current status.');
     }
 

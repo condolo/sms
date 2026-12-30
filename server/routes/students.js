@@ -18,6 +18,7 @@ const { scopeMiddleware }       = require('../middleware/scopeMiddleware');
 const ScopeEngine               = require('../utils/scopeEngine');
 const { _model }                = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { isFullFinance } = require('../utils/full-finance');
 const { HAS_LEFT, stillHere } = require('../utils/student-status');
 const { nextFreeAdmissionNumber, reserveFreeAdmissionNumbers } = require('../utils/counters');
 const { mergeStudentData } = require('../utils/student-merge');
@@ -1513,6 +1514,14 @@ router.delete('/purge', authMiddleware, PLAN, MODGATE, rbac('students', 'delete'
     // Use MongoDB _id for deletion (always reliable); custom id for finance cascade
     const mongoIds  = found.map(s => s._id);
     const customIds = found.map(s => s.id).filter(Boolean);
+
+    // v5.334.0: a school that keeps its accounts here would see its balances and
+    // past reports change, so learners who paid stay on record.
+    if (customIds.length && await isFullFinance(schoolId)) {
+      const paid = new Set(await Payments.distinct('studentId', { schoolId, studentId: { $in: customIds } }));
+      const names = found.filter(s => paid.has(s.id)).map(s => `${s.firstName ?? ''} ${s.lastName ?? ''}`.trim());
+      if (names.length) return E.badRequest(res, `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''} paid school fees, and deleting them would change the school's accounts. Mark them as transferred, graduated or inactive instead. Nothing was deleted.`);
+    }
 
     await Promise.all([
       Students.deleteMany({ _id: { $in: mongoIds }, schoolId }),

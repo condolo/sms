@@ -189,7 +189,13 @@ const PRIVATE_COLLECTIONS = new Set(['messages']);
 const READ_ONLY = new Set(['behaviour_matrix', 'student_subjects',
   // Their own routes hold the rules: only subjects a class takes, stream and clash checks (v5.326.0).
   'class_subjects', 'teaching_assignments', 'timetable',
+  // Money is never edited or deleted outside its own routes (v5.329.0).
+  'invoices', 'payments', 'fee_structures',
 ]);
+
+/* Money rows have their own tick under Roles & Permissions; a general Finance
+   right is not enough to read them here either (v5.329.0). */
+const COLLECTION_SUB = { invoices: 'invoices', payments: 'payments', fee_structures: 'fee_structure' };
 
 /* Collections whose OWN dedicated route has no rbac check at all on GET —
    confirmed by reading each one directly, not assumed from the module they
@@ -235,7 +241,7 @@ async function _canAccess(req, res, col, action) {
   }
   if (!await _runGate(moduleGate(mod), req, res)) return false;
   if (action === 'read' && OPEN_READ.has(col)) return true;
-  return _runGate(rbac(mod, action), req, res);
+  return _runGate(rbac(mod, action, COLLECTION_SUB[col]), req, res);
 }
 
 function _writeRoleAllowed(req, res, col) {

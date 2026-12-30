@@ -19,6 +19,10 @@ import {
 } from 'lucide-react';
 import { inventory as inventoryApi, settings as settingsApi, departments as departmentsApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { Link } from 'react-router-dom';
+import { hasFinanceRow } from '@/config/financeSections.js';
+import { makeFmtCurrency } from '@/pages/finance/constants.js';
+import { useSchoolWithCurrency } from '@/hooks/useFullFinance.js';
 
 const LIMIT = 20;
 
@@ -37,6 +41,13 @@ export default function RequisitionsTab() {
   const userId = useAuthStore(s => s.session?.user?.userId ?? s.session?.user?.id);
   const canConfigureWorkflow = can('inventory', 'update');
   const canFulfill = can('inventory', 'create'); // same permission as recording any stock transaction
+
+  // Cost and budget are asked for only while the school has full finance on.
+  const { data: financeData } = useQuery({ queryKey: ['inventory', 'requisitions', 'finance-options'], queryFn: () => inventoryApi.requisitions.financeOptions(), staleTime: 60_000, retry: false });
+  const finance = financeData?.data ?? { on: false, budgets: [] };
+  const user = useAuthStore(s => s.session?.user);
+  const canRecord = finance.on && hasFinanceRow(user, 'expenses', 'create');
+  const fmt = makeFmtCurrency(useSchoolWithCurrency(useAuthStore(s => s.session?.school)));
 
   const [page, setPage] = useState(1);
   const [showForm, setShowForm] = useState(false);
@@ -90,7 +101,7 @@ export default function RequisitionsTab() {
     onError: (err, { id }) => setAdvanceError({ id, message: err?.message ?? 'Failed to update this requisition.' }),
   });
   const fulfillMutation = useMutation({
-    mutationFn: (id) => inventoryApi.requisitions.fulfill(id),
+    mutationFn: ({ id, ...body }) => inventoryApi.requisitions.fulfill(id, body),
     onSuccess:  () => {
       qc.invalidateQueries({ queryKey: ['inventory', 'requisitions'] });
       qc.invalidateQueries({ queryKey: ['inventory', 'items'] });
@@ -119,6 +130,7 @@ export default function RequisitionsTab() {
           categories={catData?.data ?? []}
           items={items}
           departments={departments}
+          finance={finance}
           onClose={() => setShowForm(false)}
           onSaved={() => { setShowForm(false); qc.invalidateQueries({ queryKey: ['inventory', 'requisitions'] }); }}
         />
@@ -145,9 +157,10 @@ export default function RequisitionsTab() {
         <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
           {rows.map(r => (
             <RequisitionRow
-              key={r.id} req={r} userId={userId} canFulfill={canFulfill}
+              key={r.id} req={r} userId={userId} canFulfill={canFulfill} canRecord={canRecord} items={items} fmt={fmt}
               onAdvance={(status, notes) => { setAdvanceError(null); advanceMutation.mutate({ id: r.id, status, notes }); }}
-              onFulfill={() => fulfillMutation.mutate(r.id)}
+              onFulfill={body => fulfillMutation.mutate({ id: r.id, ...body })}
+              categories={catData?.data ?? []}
               busy={advanceMutation.isPending || fulfillMutation.isPending}
               error={advanceError?.id === r.id ? advanceError.message : null}
             />
@@ -173,9 +186,15 @@ const STATUS_STYLE = {
   fulfilled: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
 
-function RequisitionRow({ req, userId, canFulfill, onAdvance, onFulfill, busy, error }) {
+function RequisitionRow({ req, userId, canFulfill, canRecord, items, categories, fmt, onAdvance, onFulfill, busy, error }) {
   const [rejecting, setRejecting] = useState(false);
   const [notes, setNotes] = useState('');
+  // A request for something new: which stock item it became, or the code for a new one.
+  const [stockItem, setStockItem] = useState('');
+  const [made, setMade] = useState({ itemCode: '', categoryId: req.categoryId ?? '' });
+  const isNew = stockItem === 'new', noStock = !req.itemId && (isNew ? !made.itemCode.trim() || !made.categoryId : !stockItem);
+  const small = 'text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white max-w-full';
+  const toBuy = req.inFinance && !req.expenseId && !req.noPurchaseAt && ['approved', 'fulfilled'].includes(req.status);
   const isMine = req.requesterId === userId;
   // Reported directly 2026-10-27: the reason/description typed when
   // raising a requisition was only ever shown as a fallback TITLE (when
@@ -196,6 +215,16 @@ function RequisitionRow({ req, userId, canFulfill, onAdvance, onFulfill, busy, e
           {showDescription && (
             <p className="text-xs text-slate-500 mt-1 italic">"{req.description}"</p>
           )}
+          {(req.estimatedCost > 0 || req.budgetName) && (
+            <p className="text-xs text-slate-600 mt-1">{[req.estimatedCost > 0 && `About ${fmt(req.estimatedCost)}`, req.budgetName && `Budget: ${req.budgetName}`].filter(Boolean).join(' · ')}</p>
+          )}
+          {req.money && (
+            <p className={`text-xs mt-1 ${req.money.over ? 'text-amber-800' : 'text-slate-600'}`}>
+              {req.money.free >= 0 ? `${fmt(req.money.free)} of ${fmt(req.money.planned)} is still free in this budget` : `This budget of ${fmt(req.money.planned)} is already over by ${fmt(-req.money.free)}`}, after other requests.{req.money.over > 0 && ` This request would go ${fmt(req.money.over)} over.`}
+            </p>
+          )}
+          {req.expenseId && <p className="text-xs text-emerald-700 mt-1">Purchase recorded in Finance</p>}
+          {req.noPurchaseAt && <p className="text-xs text-slate-500 mt-1">Finance is not buying this: {req.noPurchaseReason}</p>}
         </div>
         <span className={`text-xs px-2 py-0.5 rounded-full border shrink-0 ${STATUS_STYLE[req.status] ?? STATUS_STYLE.pending}`}>{req.status}</span>
       </div>
@@ -203,9 +232,22 @@ function RequisitionRow({ req, userId, canFulfill, onAdvance, onFulfill, busy, e
         <p className="text-xs text-red-600 mt-2 flex items-center gap-1"><AlertTriangle size={12} /> {error}</p>
       )}
 
+      {toBuy && canRecord && <p className="mt-2 text-right"><Link to="/finance/expenses?tab=requests" className="text-xs font-medium text-slate-700 underline underline-offset-2">Record the purchase in Finance</Link></p>}
+
       {req.status === 'approved' && canFulfill && (
-        <div className="mt-2 flex justify-end">
-          <button onClick={onFulfill} disabled={busy} className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 border border-emerald-200 hover:border-emerald-300 rounded-lg px-3 py-1.5 transition disabled:opacity-50">
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+          {!req.itemId && (
+            <select aria-label="Which stock item is it" value={stockItem} onChange={e => setStockItem(e.target.value)} className={small}>
+              <option value="">Which stock item is it?</option>
+              <option value="new">Add “{title}” as a new stock item</option>
+              {items.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
+            </select>
+          )}
+          {!req.itemId && isNew && <>
+            <input aria-label="Item code" placeholder="Item code, e.g. SPO-001" maxLength={50} value={made.itemCode} onChange={e => setMade(m => ({ ...m, itemCode: e.target.value }))} className={small} />
+            {!req.categoryId && <select aria-label="Category" value={made.categoryId} onChange={e => setMade(m => ({ ...m, categoryId: e.target.value }))} className={small}><option value="">Category</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+          </>}
+          <button onClick={() => onFulfill(req.itemId ? {} : isNew ? { newItem: { itemCode: made.itemCode.trim(), categoryId: made.categoryId } } : { itemId: stockItem })} disabled={busy || noStock} className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 border border-emerald-200 hover:border-emerald-300 rounded-lg px-3 py-1.5 transition disabled:opacity-50">
             <PackageCheck size={13} /> Receive Stock
           </button>
         </div>
@@ -232,7 +274,7 @@ function RequisitionRow({ req, userId, canFulfill, onAdvance, onFulfill, busy, e
   );
 }
 
-function RequisitionForm({ categories, items, departments, onClose, onSaved }) {
+function RequisitionForm({ categories, items, departments, finance, onClose, onSaved }) {
   const [mode, setMode] = useState('existing'); // 'existing' | 'new'
   // Reported directly 2026-10-27: "the form, there is nowhere it picks
   // the category that has been set" — `categories` was already fetched
@@ -244,7 +286,7 @@ function RequisitionForm({ categories, items, departments, onClose, onSaved }) {
   // narrow by, so this is instead where the requester actually assigns
   // one, sent to the server as categoryId/categoryName.
   const [categoryFilter, setCategoryFilter] = useState('');
-  const [form, setForm] = useState({ itemId: items[0]?.id ?? '', itemName: '', categoryId: '', departmentId: '', description: '', quantity: 1, unit: 'pcs' });
+  const [form, setForm] = useState({ itemId: items[0]?.id ?? '', itemName: '', categoryId: '', departmentId: '', description: '', quantity: 1, unit: 'pcs', estimatedCost: '', budgetId: '' });
   function set(k, v) { setForm(f => ({ ...f, [k]: v })); }
 
   const visibleItems = categoryFilter ? items.filter(i => i.categoryId === categoryFilter) : items;
@@ -254,6 +296,7 @@ function RequisitionForm({ categories, items, departments, onClose, onSaved }) {
       ...(mode === 'existing' ? { itemId: form.itemId } : { itemName: form.itemName, categoryId: form.categoryId || undefined }),
       departmentId: form.departmentId || undefined,
       description: form.description, quantity: Number(form.quantity), unit: form.unit,
+      ...(finance.on ? { estimatedCost: form.estimatedCost === '' ? null : Number(form.estimatedCost), budgetId: form.budgetId || null } : {}),
     }),
     onSuccess: onSaved,
   });
@@ -330,6 +373,22 @@ function RequisitionForm({ categories, items, departments, onClose, onSaved }) {
           <input className={iCls()} value={form.unit} onChange={e => set('unit', e.target.value)} placeholder="pcs" />
         </FField>
       </div>
+
+      {finance.on && (
+        <div className="grid sm:grid-cols-2 gap-4">
+          <FField label="Estimated cost for all of it (optional)">
+            <input type="number" min={0} step="0.01" className={iCls()} value={form.estimatedCost} onChange={e => set('estimatedCost', e.target.value)} />
+          </FField>
+          {finance.budgets.length > 0 && (
+            <FField label="Activity, department or project (optional)">
+              <select className={iCls()} value={form.budgetId} onChange={e => set('budgetId', e.target.value)}>
+                <option value="">None</option>
+                {finance.budgets.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </FField>
+          )}
+        </div>
+      )}
 
       <button type="submit" disabled={!canSubmit || mutation.isPending} className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-4 py-2 rounded-lg transition">
         {mutation.isPending ? <Loader2 size={13} className="animate-spin" /> : null}

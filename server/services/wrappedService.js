@@ -623,7 +623,7 @@ async function _feesClearedCard({ ctx, childIds, period }) {
     .lean();
   if (!invoices.length) return null;
   const payments = await tenantModel('payments', ctx)
-    .find({ invoiceId: { $in: invoices.map(i => i.id) } })
+    .find({ invoiceId: { $in: invoices.map(i => i.id) }, reversesPaymentId: null, reversalKind: { $ne: 'mistake' } })
     .select('invoiceId paidAt amount')
     .lean();
   const lastPaidAt = new Map();

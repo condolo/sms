@@ -71,6 +71,8 @@ const REFERENCING_COLLECTIONS = [
   'invoices',
   'payments',
   'learner_rates',
+  'finance_customers',
+  'income_invoices',
 ];
 
 /**

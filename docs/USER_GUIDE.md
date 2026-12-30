@@ -710,7 +710,7 @@ Click **Fee Settings** on the Fee Structures tab to configure:
 
 ### Invoices
 - Invoices are generated automatically when a new term starts (if configured).
-- Manual invoice: **Finance → Invoices → + New Invoice**.
+- For a charge that is not a school fee, use an extra invoice (see **Income**, below).
 
 > **Two people editing the same class, stream or staff member (v5.325.0):** works as it does for students. Changes to different details are both kept. If you both change the same one, you see both values and choose **Use theirs** or **Keep mine**, then save again.
 >
@@ -733,6 +733,92 @@ So that part-timers are not also charged the regular fees, choose **Who Pays →
 2. Click **Record Payment**.
 3. Enter amount, date, and payment method.
 4. Click **Save** — the invoice status updates automatically (Paid / Partial / Overdue).
+
+### Reversing or refunding a payment *(v5.329.0)*
+In **Fees → Payments**, click **Reverse or refund**. You need the **Reverse or Refund Payments** permission.
+- **Entered by mistake:** the whole payment is undone and the invoice owes it again.
+- **Money was given back:** enter how much, when and how, and say whether the invoice still owes it. For a deposit handed back when a learner leaves, choose that it stays settled.
+
+Nothing is deleted. Both entries stay in the list with the reason. The family is not notified, so tell them yourself.
+
+A refund entered by mistake: click **Undo refund** on its row. If the invoice was paid again since, undo that payment first.
+
+While **Income, Expenses and Accounts** is switched on, learners who paid school fees cannot be permanently deleted, because the school's balances would change. Mark them as transferred, graduated or inactive.
+
+### M-Pesa payments with the wrong invoice number *(v5.329.0)*
+**Fees → Payments → Unmatched M-Pesa** lists money the school received that is on no invoice. Click **Match** and choose the invoice. If one payment covers two children, match part, then match the rest. **Set aside** money that will never be matched, with a reason; you can bring it back.
+
+### Income, Expenses, Budget, Accounts and Reports *(v5.329.0 to v5.332.0)*
+An Admin switches these on from **Finance**, then ticks **Income**, **Expenses**, **Record Payments of Expenses**, **Budgets**, **Money Accounts & Transfers** and **Finance Reports** for the bursar in **Settings → Roles & Permissions**. The Finance menu then opens into Overview, Fees, Income, Expenses, Budget, Accounts, Reports and Settings.
+
+**Income**
+- **All income:** everything received, by date. Fee payments appear by themselves. Refundable deposits, and money collected before the school used Msingi, are shown but not counted as income.
+- **Invoices:** for extra services such as hall hire. Choose or add the customer, add lines, then **Create invoice** or save a draft. Open it to print, record a payment, change or void it. One with money on it must be reversed or refunded before it can be voided.
+- **Items** and **Customers:** saved so you do not retype them. For a new customer who is a parent, search by the parent's or child's name, phone or email, and pick them. Parents of learners who have left are not listed. One no longer needed is switched off, not deleted.
+- **Other income:** money that needed no invoice, such as a donation.
+
+An extra invoice can name a learner. It never shows on their fees, report card or parent portal.
+
+**Expenses**
+- **New expense:** who was paid, what for, and an amount for each category. If nobody has to approve it, say whether it is already paid. If not, it waits under **Bills to pay**.
+- **Bills to pay:** open one to record a payment, in full or in part. Msingi records the payment; it does not send money.
+- **Requests to buy:** requisitions approved in Inventory. **Record purchase** opens an expense already filled in: enter who is paid and the real price. **Not buying** takes one off the list, with a reason.
+- **Suppliers:** saved with how they are paid, so you do not retype them.
+- **Approvals:** what waits for you. Approve it, or send it back with a reason. The person who recorded it can change it and send it again.
+- **Payroll:** totals for a month, never one person's pay. **Record as a bill** fills in PAYE, NSSF, SHIF and housing levy. Check the amounts against the official returns first.
+
+A payment made by mistake is reversed with a reason. If a supplier gives money back, record it the same way.
+
+**Who approves.** An Admin sets the steps in **Finance → Settings**, for example Finance for any amount, then Principal from 10,000. Nobody can approve an expense they recorded themselves.
+
+**Salaries.** In **HR → Payroll**, mark one salary as paid, or **Mark all confirmed as paid**, and give the date, how, and which account. It then counts as money out. If that was a mistake, use **Mark as not paid**. A paid salary cannot be deleted.
+
+**Accounts**
+1. Add each bank, cash and M-Pesa account, with what was in it and the day to start counting.
+2. Under **Where each kind of payment received goes**, choose the account for cash, M-Pesa and so on. A change applies from the day you choose.
+3. Record a **transfer** when money moves between two accounts, such as banking cash. Msingi records it; it does not move money.
+
+Spending comes off the account chosen when the payment is recorded. If no account is chosen, no balance changes, and Accounts shows how much that is.
+
+**Uploading a statement.** Under **Accounts → Statements**, choose the account, then **Upload statement**. Use the CSV file from the bank or M-Pesa, or **Download template** and fill it in. Check the first lines Msingi shows, then keep the file as a draft. Nothing changes yet.
+
+Then go through the lines:
+
+- **Ready:** Msingi or a person has settled what it is. **Confirm all ready** does these together.
+- **To check:** a likely answer. Confirm it if it is right, or choose **Change**.
+- **To choose:** say what it is: already recorded, school fees, an extra invoice, other income, a bill, a new expense, or money moved between your accounts. Tick several alike, such as bank charges, and use **Say what they are**.
+- **Leave out** is for lines that should not be added. Give the reason; you can bring them back.
+
+If a line looks recorded already, Msingi says where. When the payment is in no account, first say under **Balances** where that kind of payment goes. Uploading the same file again adds nothing twice. To undo a confirmed line, reverse the payment or expense where it is listed, or choose **Undo match**. Families get the usual message for each fee payment you confirm.
+
+You need the Accounts permission, and the permission for whatever you are adding.
+
+**Bank matching.** Under **Accounts → Bank matching**, choose the account and the dates of the statement, and tick each line you can see on it. Type the balance on the statement to compare. If it differs from the ticked lines, look for something on the statement that is not in Msingi yet, such as bank charges. Ticking changes no amount.
+
+**Budget**
+1. **New budget:** for the whole school, or for one activity, department or project, such as Sports Day.
+2. Choose the period: one month, a term, an academic year, or your own dates. Terms and years come from the dates in Settings. Then give an amount for each category. A whole-school budget can also have a line for salaries.
+3. When recording an expense for an activity, choose it under **Activity, department or project**. A whole-school budget counts every expense in its dates by itself.
+4. **Planned and spent** shows what is spent, approved but not paid, and left.
+
+If an expense goes over, Msingi warns the person recording it and the person approving it. It never stops the expense. An expense counts on its bill date, not the day it was paid.
+
+**Example: Sports Day, from budget to payment**
+1. In **Budget**, make a budget named Sports Day, with an amount for each category.
+2. For things to buy through a requisition: in **Inventory → Requisitions**, ask for them, with an estimated cost and Sports Day as the activity. The approver sees what is still free.
+3. Once approved, it appears in **Finance → Expenses → Requests to buy**. Click **Record purchase** and enter the real price.
+4. For anything else, such as transport or a referee, use **New expense** and choose Sports Day.
+5. **Budget → Planned and spent** shows the total. An estimate is not counted as spent. Issuing things already in the store is not counted again, because they counted when they were bought.
+
+A requisition can be approved only after an **Approval Chain** is set in Inventory, and an approver needs **View Inventory & Categories** to see it. The purchase then follows the approval steps for expenses, if there are any.
+
+**Categories and items, without typing them twice**
+- Kinds of expense and income are the school's own list, in **Finance → Settings**. Budget uses the same kinds of expense.
+- Inventory has its own categories, in **Inventory → Categories**. In **Finance → Settings → Inventory categories**, choose which kind of expense each is bought under, or add it as a new kind.
+- Under **Income → Items**, find something the school keeps in stock and pick it. Invoicing it does not take it out of stock.
+- When a requisition was for something new, **Receive Stock** can add it as a stock item. You only type a code.
+
+**Reports:** Income and expenses, Who owes us, Who we owe, Who we paid, and Budget. Choose the dates, a school term or a year, then **Print** or **Download for Excel**. Whoever can open Reports sees totals from all of Finance, so tick it with care.
 
 ### Finance Dashboard
 Shows:

@@ -6,6 +6,149 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.337.0] - 2026-12-30 - Payroll: Kenyan deductions for every Kenyan school; releasing is for HR
+
+### Fixed
+- **PAYE, NSSF, SHIF and housing levy** were worked out only when a school's country was saved as "KE". "Kenya" and "Nairobi, Kenya" now count too. This lowers the net pay on pay records saved or copied from now on. Records already saved keep their amounts. A school that uses an outside payroll office can switch it off in HR → Payroll Settings, or on one record. A school with no country saved still gets none.
+
+### Changed
+- **Release Payroll** is no longer ticked by default for Principal and Deputy. HR and Admin have it. A school can still tick it for others.
+
+---
+
+## [v5.336.0] - 2026-12-30 - Permissions: the new Finance rows stay off until ticked
+
+Found before any of this went live.
+
+### Fixed
+- **Settings → Roles & Permissions** showed the seven new Finance rows as already ticked for Finance, Principal and Deputy, although the server kept them off. The next save, or "Apply & Save", would have handed them out. They now start unticked for everyone but Admin.
+- **A tick opened too much:** ticking, for example, Budgets for one person could also let them create fee invoices, if their role had never been saved from this screen. A new row now opens its own section only.
+
+### Changed
+- The new rows show only the boxes that do something, and say "Off until ticked", or "Staff only" for parents and students.
+
+---
+
+## [v5.335.0] - 2026-12-30 - Payroll: NSSF limits of February 2026
+
+### Fixed
+- **NSSF** used the 2025 limits (8,000 and 72,000). Pay months from February 2026 now use 9,000 and 108,000: 6% each side, at most 6,480 each. Earlier months keep the old limits, also when they are entered or corrected later. Records already saved are not changed; saving a draft again recalculates it.
+
+### Docs
+- The Finance guide now covers refunds, unmatched M-Pesa, Income, Expenses, Budget, Accounts and Reports.
+
+---
+
+## [v5.334.0] - 2026-12-30 - Finance: gaps found by auditing the whole module
+
+Every Finance route was tried with the ids of another school, and none read or changed anything of theirs.
+
+### Added
+- **Undo refund:** a refund entered by mistake can now be undone, for fees, other income and expenses. Before, it could never be put right. The payment counts in full again and every entry stays on record.
+
+### Fixed
+- **Permanently deleting a learner** also deleted their fee payments, so account balances and past reports changed. With Income, Expenses and Accounts switched on, learners who paid can no longer be deleted. Mark them as transferred, graduated or inactive.
+- **One Paybill, one school:** nothing stopped two schools from saving the same Paybill number, and payments then went to whichever school was found first. The second school is now refused. If two ever hold it, the payment is recorded for neither and logged.
+- **Deleting a school** left behind its M-Pesa payments, payroll settings and history, part-time rates, fee settings and stock.
+- **New demo schools** copy the finance switch, and bank ticks point at the copied entries.
+
+---
+
+## [v5.333.0] - 2026-12-30 - Finance: upload a bank or M-Pesa statement
+
+Part of the same switch as Income and Accounts, so off until an Admin turns it on.
+
+### Added
+- **Finance → Accounts → Statements:** upload a CSV statement for an account. It is kept as a draft, and no balance, income or expense changes until someone confirms its lines.
+- **Download template,** or use the CSV from the bank or M-Pesa. Match its columns once; the next file laid out the same way is read by itself. PDF and Excel files have to be saved as CSV.
+- **Msingi says what each line could be:** already recorded (then it is only ticked off), a fee payment, an extra invoice, other income, a bill, a new expense, or money moved between the school's accounts. A fee is always for a person to agree to.
+- **Confirm one line, the ticked ones, or all that are ready.** A payment for two children can be split. Lines can be left out with a reason.
+- **Nothing is counted twice:** a line uploaded before is skipped, one record can stand for one line only, and money that looks recorded already is asked about first.
+- **The file is checked:** the running balance has to add up from line to line, and rows that cannot be read are listed, never dropped quietly.
+- Reversing an entry made from a line puts the line back in the draft. An expense that needs approval is sent for it, and the line waits.
+
+### Changed
+- A line ticked from an upload cannot be unticked under Bank matching. Undo it under Statements.
+
+---
+
+## [v5.332.0] - 2026-12-30 - Finance and Inventory: requisitions, budgets, and shared categories
+
+Part of the same switch, so off until an Admin turns it on. Requisitions work as before in a school that has not.
+
+### Added
+- **Budget periods:** choose one month, one of the school's terms or academic years, or any dates. **Planned and spent** has a month-by-month table.
+- **A requisition can carry an estimated cost and the activity it is for.** Whoever approves it sees what is still free in that budget, after other requests. Going over is a warning only.
+- **Finance → Expenses → Requests to buy:** approved requisitions. **Record purchase** opens an expense already filled in, and the two stay linked. One requisition makes one expense; voiding the expense puts it back. **Not buying** takes it off the list, with a reason.
+- **Finance → Settings → Inventory categories:** say which kind of expense each Inventory category is bought under, or add it as a new kind without typing it. A requisition then arrives with its category filled in.
+- **A customer can be picked from the parents already in Msingi**, by the parent's or child's name, phone or email. A parent who is already a customer is shown, not added twice.
+- **An item under Income can be picked from Inventory** instead of typed again. A stock item can be there only once.
+
+### Fixed
+- **Receive Stock never worked for a requisition of something new**, because it could not say which stock item it was. Now choose the item, or add it from the requisition itself with only a code.
+- The Help page said receiving a requisition reduces stock. It adds to it.
+
+---
+
+## [v5.331.0] - 2026-12-30 - Finance: Budget, Reports and bank matching
+
+Third and fourth of four stages. Part of the same switch, so off until an Admin turns it on.
+
+### Added
+- **Finance → Budget:** for the whole school, or for one activity, department or project. Shows planned, spent, approved but not paid, and left, for each category. **Copy** starts a new budget from an earlier one.
+- **Over-budget warnings** while recording an expense, for whoever approves it, and on Overview. A warning never stops an expense.
+- **An expense can be put in the budget of an activity, department or project.**
+- **Finance → Reports:** Income and expenses (with month by month, by school term or year), Who owes us and Who we owe by how late, Who we paid, and Budget. Each can be printed or downloaded for Excel.
+- **Accounts → Bank matching:** an account line by line with a running balance. Tick what is on the bank or M-Pesa statement, and type the statement's balance to see any difference.
+- Two permission rows, off for everyone but Admin until ticked: **Budgets** and **Finance Reports**.
+
+### Changed
+- The Accounts tab **Matching** is now **Unmatched M-Pesa**, as it is called under Fees.
+
+---
+
+## [v5.330.0] - 2026-12-30 - Finance: Expenses, approvals, and payroll as money out
+
+Second of four stages. Part of the same switch as Income and Accounts, so off until an Admin turns it on.
+
+### Added
+- **Finance → Expenses:** all expenses, bills to pay, suppliers, approvals, and payroll totals. Expenses are numbered EXP-, payments PV-. Nothing is deleted: a mistake is voided or reversed with a reason.
+- **Approvals each school sets up** in Finance → Settings: up to five steps, each a role or one person, from any amount. With no steps, expenses need no approval. Nobody approves an expense they recorded, or approves twice. Changing who is paid, what for or an amount sends it for approval again.
+- **Payroll as money out.** Marking a salary as paid now asks the date, how, and which account. Finance shows monthly totals only, plus what is owed to the authorities with the school's own share of NSSF and housing levy, ready to record as a bill.
+- **Mark all confirmed as paid,** and **Mark as not paid,** in HR payroll.
+- **Overview** shows money out and what is left over. **Accounts** now take spending off balances.
+- Two permission rows, off for everyone but Admin until ticked: **Expenses** and **Record Payments of Expenses**. Someone who only approves needs no extra row.
+
+### Changed
+- **Paid payroll cannot be deleted.** Mark it as not paid first, which needs Release Payroll. A copy of what it said is kept.
+- **Nobody approves their own salary, or a payroll entry they typed in.** An Admin stands in where that leaves nobody.
+- A draft salary can no longer be marked paid without its approval steps.
+
+---
+
+## [v5.329.0] - 2026-12-30 - Finance: Income, Accounts, and fee corrections
+
+First of four stages towards full school finance (then Expenses, Budget, Reports).
+
+### Added
+- **Income and Accounts**, off until an Admin switches them on in Finance. The Finance menu then opens into **Overview, Fees, Income, Accounts and Settings**. Fees is the Finance page schools already have.
+- **Income:** all money received in one list. Fee payments are read, not copied. **Items** and **Customers**, **extra invoices** for services that are not school fees (numbered EXT-), and **other income** such as donations. An unpaid extra invoice does not affect a student's fees, report card or parent portal.
+- **Accounts:** the balance of each bank, cash and M-Pesa account, transfers between them, and where each kind of payment goes.
+- **Reverse or refund a payment**, with a reason. The original stays and a second, minus entry is added.
+- **Unmatched M-Pesa:** Paybill money typed with a wrong invoice number is listed under Fees → Payments, to match to an invoice, split, or set aside. A payment typed with an extra invoice's number is placed by itself.
+- Three permission rows, off for everyone but Admin until ticked: **Reverse or Refund Payments**, **Income**, **Money Accounts & Transfers**.
+
+### Fixed
+- **Parents and students could request the staff finance lists for the whole school,** and anyone signed in could list its M-Pesa payments with phone numbers. Neither was shown on a screen. Family roles now never hold a staff finance right.
+- **Each Finance permission row is now enforced.** Before, any Finance right covered most of them, so a role with only View Invoices could also record payments. Check that everyone who records payments has **Record Payment** ticked.
+- **A school's second Paybill payment would not have been saved,** because a database rule meant for prompts sent to a phone also covered Paybill. Found before any school had received one.
+- Opening balances brought in by import were counted as new collections.
+- A voided or draft invoice with a balance still showed the student as owing on report cards and in the portals.
+- The payments list and printed receipts showed no date, and printed fee invoices showed no lines. Names in them are now escaped.
+- The invoice filter "Void" never found anything.
+
+---
+
 ## [v5.328.0] - 2026-12-30 - Coloured timetables
 
 ### Changed

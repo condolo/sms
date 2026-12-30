@@ -23,6 +23,7 @@ const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { safeUser, USER_SECRET_FIELDS } = require('../utils/safe-user');
 const { parsePagination, strParam } = require('../utils/response');
 const { escapeRegex } = require('../utils/escape-regex');
+const { fullFinanceEnabled } = require('../utils/full-finance');
 const { learnerTypesEnabled } = require('../utils/learner-type');
 const { revokeUserTokens, revokeIdentityTokens } = require('../utils/token-version');
 const emailUtil             = require('../utils/email');
@@ -41,7 +42,7 @@ const AuditService           = require('../services/audit');
 const { generateLinkCode, hashLinkCode, linkCodeExpiry } = require('../utils/link-codes');
 const SessionService         = require('../services/sessionService');
 const { peekAdmissionCounter, setAdmissionCounter } = require('../utils/counters');
-const { MODULE_REGISTRY, MODULE_KEYS } = require('../config/moduleRegistry');
+const { MODULE_REGISTRY, MODULE_KEYS, moduleActions } = require('../config/moduleRegistry');
 const {
   BUILTIN_RESPONSIBILITY_LABELS,
   LEGACY_RESPONSIBILITY_RENAMES,
@@ -199,7 +200,7 @@ function _deriveApiPerms(byRoleCell) {
       if (FINANCE_SUB_GRANTS[key]) subActions = subActions.filter(a => FINANCE_SUB_GRANTS[key].includes(a));
 
       perms[key] = subActions; // sub-level grant, e.g. perms['hr__leave_view']
-      subActions.forEach(a => actions.add(a));
+      moduleActions(key, subActions).forEach(a => actions.add(a));
 
       // hr.js's 4 workflow-config routes check the literal string
       // 'manage_workflow' in the COARSE 'hr' array — deliberately a
@@ -308,7 +309,10 @@ const PUBLIC_SCHOOL_CACHE_FIELDS = [
    Returns the same structure as MODULE_REGISTRY (key, label, section, subs).
    Used by the R&P UI so the module list is always in sync with the server. */
 router.get('/modules', authMiddleware, (req, res) => { // rbac: public reference data (the registry itself), no per-school sensitivity
-  return res.json({ success: true, data: MODULE_REGISTRY });
+  // An app loaded before v5.336.0 ticks rows it does not know for some roles, so
+  // it is not told about the strict ones; it keeps what is saved for them.
+  const data = req.query.strict === '1' ? MODULE_REGISTRY : MODULE_REGISTRY.map(m => ({ ...m, subs: m.subs?.filter(s => !s.strict) }));
+  return res.json({ success: true, data });
 });
 
 /* ══════════════════════════════════════════════════════════════
@@ -470,6 +474,7 @@ router.get('/school', authMiddleware, async (req, res) => { // rbac: inline admi
         staffResponsibilities: school.staffResponsibilities || [],
         roleLabels: school.roleLabels || {},
         learnerTypesEnabled: learnerTypesEnabled(school.admissionConfig),
+        fullFinanceEnabled: fullFinanceEnabled(school),
       };
       return res.json({ success: true, data: safe });
     }
@@ -479,6 +484,7 @@ router.get('/school', authMiddleware, async (req, res) => { // rbac: inline admi
     // Expose a safe boolean so the UI knows a password is saved without seeing it
     safe.smtpPassSaved = !!smtpPassEnc;
     safe.learnerTypesEnabled = learnerTypesEnabled(school.admissionConfig);
+    safe.fullFinanceEnabled = fullFinanceEnabled(school);
     /* How much of the platform sender's daily allowance this school has
        left (v5.297.3). A school without its own SMTP sends through the
        platform account, capped per day — the admin needs to see the
@@ -618,6 +624,15 @@ router.put('/school', authMiddleware, rbac('settings', 'update'), async (req, re
     }
     if (!Object.keys(update).length) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'No updatable fields provided.' } });
+    }
+    // Paybill payments find their school by this number alone, so no two schools may hold it (v5.334.0).
+    if (update.mpesa?.shortCode) {
+      const shortCode = String(update.mpesa.shortCode).trim();
+      update.mpesa = { ...update.mpesa, shortCode };
+      const taken = shortCode && await Schools.findOne({ 'mpesa.shortCode': shortCode, id: { $ne: req.jwtUser.schoolId }, isDemo: { $ne: true } }).select('id').lean();
+      if (taken && taken.id !== req.jwtUser.schoolId) {
+        return res.status(409).json({ success: false, error: { code: 'PAYBILL_IN_USE', message: 'Another school on Msingi already uses this Paybill number, so its payments could reach the wrong school. Nothing was saved. Check the number, or contact Msingi support.' } });
+      }
     }
 
     // ── Permission-management authorization + self-escalation guard ──

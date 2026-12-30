@@ -470,6 +470,89 @@ export const finance = {
   payments: {
     list:   (params) => _get('/finance/payments', params),
     record: (data)   => _post('/finance/payments', data),
+    reverse: (id, data) => _post(`/finance/payments/${id}/reverse`, data),
+  },
+  // M-Pesa money that is on no invoice yet (v5.329.0).
+  unmatched: {
+    list:        (params)     => _get('/finance/mpesa-unmatched', params),
+    match:       (id, data)   => _post(`/finance/mpesa-unmatched/${id}/match`, data),
+    matchIncome: (id, data)   => _post(`/finance/mpesa-unmatched/${id}/match-income`, data),
+    setAside:    (id, reason) => _post(`/finance/mpesa-unmatched/${id}/set-aside`, { reason }),
+    bringBack:   (id)         => _post(`/finance/mpesa-unmatched/${id}/bring-back`, {}),
+  },
+  // Income, Expenses and Accounts, for schools that switched them on (v5.329.0, v5.330.0).
+  fullFinance: (enabled) => _put('/finance/full-finance', { enabled }),
+  income: {
+    overview: (params)   => _get('/finance/income/overview', params),
+    list:     (params)   => _get('/finance/income', params),
+    other:    (data)     => _post('/finance/income/other', data),
+    reverse:  (id, data) => _post(`/finance/income/receipts/${id}/reverse`, data),
+    settings:  { get: () => _get('/finance/income/settings'), save: (data) => _put('/finance/income/settings', data) },
+    items:     _resource('finance/income/items'),
+    parents:    (params) => _get('/finance/income/parents', params),
+    stockItems: (params) => _get('/finance/income/stock-items', params),
+    customers: _resource('finance/income/customers'),
+    invoices: {
+      ..._resource('finance/income/invoices'),
+      issue:   (id)         => _post(`/finance/income/invoices/${id}/issue`, {}),
+      void:    (id, reason) => _post(`/finance/income/invoices/${id}/void`, { reason }),
+      receive: (id, data)   => _post(`/finance/income/invoices/${id}/payments`, data),
+    },
+  },
+  expenses: {
+    overview:  (params)   => _get('/finance/expenses/overview', params),
+    list:      (params)   => _get('/finance/expenses', params),
+    reverse:   (id, data) => _post(`/finance/expenses/payments/${id}/reverse`, data),
+    payroll:   (params)   => _get('/finance/expenses/payroll', params),
+    stockCategories: { get: () => _get('/finance/expenses/stock-categories'), save: (data) => _put('/finance/expenses/stock-categories', data) },
+    requests:  { list: (params) => _get('/finance/expenses/requests', params), close: (id, reason) => _post(`/finance/expenses/requests/${id}/close`, { reason }) },
+    budgetChoices: ()     => _get('/finance/expenses/budget-choices'),
+    budgetCheck: (data)   => _post('/finance/expenses/budget-check', data),
+    suppliers: _resource('finance/expenses/suppliers'),
+    settings:  { get: () => _get('/finance/expenses/settings'), save: (data) => _put('/finance/expenses/settings', data) },
+    rules:     { get: () => _get('/finance/expenses/approval-rules'), save: (data) => _put('/finance/expenses/approval-rules', data) },
+    approvals: { list: () => _get('/finance/expenses/approvals'), mine: () => _get('/finance/expenses/approvals/mine') },
+    bills: {
+      ..._resource('finance/expenses/bills'),
+      void:   (id, reason) => _post(`/finance/expenses/bills/${id}/void`, { reason }),
+      pay:    (id, data)   => _post(`/finance/expenses/bills/${id}/payments`, data),
+      decide: (id, data)   => _post(`/finance/expenses/bills/${id}/decide`, data),
+    },
+  },
+  budgets: { ..._resource('finance/budgets'), periods: () => _get('/finance/budgets/periods') },
+  reports: {
+    periods:      ()       => _get('/finance/reports/periods'),
+    money:        (params) => _get('/finance/reports/money', params),
+    owedToSchool: (params) => _get('/finance/reports/owed-to-school', params),
+    owedBySchool: (params) => _get('/finance/reports/owed-by-school', params),
+    paidTo:       (params) => _get('/finance/reports/paid-to', params),
+  },
+  accounts: {
+    ..._resource('finance/accounts'),
+    statement:  (id, params) => _get(`/finance/accounts/${id}/statement`, params),
+    tick:       (id, data)   => _put(`/finance/accounts/${id}/ticks`, data),
+    options:    ()     => _get('/finance/accounts/options'),
+    uploads: {
+      list:   (id, params) => _get(`/finance/accounts/${id}/statements`, params),
+      check:  (id, data)   => _post(`/finance/accounts/${id}/statements/check`, data),
+      create: (id, data)   => _post(`/finance/accounts/${id}/statements`, data),
+    },
+    methodRule: (data) => _put('/finance/accounts/method-rule', data),
+  },
+  // Uploaded bank and M-Pesa statements (v5.333.0): a draft until each line is confirmed.
+  statements: {
+    get:      (id)       => _get(`/finance/statements/${id}`),
+    remove:   (id, data) => _post(`/finance/statements/${id}/remove`, data),
+    match:    (id, data) => _post(`/finance/statements/${id}/match`, data),
+    plan:     (id, data) => _post(`/finance/statements/${id}/plan`, data),
+    leaveOut: (id, data) => _post(`/finance/statements/${id}/leave-out`, data),
+    confirm:  (lineId, data) => _post(`/finance/statement-lines/${lineId}/confirm`, data),
+    reopen:   (lineId, data) => _post(`/finance/statement-lines/${lineId}/reopen`, data),
+  },
+  transfers: {
+    list:   (params)     => _get('/finance/transfers', params),
+    create: (data)       => _post('/finance/transfers', data),
+    cancel: (id, reason) => _post(`/finance/transfers/${id}/cancel`, { reason }),
   },
   feeStructures: {
     list:     ()           => _get('/finance/fee-structures'),
@@ -546,6 +629,7 @@ export const inventory = {
     list:    (params)     => _get('/inventory/requisitions', params),
     create:  (data)       => _post('/inventory/requisitions', data),
     advance: (id, data)   => _patch(`/inventory/requisitions/${id}/advance`, data),
+    financeOptions: ()    => _get('/inventory/requisitions/finance-options'),
     fulfill: (id, data)   => _post(`/inventory/requisitions/${id}/fulfill`, data ?? {}),
     workflowConfig: {
       get:  ()     => _get('/inventory/requisitions/workflow-config'),
@@ -843,7 +927,7 @@ export const smartReminders = {
 export const settings = {
   get:     ()       => _get('/settings'),
   update:  (data)   => _put('/settings', data),
-  modules: ()       => _get('/settings/modules'),
+  modules: ()       => _get('/settings/modules?strict=1'),
   school: {
     get:          ()     => _get('/settings/school'),
     update:       (data) => _put('/settings/school', data),
@@ -1007,9 +1091,10 @@ export const hr = {
   payroll: {
     list:      (params)  => _get('/hr/payroll', params),
     mine:      (params)  => _get('/hr/payroll/mine', params),
+    accounts:  ()        => _get('/hr/payroll/pay-accounts'),
     save:      (data)    => _post('/hr/payroll', data),
     remove:    (id)      => _delete(`/hr/payroll/${id}`),
-    setStatus: (id, status) => _patch(`/hr/payroll/${id}/status`, { status }),
+    setStatus: (id, status, payment = {}) => _patch(`/hr/payroll/${id}/status`, { status, ...payment }),
     copy:      (data)    => _post('/hr/payroll/copy', data),
     pdf:       (id, filename) => _downloadPdf(`/hr/payroll/${id}/pdf`, filename ?? `payslip-${id}.pdf`),
     history: {

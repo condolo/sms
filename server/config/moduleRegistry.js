@@ -303,6 +303,17 @@ const MODULE_REGISTRY = [
     { key: 'term_billing',   label: 'Run Term Billing' },
     { key: 'early_payment',  label: 'Confirm Early Payment' },
     { key: 'activities',     label: 'Manage Extra-Curricular Activities & Enrolments' },
+    // v5.329.0, strict: off for everyone but Admin until ticked. The screen never
+    // ticks these by itself, and shows only the boxes that do something.
+    { key: 'reverse_payment', label: 'Reverse or Refund Payments', strict: true, boxes: 'E' },
+    { key: 'income',         label: 'Income: Extra Invoices, Items, Customers, Other Income', strict: true, boxes: 'VED' },
+    { key: 'accounts',       label: 'Money Accounts & Transfers', strict: true, boxes: 'VED' },
+    // v5.330.0, strict like the rows above. Approving needs no row: the school's approval rules name the people.
+    { key: 'expenses',       label: 'Expenses: Bills, Suppliers, Categories, Payroll Totals', strict: true, boxes: 'VED' },
+    { key: 'pay_expenses',   label: 'Record Payments of Expenses', strict: true, boxes: 'E' },
+    // v5.331.0, strict too. Reports hold totals of everything in Finance.
+    { key: 'budgets',        label: 'Budgets', strict: true, boxes: 'VE' },
+    { key: 'reports',        label: 'Finance Reports', strict: true, boxes: 'V' },
   ]},
   { key: 'messages', label: 'Messages', section: 'Communication', icon: 'MessageSquare', navRoute: '/messages', navOrder: 11, subs: [
     { key: 'view',   label: 'View Messages' },
@@ -496,4 +507,13 @@ const MODULE_REGISTRY = [
 /* Convenience: flat list of module keys — used by permission helpers */
 const MODULE_KEYS = MODULE_REGISTRY.map(m => m.key);
 
-module.exports = { MODULE_REGISTRY, MODULE_KEYS };
+/* The strict rows (`strict` above; all under Finance today). Ticking one opens
+   that row alone: in the module-wide list it counts as 'read' at most, so the
+   menu opens. A right to add budgets must not become a right to add invoices
+   through a check that falls back to the module. */
+const _financeKeys = strict => MODULE_REGISTRY.find(m => m.key === 'finance').subs.filter(s => !!s.strict === strict).map(s => `finance__${s.key}`);
+const STRICT_KEYS = new Set(_financeKeys(true));
+const ORDINARY_FINANCE_KEYS = _financeKeys(false);
+const moduleActions = (key, actions) => (STRICT_KEYS.has(key) ? actions.filter(a => a === 'read') : actions);
+
+module.exports = { MODULE_REGISTRY, MODULE_KEYS, STRICT_KEYS, ORDINARY_FINANCE_KEYS, moduleActions };

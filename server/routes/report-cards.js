@@ -35,6 +35,7 @@ const { scopeMiddleware } = require('../middleware/scopeMiddleware');
 const ScopeEngine        = require('../utils/scopeEngine');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { OWED } = require('../utils/payment-rules');
 const { stillHere, leaverIds, hideLeavers } = require('../utils/student-status');
 const { subjectTeacherResolver, namesToSave, namesToShow } = require('../utils/subject-teacher-names');
 const { ok, created, paginate, parsePagination, E, fail } = require('../utils/response');
@@ -1264,6 +1265,7 @@ router.post('/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
         schoolId,
         studentId: { $in: studentIds },
         balance:   { $gt: 0 },
+        ...OWED, // not cancelled or draft invoices
       });
       unpaidIds.forEach(id => blockedStudentIds.add(id));
     } catch (_) { /* non-fatal — invoice collection may not exist */ }
@@ -1951,7 +1953,7 @@ router.post('/kg/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
 
     let blockedStudentIds = new Set();
     try {
-      const unpaidIds = await tenantModel('invoices', ctx).distinct('studentId', { schoolId, studentId: { $in: studentIds }, balance: { $gt: 0 } });
+      const unpaidIds = await tenantModel('invoices', ctx).distinct('studentId', { schoolId, studentId: { $in: studentIds }, balance: { $gt: 0 }, ...OWED });
       blockedStudentIds = new Set(unpaidIds);
     } catch (_) { /* non-fatal — invoice collection may not exist */ }
 
@@ -3583,7 +3585,7 @@ async function _checkSnapshotAccess(req, res, snap) {
       const school    = await _model('schools').findOne({ id: schoolId }, { 'portalConfig.reportCardFeeThreshold': 1 }).lean();
       const threshold = school?.portalConfig?.reportCardFeeThreshold ?? 100;
       if (threshold > 0) {
-        const invoices    = await tenantModel('invoices', tenantContext(req)).find({ schoolId, studentId: snap.studentId }, { total: 1, balance: 1 }).lean();
+        const invoices    = await tenantModel('invoices', tenantContext(req)).find({ schoolId, studentId: snap.studentId, ...OWED }, { total: 1, balance: 1 }).lean();
         const totalBilled = invoices.reduce((s, i) => s + (i.total || 0), 0);
         const totalOwed   = invoices.reduce((s, i) => s + (i.balance || 0), 0);
         const clearancePct = totalBilled > 0

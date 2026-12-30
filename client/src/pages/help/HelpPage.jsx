@@ -532,6 +532,62 @@ const SECTIONS = [
     title: 'Finance',
     articles: [
       {
+        q: 'How do I undo or refund a payment?',
+        a: 'Go to Fees → Payments and click Reverse or refund. Choose "entered by mistake" to undo the whole payment, or "money was given back" for a refund of all or part of it. Give a reason. The original entry stays on record. An Admin must tick Reverse or Refund Payments for your role first. If a refund itself was a mistake, click Undo refund on its row.',
+      },
+      {
+        q: 'A parent paid by M-Pesa but the invoice is still unpaid. Where is the money?',
+        a: 'Usually the wrong invoice number was typed. Look in Finance → Payments → Unmatched M-Pesa, click Match and choose the invoice. One payment can be split between two children.',
+      },
+      {
+        q: 'How do I invoice for something that is not a school fee, such as hall hire?',
+        a: 'An Admin first switches on Income, Expenses and Accounts in Finance, and ticks Income for your role in Roles & Permissions. Then go to Finance → Income → Invoices → New invoice. It never shows on a learner\'s fees, report card or parent portal.',
+      },
+      {
+        q: 'How do I see what is in each bank, cash or M-Pesa account?',
+        a: 'Go to Finance → Accounts. Add each account with its starting balance, then choose where each kind of payment received goes. Spending comes off the account you choose when you record the payment.',
+      },
+      {
+        q: 'How do I record something the school paid for, or a bill to pay later?',
+        a: 'Go to Finance → Expenses → New expense. Enter who is paid, what for, the category and the amount. If it is not paid yet, it waits under Bills to pay. An Admin must tick Expenses for your role, and Record Payments of Expenses if you also record payments.',
+      },
+      {
+        q: 'How do we choose who approves expenses?',
+        a: 'An Admin opens Finance → Settings → Who approves expenses and adds steps, such as Finance for any amount, then Principal from 10,000. Nobody can approve an expense they recorded. Approvers get a notification and see what waits for them in Finance → Expenses → Approvals.',
+      },
+      {
+        q: 'I budgeted for Sports Day. Where do I record what we actually spend?',
+        a: 'Go to Finance → Expenses → New expense and choose Sports Day under Activity, department or project. For things asked for through Inventory → Requisitions, open Finance → Expenses → Requests to buy and click Record purchase. Finance → Budget → Planned and spent then shows what is spent and what is left.',
+      },
+      {
+        q: 'Can I invoice a parent without typing their details again?',
+        a: 'Yes. In Finance → Income → Customers → New customer, or while making an invoice, search by the parent\'s or child\'s name, phone or email and pick the parent. Their name, phone and email are filled in.',
+      },
+      {
+        q: 'How do we change the categories, and do we type them again for Inventory?',
+        a: 'Kinds of expense and income are in Finance → Settings. Inventory has its own categories, in Inventory → Categories. In Finance → Settings → Inventory categories, choose which kind of expense each one is bought under, or add it as a new kind without typing it.',
+      },
+      {
+        q: 'How do I set a budget, and what happens if we go over it?',
+        a: 'Go to Finance → Budget → New budget. Make one for the whole school, or for one activity, department or project such as Sports Day. Choose a month, a term, an academic year or your own dates. Msingi warns the person recording an expense and the person approving it when it goes over. It never stops the expense.',
+      },
+      {
+        q: 'How do I check our records against the bank statement?',
+        a: 'Go to Finance → Accounts → Bank matching. Choose the account and dates, tick each line that is on the statement, then type the balance on the statement to see any difference. Ticking changes no amount.',
+      },
+      {
+        q: 'Can I upload a bank or M-Pesa statement?',
+        a: 'Yes, as a CSV file. Go to Finance → Accounts → Statements, choose the account, then Upload statement. Use the bank\'s own CSV or Download template. It is kept as a draft: Msingi finds what is recorded already and lists the rest, and no balance changes until you confirm the lines, one by one, several, or all that are ready. Uploading the same file twice adds nothing twice.',
+      },
+      {
+        q: 'Where are the reports for our accountant?',
+        a: 'In Finance → Reports: Income and expenses, Who owes us, Who we owe, Who we paid, and Budget. Choose a period or a school term, then Print or Download for Excel. An Admin must tick Finance Reports for your role.',
+      },
+      {
+        q: 'How do salaries show in Finance?',
+        a: 'When HR marks a salary as paid in HR → Payroll, with the date and account. Finance sees the total for the day, not what each person earns. To correct a mistake, use Mark as not paid; a paid salary cannot be deleted.',
+      },
+      {
         q: "How do I bill part-time learners?",
         a: "Set each learner's rate on their profile. Then go to Finance → Part-time, choose the dates and click Show learners. Check the quantities, which come from planned days or from the register, and click Create draft invoices. Issue the drafts in Invoices. To keep part-timers out of the regular fees, choose Who Pays → Regular only when you create a fee structure. The tab appears only if your school turned on Regular and part-time learners.",
       },
@@ -581,7 +637,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Invoices\n• Create Invoice\n• Void Invoice\n• View Payments\n• Record Payment\n• Print Receipts / Invoices\n• Manage Fee Structures\n• Import Finance Data (CSV)\n• Configure M-Pesa Integration\n• Run Term Billing\n• Confirm Early Payment\n• Manage Extra-Curricular Activities & Enrolments\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Invoices\n• Create Invoice\n• Void Invoice\n• View Payments\n• Record Payment\n• Print Receipts / Invoices\n• Manage Fee Structures\n• Import Finance Data (CSV)\n• Configure M-Pesa Integration\n• Run Term Billing\n• Confirm Early Payment\n• Manage Extra-Curricular Activities & Enrolments\n• Reverse or Refund Payments\n• Income: Extra Invoices, Items, Customers, Other Income\n• Expenses: Bills, Suppliers, Categories, Payroll Totals\n• Record Payments of Expenses\n• Budgets\n• Finance Reports\n• Money Accounts & Transfers\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },
@@ -1297,7 +1353,7 @@ const SECTIONS = [
       },
       {
         q: 'How do requisitions work?',
-        a: 'A staff member raises a requisition for the items and quantities they need. It moves through the approval workflow configured for your school — once approved, the requisition can be fulfilled, which issues the stock and reduces the level automatically.',
+        a: 'A staff member raises a requisition for the items and quantities they need. It moves through the approval workflow configured for your school — once approved, click Receive Stock when the items arrive, which adds them to stock. If it was for something new, choose the stock item or add it there. If your school uses Expenses and Budget, the requisition can also carry an estimated cost and an activity, and Finance records the purchase.',
       },
       {
         q: 'Who configures the requisition approval workflow?',

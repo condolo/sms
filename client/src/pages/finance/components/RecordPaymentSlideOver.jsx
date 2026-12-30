@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, X, Search, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { finance as financeApi } from '@/api/client.js';
+import { AccountPicker } from './FormParts.jsx';
 
 // Today where the person is, which can be a day ahead of UTC.
 const localDay = () => new Date().toLocaleDateString('en-CA');
@@ -47,6 +48,7 @@ export default function RecordPaymentSlideOver({ fmtCurrency, onClose, onCreated
   const [today]             = useState(localDay);
   const [date,   setDate]   = useState(today);
   const [notes,  setNotes]  = useState('');
+  const [accountId, setAccountId] = useState('');   // '' = the method's usual account
   const [errors, setErrors] = useState({});
 
   const { data: invData } = useQuery({
@@ -81,6 +83,7 @@ export default function RecordPaymentSlideOver({ fmtCurrency, onClose, onCreated
       studentId: selectedInvoice.studentId,
       amount: Number(amount),
       method, notes,
+      ...(accountId ? { accountId } : {}),
       // Today keeps the exact time; any other day is saved as chosen.
       ...(date && date !== today ? { paidAt: date } : {}),
       ...(typeof selectedInvoice.balance === 'number' ? { seenBalance: selectedInvoice.balance } : {}),
@@ -188,6 +191,8 @@ export default function RecordPaymentSlideOver({ fmtCurrency, onClose, onCreated
               />
             </div>
           </div>
+
+          <AccountPicker method={method} value={accountId} onChange={setAccountId} />
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">Notes</label>

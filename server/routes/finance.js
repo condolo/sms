@@ -5,7 +5,6 @@
    Server generates invoice/receipt numbers via atomic counter.
    ============================================================ */
 const express = require('express');
-const mongoose = require('mongoose');
 const { z }   = require('zod');
 const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
@@ -29,7 +28,10 @@ const { explicitSub } = require('../middleware/explicit-sub');
 const { learnerTypesEnabled, paysStructure } = require('../utils/learner-type');
 const { getRate } = require('../utils/learner-rates');
 const PartTime = require('../utils/part-time-billing');
-const { versionOf, sumOf } = require('../utils/invoice-settle');
+const { usableAccount } = require('../utils/money-accounts');
+const { earlyDiscountFor } = require('../utils/early-discount');
+const { versionOf, sumOf, together: _together } = require('../utils/invoice-settle');
+const { OWED, COLLECTED, METHODS, isPaidAt: _isPaidAt, storedPaidAt, STANDING } = require('../utils/payment-rules');
 
 const router = express.Router();
 const PLAN   = planGate('finance');
@@ -77,21 +79,15 @@ const InvoiceCreateSchema = z.object({
   notes:       z.string().max(1000).optional(),
 });
 
-/* A real calendar day, not later than today anywhere in the world (the server
-   runs on UTC; schools do not). */
-function _isPaidAt(v) {
-  const day = v.slice(0, 10), at = new Date(`${day}T00:00:00.000Z`);
-  return /^\d{4}-\d{2}-\d{2}(T.+)?$/.test(v) && !isNaN(new Date(v)) && !isNaN(at) && at.toISOString().slice(0, 10) === day
-    && at.getTime() <= Date.now() + 14 * 3600_000;
-}
 const PaymentCreateSchema = z.object({
   invoiceId:    z.string().min(1),
   amount:       z.number().positive(),
-  method:       z.enum(['cash', 'bank_transfer', 'card', 'cheque', 'mpesa', 'online', 'other']),
+  method:       z.enum(METHODS),
   mpesaCode:    z.string().max(20).optional(),
   paidAt:       z.string().refine(_isPaidAt, 'Enter a real date that is not in the future').optional(), // a day, or a full ISO time; defaults to now
   reference:    z.string().max(100).optional(),
   notes:        z.string().max(500).optional(),
+  accountId:    z.string().max(60).optional(), // which money account it went into (Finance → Accounts); left out = the method's own
   // The balance the person saw when they entered this. Checked, never stored.
   seenBalance:  z.number().optional(),
 });
@@ -99,18 +95,6 @@ const PaymentCreateSchema = z.object({
 /* Someone else changed this invoice since the person last saw it. Nothing is
    written; the screen reloads it and the person decides again. */
 const _changed = (res, message) => fail(res, 'INVOICE_CHANGED', message, 409);
-
-/* Runs fn's writes as one database transaction and returns its result. */
-async function _together(fn) {
-  const session = await mongoose.startSession();
-  try {
-    let result;
-    await session.withTransaction(async () => { result = await fn(session); });
-    return result;
-  } finally {
-    await session.endSession().catch(() => {});
-  }
-}
 
 function _validate(schema, data) {
   const r = schema.safeParse(data);
@@ -123,7 +107,7 @@ function _validate(schema, data) {
    ══════════════════════════════════════════════════════════════ */
 
 /* ── GET /api/finance/invoices ───────────────────────────────── */
-router.get('/invoices', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), async (req, res) => {
+router.get('/invoices', authMiddleware, PLAN, MODGATE, rbac('finance', 'read', 'invoices'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const { page, limit, skip } = parsePagination(req.query);
@@ -175,7 +159,7 @@ router.get('/invoices', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), 
 });
 
 /* ── GET /api/finance/invoices/:id ───────────────────────────── */
-router.get('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), async (req, res) => {
+router.get('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'read', 'invoices'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const Invoices = tenantModel('invoices', tenantContext(req));
@@ -189,7 +173,7 @@ router.get('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'read
 });
 
 /* ── POST /api/finance/invoices ─ Create invoice ────────────── */
-router.post('/invoices', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'), async (req, res) => {
+router.post('/invoices', authMiddleware, PLAN, MODGATE, rbac('finance', 'create', 'create_invoice'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(InvoiceCreateSchema, req.body);
@@ -239,7 +223,7 @@ router.post('/invoices', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
 });
 
 /* ── PUT /api/finance/invoices/:id ─ Update invoice ─────────── */
-router.put('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'update'), async (req, res) => {
+router.put('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'update', 'create_invoice'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(InvoiceCreateSchema).extend({ _v: z.number().int().min(0).optional() }), req.body);
@@ -307,7 +291,7 @@ router.put('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'upda
 });
 
 /* ── DELETE /api/finance/invoices/:id ─ Void invoice ────────── */
-router.delete('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'delete'), async (req, res) => {
+router.delete('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'delete', 'void_invoice'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const Invoices = tenantModel('invoices', tenantContext(req));
@@ -315,7 +299,7 @@ router.delete('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'd
     if (!doc) return E.notFound(res, 'Invoice not found');
 
     if (doc.status === 'paid') {
-      return E.badRequest(res, 'Cannot void a fully paid invoice. Issue a refund instead.');
+      return E.badRequest(res, 'This invoice is fully paid. Reverse or refund its payment under Payments first, then void it.');
     }
     if (doc.status === 'voided') return E.badRequest(res, 'This invoice is already voided');
 
@@ -353,7 +337,7 @@ router.delete('/invoices/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'd
    before a parent ever sees it). Once issued it behaves exactly like
    any other invoice generated the normal way — same 'unpaid' status,
    same reminder/overdue cron eligibility. */
-router.patch('/invoices/:id/issue', authMiddleware, PLAN, MODGATE, rbac('finance', 'update'), async (req, res) => {
+router.patch('/invoices/:id/issue', authMiddleware, PLAN, MODGATE, rbac('finance', 'update', 'create_invoice'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const Invoices = tenantModel('invoices', tenantContext(req));
@@ -382,7 +366,7 @@ router.patch('/invoices/:id/issue', authMiddleware, PLAN, MODGATE, rbac('finance
    ══════════════════════════════════════════════════════════════ */
 
 /* ── GET /api/finance/payments ───────────────────────────────── */
-router.get('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), async (req, res) => {
+router.get('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'read', 'payments'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const { page, limit, skip } = parsePagination(req.query);
@@ -420,11 +404,15 @@ router.get('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), 
 });
 
 /* ── POST /api/finance/payments ─ Record payment ────────────── */
-router.post('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'), async (req, res) => {
+router.post('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'create', 'record_payment'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(PaymentCreateSchema, req.body);
     if (error) return E.validation(res, error);
+
+    if (data.accountId && !await usableAccount(tenantContext(req), data.accountId)) {
+      return E.validation(res, [{ field: 'accountId', message: 'Choose one of the accounts in use' }]);
+    }
 
     // Load the invoice and verify it belongs to this school
     const Invoices = tenantModel('invoices', tenantContext(req));
@@ -447,10 +435,7 @@ router.post('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
       return _changed(res, 'This invoice changed after you opened it, most likely because someone else recorded a payment. Nothing was recorded. Check the new balance before you continue.');
     }
 
-    // Reports compare full times, so a chosen day is stored as its midday, which
-    // is the same calendar day in every time zone from UTC-12 to UTC+11.
-    const effectivePaidAt = !data.paidAt ? new Date().toISOString()
-      : data.paidAt.length === 10 ? `${data.paidAt}T12:00:00.000Z` : data.paidAt;
+    const effectivePaidAt = storedPaidAt(data.paidAt);
 
     // Early Payment discount — stamped onto the invoice at generation time
     // (see POST /fee-structures/:id/generate) as "eligible if paid by X",
@@ -464,11 +449,8 @@ router.post('/payments', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'
     // Term-billing invoices are earlyPaymentManual: the bursar confirms early
     // payment (POST /invoices/:id/early-payment/confirm), so a payment alone
     // never applies it. Fee-structure invoices keep the automatic rule.
-    let discount = null;
-    if (invoice.earlyPaymentPct && !invoice.earlyPaymentApplied && !invoice.earlyPaymentManual && invoice.earlyPaymentDeadline
-        && effectivePaidAt.slice(0, 10) <= invoice.earlyPaymentDeadline
-        && invoice.earlyPaymentPct > (invoice.discountPct || 0)) {
-      discount = { discountPct: invoice.earlyPaymentPct, ..._calcInvoiceTotals(invoice.lineItems, invoice.earlyPaymentPct, invoice.taxPct), earlyPaymentApplied: true };
+    const discount = earlyDiscountFor(invoice, effectivePaidAt);
+    if (discount) {
       Object.assign(invoice, discount, { balance: _round(discount.total - (invoice.amountPaid || 0)) });
     }
 
@@ -599,7 +581,7 @@ function _mergeFeeConfig(saved) {
 }
 
 /* GET /api/finance/fee-config */
-router.get('/fee-config', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), async (req, res) => {
+router.get('/fee-config', authMiddleware, PLAN, MODGATE, rbac('finance', 'read', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const saved = await tenantModel('fee_config', tenantContext(req)).findOne({ schoolId }).lean();
@@ -611,7 +593,7 @@ router.get('/fee-config', authMiddleware, PLAN, MODGATE, rbac('finance', 'read')
 });
 
 /* PUT /api/finance/fee-config */
-router.put('/fee-config', authMiddleware, PLAN, MODGATE, rbac('finance', 'update'), async (req, res) => {
+router.put('/fee-config', authMiddleware, PLAN, MODGATE, rbac('finance', 'update', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(FeeConfigSchema, req.body);
@@ -665,7 +647,7 @@ function _mergeInvoiceReminderConfig(saved) {
 }
 
 /* GET /api/finance/invoice-reminder-config */
-router.get('/invoice-reminder-config', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), async (req, res) => {
+router.get('/invoice-reminder-config', authMiddleware, PLAN, MODGATE, rbac('finance', 'read', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const saved = await tenantModel('invoice_reminder_config', tenantContext(req)).findOne({ schoolId }).lean();
@@ -677,7 +659,7 @@ router.get('/invoice-reminder-config', authMiddleware, PLAN, MODGATE, rbac('fina
 });
 
 /* PUT /api/finance/invoice-reminder-config */
-router.put('/invoice-reminder-config', authMiddleware, PLAN, MODGATE, rbac('finance', 'update'), async (req, res) => {
+router.put('/invoice-reminder-config', authMiddleware, PLAN, MODGATE, rbac('finance', 'update', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(InvoiceReminderConfigSchema, req.body);
@@ -844,7 +826,7 @@ function _computeEarlyPaymentDeadline(dueDate, daysBeforeDue) {
 }
 
 /* ── GET /api/finance/discount-policies ──────────────────────── */
-router.get('/discount-policies', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), async (req, res) => {
+router.get('/discount-policies', authMiddleware, PLAN, MODGATE, rbac('finance', 'read', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const DiscountPolicies = tenantModel('discount_policies', tenantContext(req));
@@ -857,7 +839,7 @@ router.get('/discount-policies', authMiddleware, PLAN, MODGATE, rbac('finance', 
 });
 
 /* ── POST /api/finance/discount-policies ─────────────────────── */
-router.post('/discount-policies', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'), async (req, res) => {
+router.post('/discount-policies', authMiddleware, PLAN, MODGATE, rbac('finance', 'create', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(DiscountPolicySchema, req.body);
@@ -879,7 +861,7 @@ router.post('/discount-policies', authMiddleware, PLAN, MODGATE, rbac('finance',
 });
 
 /* ── PUT /api/finance/discount-policies/:id ──────────────────── */
-router.put('/discount-policies/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'update'), async (req, res) => {
+router.put('/discount-policies/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'update', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(DiscountPolicySchema), req.body);
@@ -910,7 +892,7 @@ router.put('/discount-policies/:id', authMiddleware, PLAN, MODGATE, rbac('financ
 });
 
 /* ── DELETE /api/finance/discount-policies/:id ───────────────── */
-router.delete('/discount-policies/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'delete'), async (req, res) => {
+router.delete('/discount-policies/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'delete', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const DiscountPolicies = tenantModel('discount_policies', tenantContext(req));
@@ -934,7 +916,7 @@ router.delete('/discount-policies/:id', authMiddleware, PLAN, MODGATE, rbac('fin
 const { resolveAutoDiscounts: _resolveAutoDiscounts } = require('../utils/discount-resolution');
 
 /* ── GET /api/finance/fee-structures ─────────────────────────── */
-router.get('/fee-structures', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), async (req, res) => {
+router.get('/fee-structures', authMiddleware, PLAN, MODGATE, rbac('finance', 'read', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const FeeStructures = tenantModel('fee_structures', tenantContext(req));
@@ -959,7 +941,7 @@ router.get('/fee-structures', authMiddleware, PLAN, MODGATE, rbac('finance', 're
 });
 
 /* ── POST /api/finance/fee-structures ────────────────────────── */
-router.post('/fee-structures', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'), async (req, res) => {
+router.post('/fee-structures', authMiddleware, PLAN, MODGATE, rbac('finance', 'create', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(FeeStructureSchema, req.body);
@@ -988,7 +970,7 @@ router.post('/fee-structures', authMiddleware, PLAN, MODGATE, rbac('finance', 'c
 });
 
 /* ── PUT /api/finance/fee-structures/:id ─────────────────────── */
-router.put('/fee-structures/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'update'), async (req, res) => {
+router.put('/fee-structures/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'update', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(FeeStructureSchema), req.body);
@@ -1033,7 +1015,7 @@ router.put('/fee-structures/:id', authMiddleware, PLAN, MODGATE, rbac('finance',
 });
 
 /* ── DELETE /api/finance/fee-structures/:id ──────────────────── */
-router.delete('/fee-structures/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'delete'), async (req, res) => {
+router.delete('/fee-structures/:id', authMiddleware, PLAN, MODGATE, rbac('finance', 'delete', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const FeeStructures = tenantModel('fee_structures', tenantContext(req));
@@ -1453,8 +1435,8 @@ router.post('/invoices/:id/early-payment/confirm', authMiddleware, PLAN, MODGATE
     // Verified, not trusted: a payment must actually have been received on or
     // before the deadline. Paid later does not qualify.
     const payments = await tenantModel('payments', tenantContext(req))
-      .find({ schoolId, invoiceId: inv.id }).select('paidAt amount').lean();
-    const earlyPayments = payments.filter(p => (p.paidAt || '').slice(0, 10) <= inv.earlyPaymentDeadline);
+      .find({ schoolId, invoiceId: inv.id, ...STANDING }).select('paidAt amount reversedAmount').lean();
+    const earlyPayments = payments.filter(p => (p.amount || 0) > (p.reversedAmount || 0) && (p.paidAt || '').slice(0, 10) <= inv.earlyPaymentDeadline);
     if (earlyPayments.length === 0) {
       return E.badRequest(res, `No payment was received on or before ${inv.earlyPaymentDeadline}, so early payment cannot be confirmed.`);
     }
@@ -1481,7 +1463,7 @@ router.post('/invoices/:id/early-payment/confirm', authMiddleware, PLAN, MODGATE
 });
 
 /* ── POST /api/finance/fee-structures/:id/generate ─ Bulk invoices */
-router.post('/fee-structures/:id/generate', authMiddleware, PLAN, MODGATE, rbac('finance', 'create'), async (req, res) => {
+router.post('/fee-structures/:id/generate', authMiddleware, PLAN, MODGATE, rbac('finance', 'create', 'fee_structure'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const FeeStructures = tenantModel('fee_structures', tenantContext(req));
@@ -1596,7 +1578,7 @@ router.get('/summary', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), a
     // excludes 'draft' (2026-09) — an enrollment-triggered admission
     // invoice Finance hasn't issued yet isn't a real receivable until
     // PATCH .../issue moves it to 'unpaid'.
-    const filter = { schoolId, status: { $nin: ['voided', 'draft'] } };
+    const filter = { schoolId, ...OWED };
     const _ay2 = strParam(req.query.academicYearId);
     if (_ay2) filter.academicYearId = _ay2;
 
@@ -1607,6 +1589,7 @@ router.get('/summary', authMiddleware, PLAN, MODGATE, rbac('finance', 'read'), a
     // in the selected period" is a genuine, meaningful time-series metric.
     const paymentFilter = { schoolId };
     if (req.query.dateFrom || req.query.dateTo) {
+      Object.assign(paymentFilter, COLLECTED); // opening balances were not collected in this period
       paymentFilter.paidAt = {};
       if (req.query.dateFrom) paymentFilter.paidAt.$gte = req.query.dateFrom;
       if (req.query.dateTo)   paymentFilter.paidAt.$lte = `${req.query.dateTo}T23:59:59.999Z`;

@@ -412,14 +412,14 @@ const INDEXES = [
   /* ── mpesa_transactions (STK attempts) ────────────────────────────
      The unique key is what makes payment initiation idempotent under a
      genuine double tap: the second insert loses and returns the first
-     attempt's checkoutRequestId (see mpesa.js guard 1). Sparse, because
+     attempt's checkoutRequestId (see mpesa.js guard 1). Partial, because
      pre-existing rows and the C2B/subscription paths carry no key. */
   {
     col: 'mpesa_transactions',
     indexes: [
       { key: { id: 1 }, name: 'mpesatxn_id', unique: true, sparse: true },
       { key: { checkoutRequestId: 1 }, name: 'mpesatxn_checkout' },
-      { key: { idempotencyKey: 1, schoolId: 1 }, name: 'mpesatxn_idem', unique: true, sparse: true },
+      { key: { idempotencyKey: 1, schoolId: 1 }, name: 'mpesatxn_idem_v2', unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
       // Guard 2's lookup: live prompt for one invoice.
       { key: { schoolId: 1, invoiceId: 1, status: 1, createdAt: -1 }, name: 'mpesatxn_invoice_status' },
       /* P0-4: C2B TransID idempotency — the race backstop for the
@@ -691,6 +691,62 @@ const INDEXES = [
       // GET /api/finance/payments sorts on paidAt and range-filters it, and the
       // startup backfill asks for `paidAt: null` — all three read this one.
       { key: { schoolId: 1, paidAt: -1 }, name: 'pay_school_paid_at' },
+      // What is still unmatched of an M-Pesa payment (utils/mpesa-unmatched.js).
+      { key: { schoolId: 1, mpesaCode: 1 }, name: 'pay_school_mpesa' },
+    ],
+  },
+
+  /* ── Income and Accounts (v5.329.0) ─ see routes/finance-income.js ── */
+  { col: 'finance_config',    indexes: [{ key: { schoolId: 1 }, name: 'fincfg_school', unique: true }] },
+  { col: 'finance_items',     indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finitem_id', unique: true }, { key: { schoolId: 1, name: 1 }, name: 'finitem_name' }] },
+  { col: 'finance_customers', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'fincust_id', unique: true }, { key: { schoolId: 1, name: 1 }, name: 'fincust_name' }] },
+  { col: 'finance_accounts',  indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finacc_id', unique: true }] },
+  { col: 'finance_transfers', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'fintr_id', unique: true }, { key: { schoolId: 1, date: -1 }, name: 'fintr_date' }] },
+  /* Expenses (v5.330.0) ─ see routes/finance-expenses.js */
+  { col: 'budgets', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'budget_id', unique: true }, { key: { schoolId: 1, dateFrom: -1 }, name: 'budget_from' }] },
+  { col: 'finance_ticks', indexes: [{ key: { schoolId: 1, accountId: 1, key: 1 }, name: 'fintick_line', unique: true }] },
+  /* Uploaded statements (v5.333.0) ─ see routes/finance-statements.js. `mark` keeps one bank line from being kept twice. */
+  { col: 'finance_statements', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finstm_id', unique: true }, { key: { schoolId: 1, accountId: 1, createdAt: -1 }, name: 'finstm_account' }] },
+  { col: 'finance_statement_lines', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finstl_id', unique: true }, { key: { schoolId: 1, accountId: 1, mark: 1 }, name: 'finstl_mark', unique: true }, { key: { schoolId: 1, statementId: 1, row: 1 }, name: 'finstl_statement' }, { key: { schoolId: 1, 'done.key': 1 }, name: 'finstl_done' }] },
+  { col: 'finance_suppliers', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finsup_id', unique: true }, { key: { schoolId: 1, name: 1 }, name: 'finsup_name' }] },
+  {
+    col: 'expenses',
+    indexes: [
+      { key: { schoolId: 1, id: 1 },            name: 'exp_id', unique: true },
+      { key: { schoolId: 1, expenseNumber: 1 }, name: 'exp_number', unique: true },
+      { key: { schoolId: 1, status: 1, dueDate: 1 }, name: 'exp_status_due' },
+      { key: { schoolId: 1, supplierId: 1 },    name: 'exp_supplier' },
+      { key: { schoolId: 1, payrollPeriod: 1 }, name: 'exp_payroll_period' },
+      { key: { schoolId: 1, date: 1 },          name: 'exp_date' },
+      { key: { schoolId: 1, budgetId: 1 },      name: 'exp_budget' },
+    ],
+  },
+  {
+    col: 'expense_payments',
+    indexes: [
+      { key: { schoolId: 1, id: 1 },            name: 'exppay_id', unique: true },
+      { key: { schoolId: 1, receiptNumber: 1 }, name: 'exppay_number', unique: true },
+      { key: { schoolId: 1, paidAt: -1 },       name: 'exppay_paid_at' },
+      { key: { schoolId: 1, invoiceId: 1 },     name: 'exppay_expense' },
+    ],
+  },
+  {
+    col: 'income_invoices',
+    indexes: [
+      { key: { schoolId: 1, id: 1 },            name: 'incinv_id', unique: true },
+      { key: { schoolId: 1, invoiceNumber: 1 }, name: 'incinv_number', unique: true },
+      { key: { schoolId: 1, status: 1, dueDate: 1 }, name: 'incinv_status_due' },
+      { key: { schoolId: 1, customerId: 1 },    name: 'incinv_customer' },
+    ],
+  },
+  {
+    col: 'income_receipts',
+    indexes: [
+      { key: { schoolId: 1, id: 1 },            name: 'increc_id', unique: true },
+      { key: { schoolId: 1, receiptNumber: 1 }, name: 'increc_number', unique: true },
+      { key: { schoolId: 1, invoiceId: 1 },     name: 'increc_invoice' },
+      { key: { schoolId: 1, paidAt: -1 },       name: 'increc_paid_at' },
+      { key: { schoolId: 1, mpesaCode: 1 },     name: 'increc_mpesa' },
     ],
   },
 
@@ -1644,6 +1700,9 @@ const DROP_INDEXES = [
   // The first auth-hot-path index was sparse but not unique. Concurrent first
   // failures could still insert duplicate rows, so replace it after dedupe.
   { col: 'login_failures', name: 'loginfail_key' },
+  // v5.329.0: unique+sparse on (idempotencyKey, schoolId) still indexed every
+  // row, so a school's second Paybill payment (no key) was refused and lost.
+  { col: 'mpesa_transactions', name: 'mpesatxn_idem' },
 ];
 
 async function _dedupeLoginFailures() {

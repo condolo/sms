@@ -27,6 +27,7 @@ const { moduleGate }     = require('../middleware/module-gate');
 const { rbac, hasPermission, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { tenantModel }    = require('../utils/tenant-model');
+const { OWED, COLLECTED } = require('../utils/payment-rules');
 const { notLeavers }     = require('../utils/student-status');
 const { _model }         = require('../utils/model');
 const { ok, E }          = require('../utils/response');
@@ -119,7 +120,7 @@ async function _computeLeadershipSnapshot(schoolId, days) {
       // selected window — "new fee exposure introduced this period" — so
       // the panel actually moves when the days/date filter changes, unlike
       // before, when it silently ignored the selector entirely.
-      { $match: { schoolId, balance: { $gt: 0 }, status: { $ne: 'voided' }, createdAt: { $gte: since } } },
+      { $match: { schoolId, balance: { $gt: 0 }, ...OWED, createdAt: { $gte: since } } },
       {
         $group: {
           _id:              null,
@@ -428,7 +429,7 @@ async function _computeSeriesSnapshot(schoolId, sinceStr, untilStr, requestedBuc
        end-of-day suffix — `${until}` alone would sort every timestamp on
        that day after it and drop the day's money. */
     tenantModel('payments', { schoolId }).aggregate([
-      { $match: { schoolId, paidAt: { $gte: `${sinceStr}T00:00:00.000Z`, $lte: `${untilStr}T23:59:59.999Z` } } },
+      { $match: { schoolId, ...COLLECTED, paidAt: { $gte: `${sinceStr}T00:00:00.000Z`, $lte: `${untilStr}T23:59:59.999Z` } } },
       { $group: {
         _id:    _dayKeyExpr('paidAt'),
         amount: { $sum: '$amount' },

@@ -20,6 +20,7 @@ const { provisionIdentityForUser } = require('../utils/provision-identities');
 const { isIdentityCutoverEnabled } = require('../utils/identity-cutover');
 const { MODULE_REGISTRY } = require('../config/moduleRegistry');
 const { _mergeUserOverrides } = require('../middleware/rbac');
+const { roleFinance, accountFinance } = require('../utils/family-finance');
 const { issueCsrfCookie, clearCsrfCookie } = require('../utils/csrf');
 const passwordTicket = require('../utils/password-ticket');
 const { schoolLoginUrl } = require('../utils/school-url');
@@ -1742,7 +1743,7 @@ async function _loadMergedPermissions(schoolId, roles, userId = null) {
   // Union of actions per module across all roles — most permissive wins
   const merged = {};
   for (const doc of docs) {
-    for (const [mod, actions] of Object.entries(doc.permissions ?? {})) {
+    for (const [mod, actions] of Object.entries(roleFinance(doc.roleKey, doc.permissions) ?? {})) {
       if (!merged[mod]) merged[mod] = new Set();
       (Array.isArray(actions) ? actions : []).forEach(a => merged[mod].add(a));
     }
@@ -1766,7 +1767,7 @@ async function _loadMergedPermissions(schoolId, roles, userId = null) {
   if (userId) {
     const userDoc = await RolePerms.findOne({ schoolId, userId }).lean();
     if (userDoc?.permissions) {
-      return _mergeUserOverrides(roleResult, userDoc.permissions);
+      return accountFinance(keys, _mergeUserOverrides(roleResult, userDoc.permissions));
     }
   }
   return roleResult;

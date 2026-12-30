@@ -515,6 +515,23 @@ describe('D4 — provisionDemo clones no email_failures / email_quota into the t
     });
   });
 
+  test('finance comes along switched on, and a tick still names the copied entry', async () => {
+    const d = db(), cols = ['payments', 'finance_ticks', 'finance_statement_lines'];
+    await d.collection('schools').updateOne({ id: TEMPLATE_ID }, { $set: { fullFinance: { enabled: true, changedBy: 'u_admin' } } });
+    await d.collection('payments').insertOne({ id: 'pay_1', schoolId: TEMPLATE_ID, amount: 5 });
+    await d.collection('finance_ticks').insertMany([{ id: 't1', schoolId: TEMPLATE_ID, key: 'fee:pay_1' }, { id: 't2', schoolId: TEMPLATE_ID, key: 'payroll:2026-10-01:2026-09:' }]);
+    await d.collection('finance_statement_lines').insertOne({ id: 'l1', schoolId: TEMPLATE_ID, text: 'fee:unknown', done: [{ key: 'fee:pay_1' }] });
+    try {
+      expect((await demoService.provisionDemo(PROV_REQUEST)).ok).toBe(true);
+      const { tenantId } = await d.collection('demo_requests').findOne({ id: PROV_REQUEST });
+      expect((await d.collection('schools').findOne({ id: tenantId })).fullFinance).toEqual({ enabled: true });
+      const pay = await d.collection('payments').findOne({ schoolId: tenantId });
+      expect(pay.id).not.toBe('pay_1');
+      expect((await d.collection('finance_ticks').find({ schoolId: tenantId }).toArray()).map(t => t.key).sort()).toEqual([`fee:${pay.id}`, 'payroll:2026-10-01:2026-09:']);
+      expect(await d.collection('finance_statement_lines').findOne({ schoolId: tenantId })).toMatchObject({ text: 'fee:unknown', done: [{ key: `fee:${pay.id}` }] });
+    } finally { for (const c of cols) await d.collection(c).deleteMany({}); }
+  });
+
   test('the new demo tenant has no email_failures and no email_quota rows of its own', async () => {
     const res = await demoService.provisionDemo(PROV_REQUEST);
     expect(res.ok).toBe(true);

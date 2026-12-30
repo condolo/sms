@@ -17,6 +17,7 @@ import useAuthStore from '@/store/auth.js';
 import StaffFormModal   from './StaffFormModal.jsx';
 import StaffDetailPanel from './StaffDetailPanel.jsx';
 import PayrollSettingsModal from './PayrollSettingsModal.jsx';
+import PaySalariesPanel from './PaySalariesPanel.jsx';
 import RecruitmentTab   from './RecruitmentTab.jsx';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
 import { useToast } from '@/hooks/useToast.jsx';
@@ -1008,11 +1009,13 @@ export default function HRPage() {
     onSettled: () => setDeletingPayroll(null),
   });
 
+  const [payingPayroll, setPayingPayroll] = useState(null); // the confirmed records being marked as paid
   const setPayrollStatus = useMutation({
     mutationFn: ({ id, status }) => hrApi.payroll.setStatus(id, status),
     onSuccess:  (_, { status }) => {
       qc.invalidateQueries({ queryKey: ['hr','payroll'] });
       qc.invalidateQueries({ queryKey: ['hr','summary'] });
+      qc.invalidateQueries({ queryKey: ['finance'] });
       toast.success(`Payroll marked as ${status}.`);
     },
     onError: err => toast.error(err?.message ?? 'Failed to update payroll status.'),
@@ -1633,6 +1636,7 @@ export default function HRPage() {
       )}
 
       {/* ── PAYROLL TAB ── */}
+      {payingPayroll && <PaySalariesPanel records={payingPayroll} fmt={n => fmtMoney(n, sym)} periodLabel={fmtPeriodLabel(payPeriod)} onClose={() => setPayingPayroll(null)} />}
       {tab === 'payroll' && canViewPayroll && (
         <div role="tabpanel" id="hr-panel-payroll" aria-labelledby="hr-tab-payroll" className="space-y-4">
           {/* Toolbar */}
@@ -1730,6 +1734,9 @@ export default function HRPage() {
                     {draftCount     > 0 && <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full font-medium">{draftCount} draft</span>}
                     {confirmedCount > 0 && <span className="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded-full font-medium">{confirmedCount} confirmed</span>}
                     {paidCount      > 0 && <span className="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded-full font-medium">{paidCount} paid</span>}
+                    {confirmedCount > 1 && canReleasePayroll && (
+                      <button type="button" onClick={() => setPayingPayroll(payrollRecs.filter(p => p.status === 'confirmed'))} className="ml-auto flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"><CreditCard size={12} /> Mark all {confirmedCount} confirmed as paid</button>
+                    )}
                   </div>
                 );
               })()}
@@ -1769,6 +1776,7 @@ export default function HRPage() {
                             <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${PAYROLL_STATUS[status] ?? PAYROLL_STATUS.draft}`}>
                               {status}
                             </span>
+                            {isPaid && p.paidAt && <span className="block text-[10px] text-slate-500 mt-0.5">{new Date(p.paidAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>}
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center justify-center gap-1">
@@ -1795,10 +1803,20 @@ export default function HRPage() {
                               {isConfirmed && canReleasePayroll && (
                                 <button
                                   disabled={isSettingStatus}
-                                  onClick={() => setPayrollStatus.mutate({ id: p.id, status: 'paid' })}
+                                  onClick={() => setPayingPayroll([p])}
                                   className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition opacity-0 group-hover:opacity-100 disabled:opacity-40"
                                   title="Mark as paid">
                                   {isSettingStatus ? <Loader2 size={13} className="animate-spin" /> : <CreditCard size={13} />}
+                                </button>
+                              )}
+                              {/* Paid by mistake: back to confirmed. The server keeps a copy of what it said. */}
+                              {isPaid && canReleasePayroll && (
+                                <button
+                                  disabled={isSettingStatus}
+                                  onClick={() => { if (confirm(`Mark ${p.staffName}'s salary as not paid? It will no longer count as money out.`)) setPayrollStatus.mutate({ id: p.id, status: 'confirmed' }); }}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition opacity-0 group-hover:opacity-100 disabled:opacity-40"
+                                  title="Mark as not paid">
+                                  {isSettingStatus ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />}
                                 </button>
                               )}
                               {/* Download payslip PDF */}
@@ -1809,8 +1827,8 @@ export default function HRPage() {
                                 title="Download payslip">
                                 {downloadingPayslip === p.id ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
                               </button>
-                              {/* Delete */}
-                              {canDeletePayroll && (
+                              {/* Delete — not once paid: mark it as not paid first */}
+                              {canDeletePayroll && !isPaid && (
                               <button
                                 disabled={isDeleting || deletePayroll.isPending}
                                 onClick={() => {
