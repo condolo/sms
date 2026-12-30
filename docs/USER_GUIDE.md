@@ -384,7 +384,7 @@ Learning Activities holds up to **5000 characters**. Objectives and Assessment h
 
 ### Lesson coverage: export and share (*2026-11*)
 
-Admins, deputies and heads of department: **Lessons → Overview**.
+Admins, deputies and heads of department: **Lesson Plan → Overview**.
 - **Filter on screen** by **Department**, **Class**, **Stream** (after choosing a class), **Subject** and **Teacher**, alone or together (e.g. Sciences in Form 2). The table shows only those rows, with the total covered. A stream also shows the subjects taught to the whole class. The department is the subject's department in Subjects & Departments.
 - **Export** downloads what the filters show; with no filter, the **whole school**. Tick **List every topic** to include each topic and subtopic with Covered / Not yet and the date it was covered. **PDF** to print or send; **Excel (CSV)** opens in Excel or Google Sheets. A PDF with every topic holds up to 150 rows; use CSV for more.
 - The search box narrows the table only, not the export.
@@ -1108,7 +1108,7 @@ Some actions used to depend on the role's **name** (Admin, HR, Principal and so 
 | Behaviour → Categories tab | Behaviour → **Edit Records** |
 | Edit school houses | Settings → **School** |
 | Growth Profile records, projects, recommendations, verification | Growth Profile → **Add / Edit / Delete Records**, **Projects**, **Recommendations**, **Verify** |
-| Every teacher's lesson plans | Lessons → **Manage All Lesson Plans** *(new)*: View to see them and the Lessons Overview, Edit to change, Delete to delete. Before v5.298.0 this row had no effect. |
+| Every teacher's lesson plans | Lesson Plan → **Manage All Lesson Plans** *(new)*: View to see them and the Lesson Plan Overview, Edit to change, Delete to delete. Before v5.298.0 this row had no effect. |
 | Group analytics (all schools in your organisation) | Analytics → **Group Analytics** *(new)* |
 
 **If you ticked "everything" for a role before v5.279.0,** open it again and tick the rows marked *new*: they didn't exist yet. Users then refresh the page.

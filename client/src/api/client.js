@@ -1496,7 +1496,7 @@ export const lessons = {
     weekStatus: (params) => _get('/lessons/plans/week-status', params),
   },
   /* Per-school field customization — Settings → Roles & Permissions →
-     Lessons → "Configure Lesson Plan Template" controls who can call update. */
+     Lesson Plan → "Configure Lesson Plan Template" controls who can call update. */
   template: {
     get:    ()     => _get('/lessons/template'),
     update: (data) => _put('/lessons/template', data),

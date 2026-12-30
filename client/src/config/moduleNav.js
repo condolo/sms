@@ -67,7 +67,7 @@ export const FALLBACK_NAV_MODULES = [
   { key: 'messages',   to: '/messages',   Icon: MessageSquare,  label: 'Messages',            section: 'Communication' },
   { key: 'events',     to: '/events',     Icon: Calendar,       label: 'Events',              section: 'Communication' },
   { key: 'hr',         to: '/hr',         Icon: UserCog,        label: 'HR & Staff',          section: 'Operations' },
-  { key: 'lessons',    to: '/lessons',    Icon: BookCheck,      label: 'Lessons',             section: 'Academic Management' },
+  { key: 'lessons',    to: '/lessons',    Icon: BookCheck,      label: 'Lesson Plan',         section: 'Academic Management' },
   { key: 'elearning',  to: '/elearning',  Icon: MonitorPlay,    label: 'eLearning',           section: 'Academic Management' },
   { key: 'library',    to: '/library',    Icon: BookMarked,     label: 'Library',             section: 'Operations' },
   { key: 'resources',  to: '/resources',  Icon: Link2,          label: 'Resources',           section: 'Communication' },

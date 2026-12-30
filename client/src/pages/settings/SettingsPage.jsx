@@ -3772,7 +3772,7 @@ const PERM_MODULES = [
     { key: 'edit',   label: 'Edit Subject' },
     { key: 'delete', label: 'Delete Subject' },
   ]},
-  { key: 'lessons', label: 'Lessons', subs: [
+  { key: 'lessons', label: 'Lesson Plan', subs: [
     { key: 'view',     label: 'View Lesson Plans' },
     { key: 'create',   label: 'Create Lesson Plan' },
     { key: 'edit',     label: 'Edit Lesson Plan' },

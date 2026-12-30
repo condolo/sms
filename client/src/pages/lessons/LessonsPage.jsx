@@ -36,7 +36,7 @@ function useRole() {
     || all.has('acting_deputy') || all.has('head_of_school'); // extraRoles responsibility tags — see server/config/staffResponsibilities.js
   const isHod   = all.has('hod') || all.has('section_head');
   const isTeacher = all.has('teacher') || isHod;
-  // Settings → Lessons → "Manage All Lesson Plans" (v5.298.0). Read strictly, as
+  // Settings → Lesson Plan → "Manage All Lesson Plans" (v5.298.0). Read strictly, as
   // the server does: the shared can() would fall back to the general Lessons grant.
   const plansAll = session?.user?.permissions?.lessons__plans_all;
   const canSeeAllPlans = isAdmin || isHod || (Array.isArray(plansAll) && plansAll.length > 0);
@@ -2411,7 +2411,7 @@ export default function LessonsPage() {
         <div>
           <div className="flex items-center gap-2">
             <BookCheck size={20} className="text-indigo-600" />
-            <h1 className="text-xl font-bold text-slate-900">Lessons</h1>
+            <h1 className="text-xl font-bold text-slate-900">Lesson Plan</h1>
           </div>
           <p className="text-sm text-slate-500 mt-0.5">
             Track curriculum coverage across all classes and subjects

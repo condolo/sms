@@ -177,7 +177,7 @@ async function sendHodEscalation({ toEmail, toName, schoolName, pending }) {
     </div>
 
     <p>
-      <a class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:12px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:10px 0" href="${APP_URL}/lessons">View Lessons Overview</a>
+      <a class="btn" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:12px 28px;border-radius:8px;font-weight:600;font-size:15px;margin:10px 0" href="${APP_URL}/lessons">View Lesson Plan Overview</a>
     </p>
   `;
 

@@ -1757,7 +1757,7 @@ const QUICK_ACTIONS = [
   { label: 'Exams & Grades',  to: '/exams',      desc: 'Assessment and reports',       Icon: BookOpen,         iconBg: 'bg-indigo-50',  iconColor: 'text-indigo-600',  module: 'exams'      },
   { label: 'HR & Staff',      to: '/hr',         desc: 'Leave, payroll, documents',    Icon: UserCheck,        iconBg: 'bg-rose-50',    iconColor: 'text-rose-600',    module: 'hr'         },
   { label: 'Behaviour',       to: '/behaviour',  desc: 'Incidents and merits',         Icon: ShieldAlert,      iconBg: 'bg-orange-50',  iconColor: 'text-orange-600',  module: 'behaviour'  },
-  { label: 'Lessons',         to: '/lessons',    desc: 'Syllabus and curriculum',      Icon: BookOpen,         iconBg: 'bg-teal-50',    iconColor: 'text-teal-600',    module: 'lessons'    },
+  { label: 'Lesson Plan',     to: '/lessons',    desc: 'Syllabus and curriculum',      Icon: BookOpen,         iconBg: 'bg-teal-50',    iconColor: 'text-teal-600',    module: 'lessons'    },
   { label: 'Reports',         to: '/reports',    desc: 'Analytics and insights',       Icon: BarChart3,        iconBg: 'bg-emerald-50', iconColor: 'text-emerald-700', module: 'reports'    },
   { label: 'Messages',        to: '/messages',   desc: 'Announcements & messaging',    Icon: Bell,             iconBg: 'bg-sky-50',     iconColor: 'text-sky-600',     module: 'messages'   },
   /* Opens the Users & Permissions panel in place instead of navigating — the

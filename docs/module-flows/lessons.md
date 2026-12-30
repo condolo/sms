@@ -1,8 +1,8 @@
-# Lessons
+# Lesson Plan
 
 ## Set up curriculum and coverage
 
-1. Open **Lessons** and select the class/subject context.
+1. Open **Lesson Plan** and select the class/subject context.
 2. Add or copy syllabus topics, then order them to match the teaching sequence. A topic is scoped to its class — the same subject taught to two different classes needs its own topics in each, unless the topic predates class-scoping and is shown to every class as a legacy fallback.
 3. Teachers record coverage against the topic when taught; verify class/teacher selection before saving.
 4. Use coverage summaries to identify topics not yet covered. Use the template settings only if authorized, since they affect lesson plans school-wide.

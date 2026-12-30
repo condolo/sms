@@ -2,7 +2,7 @@
    Msingi — Lesson coverage export (v5.287.0)
 
    One teacher, or one class (optionally one stream): every teaching
-   assignment with the same progress Lessons → Overview shows, and, when
+   assignment with the same progress Lesson Plan → Overview shows, and, when
    asked, each topic and subtopic with whether it was covered and when.
 
    Same rules as GET /lessons/summary, so the export and the screen never
@@ -192,7 +192,7 @@ const thS = `border:1px solid #cbd5e1;padding:5px 8px;background:${BRAND};color:
 const tdS = 'border:1px solid #e2e8f0;padding:5px 8px;';
 const tdR = 'border:1px solid #e2e8f0;padding:5px 8px;text-align:right;';
 
-const NOTE = 'Same figures as Lessons → Overview. Each subtopic counts as one item, and so does a topic without subtopics. '
+const NOTE = 'Same figures as Lesson Plan → Overview. Each subtopic counts as one item, and so does a topic without subtopics. '
   + 'A tick for the whole class counts for every stream; a stream\'s own tick counts for that stream only. '
   + 'Marks for individual students are not included.';
 

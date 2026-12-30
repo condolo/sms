@@ -21,6 +21,7 @@ const BREADCRUMB_MAP = {
   '/settings':      'Settings',
   '/grades':        'Assessment',
   '/subjects':      'Subjects',
+  '/lessons':       'Lesson Plan',
   '/messages':      'Messages',
   '/events':        'Events',
   '/reports':       'Reports',

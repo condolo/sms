@@ -6,6 +6,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.327.0] - 2026-12-30 - Lessons is now called Lesson Plan
+
+### Changed
+- The **Lessons** module is named **Lesson Plan** in the side menu, page heading, dashboard, Settings → Roles & Permissions, module settings and guides. Only the name changed: links, permissions and saved plans are the same.
+
+---
+
 ## [v5.326.0] - 2026-12-30 - feat(timetable): clearer, more colourful Subject allocation
 
 ### Changed

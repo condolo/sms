@@ -88,7 +88,7 @@ function isHodOrAdmin(req) {
   return isAdmin(req) || eff.has('hod') || eff.has('section_head');
 }
 
-/* Settings → Lessons → "Manage All Lesson Plans (any teacher)" (lessons__plans_all),
+/* Settings → Lesson Plan → "Manage All Lesson Plans (any teacher)" (lessons__plans_all),
    v5.298.0. v5.279.0 added this row but wired it only into the old
    routes/lesson-plans.js, which no screen called; here, the live plan routes, it
    was never checked, so ticking it changed nothing. Strict (no fallback to the
@@ -213,7 +213,7 @@ const LessonPlanSchema = z.object({
     betterIf:    z.string().max(1000).trim().optional().default(''),
     improvement: z.string().max(1000).trim().optional().default(''),
   }).optional().default({ wentWell: '', betterIf: '', improvement: '' }),
-  // Per-school custom fields (Settings → Lessons → Template). Self-contained
+  // Per-school custom fields (Settings → Lesson Plan → Template). Self-contained
   // — {key, label, value} rather than {key, value} looked up against the
   // CURRENT template — so a school renaming or removing a custom field
   // later never rewrites or orphans data already recorded on this specific
@@ -1738,7 +1738,7 @@ router.post('/plans', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create'), 
     // nothing a client picker could have sent.
     const topic = await tenantModel('syllabus_topics', tenantContext(req))
       .findOne({ id: data.topicId, schoolId, subjectId: data.subjectId, ..._topicClassFilterPart(data.classId) }).lean();
-    if (!topic) return E.notFound(res, 'Topic not found for this subject — add topics under Lessons → Topics first.');
+    if (!topic) return E.notFound(res, 'Topic not found for this subject — add topics under Lesson Plan → Topics first.');
     if (data.subtopicId && !(topic.subtopics || []).some(st => st.id === data.subtopicId)) {
       return E.notFound(res, 'Subtopic not found on this topic');
     }

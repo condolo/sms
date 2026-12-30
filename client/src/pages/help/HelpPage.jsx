@@ -857,7 +857,7 @@ const SECTIONS = [
     id: 'lessons',
     moduleKey: 'lessons',
     Icon: BookCheck,
-    title: 'Lessons & Coverage',
+    title: 'Lesson Plan & Coverage',
     articles: [
       {
         q: 'What is curriculum coverage?',
@@ -865,7 +865,7 @@ const SECTIONS = [
       },
       {
         q: 'How do I log a lesson as covered?',
-        a: 'Go to Lessons → select your class and subject (and stream, if you teach that subject separately per stream — see below) → find the topic → click "Mark as covered". Add optional notes on what was taught and how.',
+        a: 'Go to Lesson Plan → select your class and subject (and stream, if you teach that subject separately per stream — see below) → find the topic → click "Mark as covered". Add optional notes on what was taught and how.',
       },
       {
         q: 'My class has multiple streams and I teach them separately — is coverage tracked per stream?',
@@ -873,7 +873,7 @@ const SECTIONS = [
       },
       {
         q: 'Can I mark coverage for only some students?',
-        a: "Yes. In Lessons → Topics & Coverage, switch \"Mark coverage for\" to \"Selected students\" and pick them. Ticks then apply only to those students. Pick one student to see their own progress. Topics the whole class has covered count for everyone.",
+        a: "Yes. In Lesson Plan → Topics & Coverage, switch \"Mark coverage for\" to \"Selected students\" and pick them. Ticks then apply only to those students. Pick one student to see their own progress. Topics the whole class has covered count for everyone.",
       },
       {
         q: 'Where do students see curriculum coverage?',
@@ -885,10 +885,10 @@ const SECTIONS = [
       },
       {
         q: 'Can leaders see the syllabus topics and lesson plans teachers have added?',
-        a: 'Yes. Admins, deputies and heads of department open Lessons → Overview. Anyone else can be given the same view in Settings → Roles & Permissions → Lessons → Manage All Lesson Plans (View; Edit and Delete let them change or delete other teachers\' plans). Each row is one teacher, class, stream and subject. Click a row to see the topics for it, with coverage. Click "View plans" to see its lesson plans. Both views are read-only for leaders. Topics belong to a class and are shared by the class\'s streams. Filter by department, class, stream, subject or teacher to see just those rows on screen. Export downloads what the filters show (the whole school with none), as PDF or Excel (CSV), with every topic and the date covered if you tick List every topic.',
+        a: 'Yes. Admins, deputies and heads of department open Lesson Plan → Overview. Anyone else can be given the same view in Settings → Roles & Permissions → Lesson Plan → Manage All Lesson Plans (View; Edit and Delete let them change or delete other teachers\' plans). Each row is one teacher, class, stream and subject. Click a row to see the topics for it, with coverage. Click "View plans" to see its lesson plans. Both views are read-only for leaders. Topics belong to a class and are shared by the class\'s streams. Filter by department, class, stream, subject or teacher to see just those rows on screen. Export downloads what the filters show (the whole school with none), as PDF or Excel (CSV), with every topic and the date covered if you tick List every topic.',
       },
       {
-        q: 'Do teachers only see their assigned classes in Lessons?',
+        q: 'Do teachers only see their assigned classes in Lesson Plan?',
         a: 'Yes. Teachers can only view and update coverage for classes (and streams, where relevant) they are actually assigned to teach. Admins and section heads have broader access.',
       },
       {
@@ -1423,7 +1423,7 @@ const SECTIONS = [
 • Principal's remark; unlocking published comments: Report Cards rows of those names\
 • Exam Configuration and Kindergarten Templates tabs: Assessment Scheduling → Lock / Unlock Assessment Schedule (Edit)\
 • Export the behaviour incident log: Behaviour → Export Incident Log\
-• Every teacher's lesson plans: Lessons → Manage All Lesson Plans\
+• Every teacher's lesson plans: Lesson Plan → Manage All Lesson Plans\
 • Group analytics: Analytics → Group Analytics\
 Roles that had these by name keep them. Rows that are new are only granted by ticking that exact row.",
       },
