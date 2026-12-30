@@ -1,7 +1,7 @@
 /* ============================================================
    InvoicesTab — paginated invoice list with search/filter,
    print, and void actions
-   Props: fmtCurrency fn, page, onPage, canCreate, school
+   Props: fmtCurrency fn, page, onPage, canImport, canIssue, canVoid, school
    ============================================================ */
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -10,12 +10,13 @@ import { AlertTriangle, FileText, Search, X, Ban, Printer, Upload, Send } from '
 import { finance as financeApi } from '@/api/client.js';
 import { useToast } from '@/hooks/useToast.jsx';
 import { Pagination } from '@/components/ui/Pagination.jsx';
+import { esc, printDoc } from '@/utils/printDoc.js';
 import { RowSkeleton, EmptyOrError } from './FinancePrimitives.jsx';
 import { LIMIT, INV_STATUS_BADGE } from '../constants.js';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
 import AcademicPeriodPicker from './AcademicPeriodPicker.jsx';
 
-export default function InvoicesTab({ fmtCurrency, page, onPage, canCreate, school }) {
+export default function InvoicesTab({ fmtCurrency, page, onPage, canImport, canIssue, canVoid, school }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [search,       setSearch]       = useState('');
@@ -27,15 +28,15 @@ export default function InvoicesTab({ fmtCurrency, page, onPage, canCreate, scho
   const timer = useState(null);
 
   function printInvoice(inv) {
-    const schoolName = school?.name ?? 'School';
-    const invNo      = inv.invoiceNumber ?? `INV-${(inv._id ?? inv.id ?? '').slice(-6).toUpperCase()}`;
+    const schoolName = esc(school?.name ?? 'School');
+    const invNo      = esc(inv.invoiceNumber ?? `INV-${(inv._id ?? inv.id ?? '').slice(-6).toUpperCase()}`);
     const dueDate    = inv.dueDate
       ? new Date(inv.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
       : '—';
-    const itemRows = (inv.items ?? []).map(item =>
+    const itemRows = (inv.lineItems ?? inv.items ?? []).map(item =>
       `<tr>
-        <td style="padding:7px 12px;border-bottom:1px solid #f1f5f9">${item.description}</td>
-        <td style="padding:7px 12px;border-bottom:1px solid #f1f5f9;text-align:center">${item.quantity ?? 1}</td>
+        <td style="padding:7px 12px;border-bottom:1px solid #f1f5f9">${esc(item.description)}</td>
+        <td style="padding:7px 12px;border-bottom:1px solid #f1f5f9;text-align:center">${esc(item.quantity ?? 1)}</td>
         <td style="padding:7px 12px;border-bottom:1px solid #f1f5f9;text-align:right">${fmtCurrency(item.unitPrice)}</td>
         <td style="padding:7px 12px;border-bottom:1px solid #f1f5f9;text-align:right">${fmtCurrency((item.quantity ?? 1) * (item.unitPrice ?? 0))}</td>
       </tr>`
@@ -59,24 +60,21 @@ export default function InvoicesTab({ fmtCurrency, page, onPage, canCreate, scho
   <div><h1>${schoolName}</h1><p>Invoice</p></div>
   <div style="text-align:right">
     <div style="font-size:18px;font-weight:700;margin-bottom:6px">${invNo}</div>
-    <div class="status">${inv.status ?? 'unpaid'}</div>
+    <div class="status">${esc(inv.status ?? 'unpaid')}</div>
   </div>
 </div>
 <div class="meta">
-  <div><div class="k">Student</div><div class="v">${inv.studentName ?? '—'}</div></div>
+  <div><div class="k">Student</div><div class="v">${esc(inv.studentName ?? '—')}</div></div>
   <div><div class="k">Due Date</div><div class="v">${dueDate}</div></div>
   <div><div class="k">Total</div><div class="v">${fmtCurrency(inv.total)}</div></div>
   <div><div class="k">Balance Due</div><div class="v" style="color:${inv.balance > 0 ? '#d97706' : '#059669'}">${fmtCurrency(inv.balance)}</div></div>
 </div>
 ${itemRows ? `<table><thead><tr><th>Description</th><th style="text-align:center">Qty</th><th style="text-align:right">Unit Price</th><th style="text-align:right">Amount</th></tr></thead><tbody>${itemRows}</tbody>
+${inv.discountAmount > 0 ? `<tr><td colspan="3" style="padding:7px 12px">Discount</td><td style="padding:7px 12px;text-align:right">${fmtCurrency(-inv.discountAmount)}</td></tr>` : ''}${inv.taxAmount > 0 ? `<tr><td colspan="3" style="padding:7px 12px">Tax</td><td style="padding:7px 12px;text-align:right">${fmtCurrency(inv.taxAmount)}</td></tr>` : ''}
 <tr class="total-row"><td colspan="3">Total</td><td style="text-align:right">${fmtCurrency(inv.total)}</td></tr></table>` : ''}
 <div class="footer">${schoolName} · Thank you for your payment.</div>
 </body></html>`;
-    const win = window.open('', '_blank', 'width=700,height=860');
-    if (!win) return;
-    win.document.write(html);
-    win.document.close();
-    setTimeout(() => win.print(), 400);
+    printDoc(html);
   }
 
   const { data, isLoading, isError, error, refetch } = useQuery({
@@ -145,7 +143,7 @@ ${itemRows ? `<table><thead><tr><th>Description</th><th style="text-align:center
           <option value="partial">Partial</option>
           <option value="paid">Paid</option>
           <option value="overdue">Overdue</option>
-          <option value="void">Void</option>
+          <option value="voided,void">Voided</option>
         </select>
         <AcademicPeriodPicker
           academicYearId={academicYearId}
@@ -154,7 +152,7 @@ ${itemRows ? `<table><thead><tr><th>Description</th><th style="text-align:center
           includeAllOption
           compact
         />
-        {canCreate && (
+        {canImport && (
           <button
             onClick={() => setShowImport(true)}
             className="flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium rounded-xl border border-slate-200 bg-white text-slate-600 hover:border-slate-400 hover:text-slate-800 transition-colors"
@@ -219,7 +217,7 @@ ${itemRows ? `<table><thead><tr><th>Description</th><th style="text-align:center
                         >
                           <Printer size={13} />
                         </button>
-                        {canCreate && inv.status === 'draft' && (
+                        {canIssue && inv.status === 'draft' && (
                           <button
                             onClick={() => issueInvoice(id)}
                             disabled={issuingId === id}
@@ -229,7 +227,7 @@ ${itemRows ? `<table><thead><tr><th>Description</th><th style="text-align:center
                             <Send size={13} />
                           </button>
                         )}
-                        {canCreate && !['void', 'voided'].includes(inv.status) && inv.status !== 'paid' && (
+                        {canVoid && !['void', 'voided'].includes(inv.status) && inv.status !== 'paid' && (
                           <button
                             onClick={() => confirm('Void this invoice? This cannot be undone.') && voidInvoice({ id, seenPaid: inv.amountPaid ?? 0 })}
                             className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition"

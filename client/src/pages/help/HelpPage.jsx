@@ -532,6 +532,22 @@ const SECTIONS = [
     title: 'Finance',
     articles: [
       {
+        q: 'How do I undo or refund a payment?',
+        a: 'Go to Fees → Payments and click Reverse or refund. Choose "entered by mistake" to undo the whole payment, or "money was given back" for a refund of all or part of it. Give a reason. The original entry stays on record. An Admin must tick Reverse or Refund Payments for your role first.',
+      },
+      {
+        q: 'A parent paid by M-Pesa but the invoice is still unpaid. Where is the money?',
+        a: 'Usually the wrong invoice number was typed. Look in Finance → Payments → Unmatched M-Pesa, click Match and choose the invoice. One payment can be split between two children.',
+      },
+      {
+        q: 'How do I invoice for something that is not a school fee, such as hall hire?',
+        a: 'An Admin first switches on Income and Accounts in Finance, and ticks Income for your role in Roles & Permissions. Then go to Finance → Income → Invoices → New invoice. It never shows on a learner\'s fees, report card or parent portal.',
+      },
+      {
+        q: 'How do I see what is in each bank, cash or M-Pesa account?',
+        a: 'Go to Finance → Accounts. Add each account with its starting balance, then choose where each kind of payment goes. Balances do not include spending yet.',
+      },
+      {
         q: "How do I bill part-time learners?",
         a: "Set each learner's rate on their profile. Then go to Finance → Part-time, choose the dates and click Show learners. Check the quantities, which come from planned days or from the register, and click Create draft invoices. Issue the drafts in Invoices. To keep part-timers out of the regular fees, choose Who Pays → Regular only when you create a fee structure. The tab appears only if your school turned on Regular and part-time learners.",
       },
@@ -581,7 +597,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Invoices\n• Create Invoice\n• Void Invoice\n• View Payments\n• Record Payment\n• Print Receipts / Invoices\n• Manage Fee Structures\n• Import Finance Data (CSV)\n• Configure M-Pesa Integration\n• Run Term Billing\n• Confirm Early Payment\n• Manage Extra-Curricular Activities & Enrolments\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Invoices\n• Create Invoice\n• Void Invoice\n• View Payments\n• Record Payment\n• Print Receipts / Invoices\n• Manage Fee Structures\n• Import Finance Data (CSV)\n• Configure M-Pesa Integration\n• Run Term Billing\n• Confirm Early Payment\n• Manage Extra-Curricular Activities & Enrolments\n• Reverse or Refund Payments\n• Income: Extra Invoices, Items, Customers, Other Income\n• Money Accounts & Transfers\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },

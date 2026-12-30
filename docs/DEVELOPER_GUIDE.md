@@ -8296,3 +8296,24 @@ Tests: `server/__tests__/routes/leavers-hidden-real-mongo.test.js`.
 **Audit:** `enrolment.added`, `enrolment.removed`, `enrolment.marks_set_aside`, `enrolment.marks_kept`.
 
 Tests: `server/__tests__/routes/enrolment-owns-marks-real-mongo.test.js`.
+
+---
+
+## Finance: corrections, Income and Accounts (v5.329.0, 2026-12-30)
+
+**Switch.** `schools.fullFinance.enabled`, changed only by `PUT /finance/full-finance` (Admin). While off, the routes in `routes/finance-income.js` answer 403 `FULL_FINANCE_OFF` (`utils/full-finance.js`). The corrections below work for every school.
+
+**Permissions.** `finance__income`, `finance__accounts` and `finance__reverse_payment` are strict (`middleware/explicit-sub.js` `adminOrSub`). The other finance routes now pass their row to `rbac()`. `utils/family-finance.js` strips every `finance*` right from parent, guardian and student roles, in `rbac.js` and in the login payload. The menu and the client's own checks are in `client/src/config/financeSections.js`.
+
+**Payments are never edited or deleted.** `utils/payment-reversal.js` adds a row with a minus amount and `reversesPaymentId`, for both `payments` and `income_receipts`. A reader that sums `amount` is right without changes. Use the filters in `utils/payment-rules.js`: `COLLECTED` (leaves out opening balances), `STANDING` (what families see) and `OWED` (not draft, not voided).
+
+**Collections.** `finance_config` (one per school: categories, invoice words, `methodRules`), `finance_items`, `finance_customers`, `finance_accounts`, `finance_transfers`, `income_invoices` (EXT-), `income_receipts` (OIN-). An extra invoice is deliberately not in `invoices`, so nothing that reads fees can count it.
+
+**Worked out, never stored:**
+- *Income* (`utils/income-view.js`): fee payments + receipts, by `paidAt`. The refundable share of an invoice's lines is a deposit, not income.
+- *Account of a payment* (`utils/money-accounts.js`): its `accountId`, else the method's rule in force on that day. A new rule therefore never moves earlier money.
+- *Unmatched M-Pesa* (`utils/mpesa-unmatched.js`): amount received less every row that carries the code.
+
+**Two people at once.** Money routes take `seenBalance`; edits take `version` (`_v`). A mismatch is 409 and nothing is saved. Invoice, receipt and M-Pesa claim are written in one transaction (`utils/income-ledger.js`).
+
+Tests: `finance-corrections-real-mongo.test.js`, `finance-income-real-mongo.test.js`.

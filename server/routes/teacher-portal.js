@@ -11,6 +11,7 @@ const { v4: uuidv4 }     = require('uuid');
 const { authMiddleware } = require('../middleware/auth');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { OWED } = require('../utils/payment-rules');
 const { stillHere, notLeavers } = require('../utils/student-status');
 const { teacherLessonClause } = require('../utils/lesson-audience');
 const { uniqueLessons } = require('../utils/shared-lessons');
@@ -1332,7 +1333,7 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
           Attendance.countDocuments({ schoolId, classId: fcClassId, date: todayISO, status: 'present' }).catch(() => 0),
           Attendance.countDocuments({ schoolId, classId: fcClassId, date: todayISO, status: 'absent' }).catch(() => 0),
           Behaviour.countDocuments({ schoolId, classId: fcClassId, points: { $lt: 0 }, ...gone }).catch(() => 0),
-          FeeInvoices.countDocuments({ schoolId, classId: fcClassId, balance: { $gt: 0 }, ...gone }).catch(() => 0),
+          FeeInvoices.countDocuments({ schoolId, classId: fcClassId, balance: { $gt: 0 }, ...OWED, ...gone }).catch(() => 0),
         ]);
 
       formClassData = {

@@ -710,7 +710,7 @@ Click **Fee Settings** on the Fee Structures tab to configure:
 
 ### Invoices
 - Invoices are generated automatically when a new term starts (if configured).
-- Manual invoice: **Finance → Invoices → + New Invoice**.
+- For a charge that is not a school fee, use an extra invoice (see **Income**, below).
 
 > **Two people editing the same class, stream or staff member (v5.325.0):** works as it does for students. Changes to different details are both kept. If you both change the same one, you see both values and choose **Use theirs** or **Keep mine**, then save again.
 >
@@ -733,6 +733,34 @@ So that part-timers are not also charged the regular fees, choose **Who Pays →
 2. Click **Record Payment**.
 3. Enter amount, date, and payment method.
 4. Click **Save** — the invoice status updates automatically (Paid / Partial / Overdue).
+
+### Reversing or refunding a payment *(v5.329.0)*
+In **Fees → Payments**, click **Reverse or refund**. You need the **Reverse or Refund Payments** permission.
+- **Entered by mistake:** the whole payment is undone and the invoice owes it again.
+- **Money was given back:** enter how much, when and how, and say whether the invoice still owes it. For a deposit handed back when a learner leaves, choose that it stays settled.
+
+Nothing is deleted. Both entries stay in the list with the reason. The family is not notified, so tell them yourself.
+
+### M-Pesa payments with the wrong invoice number *(v5.329.0)*
+**Fees → Payments → Unmatched M-Pesa** lists money the school received that is on no invoice. Click **Match** and choose the invoice. If one payment covers two children, match part, then match the rest. **Set aside** money that will never be matched, with a reason; you can bring it back.
+
+### Income and Accounts *(v5.329.0)*
+An Admin switches these on from **Finance**, then ticks **Income** and **Money Accounts & Transfers** for the bursar in **Settings → Roles & Permissions**. The Finance menu then opens into Overview, Fees, Income, Accounts and Settings.
+
+**Income**
+- **All income:** everything received, by date. Fee payments appear by themselves. Refundable deposits, and money collected before the school used Msingi, are shown but not counted as income.
+- **Invoices:** for extra services such as hall hire. Choose or add the customer, add lines, then **Create invoice** or save a draft. Open it to print, record a payment, change or void it. One with money on it must be reversed or refunded before it can be voided.
+- **Items** and **Customers:** saved so you do not retype them. One no longer needed is switched off, not deleted.
+- **Other income:** money that needed no invoice, such as a donation.
+
+An extra invoice can name a learner. It never shows on their fees, report card or parent portal.
+
+**Accounts**
+1. Add each bank, cash and M-Pesa account, with what was in it and the day to start counting.
+2. Under **Where each kind of payment goes**, choose the account for cash, M-Pesa and so on. A change applies from the day you choose.
+3. Record a **transfer** when money moves between two accounts, such as banking cash. Msingi records it; it does not move money.
+
+Balances do not include spending yet. That comes with Expenses.
 
 ### Finance Dashboard
 Shows:

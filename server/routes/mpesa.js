@@ -13,11 +13,12 @@
 const express = require('express');
 const crypto  = require('crypto');
 const { authMiddleware } = require('../middleware/auth');
-const { hasExplicitSubGrant } = require('../middleware/rbac');
+const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { nextReceiptNumber } = require('../utils/counters');
 const mpesa              = require('../utils/mpesa');
+const { placePaybill }   = require('../utils/income-ledger');
 const { settleInvoice }  = require('../utils/invoice-settle');
 const referralService    = require('../services/referralService');
 
@@ -624,8 +625,12 @@ router.post('/c2b/confirmation', async (req, res) => {
     const Invoices = tenantModel('invoices', { schoolId: school.id });
     const invoice  = await Invoices.findOne({ schoolId: school.id, invoiceNumber: BillRefNumber }).lean();
     if (!invoice) {
-      console.log(`[mpesa] C2B ${transId} received — no matching invoice for ref "${BillRefNumber}"`);
+      // An extra (not school fee) invoice? Otherwise it waits under Finance → Payments → Unmatched M-Pesa (v5.329.0).
       await releaseRecoveryClaim();
+      const row = await Transactions.findOne({ schoolId: school.id, mpesaReceiptNumber: transId, type: 'c2b' }).select('id').lean();
+      const placed = row && await placePaybill({ schoolId: school.id, txnId: row.id, typedRef: BillRefNumber });
+      if (placed) { console.log(`[mpesa] ✓ C2B ${transId} placed on ${placed.receipt.invoiceNumber}`); return; }
+      console.log(`[mpesa] C2B ${transId} received — no matching invoice for ref "${BillRefNumber}"`);
       return;
     }
 
@@ -677,7 +682,8 @@ router.post('/c2b/confirmation', async (req, res) => {
 /* ══════════════════════════════════════════════════════════════
    TRANSACTIONS — list M-Pesa transactions for this school
    ══════════════════════════════════════════════════════════════ */
-router.get('/transactions', authMiddleware, async (req, res) => {
+// v5.329.0: every sign-in, parents included, could list the school's M-Pesa payments and phone numbers.
+router.get('/transactions', authMiddleware, rbac('finance', 'read', 'payments'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const Transactions = tenantModel('mpesa_transactions', tenantContext(req));

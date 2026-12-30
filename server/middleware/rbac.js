@@ -18,6 +18,7 @@
    Cache TTL: 5 minutes per schoolId::role pair.
    ============================================================ */
 const { _model } = require('../utils/model');
+const { roleFinance, accountFinance } = require('../utils/family-finance');
 
 /* ── In-memory permission cache ─────────────────────────────── */
 const _cache = new Map();          // key → { perms, expiresAt }
@@ -127,7 +128,7 @@ async function _loadPerms(schoolId, role) {
   }
 
   // doc.permissions is an object: { module: ['action', ...] }
-  const perms = doc?.permissions || {};
+  const perms = roleFinance(role, doc?.permissions || {});
   _setCache(schoolId, role, perms);
   return perms;
 }
@@ -202,7 +203,7 @@ async function _effectivePerms(jwtUser) {
     rolePerms = Object.fromEntries(Object.entries(merged).map(([mod, set]) => [mod, [...set]]));
   }
   const userPerms = await _loadUserPerms(schoolId, userId);
-  return userPerms ? _mergeUserOverrides(rolePerms, userPerms) : rolePerms;
+  return accountFinance(keys, userPerms ? _mergeUserOverrides(rolePerms, userPerms) : rolePerms);
 }
 
 async function _isAllowed(jwtUser, mod, action, subKey) {

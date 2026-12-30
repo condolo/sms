@@ -25,6 +25,8 @@ import {
 import clsx from 'clsx';
 import useAuthStore from '@/store/auth.js';
 import { auth as authApi } from '@/api/client.js';
+import { financeSections } from '@/config/financeSections.js';
+import { useFullFinance } from '@/hooks/useFullFinance.js';
 import { deriveNavModules, buildModuleConfigMap } from '@/config/moduleNav.js';
 
 const SECTION_ORDER = ['Academic Management', 'Student Services', 'Operations', 'Communication', 'Analytics'];
@@ -172,6 +174,13 @@ export default function Sidebar({ collapsed = false, onToggle, onClose }) {
   const configurableModules = deriveNavModules(moduleRegistry);
   const navSections    = computeNav(configurableModules, moduleConfig, userRole, userPermissions);
 
+  // Finance drop-down — only once the school switched Income and Accounts on,
+  // and only for someone who can open more than Fees. Otherwise one plain link.
+  const seesFinance = navSections.some(s => s.items.some(i => i.key === 'finance'));
+  const full        = useFullFinance(seesFinance);
+  const financeSubs = financeSections(user, full);
+  const [financeOpen, setFinanceOpen] = useState(() => location.pathname.startsWith('/finance'));
+
   // Section accordion — collapsed by default, except whichever section
   // contains the current route (same auto-open precedent as eLearning
   // above), so navigating to a page never hides its own highlighted nav
@@ -208,6 +217,7 @@ export default function Sidebar({ collapsed = false, onToggle, onClose }) {
       setOpenSections(prev => (prev.has(active.label) ? prev : new Set([...prev, active.label])));
     }
     if (location.pathname.startsWith('/elearning')) setELearningOpen(true);
+    if (location.pathname.startsWith('/finance')) setFinanceOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname]);
 
@@ -399,6 +409,51 @@ export default function Sidebar({ collapsed = false, onToggle, onClose }) {
                               )}
                             </li>
                           ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                }
+
+                /* ── Finance drop-down ───────────────────────── */
+                if (key === 'finance' && financeSubs.length > 1) {
+                  const here = location.pathname.startsWith('/finance');
+                  return (
+                    <li key="finance">
+                      <button
+                        type="button"
+                        title={collapsed ? label : undefined}
+                        aria-expanded={!collapsed && financeOpen}
+                        onClick={() => {
+                          // The narrow rail has no room for the list: widen it, with Finance open.
+                          if (collapsed) { setFinanceOpen(true); if (onToggle) onToggle(); else navigate('/finance'); return; }
+                          setFinanceOpen(v => !v);
+                        }}
+                        className={clsx(
+                          'w-full flex items-center rounded-lg transition-colors duration-150',
+                          collapsed ? 'justify-center w-10 h-10 mx-auto' : 'gap-3 px-3 py-2',
+                          here ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:bg-white/5 hover:text-white',
+                        )}
+                      >
+                        <Icon size={16} className={clsx('shrink-0', here ? 'text-white' : 'text-slate-500')} />
+                        <span style={labelStyle(collapsed)} className={collapsed ? undefined : 'flex-1 text-left'}>{label}</span>
+                        {!collapsed && <ChevronDown size={13} className={clsx('text-slate-500 transition-transform duration-200 shrink-0', financeOpen ? 'rotate-180' : '')} />}
+                      </button>
+                      {!collapsed && financeOpen && (
+                        <ul className="mt-0.5 ml-3 pl-4 border-l border-slate-700/60 space-y-0.5">
+                          {financeSubs.map(s => {
+                            // Plain /finance opens the first section this person has.
+                            const on = location.pathname === `/finance/${s.id}` || (location.pathname === '/finance' && s.id === financeSubs[0].id);
+                            return (
+                              <li key={s.id}>
+                                <NavLink to={`/finance/${s.id}`} onClick={onClose} aria-current={on ? 'page' : undefined}
+                                  className={clsx('flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[13px] transition-colors duration-150', on ? 'bg-white/10 text-white font-medium' : 'text-slate-400 hover:bg-white/5 hover:text-white')}>
+                                  <s.Icon className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{s.label}</span>
+                                </NavLink>
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                     </li>

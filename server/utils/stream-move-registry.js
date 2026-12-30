@@ -112,6 +112,7 @@ const NO_LINK = Object.freeze([
   'behaviour_points_resets', 'billing_snapshots', 'child_link_codes', 'comment_banks', 'council_candidates', 'council_counters',
   'council_votes', 'custom_roles', 'demo_requests', 'departments', 'discount_policies', 'elearning_course_links',
   'elearning_coursework_links', 'elearning_sessions', 'elearning_tokens', 'email_quota', 'entitlements', 'events', 'fee_config',
+  'finance_accounts', 'finance_config', 'finance_customers', 'finance_items', 'finance_transfers', 'income_invoices', 'income_receipts',
   'grade_boundaries', 'grade_entries', 'growth_activities', 'growth_aspirations', 'growth_awards', 'growth_leadership',
   'growth_projects', 'growth_recommendations', 'growth_service', 'hostel_rooms', 'hostels', 'identities', 'inventory_categories',
   'inventory_items', 'inventory_requisitions', 'inventory_transactions', 'invoice_reminder_config', 'invoices', 'job_applications',

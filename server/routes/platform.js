@@ -2381,6 +2381,7 @@ const TENANT_COLS = [
 
   // Finance
   'invoices','payments','fee_structures',
+  'finance_config','finance_items','finance_customers','finance_accounts','finance_transfers','income_invoices','income_receipts',
 
   // Grades, exams & report cards
   'grades','exams','exam_results',

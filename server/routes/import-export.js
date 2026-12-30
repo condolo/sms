@@ -28,6 +28,7 @@ const { rbac }                = require('../middleware/rbac');
 const { planGate }            = require('../middleware/plan');
 const { _model }              = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { OPENING_REFERENCE } = require('../utils/payment-rules');
 const { stillHere } = require('../utils/student-status');
 const { markTimetableChanged } = require('../utils/timetable-publish');
 const { loadCurriculum } = require('../utils/curriculum-guard');
@@ -949,7 +950,8 @@ async function _importStudents(rows, schoolId, userId, req) {
           studentName: `${student.firstName} ${student.lastName}`,
           amount:      paid,
           method:      'other',
-          reference:   'Opening balance import',
+          reference:   OPENING_REFERENCE,
+          openingBalance: true, // money from before Msingi, not today's collection
           notes:       'Pre-Msingi payment recorded at student import',
           paidAt:      now,
           createdBy:   userId,
@@ -2041,7 +2043,8 @@ async function _importFinance(rows, schoolId, userId, req) {
       studentName: inv.studentName,
       amount:      inv.amountPaid,
       method:      'other',
-      reference:   'Opening balance import',
+      reference:   OPENING_REFERENCE,
+      openingBalance: true, // money from before Msingi, not today's collection
       notes:       'Pre-import payment recorded via finance import',
       paidAt:      now,
       createdBy:   userId,

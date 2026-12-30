@@ -6,6 +6,29 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.329.0] - 2026-12-30 - Finance: Income, Accounts, and fee corrections
+
+First of four stages towards full school finance (then Expenses, Budget, Reports).
+
+### Added
+- **Income and Accounts**, off until an Admin switches them on in Finance. The Finance menu then opens into **Overview, Fees, Income, Accounts and Settings**. Fees is the Finance page schools already have.
+- **Income:** all money received in one list. Fee payments are read, not copied. **Items** and **Customers**, **extra invoices** for services that are not school fees (numbered EXT-), and **other income** such as donations. An unpaid extra invoice does not affect a student's fees, report card or parent portal.
+- **Accounts:** the balance of each bank, cash and M-Pesa account, transfers between them, and where each kind of payment goes.
+- **Reverse or refund a payment**, with a reason. The original stays and a second, minus entry is added.
+- **Unmatched M-Pesa:** Paybill money typed with a wrong invoice number is listed under Fees → Payments, to match to an invoice, split, or set aside. A payment typed with an extra invoice's number is placed by itself.
+- Three permission rows, off for everyone but Admin until ticked: **Reverse or Refund Payments**, **Income**, **Money Accounts & Transfers**.
+
+### Fixed
+- **Parents and students could request the staff finance lists for the whole school,** and anyone signed in could list its M-Pesa payments with phone numbers. Neither was shown on a screen. Family roles now never hold a staff finance right.
+- **Each Finance permission row is now enforced.** Before, any Finance right covered most of them, so a role with only View Invoices could also record payments. Check that everyone who records payments has **Record Payment** ticked.
+- **A school's second Paybill payment would not have been saved,** because a database rule meant for prompts sent to a phone also covered Paybill. Found before any school had received one.
+- Opening balances brought in by import were counted as new collections.
+- A voided or draft invoice with a balance still showed the student as owing on report cards and in the portals.
+- The payments list and printed receipts showed no date, and printed fee invoices showed no lines. Names in them are now escaped.
+- The invoice filter "Void" never found anything.
+
+---
+
 ## [v5.328.0] - 2026-12-30 - Coloured timetables
 
 ### Changed

@@ -303,6 +303,10 @@ const MODULE_REGISTRY = [
     { key: 'term_billing',   label: 'Run Term Billing' },
     { key: 'early_payment',  label: 'Confirm Early Payment' },
     { key: 'activities',     label: 'Manage Extra-Curricular Activities & Enrolments' },
+    // v5.329.0, strict: off for everyone but Admin until ticked (Create column).
+    { key: 'reverse_payment', label: 'Reverse or Refund Payments' },
+    { key: 'income',         label: 'Income: Extra Invoices, Items, Customers, Other Income' },
+    { key: 'accounts',       label: 'Money Accounts & Transfers' },
   ]},
   { key: 'messages', label: 'Messages', section: 'Communication', icon: 'MessageSquare', navRoute: '/messages', navOrder: 11, subs: [
     { key: 'view',   label: 'View Messages' },

@@ -7,7 +7,20 @@
    the version it read (`_v`), and every write moves the version on, so none of
    them can put back an older balance or status.
    ============================================================ */
+const mongoose = require('mongoose');
 const { round } = require('./invoice-math');
+
+/** Runs fn's writes as one database transaction and returns its result. */
+async function together(fn) {
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => { result = await fn(session); });
+    return result;
+  } finally {
+    await session.endSession().catch(() => {});
+  }
+}
 
 /** Filter that matches only the version that was read. null also matches none. */
 const versionOf = invoice => ({ _v: invoice._v ?? null });
@@ -37,4 +50,4 @@ async function settleInvoice(Invoices, Payments, { schoolId, invoiceId, floorAtZ
   throw new Error(`invoice ${invoiceId} kept changing and could not be settled`);
 }
 
-module.exports = { versionOf, sumOf, settleInvoice };
+module.exports = { versionOf, sumOf, settleInvoice, together };

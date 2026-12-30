@@ -18,6 +18,7 @@ const { planGate }       = require('../middleware/plan');
 const PLAN = planGate('student_portal');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { OWED } = require('../utils/payment-rules');
 const { sortReportsByPeriod } = require('../utils/report-order');
 const { coverageStreamOr } = require('../utils/topic-coverage');
 const { studentStreamOr, filterElectivesForStudent } = require('../utils/lesson-audience');
@@ -128,7 +129,7 @@ router.get('/dashboard', authMiddleware, PLAN, async (req, res) => {
       }).sort({ publishedAt: -1 }).limit(60)
         .select('id academicYear termName termNumber totalScore averageScore gpa rankings status publishedAt version termId academicYearId subjects reportLabel cycle')
         .lean(),
-      FeeInvoices.find({ schoolId, studentId }).select('total balance status').lean(),
+      FeeInvoices.find({ schoolId, studentId, ...OWED }).select('total balance status').lean(),
     ]);
     const Timetable = await publishedReader(schoolId, tenantContext(req), publishState);
     if (!student) return E.notFound(res, 'Student record not found.');
@@ -497,7 +498,7 @@ router.get('/dashboard', authMiddleware, PLAN, async (req, res) => {
         ? Streams.findOne({ id: student.streamId, schoolId })
             .select('formTeacherId assistantFormTeacherId name').lean().catch(() => null)
         : null,
-      FeeInvoices.findOne({ schoolId, studentId, balance: { $gt: 0 }, dueDate: { $gte: todayISO } })
+      FeeInvoices.findOne({ schoolId, studentId, ...OWED, balance: { $gt: 0 }, dueDate: { $gte: todayISO } })
         .sort({ dueDate: 1 }).select('dueDate').lean().catch(() => null),
       LibraryLoans.find({ schoolId, borrowerId: studentId, status: { $in: ['active', 'overdue', 'lost'] } })
         .sort({ dueDate: 1 })

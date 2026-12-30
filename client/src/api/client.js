@@ -470,6 +470,42 @@ export const finance = {
   payments: {
     list:   (params) => _get('/finance/payments', params),
     record: (data)   => _post('/finance/payments', data),
+    reverse: (id, data) => _post(`/finance/payments/${id}/reverse`, data),
+  },
+  // M-Pesa money that is on no invoice yet (v5.329.0).
+  unmatched: {
+    list:        (params)     => _get('/finance/mpesa-unmatched', params),
+    match:       (id, data)   => _post(`/finance/mpesa-unmatched/${id}/match`, data),
+    matchIncome: (id, data)   => _post(`/finance/mpesa-unmatched/${id}/match-income`, data),
+    setAside:    (id, reason) => _post(`/finance/mpesa-unmatched/${id}/set-aside`, { reason }),
+    bringBack:   (id)         => _post(`/finance/mpesa-unmatched/${id}/bring-back`, {}),
+  },
+  // Income and Accounts, for schools that switched them on (v5.329.0).
+  fullFinance: (enabled) => _put('/finance/full-finance', { enabled }),
+  income: {
+    overview: (params)   => _get('/finance/income/overview', params),
+    list:     (params)   => _get('/finance/income', params),
+    other:    (data)     => _post('/finance/income/other', data),
+    reverse:  (id, data) => _post(`/finance/income/receipts/${id}/reverse`, data),
+    settings:  { get: () => _get('/finance/income/settings'), save: (data) => _put('/finance/income/settings', data) },
+    items:     _resource('finance/income/items'),
+    customers: _resource('finance/income/customers'),
+    invoices: {
+      ..._resource('finance/income/invoices'),
+      issue:   (id)         => _post(`/finance/income/invoices/${id}/issue`, {}),
+      void:    (id, reason) => _post(`/finance/income/invoices/${id}/void`, { reason }),
+      receive: (id, data)   => _post(`/finance/income/invoices/${id}/payments`, data),
+    },
+  },
+  accounts: {
+    ..._resource('finance/accounts'),
+    options:    ()     => _get('/finance/accounts/options'),
+    methodRule: (data) => _put('/finance/accounts/method-rule', data),
+  },
+  transfers: {
+    list:   (params)     => _get('/finance/transfers', params),
+    create: (data)       => _post('/finance/transfers', data),
+    cancel: (id, reason) => _post(`/finance/transfers/${id}/cancel`, { reason }),
   },
   feeStructures: {
     list:     ()           => _get('/finance/fee-structures'),

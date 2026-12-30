@@ -207,6 +207,28 @@ async function nextReceiptNumber(schoolId, isTaken) {
   );
 }
 
+/** Number for the entry that undoes or refunds a payment, e.g. REV-2026-000001. */
+async function nextReversalNumber(schoolId, isTaken) {
+  const year = new Date().getFullYear();
+  return _nextFreeNumber(
+    `reversal_${schoolId}_${year}`,
+    (seq) => `REV-${year}-${String(seq).padStart(6, '0')}`,
+    isTaken, 'reversal', schoolId,
+  );
+}
+
+/** Extra (not school fee) invoices: EXT-2026-000001. Their own run, so fee invoice numbers have no gaps. */
+async function nextIncomeInvoiceNumber(schoolId, isTaken) {
+  const year = new Date().getFullYear();
+  return _nextFreeNumber(`income_invoice_${schoolId}_${year}`, (seq) => `EXT-${year}-${String(seq).padStart(6, '0')}`, isTaken, 'extra invoice', schoolId);
+}
+
+/** Receipts for money that is not school fees: OIN-2026-000001. */
+async function nextIncomeReceiptNumber(schoolId, isTaken) {
+  const year = new Date().getFullYear();
+  return _nextFreeNumber(`income_receipt_${schoolId}_${year}`, (seq) => `OIN-${year}-${String(seq).padStart(6, '0')}`, isTaken, 'income receipt', schoolId);
+}
+
 /**
  * Atomically reserve a contiguous range of N sequence numbers in a single DB round-trip.
  * Returns the FIRST number in the range; caller uses start, start+1, ... start+n-1.
@@ -351,6 +373,9 @@ async function nextFreeAdmissionNumber(schoolId, cfg, isTaken) {
 }
 
 module.exports = {
+  nextReversalNumber,
+  nextIncomeInvoiceNumber,
+  nextIncomeReceiptNumber,
   nextId,
   peekAdmissionCounter,
   setAdmissionCounter,
