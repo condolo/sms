@@ -2,7 +2,7 @@
    Finance → Expenses: the panels. Record or change an expense, look at one,
    pay it, approve it, void it. Nothing is deleted.
    ============================================================ */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { finance as financeApi } from '@/api/client.js';
@@ -11,6 +11,7 @@ import { INV_STATUS_BADGE } from '../constants.js';
 import { Panel, Field, inputCls, primaryBtn, plainBtn, Sheet, Td, RowBtn, localDay, showDay, methodLabel, useSave, useDebounced, MoneyFields, emptyMoney, moneyBody, badAmount } from '../components/FormParts.jsx';
 import ReversePanel, { Choice } from '../components/ReversePanel.jsx';
 import { InUse } from './Lists.jsx';
+import { BudgetWarnings } from './BudgetSection.jsx';
 
 const round = n => Math.round((n + Number.EPSILON) * 100) / 100;
 export const EXPENSE_STATUS = { pending: 'Waiting for approval', unpaid: 'To pay', partial: 'Part paid', paid: 'Paid', rejected: 'Not approved', voided: 'Voided' };
@@ -63,7 +64,8 @@ const words = steps => steps.map(s => s.label).join(', then ');
 export function ExpensePanel({ expense, start, categories, may, fmtCurrency, onClose, onDone }) {
   const from = expense ?? start ?? {};
   const [payee, setPayee] = useState({ supplierId: expense?.supplierId ?? '', payeeName: expense?.payeeName ?? '' });
-  const [f, setF] = useState({ title: from.title ?? '', date: expense?.date ?? localDay(), dueDate: expense?.dueDate ?? '', billNumber: expense?.billNumber ?? '', notes: expense?.notes ?? '' });
+  const [f, setF] = useState({ title: from.title ?? '', date: expense?.date ?? localDay(), dueDate: expense?.dueDate ?? '', billNumber: expense?.billNumber ?? '', notes: expense?.notes ?? '', budgetId: expense?.budgetId ?? '' });
+  const { data: plans } = useQuery({ queryKey: ['finance', 'budget-choices'], queryFn: () => financeApi.expenses.budgetChoices(), staleTime: 60_000 });
   const [lines, setLines] = useState(() => (from.lineItems ?? [blank()]).map(l => ({ ...blank(), ...l, amount: String(l.amount ?? '') })));
   const [paid, setPaid] = useState(null);
   const [money, setMoney] = useState(emptyMoney());
@@ -73,6 +75,11 @@ export function ExpensePanel({ expense, start, categories, may, fmtCurrency, onC
   const setLine = (n, patch) => setLines(p => p.map((l, i) => (i === n ? { ...l, ...patch } : l)));
   const total = round(lines.reduce((s, l) => s + (Number(l.amount) || 0), 0));
   const steps = (rules?.data?.steps ?? []).filter(s => total > 0 && total >= s.minAmount);
+  // Asked again a moment after the amounts, date or budget change.
+  const asks = JSON.stringify({ date: f.date, budgetId: f.budgetId || null, exceptId: expense?.id ?? null, lineItems: lines.filter(l => l.categoryId && !badAmount(l.amount)).map(l => ({ categoryId: l.categoryId, amount: round(Number(l.amount)) })) });
+  const [asked, setAsked] = useState(asks);
+  useEffect(() => { const t = setTimeout(() => setAsked(asks), 400); return () => clearTimeout(t); }, [asks]);
+  const { data: warned } = useQuery({ queryKey: ['finance', 'budget-check', asked], queryFn: () => financeApi.expenses.budgetCheck(JSON.parse(asked)), enabled: may.create && !!f.date && JSON.parse(asked).lineItems.length > 0, placeholderData: p => p, retry: false });
   const locked = expense?.amountPaid > 0; // who, what for and amounts are settled once money left
   const askPaid = !expense && may.pay && !steps.length;
   const cats = categories.filter(c => c.active !== false || lines.some(l => l.categoryId === c.id));
@@ -80,7 +87,7 @@ export function ExpensePanel({ expense, start, categories, may, fmtCurrency, onC
   const submit = () => {
     const { amount: _amount, ...payment } = moneyBody(money);
     save({
-      supplierId: payee.supplierId || null, payeeName: payee.payeeName.trim(), title: f.title.trim(), date: f.date, dueDate: f.dueDate || null, billNumber: f.billNumber.trim(), notes: f.notes,
+      supplierId: payee.supplierId || null, payeeName: payee.payeeName.trim(), title: f.title.trim(), date: f.date, dueDate: f.dueDate || null, budgetId: f.budgetId || null, billNumber: f.billNumber.trim(), notes: f.notes,
       lineItems: lines.map(l => ({ categoryId: l.categoryId, description: l.description.trim(), amount: Number(l.amount) })),
       ...(expense ? { version: expense._v ?? null } : { ...(start?.payrollPeriod ? { payrollPeriod: start.payrollPeriod, seenRecorded: start.seenRecorded } : {}), ...(askPaid && paid ? { payment } : {}) }),
     });
@@ -109,6 +116,12 @@ export function ExpensePanel({ expense, start, categories, may, fmtCurrency, onC
           <p className="text-sm text-slate-600 ml-auto">Total <b className="text-base text-slate-900 tabular-nums ml-2">{fmtCurrency(total)}</b></p>
         </div>
       </fieldset>
+      {(plans?.data?.length > 0 || f.budgetId) && (
+        <Field label="Activity, department or project (optional)" hint="Its budget then counts this expense.">
+          <select value={f.budgetId} onChange={e => set('budgetId', e.target.value)} className={inputCls}><option value="">None</option>{f.budgetId && !plans?.data?.some(b => b.id === f.budgetId) && <option value={f.budgetId}>{expense?.budgetName ?? 'Closed budget'}</option>}{plans?.data?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+        </Field>
+      )}
+      {total > 0 && <BudgetWarnings list={warned?.data} categories={categories} fmtCurrency={fmtCurrency} />}
       <Field label="Private note (optional)"><input value={f.notes} maxLength={1000} onChange={e => set('notes', e.target.value)} className={inputCls} /></Field>
       {steps.length > 0 && !locked && <p className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5">Needs approval by {words(steps)}. The payment can be recorded after that.{expense && !['pending', 'rejected'].includes(expense.status) && ' If you change who is paid, what for or an amount, it is approved again.'}</p>}
       {askPaid && (
@@ -166,6 +179,8 @@ export function ExpenseView({ id, categories, may, fmtCurrency, onClose }) {
             <div className="text-sm text-slate-600"><b className="text-slate-900">{e.payeeName}</b><br />{showDay(e.date)}{e.dueDate && `, pay by ${showDay(e.dueDate)}`}{e.billNumber && <><br />Bill {e.billNumber}</>}{e.createdByName && <><br />Recorded by {e.createdByName}</>}</div>
             <ExpenseStatus e={e} />
           </div>
+          {e.budgetName && <p className="text-sm text-slate-600">Budget: {e.budgetName}</p>}
+          <BudgetWarnings list={e.overBudget} categories={categories} fmtCurrency={fmtCurrency} />
           {e.status === 'pending' && (
             <div className="text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 space-y-2">
               <p>{e.waitingFor.length ? <>Waiting for {e.waitingFor.join(' or ')}{e.approval.steps.length > 1 && ` (step ${e.approval.at + 1} of ${e.approval.steps.length})`}.{e.standIn && ` Nobody else at the step "${step?.label}" can approve it, so an Admin does.`}</> : 'Nobody can approve this: everyone allowed to either recorded it or already approved a step. An Admin can change who approves under Finance, Settings, then save the expense again.'}</p>

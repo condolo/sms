@@ -106,6 +106,8 @@ const ROLE_FLOOR_SUB_KEYS = new Set([
   'finance__income', 'finance__accounts',
   // v5.330.0: Expenses (routes/finance-expenses.js).
   'finance__expenses', 'finance__pay_expenses',
+  // v5.331.0: Budgets and Reports (routes/finance-budgets.js, finance-reports.js).
+  'finance__budgets', 'finance__reports',
 ]);
 
 module.exports = { explicitSub, adminOrSub, withFinanceSubGrants, EXPLICIT_SUB_KEYS, FINANCE_SUB_GRANTS, ROLE_FLOOR_SUB_KEYS };

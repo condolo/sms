@@ -310,6 +310,9 @@ const MODULE_REGISTRY = [
     // v5.330.0, strict like the rows above. Approving needs no row: the school's approval rules name the people.
     { key: 'expenses',       label: 'Expenses: Bills, Suppliers, Categories, Payroll Totals' },
     { key: 'pay_expenses',   label: 'Record Payments of Expenses' },
+    // v5.331.0, strict too. Reports hold totals of everything in Finance.
+    { key: 'budgets',        label: 'Budgets' },
+    { key: 'reports',        label: 'Finance Reports' },
   ]},
   { key: 'messages', label: 'Messages', section: 'Communication', icon: 'MessageSquare', navRoute: '/messages', navOrder: 11, subs: [
     { key: 'view',   label: 'View Messages' },

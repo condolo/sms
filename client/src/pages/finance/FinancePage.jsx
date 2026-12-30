@@ -14,6 +14,8 @@ import OverviewSection from './sections/OverviewSection.jsx';
 import IncomeSection   from './sections/IncomeSection.jsx';
 import ExpensesSection from './sections/ExpensesSection.jsx';
 import AccountsSection from './sections/AccountsSection.jsx';
+import BudgetSection   from './sections/BudgetSection.jsx';
+import ReportsSection  from './sections/ReportsSection.jsx';
 import SettingsSection from './sections/SettingsSection.jsx';
 import { SectionFrame } from './components/SubTabs.jsx';
 
@@ -32,9 +34,11 @@ export default function FinancePage() {
   if (!section && wanted === 'expenses' && loading) return null; // and whether they approve
   if (!section) return full ? <Navigate to="/finance" replace /> : <FeesSection full={full} fmtCurrency={fmtCurrency} school={school} />;
 
-  if (section === 'overview') return <SectionFrame title="Finance" about="Money in, money out, and what needs a look"><OverviewSection fmtCurrency={fmtCurrency} sees={{ income: has('income'), expenses: hasFinanceRow(user, 'expenses'), accounts: has('accounts') }} waiting={waiting} /></SectionFrame>;
+  if (section === 'overview') return <SectionFrame title="Finance" about="Money in, money out, and what needs a look"><OverviewSection fmtCurrency={fmtCurrency} sees={{ income: has('income'), expenses: hasFinanceRow(user, 'expenses'), accounts: has('accounts'), budgets: has('budget') }} waiting={waiting} /></SectionFrame>;
   if (section === 'income')   return <IncomeSection   fmtCurrency={fmtCurrency} school={school} />;
   if (section === 'expenses') return <ExpensesSection fmtCurrency={fmtCurrency} waiting={waiting} />;
+  if (section === 'budget')   return <BudgetSection fmtCurrency={fmtCurrency} />;
+  if (section === 'reports')  return <ReportsSection fmtCurrency={fmtCurrency} />;
   if (section === 'accounts') return <AccountsSection fmtCurrency={fmtCurrency} />;
   if (section === 'settings') return <SettingsSection />;
   return <FeesSection full={full} fmtCurrency={fmtCurrency} school={school} />;

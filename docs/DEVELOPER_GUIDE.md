@@ -8333,3 +8333,17 @@ Tests: `finance-corrections-real-mongo.test.js`, `finance-income-real-mongo.test
 **Payroll status** (`PATCH /hr/payroll/:id/status`) takes `paidAt`, `method`, `accountId` and `reference` with `paid`. `GET /hr/payroll/pay-accounts` gives the account names to whoever holds Release Payroll, who may have no Finance rights. Leaving `paid` needs Release Payroll and writes a copy to `payroll_history`.
 
 Test: `finance-expenses-real-mongo.test.js`.
+
+### Budget, Reports and bank matching (v5.331.0)
+
+**Routes.** `routes/finance-budgets.js` (row `finance__budgets`) and `routes/finance-reports.js` (row `finance__reports`; the account statement and ticks use `finance__accounts`). All strict. `/expenses/budget-choices` and `/expenses/budget-check` belong to the expense form and use `finance__expenses`.
+
+**Collections.** `budgets` (`kind`: `school` or `activity`; closed with `active: false`, never deleted) and `finance_ticks`. `expenses.budgetId` names an `activity` budget.
+
+**Use of a budget is worked out at read time** (`utils/budget-use.js`). A `school` budget counts expenses whose `date` is inside its dates, and payroll of months whose last day is. An `activity` budget counts only expenses with its id, whatever their date. This goes by bill date; money out (`expense-view.js`) goes by payment date, so the two can differ. Warnings also count expenses waiting for approval. Nothing here may block an expense.
+
+**Reports** (`utils/finance-reports.js`) reuse `incomeTotals` and `expenseTotals`, so they agree with Overview. On the client a report is plain data (`components/ReportSheet.jsx`) from which the screen, the print and the CSV are all made. Use `utils/csv.js` for any new CSV: it stops typed text from running as a formula.
+
+**Account statement** (`utils/account-statement.js`) follows the same rules as `accountBalances`; change both together. A tick stores the amount it was made at, and counts only while the line still has it.
+
+Test: `finance-budgets-real-mongo.test.js`.

@@ -2,7 +2,7 @@
    The Finance menu (v5.329.0), used by the sidebar drop-down and by
    FinancePage so the two always agree on what a person can open.
    ============================================================ */
-import { LayoutDashboard, GraduationCap, HandCoins, Landmark, Wallet, SlidersHorizontal } from 'lucide-react';
+import { LayoutDashboard, GraduationCap, HandCoins, Landmark, Wallet, Target, BarChart3, SlidersHorizontal } from 'lucide-react';
 
 export const isFinanceAdmin = user => [user?.role, ...(user?.roles ?? [])].some(r => r === 'admin' || r === 'superadmin');
 
@@ -19,7 +19,9 @@ const SECTIONS = [
   { id: 'fees',     label: 'Fees',     Icon: GraduationCap },
   { id: 'income',   label: 'Income',   Icon: HandCoins,         rows: ['income'] },
   { id: 'expenses', label: 'Expenses', Icon: Wallet,            rows: ['expenses'], approvers: true },
+  { id: 'budget',   label: 'Budget',   Icon: Target,            rows: ['budgets'] },
   { id: 'accounts', label: 'Accounts', Icon: Landmark,          rows: ['accounts'] },
+  { id: 'reports',  label: 'Reports',  Icon: BarChart3,         rows: ['reports'] },
   { id: 'settings', label: 'Settings', Icon: SlidersHorizontal, rows: ['income', 'expenses'], action: 'update' },
 ];
 

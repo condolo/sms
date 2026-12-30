@@ -21,6 +21,8 @@ const BREADCRUMB_MAP = {
   '/finance/fees':     'Fees',
   '/finance/income':   'Income',
   '/finance/expenses': 'Expenses',
+  '/finance/budget': 'Budget',
+  '/finance/reports': 'Finance reports',
   '/finance/accounts': 'Accounts',
   '/finance/settings': 'Finance settings',
   '/settings':      'Settings',

@@ -556,6 +556,18 @@ const SECTIONS = [
         a: 'An Admin opens Finance → Settings → Who approves expenses and adds steps, such as Finance for any amount, then Principal from 10,000. Nobody can approve an expense they recorded. Approvers get a notification and see what waits for them in Finance → Expenses → Approvals.',
       },
       {
+        q: 'How do I set a budget, and what happens if we go over it?',
+        a: 'Go to Finance → Budget → New budget. Make one for the whole school, or for one activity, department or project such as Sports Day. Msingi warns the person recording an expense and the person approving it when it goes over. It never stops the expense.',
+      },
+      {
+        q: 'How do I check our records against the bank statement?',
+        a: 'Go to Finance → Accounts → Bank matching. Choose the account and dates, tick each line that is on the statement, then type the balance on the statement to see any difference. Ticking changes no amount.',
+      },
+      {
+        q: 'Where are the reports for our accountant?',
+        a: 'In Finance → Reports: Income and expenses, Who owes us, Who we owe, Who we paid, and Budget. Choose a period or a school term, then Print or Download for Excel. An Admin must tick Finance Reports for your role.',
+      },
+      {
         q: 'How do salaries show in Finance?',
         a: 'When HR marks a salary as paid in HR → Payroll, with the date and account. Finance sees the total for the day, not what each person earns. To correct a mistake, use Mark as not paid; a paid salary cannot be deleted.',
       },
@@ -609,7 +621,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Invoices\n• Create Invoice\n• Void Invoice\n• View Payments\n• Record Payment\n• Print Receipts / Invoices\n• Manage Fee Structures\n• Import Finance Data (CSV)\n• Configure M-Pesa Integration\n• Run Term Billing\n• Confirm Early Payment\n• Manage Extra-Curricular Activities & Enrolments\n• Reverse or Refund Payments\n• Income: Extra Invoices, Items, Customers, Other Income\n• Expenses: Bills, Suppliers, Categories, Payroll Totals\n• Record Payments of Expenses\n• Money Accounts & Transfers\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Invoices\n• Create Invoice\n• Void Invoice\n• View Payments\n• Record Payment\n• Print Receipts / Invoices\n• Manage Fee Structures\n• Import Finance Data (CSV)\n• Configure M-Pesa Integration\n• Run Term Billing\n• Confirm Early Payment\n• Manage Extra-Curricular Activities & Enrolments\n• Reverse or Refund Payments\n• Income: Extra Invoices, Items, Customers, Other Income\n• Expenses: Bills, Suppliers, Categories, Payroll Totals\n• Record Payments of Expenses\n• Budgets\n• Finance Reports\n• Money Accounts & Transfers\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },

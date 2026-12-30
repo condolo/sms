@@ -703,6 +703,8 @@ const INDEXES = [
   { col: 'finance_accounts',  indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finacc_id', unique: true }] },
   { col: 'finance_transfers', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'fintr_id', unique: true }, { key: { schoolId: 1, date: -1 }, name: 'fintr_date' }] },
   /* Expenses (v5.330.0) ─ see routes/finance-expenses.js */
+  { col: 'budgets', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'budget_id', unique: true }, { key: { schoolId: 1, dateFrom: -1 }, name: 'budget_from' }] },
+  { col: 'finance_ticks', indexes: [{ key: { schoolId: 1, accountId: 1, key: 1 }, name: 'fintick_line', unique: true }] },
   { col: 'finance_suppliers', indexes: [{ key: { schoolId: 1, id: 1 }, name: 'finsup_id', unique: true }, { key: { schoolId: 1, name: 1 }, name: 'finsup_name' }] },
   {
     col: 'expenses',
@@ -712,6 +714,8 @@ const INDEXES = [
       { key: { schoolId: 1, status: 1, dueDate: 1 }, name: 'exp_status_due' },
       { key: { schoolId: 1, supplierId: 1 },    name: 'exp_supplier' },
       { key: { schoolId: 1, payrollPeriod: 1 }, name: 'exp_payroll_period' },
+      { key: { schoolId: 1, date: 1 },          name: 'exp_date' },
+      { key: { schoolId: 1, budgetId: 1 },      name: 'exp_budget' },
     ],
   },
   {

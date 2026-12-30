@@ -744,8 +744,8 @@ Nothing is deleted. Both entries stay in the list with the reason. The family is
 ### M-Pesa payments with the wrong invoice number *(v5.329.0)*
 **Fees → Payments → Unmatched M-Pesa** lists money the school received that is on no invoice. Click **Match** and choose the invoice. If one payment covers two children, match part, then match the rest. **Set aside** money that will never be matched, with a reason; you can bring it back.
 
-### Income, Expenses and Accounts *(v5.329.0, v5.330.0)*
-An Admin switches these on from **Finance**, then ticks **Income**, **Expenses**, **Record Payments of Expenses** and **Money Accounts & Transfers** for the bursar in **Settings → Roles & Permissions**. The Finance menu then opens into Overview, Fees, Income, Expenses, Accounts and Settings.
+### Income, Expenses, Budget, Accounts and Reports *(v5.329.0 to v5.331.0)*
+An Admin switches these on from **Finance**, then ticks **Income**, **Expenses**, **Record Payments of Expenses**, **Budgets**, **Money Accounts & Transfers** and **Finance Reports** for the bursar in **Settings → Roles & Permissions**. The Finance menu then opens into Overview, Fees, Income, Expenses, Budget, Accounts, Reports and Settings.
 
 **Income**
 - **All income:** everything received, by date. Fee payments appear by themselves. Refundable deposits, and money collected before the school used Msingi, are shown but not counted as income.
@@ -774,6 +774,18 @@ A payment made by mistake is reversed with a reason. If a supplier gives money b
 3. Record a **transfer** when money moves between two accounts, such as banking cash. Msingi records it; it does not move money.
 
 Spending comes off the account chosen when the payment is recorded. If no account is chosen, no balance changes, and Accounts shows how much that is.
+
+**Bank matching.** Under **Accounts → Bank matching**, choose the account and the dates of the statement, and tick each line you can see on it. Type the balance on the statement to compare. If it differs from the ticked lines, look for something on the statement that is not in Msingi yet, such as bank charges. Ticking changes no amount.
+
+**Budget**
+1. **New budget:** for the whole school, or for one activity, department or project, such as Sports Day.
+2. Give it dates and an amount for each category. A whole-school budget can also have a line for salaries.
+3. When recording an expense for an activity, choose it under **Activity, department or project**. A whole-school budget counts every expense in its dates by itself.
+4. **Planned and spent** shows what is spent, approved but not paid, and left.
+
+If an expense goes over, Msingi warns the person recording it and the person approving it. It never stops the expense. An expense counts on its bill date, not the day it was paid.
+
+**Reports:** Income and expenses, Who owes us, Who we owe, Who we paid, and Budget. Choose the dates, a school term or a year, then **Print** or **Download for Excel**. Whoever can open Reports sees totals from all of Finance, so tick it with care.
 
 ### Finance Dashboard
 Shows:

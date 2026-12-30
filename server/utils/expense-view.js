@@ -30,6 +30,17 @@ async function _salaries(ctx, range, method) {
   return rows.map(({ _id: k, amount, staff, paidAt }) => ({ id: `payroll-${k.d}-${k.p}-${k.m || ''}-${k.a || ''}`, source: 'payroll', payPeriod: k.p, method: k.m || null, accountId: k.a || null, amount: round(amount), staff, paidAt: paidAt || null }));
 }
 
+/** An amount shared over an expense's lines by their size, as [categoryId, part]. The last line takes the rounding. */
+function spreadOverLines(n, lineItems, total) {
+  const lines = lineItems?.length ? lineItems : [{ categoryId: null, amount: 1 }];
+  let left = round(n);
+  return lines.map((l, i) => {
+    const part = i === lines.length - 1 ? left : round(n * l.amount / total);
+    left = round(left - part);
+    return [l.categoryId || '', part];
+  });
+}
+
 /** Money out for a period, and how it splits by category. */
 async function expenseTotals(ctx, range = {}) {
   const { schoolId } = ctx;
@@ -41,14 +52,7 @@ async function expenseTotals(ctx, range = {}) {
   const by = {};
   for (const { _id, n } of paid) {
     const e = docs.get(_id);
-    // A part payment is spread over the lines by their share; the last line takes the rounding.
-    let left = round(n);
-    const lines = e?.lineItems?.length ? e.lineItems : [{ categoryId: null, amount: 1 }];
-    lines.forEach((l, i) => {
-      const part = i === lines.length - 1 ? left : round(n * l.amount / e.total);
-      left = round(left - part);
-      by[l.categoryId || ''] = round((by[l.categoryId || ''] || 0) + part);
-    });
+    for (const [id, part] of spreadOverLines(n, e?.lineItems, e?.total)) by[id] = round((by[id] || 0) + part);
   }
   const expenses = round(paid.reduce((s, p) => s + p.n, 0)), payroll = round(salaries.reduce((s, p) => s + p.amount, 0));
   return { expenses, payroll, total: round(expenses + payroll), byCategory: Object.entries(by).map(([categoryId, amount]) => ({ categoryId: categoryId || null, amount })).filter(c => c.amount !== 0).sort((a, b) => b.amount - a.amount) };
@@ -105,4 +109,4 @@ async function payrollMonth(ctx, payPeriod) {
   };
 }
 
-module.exports = { expenseTotals, expenseRows, payrollMonth, PAID };
+module.exports = { spreadOverLines, expenseTotals, expenseRows, payrollMonth, PAID };

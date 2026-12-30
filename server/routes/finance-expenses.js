@@ -30,6 +30,7 @@ const { requireFullFinance } = require('../utils/full-finance');
 const { reversePayment } = require('../utils/payment-reversal');
 const { createExpense, payExpense } = require('../utils/expense-ledger');
 const { expenseTotals, expenseRows, payrollMonth } = require('../utils/expense-view');
+const { budgetWarnings } = require('../utils/budget-use');
 const { peopleAt, decidersOf, approverOptions, labelled, startApproval, tell } = require('../utils/expense-approval');
 const {
   text, Reason, Day, amount, version, Categories, Money, ReverseSchema, Contact,
@@ -48,6 +49,7 @@ const SupplierSchema = z.object({ ...Contact, paymentDetails: text(500).default(
 const ExpenseFields = {
   supplierId: z.string().max(60).nullish(), payeeName: text(150).default(''),
   title: z.string().trim().min(1, 'Say what it is for').max(200),
+  budgetId: z.string().max(60).nullish(), // the activity, department or project it belongs to
   date: Day, dueDate: Day.nullish(), billNumber: text(60).default(''), notes: text(1000).default(''),
   lineItems: z.array(z.object({ description: text(200).default(''), categoryId: z.string().min(1, 'Choose a category').max(60), amount })).min(1, 'Add at least one line').max(100),
 };
@@ -115,6 +117,8 @@ async function _body(ctx, d, res, before = null) {
   const wrong = (field, message) => { E.validation(res, [{ field, message }]); return null; };
   if (d.supplierId && (!supplier || (supplier.active === false && before?.supplierId !== supplier.id))) return wrong('supplierId', 'Choose one of the suppliers in use');
   if (!supplier && !d.payeeName) return wrong('payeeName', 'Say who is paid');
+  const budgetId = d.budgetId === undefined ? before?.budgetId : d.budgetId;
+  if (budgetId && budgetId !== before?.budgetId && !await tenantModel('budgets', ctx).exists({ schoolId: ctx.schoolId, id: budgetId, kind: 'activity', active: { $ne: false } })) return wrong('budgetId', 'Choose one of the open budgets');
   const had = new Set((before?.lineItems || []).map(l => l.categoryId));
   if (d.lineItems.some(l => !expenseCategories.some(c => c.id === l.categoryId && (c.active !== false || had.has(c.id))))) return wrong('lineItems', 'Choose one of the school\'s categories');
   if (d.billNumber && supplier) {
@@ -123,7 +127,7 @@ async function _body(ctx, d, res, before = null) {
   }
   return {
     supplierId: supplier?.id || null, payeeName: supplier?.name || d.payeeName, title: d.title, date: d.date, dueDate: d.dueDate || null,
-    billNumber: d.billNumber, notes: d.notes, lineItems: d.lineItems, total: round(d.lineItems.reduce((s, l) => s + l.amount, 0)),
+    billNumber: d.billNumber, notes: d.notes, budgetId: budgetId || null, lineItems: d.lineItems, total: round(d.lineItems.reduce((s, l) => s + l.amount, 0)),
   };
 }
 
@@ -178,8 +182,12 @@ router.get('/expenses/bills/:id', authMiddleware, PLAN, MODGATE, ON, rbac('finan
   const doc = await Expenses(ctx).findOne({ schoolId: ctx.schoolId, id: req.params.id }).lean();
   const shown = doc && await _shown(ctx, doc, userId);
   if (!doc || !(await maySee(req) || shown.canDecide || doc.approval?.log.some(l => l.by === userId))) return E.notFound(res, 'Expense not found');
-  const payments = await tenantModel('expense_payments', ctx).find({ schoolId: ctx.schoolId, $or: [{ invoiceId: doc.id }, { relatedInvoiceId: doc.id }] }).sort({ createdAt: 1, _id: 1 }).lean();
-  return ok(res, { ...shown, payments: payments.map(clean) });
+  const [payments, budget, overBudget] = await Promise.all([
+    tenantModel('expense_payments', ctx).find({ schoolId: ctx.schoolId, $or: [{ invoiceId: doc.id }, { relatedInvoiceId: doc.id }] }).sort({ createdAt: 1, _id: 1 }).lean(),
+    doc.budgetId ? tenantModel('budgets', ctx).findOne({ schoolId: ctx.schoolId, id: doc.budgetId }).select('name').lean() : null,
+    doc.status === 'pending' ? budgetWarnings(ctx, doc, doc.id) : [], // for whoever decides
+  ]);
+  return ok(res, { ...shown, budgetName: budget?.name || null, overBudget, payments: payments.map(clean) });
 }));
 
 router.post('/expenses/bills', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'expenses', 'create'), handler('POST /expenses/bills', async (req, res, ctx, userId) => {
@@ -231,7 +239,7 @@ router.put('/expenses/bills/:id', authMiddleware, PLAN, MODGATE, ON, adminOrSub(
   }
   const saved = await Expenses(ctx).findOneAndUpdate({ schoolId: ctx.schoolId, id: before.id, ...versionOf(before) }, { $set: set, $inc: { _v: 1 } }, { new: true }).lean();
   if (!saved) return changed(res);
-  log(req, 'expense_changed', { type: 'expense', id: saved.id, label: saved.expenseNumber }, { before: { payee: before.payeeName, title: before.title, total: before.total, status: before.status }, after: { payee: saved.payeeName, title: saved.title, total: saved.total, status: saved.status } });
+  log(req, 'expense_changed', { type: 'expense', id: saved.id, label: saved.expenseNumber }, { before: { payee: before.payeeName, title: before.title, total: before.total, status: before.status, budgetId: before.budgetId || null }, after: { payee: saved.payeeName, title: saved.title, total: saved.total, status: saved.status, budgetId: saved.budgetId || null } });
   if (set.status === 'pending') await _askDeciders(ctx, saved, userId);
   return ok(res, await _shown(ctx, saved, userId));
 }));

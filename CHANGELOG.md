@@ -6,6 +6,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.331.0] - 2026-12-30 - Finance: Budget, Reports and bank matching
+
+Third and fourth of four stages. Part of the same switch, so off until an Admin turns it on.
+
+### Added
+- **Finance → Budget:** for the whole school, or for one activity, department or project. Shows planned, spent, approved but not paid, and left, for each category. **Copy** starts a new budget from an earlier one.
+- **Over-budget warnings** while recording an expense, for whoever approves it, and on Overview. A warning never stops an expense.
+- **An expense can be put in the budget of an activity, department or project.**
+- **Finance → Reports:** Income and expenses (with month by month, by school term or year), Who owes us and Who we owe by how late, Who we paid, and Budget. Each can be printed or downloaded for Excel.
+- **Accounts → Bank matching:** an account line by line with a running balance. Tick what is on the bank or M-Pesa statement, and type the statement's balance to see any difference.
+- Two permission rows, off for everyone but Admin until ticked: **Budgets** and **Finance Reports**.
+
+### Changed
+- The Accounts tab **Matching** is now **Unmatched M-Pesa**, as it is called under Fees.
+
+---
+
 ## [v5.330.0] - 2026-12-30 - Finance: Expenses, approvals, and payroll as money out
 
 Second of four stages. Part of the same switch as Income and Accounts, so off until an Admin turns it on.
