@@ -16,6 +16,7 @@ const ORIGINAL_ENV = { ...process.env };
 
 beforeEach(() => {
   jest.clearAllMocks();
+  outreach.invalidateDefaultTemplatesCache();
   process.env = { ...ORIGINAL_ENV, PLATFORM_JWT_SECRET: 'test-platform-secret' };
   email.outreachReady.mockReturnValue(true);
   email.platformSenderReady.mockResolvedValue(true);
@@ -264,5 +265,338 @@ describe('outreach send worker safeguards', () => {
     const { collections } = setupSend({ campaignStatus: 'cancelled' });
     await outreach.processOutreachSend('send_1');
     expect(collections.outreach_reservations.deleteMany).toHaveBeenCalledWith({ campaignId: 'camp_1' });
+  });
+});
+
+describe('default template seeding cache', () => {
+  /* The old ensureDefaultTemplates() ran 12 write operations (6 upserts + 6
+     version updates) on EVERY listTemplates() call, making the Templates tab
+     sluggish on a remote/free-tier database. It must now check once with an
+     indexed read, write only when a default is missing or outdated, and
+     remember a successful check for a short TTL. */
+
+  function templateRows(overrides = {}) {
+    return outreach.DEFAULT_TEMPLATES.map(template => ({
+      ...template,
+      id: `otpl_${template.key}`,
+      systemVersion: outreach.DEFAULT_TEMPLATE_VERSION,
+      isSystemEdited: false,
+      isArchived: false,
+      ...(overrides[template.key] || {}),
+    }));
+  }
+
+  function setupTemplates({ rows = templateRows(), bulkWrite, withBulkWrite = true } = {}) {
+    const checkFilters = [];
+    const find = jest.fn(filter => {
+      if (filter && filter.key && filter.key.$in) {
+        const wanted = new Set(filter.key.$in);
+        const matched = rows.filter(row => wanted.has(row.key));
+        let projected = false;
+        const query = {
+          select: jest.fn(() => { projected = true; checkFilters.push(filter); return query; }),
+          lean: jest.fn(async () => projected
+            ? matched.map(row => ({ key: row.key, systemVersion: row.systemVersion, isSystemEdited: row.isSystemEdited }))
+            : matched.map(row => ({ ...row }))),
+        };
+        return query;
+      }
+      let skip = 0;
+      let limit = null;
+      const listQuery = {
+        sort: jest.fn(() => listQuery),
+        skip: jest.fn(n => { skip = n; return listQuery; }),
+        limit: jest.fn(n => { limit = n; return listQuery; }),
+        lean: jest.fn(async () => {
+          const visible = rows.filter(row => row.isArchived !== true).map(row => ({ ...row }));
+          return visible.slice(skip, limit == null ? undefined : skip + limit);
+        }),
+      };
+      return listQuery;
+    });
+    const model = {
+      find,
+      countDocuments: jest.fn(async () => rows.filter(row => row.isArchived !== true).length),
+    };
+    if (withBulkWrite) model.bulkWrite = bulkWrite || jest.fn().mockResolvedValue({ upsertedCount: 0, modifiedCount: 0 });
+    platformModel.mockImplementation(name => name === 'outreach_templates' ? model : {});
+    return { model, find, checkFilters, bulkWrite: model.bulkWrite };
+  }
+
+  test('leaves an up-to-date set untouched and stops checking on the next list', async () => {
+    const { bulkWrite, checkFilters, find } = setupTemplates();
+
+    const first = await outreach.listTemplates();
+    expect(first).toHaveLength(outreach.DEFAULT_TEMPLATES.length);
+    expect(bulkWrite).not.toHaveBeenCalled();
+    expect(checkFilters).toEqual([{ key: { $in: outreach.DEFAULT_TEMPLATES.map(template => template.key) } }]);
+    expect(find).toHaveBeenCalledTimes(2); // one indexed check + one list query
+
+    const second = await outreach.listTemplates({ page: '1', pageSize: '2' });
+    expect(second.data).toHaveLength(2);
+    expect(second.pagination).toEqual({ page: 1, limit: 2, total: outreach.DEFAULT_TEMPLATES.length, pages: 3 });
+    expect(bulkWrite).not.toHaveBeenCalled();
+    expect(checkFilters).toHaveLength(1);
+    expect(find).toHaveBeenCalledTimes(3); // only the list query this time
+  });
+
+  test('seeds a missing default with guarded upsert+upgrade operations, once, then reuses the cached check', async () => {
+    const rows = templateRows().filter(row => row.key !== 'general-intro');
+    const { bulkWrite, checkFilters } = setupTemplates({ rows });
+
+    await outreach.listTemplates();
+    expect(bulkWrite).toHaveBeenCalledTimes(1);
+    const [operations, options] = bulkWrite.mock.calls[0];
+    expect(operations).toHaveLength(outreach.DEFAULT_TEMPLATES.length * 2);
+    expect(options).toEqual({ ordered: false });
+
+    const introOps = operations.filter(operation => operation.updateOne.filter.key === 'general-intro');
+    expect(introOps).toHaveLength(2);
+    expect(introOps[0].updateOne).toEqual(expect.objectContaining({
+      filter: { key: 'general-intro' },
+      upsert: true,
+    }));
+    expect(introOps[0].updateOne.update.$setOnInsert).toEqual(expect.objectContaining({
+      key: 'general-intro', systemVersion: outreach.DEFAULT_TEMPLATE_VERSION, isArchived: false,
+    }));
+    expect(introOps[1].updateOne).toEqual({
+      filter: {
+        key: 'general-intro',
+        systemVersion: { $lt: outreach.DEFAULT_TEMPLATE_VERSION },
+        isSystemEdited: { $ne: true },
+      },
+      update: {
+        $set: expect.objectContaining({
+          key: 'general-intro',
+          systemVersion: outreach.DEFAULT_TEMPLATE_VERSION,
+          updatedAt: expect.any(Date),
+        }),
+      },
+    });
+
+    await outreach.listTemplates();
+    expect(bulkWrite).toHaveBeenCalledTimes(1);
+    expect(checkFilters).toHaveLength(1);
+  });
+
+  test('upgrades an outdated unedited default and remembers it', async () => {
+    const rows = templateRows({
+      'academic-principal': { systemVersion: outreach.DEFAULT_TEMPLATE_VERSION - 1, isSystemEdited: false },
+    });
+    const { bulkWrite, checkFilters } = setupTemplates({ rows });
+
+    await outreach.ensureDefaultTemplates();
+    expect(bulkWrite).toHaveBeenCalledTimes(1);
+    const [operations] = bulkWrite.mock.calls[0];
+    expect(operations).toHaveLength(outreach.DEFAULT_TEMPLATES.length * 2);
+    const upgradeOps = operations.filter(operation =>
+      operation.updateOne.filter.key === 'academic-principal' && operation.updateOne.filter.systemVersion);
+    expect(upgradeOps).toHaveLength(1);
+    expect(upgradeOps[0].updateOne.filter).toEqual({
+      key: 'academic-principal',
+      systemVersion: { $lt: outreach.DEFAULT_TEMPLATE_VERSION },
+      isSystemEdited: { $ne: true },
+    });
+    expect(upgradeOps[0].updateOne.update.$set).toEqual(expect.objectContaining({
+      key: 'academic-principal', systemVersion: outreach.DEFAULT_TEMPLATE_VERSION,
+    }));
+
+    await outreach.ensureDefaultTemplates();
+    expect(bulkWrite).toHaveBeenCalledTimes(1);
+    expect(checkFilters).toHaveLength(1);
+  });
+
+  test('a default already at DEFAULT_TEMPLATE_VERSION is not rewritten', async () => {
+    const rows = templateRows();
+    const { bulkWrite } = setupTemplates({ rows });
+
+    await outreach.ensureDefaultTemplates();
+    expect(bulkWrite).not.toHaveBeenCalled();
+  });
+
+  test('never overwrites a template a human edited, even while seeding another default', async () => {
+    const rows = templateRows({
+      'general-intro': { systemVersion: 0, isSystemEdited: true, subject: 'My own subject' },
+    }).filter(row => row.key !== 'followup-close');
+    const { bulkWrite } = setupTemplates({ rows });
+
+    await outreach.listTemplates();
+    expect(bulkWrite).toHaveBeenCalledTimes(1);
+    const [operations] = bulkWrite.mock.calls[0];
+    expect(operations).toHaveLength(outreach.DEFAULT_TEMPLATES.length * 2);
+    const editedOps = operations.filter(operation => operation.updateOne.filter.key === 'general-intro');
+    expect(editedOps).toHaveLength(2);
+    expect(editedOps[0].updateOne.update.$setOnInsert).toBeDefined();
+    expect(editedOps[0].updateOne.update.$set).toBeUndefined();
+    expect(editedOps[1].updateOne.filter).toEqual({
+      key: 'general-intro',
+      systemVersion: { $lt: outreach.DEFAULT_TEMPLATE_VERSION },
+      isSystemEdited: { $ne: true },
+    });
+  });
+
+  test('does not resurrect an archived default and never unarchives one', async () => {
+    const rows = templateRows({
+      'finance-director': { isArchived: true, systemVersion: outreach.DEFAULT_TEMPLATE_VERSION - 1 },
+    });
+    const { bulkWrite } = setupTemplates({ rows });
+
+    const listed = await outreach.listTemplates();
+    expect(listed.map(row => row.key)).not.toContain('finance-director');
+    expect(bulkWrite).toHaveBeenCalledTimes(1);
+    const [operations] = bulkWrite.mock.calls[0];
+    for (const operation of operations) {
+      if (operation.updateOne.update.$set) {
+        expect(operation.updateOne.update.$set).not.toHaveProperty('isArchived');
+        expect(operation.updateOne.update.$set).not.toHaveProperty('id');
+      }
+    }
+    const financeOps = operations.filter(operation => operation.updateOne.filter.key === 'finance-director');
+    expect(financeOps[0].updateOne.update.$setOnInsert.isArchived).toBe(false);
+    expect(financeOps[1].updateOne.update.$set.isArchived).toBeUndefined();
+  });
+
+  test('default-sequence campaign creation uses the same cached seed check', async () => {
+    const rows = templateRows().filter(row => row.key !== 'general-intro');
+    const applyOperations = async operations => {
+      for (const { updateOne } of operations) {
+        if (updateOne.upsert) {
+          if (!rows.some(row => row.key === updateOne.filter.key)) rows.push({ ...updateOne.update.$setOnInsert });
+        } else {
+          const index = rows.findIndex(row => row.key === updateOne.filter.key);
+          if (index >= 0) rows[index] = { ...rows[index], ...updateOne.update.$set };
+        }
+      }
+      return { upsertedCount: 1 };
+    };
+    const { model, bulkWrite, checkFilters } = setupTemplates({ rows, bulkWrite: jest.fn(applyOperations) });
+    const campaignCreate = jest.fn(async doc => doc);
+    const settings = {
+      findOne: jest.fn(() => ({ lean: jest.fn(async () => ({ id: 'global', outreach: { enabled: true, replyTo: 'sales@example.test', fromName: 'Msingi Schools Team', fromRole: 'Schools Team', dailyLimit: 25 } })) })),
+      updateOne: jest.fn(),
+    };
+    platformModel.mockImplementation(name => {
+      if (name === 'outreach_templates') return model;
+      if (name === 'outreach_campaigns') return { create: campaignCreate };
+      if (name === 'platform_settings') return settings;
+      return {};
+    });
+
+    const campaign = await outreach.createCampaign({ input: { name: 'Default sequence' }, actor: { userId: 'op_1', name: 'Operator' } });
+    expect(bulkWrite).toHaveBeenCalledTimes(1);
+    expect(campaign.steps.map(step => step.key)).toEqual(['general-intro', 'followup-value', 'followup-close']);
+    expect(campaignCreate).toHaveBeenCalledWith(expect.objectContaining({ status: 'draft' }));
+
+    await outreach.listTemplates();
+    expect(bulkWrite).toHaveBeenCalledTimes(1);
+    expect(checkFilters).toHaveLength(1);
+  });
+
+  test('coalesces concurrent checks into one seed run', async () => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const bulkWrite = jest.fn(async () => { await gate; return { upsertedCount: 1 }; });
+    const rows = templateRows().filter(row => row.key !== 'followup-close');
+    const { checkFilters } = setupTemplates({ rows, bulkWrite });
+
+    const first = outreach.listTemplates();
+    const second = outreach.listTemplates();
+    await new Promise(resolve => setImmediate(resolve));
+    release();
+    await Promise.all([first, second]);
+
+    expect(bulkWrite).toHaveBeenCalledTimes(1);
+    expect(checkFilters).toHaveLength(1);
+  });
+
+  test('does not cache a failed seed, so the next call retries', async () => {
+    const bulkWrite = jest.fn()
+      .mockRejectedValueOnce(new Error('database unavailable'))
+      .mockResolvedValueOnce({ upsertedCount: 1 });
+    const rows = templateRows().filter(row => row.key !== 'finance-director');
+    const { checkFilters } = setupTemplates({ rows, bulkWrite });
+
+    await expect(outreach.listTemplates()).rejects.toThrow(/database unavailable/);
+    await expect(outreach.listTemplates()).resolves.toBeDefined();
+    expect(bulkWrite).toHaveBeenCalledTimes(2);
+    expect(checkFilters).toHaveLength(2);
+  });
+
+  test('re-checks once the TTL expires', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      const { checkFilters } = setupTemplates();
+      await outreach.ensureDefaultTemplates();
+      expect(checkFilters).toHaveLength(1);
+
+      nowSpy.mockReturnValue(1_000_000 + 5 * 60 * 1000 - 1);
+      await outreach.ensureDefaultTemplates();
+      expect(checkFilters).toHaveLength(1);
+
+      nowSpy.mockReturnValue(1_000_000 + 5 * 60 * 1000);
+      await outreach.ensureDefaultTemplates();
+      expect(checkFilters).toHaveLength(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  test('an invalidated in-flight check cannot arm the cache', async () => {
+    const gates = [];
+    const bulkWrite = jest.fn(() => new Promise((resolve, reject) => gates.push({ resolve, reject })));
+    const rows = templateRows().filter(row => row.key !== 'general-intro');
+    setupTemplates({ rows, bulkWrite });
+
+    const first = outreach.ensureDefaultTemplates();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(gates).toHaveLength(1);
+
+    outreach.invalidateDefaultTemplatesCache();
+    const second = outreach.ensureDefaultTemplates();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(gates).toHaveLength(2);
+
+    const secondRejected = expect(second).rejects.toThrow(/second seed failed/);
+    gates[0].resolve({});
+    await first;
+    gates[1].reject(new Error('second seed failed'));
+    await secondRejected;
+
+    const third = outreach.ensureDefaultTemplates();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(gates).toHaveLength(3);
+    gates[2].resolve({});
+    await third;
+  });
+
+  test('fallback path without bulkWrite re-checks each template and keeps the edit guard', async () => {
+    const rows = templateRows({
+      'academic-principal': { systemVersion: 0, isSystemEdited: false },
+      'general-intro': { systemVersion: 0, isSystemEdited: true, subject: 'My own subject' },
+    }).filter(row => row.key !== 'followup-close');
+    const { model, checkFilters } = setupTemplates({ rows, withBulkWrite: false });
+    model.create = jest.fn().mockResolvedValue({});
+    model.updateOne = jest.fn().mockResolvedValue({});
+    model.findOne = jest.fn(({ key }) => {
+      const row = rows.find(item => item.key === key) || null;
+      return { lean: jest.fn(async () => row ? { ...row } : null) };
+    });
+
+    await outreach.ensureDefaultTemplates();
+    expect(model.create).toHaveBeenCalledTimes(1);
+    expect(model.create).toHaveBeenCalledWith(expect.objectContaining({ key: 'followup-close' }));
+    expect(model.updateOne).toHaveBeenCalledTimes(1);
+    expect(model.updateOne).toHaveBeenCalledWith(
+      { id: 'otpl_academic-principal', isSystemEdited: { $ne: true } },
+      expect.objectContaining({ $set: expect.objectContaining({ systemVersion: outreach.DEFAULT_TEMPLATE_VERSION }) }),
+    );
+    expect(model.updateOne).not.toHaveBeenCalledWith({ id: 'otpl_general-intro', isSystemEdited: { $ne: true } }, expect.anything());
+    expect(model.findOne).toHaveBeenCalledTimes(outreach.DEFAULT_TEMPLATES.length);
+    expect(checkFilters).toHaveLength(1);
+
+    await outreach.ensureDefaultTemplates();
+    expect(model.create).toHaveBeenCalledTimes(1);
+    expect(model.updateOne).toHaveBeenCalledTimes(1);
+    expect(checkFilters).toHaveLength(1);
   });
 });
