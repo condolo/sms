@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.336.0] - 2026-12-30 - Permissions: the new Finance rows stay off until ticked
+
+Found before any of this went live.
+
+### Fixed
+- **Settings → Roles & Permissions** showed the seven new Finance rows as already ticked for Finance, Principal and Deputy, although the server kept them off. The next save, or "Apply & Save", would have handed them out. They now start unticked for everyone but Admin.
+- **A tick opened too much:** ticking, for example, Budgets for one person could also let them create fee invoices, if their role had never been saved from this screen. A new row now opens its own section only.
+
+### Changed
+- The new rows show only the boxes that do something, and say "Off until ticked", or "Staff only" for parents and students.
+
+---
+
 ## [v5.335.0] - 2026-12-30 - Payroll: NSSF limits of February 2026
 
 ### Fixed

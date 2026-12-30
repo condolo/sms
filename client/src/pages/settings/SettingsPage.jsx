@@ -3669,6 +3669,16 @@ const PERM_MODULES = [
     { key: 'fee_structure',  label: 'Manage Fee Structures' },
     { key: 'import',         label: 'Import Finance Data (CSV)' },
     { key: 'mpesa',          label: 'Configure M-Pesa Integration' },
+    { key: 'term_billing',   label: 'Run Term Billing' },
+    { key: 'early_payment',  label: 'Confirm Early Payment' },
+    { key: 'activities',     label: 'Manage Extra-Curricular Activities & Enrolments' },
+    { key: 'reverse_payment', label: 'Reverse or Refund Payments', strict: true, boxes: 'E' },
+    { key: 'income',         label: 'Income: Extra Invoices, Items, Customers, Other Income', strict: true, boxes: 'VED' },
+    { key: 'accounts',       label: 'Money Accounts & Transfers', strict: true, boxes: 'VED' },
+    { key: 'expenses',       label: 'Expenses: Bills, Suppliers, Categories, Payroll Totals', strict: true, boxes: 'VED' },
+    { key: 'pay_expenses',   label: 'Record Payments of Expenses', strict: true, boxes: 'E' },
+    { key: 'budgets',        label: 'Budgets', strict: true, boxes: 'VE' },
+    { key: 'reports',        label: 'Finance Reports', strict: true, boxes: 'V' },
   ]},
   { key: 'behaviour',  label: 'Behaviour (BPS)', subs: [
     { key: 'view',   label: 'View Incidents & BPS' },
@@ -4209,6 +4219,9 @@ function _makeDefaultPerms(modules = PERM_MODULES) {
       // Reading other people's messages is never a role's default, admin
       // included: off until someone ticks it (routes/message-oversight.js).
       if (key === 'messages__oversight') cell = N;
+      // Strict rows (v5.336.0) are off for all but Admin until someone ticks them,
+      // as on the server. Without this, the next save would hand them out.
+      if (sub.strict && !['superadmin','admin'].includes(role)) cell = N;
       // Strict (v5.285.0): what parents see of a clinic visit is admin's until ticked.
       if (key === 'medical__settings' && !['superadmin','admin'].includes(role)) cell = N;
       if (key === 'medical__profile' && role === 'admissions_officer') cell = E;
@@ -4243,12 +4256,15 @@ function _mergePerms(defaults, saved) {
   return out;
 }
 
-function PChk({ checked, onChange, color }) {
+function PChk({ checked, onChange, color, label }) {
   const ON  = { violet:'bg-violet-600 border-violet-600', amber:'bg-amber-500 border-amber-500', red:'bg-red-500 border-red-500' };
   const OFF = 'bg-white border-slate-300';
   return (
     <button
       type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
       onClick={onChange}
       disabled={!onChange}
       className={`w-[18px] h-[18px] rounded border-2 flex items-center justify-center transition-all shrink-0 ${checked ? ON[color] : OFF} ${onChange ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}`}
@@ -4483,6 +4499,11 @@ export function RolesTab() {
       Object.entries(base).map(([k,v]) => [k, over[k] ? { ...v, ...over[k] } : v])
     );
   })();
+
+  /* Parents and students never have the strict rows, whatever is ticked (server: utils/family-finance.js). */
+  const chosen = users.find(x => (x.id ?? x._id) === selUser);
+  const forFamily = (mode === 'role' ? [selRole] : [chosen?.role, ...(chosen?.roles ?? [])].filter(Boolean))
+    .every(r => ['parent', 'guardian', 'student'].includes(r));
 
   if (!perms) return (
     <div className="space-y-3 max-w-4xl">
@@ -4743,11 +4764,17 @@ export function RolesTab() {
                           const cell = effectiveMap[pk] ?? { v:false, e:false, d:false };
                           return (
                             <div key={sub.key} className="flex items-center px-4 py-2.5 border-b border-slate-50 last:border-0 hover:bg-slate-50/50 transition">
-                              <span className="flex-1 text-sm text-slate-700">{sub.label}</span>
+                              <span className="flex-1 min-w-0 pr-3 text-sm text-slate-700">
+                                {sub.label}
+                                {sub.strict && <span className="block text-[11px] text-slate-400">{forFamily ? 'Staff only' : 'Off until ticked'}</span>}
+                              </span>
                               <div className="flex items-center gap-1.5 shrink-0">
-                                <PChk checked={!!cell.v} color="violet" onChange={canEditPermissions ? () => toggle(pk,'v') : undefined} />
-                                <PChk checked={!!cell.e} color="amber"  onChange={canEditPermissions ? () => toggle(pk,'e') : undefined} />
-                                <PChk checked={!!cell.d} color="red"    onChange={canEditPermissions ? () => toggle(pk,'d') : undefined} />
+                                {[['v', 'violet', 'Visible'], ['e', 'amber', 'Editable'], ['d', 'red', 'Deletable']].map(([k, color, name]) => (
+                                  // A strict row shows only the boxes that do something, and none for families.
+                                  sub.strict && (forFamily || !sub.boxes.includes(k.toUpperCase()))
+                                    ? <span key={k} className="w-[18px] h-[18px]" aria-hidden="true" />
+                                    : <PChk key={k} checked={!!cell[k]} color={color} label={`${sub.label}: ${name}`} onChange={canEditPermissions ? () => toggle(pk, k) : undefined} />
+                                ))}
                               </div>
                             </div>
                           );

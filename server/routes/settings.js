@@ -42,7 +42,7 @@ const AuditService           = require('../services/audit');
 const { generateLinkCode, hashLinkCode, linkCodeExpiry } = require('../utils/link-codes');
 const SessionService         = require('../services/sessionService');
 const { peekAdmissionCounter, setAdmissionCounter } = require('../utils/counters');
-const { MODULE_REGISTRY, MODULE_KEYS } = require('../config/moduleRegistry');
+const { MODULE_REGISTRY, MODULE_KEYS, moduleActions } = require('../config/moduleRegistry');
 const {
   BUILTIN_RESPONSIBILITY_LABELS,
   LEGACY_RESPONSIBILITY_RENAMES,
@@ -200,7 +200,7 @@ function _deriveApiPerms(byRoleCell) {
       if (FINANCE_SUB_GRANTS[key]) subActions = subActions.filter(a => FINANCE_SUB_GRANTS[key].includes(a));
 
       perms[key] = subActions; // sub-level grant, e.g. perms['hr__leave_view']
-      subActions.forEach(a => actions.add(a));
+      moduleActions(key, subActions).forEach(a => actions.add(a));
 
       // hr.js's 4 workflow-config routes check the literal string
       // 'manage_workflow' in the COARSE 'hr' array — deliberately a
@@ -309,7 +309,10 @@ const PUBLIC_SCHOOL_CACHE_FIELDS = [
    Returns the same structure as MODULE_REGISTRY (key, label, section, subs).
    Used by the R&P UI so the module list is always in sync with the server. */
 router.get('/modules', authMiddleware, (req, res) => { // rbac: public reference data (the registry itself), no per-school sensitivity
-  return res.json({ success: true, data: MODULE_REGISTRY });
+  // An app loaded before v5.336.0 ticks rows it does not know for some roles, so
+  // it is not told about the strict ones; it keeps what is saved for them.
+  const data = req.query.strict === '1' ? MODULE_REGISTRY : MODULE_REGISTRY.map(m => ({ ...m, subs: m.subs?.filter(s => !s.strict) }));
+  return res.json({ success: true, data });
 });
 
 /* ══════════════════════════════════════════════════════════════

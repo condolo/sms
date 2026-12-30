@@ -374,7 +374,7 @@ So that replies reach someone, make sure each stream has a form teacher set and 
 Income, Expenses, Budget, Accounts and Reports are off until an Admin switches them on from **Finance**. School fees keep working as before.
 
 1. Open **Finance** and switch the sections on.
-2. In **Settings → Roles & Permissions → Finance**, tick what each role needs: Income, Expenses, Record Payments of Expenses, Budgets, Money Accounts & Transfers, Finance Reports, and Reverse or Refund Payments. Only Admins have these until you tick them. Parents and students can never have them.
+2. In **Settings → Roles & Permissions → Finance**, tick what each role needs: Income, Expenses, Record Payments of Expenses, Budgets, Money Accounts & Transfers, Finance Reports, and Reverse or Refund Payments. Only Admins have these until you tick them. Parents and students can never have them. **V** opens the section, **E** lets them add and change, and **D** lets them void or cancel. Tick **V** together with **E**. Record Payments of Expenses and Reverse or Refund Payments have only **E**, and are used from inside the section, so tick **V** on Expenses or Income too.
 3. In **Finance → Settings**, set who approves expenses. Nobody can approve an expense they recorded themselves, so choose at least two people.
 4. For requisitions, set the approval steps in Inventory too. The people who approve them also need to see Inventory.
 

@@ -927,7 +927,7 @@ export const smartReminders = {
 export const settings = {
   get:     ()       => _get('/settings'),
   update:  (data)   => _put('/settings', data),
-  modules: ()       => _get('/settings/modules'),
+  modules: ()       => _get('/settings/modules?strict=1'),
   school: {
     get:          ()     => _get('/settings/school'),
     update:       (data) => _put('/settings/school', data),

@@ -8390,3 +8390,12 @@ Test: `finance-requisitions-real-mongo.test.js`.
 
 Known gap: calculators are looked up by country code (`KE`), but `schools.country` is free text and usually holds "Kenya", so `getStatutoryCalculator` finds nothing for those schools.
 
+### Strict permission rows (v5.336.0)
+A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until ticked; `boxes` lists the boxes (V, E, D) that its routes check. For a new one:
+1. Add it to `ROLE_FLOOR_SUB_KEYS` (`middleware/explicit-sub.js`) and to the fallback `PERM_MODULES` in `SettingsPage.jsx`, and guard its routes with `adminOrSub`.
+2. The screen's role defaults skip strict rows. Without the flag, a role with the whole module gets the row on the next save.
+3. In the module-wide list a strict row counts as `read` at most (`moduleActions`), and a per-person tick does not widen the ordinary Finance rows (`_mergeUserOverrides`).
+4. `GET /settings/modules` names strict rows only with `?strict=1`, so an app loaded before this version cannot pre-tick them.
+
+`routes/finance-permission-rows-real-mongo.test.js` runs the screen's own defaults through the real save, then tries every box against every Finance route.
+
