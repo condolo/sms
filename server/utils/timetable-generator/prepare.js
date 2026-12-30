@@ -30,6 +30,7 @@ const { loadElectiveInfo, isElectiveFor, enrolledIn, canShareSlot, streamsOfElec
 const { lessonStreams } = require('../lesson-audience');
 const { subjectTimeBlock } = require('../timetable-settings');
 const { uniqueLessons } = require('../shared-lessons');
+const { loadCurriculum } = require('../curriculum-guard');
 
 /* Same inference as routes/timetable.js's _inferSection, for classes saved before sectionKey existed. */
 function inferSection(className = '') {
@@ -120,7 +121,7 @@ async function buildProblem(schoolId, ctx, scope = {}) {
   }
 
   const scopeIdForms = [...new Set(scopeClasses.flatMap(c => [c.id, c._id && String(c._id)].filter(Boolean)))];
-  const [streams, assignments, subjects, rooms, teachers, availability, lessons, students] = await Promise.all([
+  const [streams, allAssignments, subjects, rooms, teachers, availability, lessons, students] = await Promise.all([
     tenantModel('streams', ctx).find({ schoolId, classId: { $in: scopeIdForms } }).select('id classId name status').lean(),
     tenantModel('teaching_assignments', ctx).find({ schoolId, classId: { $in: scopeIdForms } })
       .select('id teacherId teacherName subjectId subjectName classId className streamId streamName preferredRoomId periodsPerWeek doubleLessons lessonGroupId').lean(),
@@ -132,6 +133,10 @@ async function buildProblem(schoolId, ctx, scope = {}) {
       .select('id classId streamId streamIds day period startTime endTime teacherId coTeacherIds roomId room subject subjectId type locked section sharedLessonId').lean(),
     tenantModel('students', ctx).find({ schoolId, status: 'active', classId: { $in: scopeIdForms } }).select('classId streamId').lean(),
   ]);
+
+  // A teacher left on a subject the class no longer takes gets no lessons (v5.326.0).
+  const curriculum = await loadCurriculum(ctx, schoolId, classes.map(classKeyOf));
+  const assignments = allAssignments.filter(a => curriculum.has(a.classId, a.subjectId));
 
   // Teacher id forms → the staff record's key.
   const teacherKey = new Map();
@@ -256,7 +261,7 @@ async function buildProblem(schoolId, ctx, scope = {}) {
   // Linked groups that reach other classes, and those whose other classes are not in this scope.
   const linkIds = [...new Set(assignments.map(a => a.lessonGroupId).filter(Boolean))];
   const linkRows = linkIds.length
-    ? (await tenantModel('teaching_assignments', ctx).find({ schoolId, lessonGroupId: { $in: linkIds } }).select('id classId className lessonGroupId periodsPerWeek').lean()).filter(r => classByKey.has(ck(r.classId)))
+    ? (await tenantModel('teaching_assignments', ctx).find({ schoolId, lessonGroupId: { $in: linkIds } }).select('id classId className subjectId lessonGroupId periodsPerWeek').lean()).filter(r => classByKey.has(ck(r.classId)) && curriculum.has(r.classId, r.subjectId))
     : [];
   const linkClasses = new Map();   // lessonGroupId → Set of class keys
   const linkPeriods = new Map();   // lessonGroupId → the most periods any row sets

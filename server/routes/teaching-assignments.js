@@ -411,7 +411,7 @@ router.post('/', authMiddleware, async (req, res) => { // rbac: canManage() belo
     // isCompulsory flag — a subject can be compulsory for one class and
     // elective for another (see class-subjects.js).
     const classSubject = await tenantModel('class_subjects', tenantContext(req))
-      .findOne({ schoolId, classId: cls.id, subjectId: data.subjectId }).lean();
+      .findOne({ schoolId, classId: { $in: [...new Set([cls.id, String(cls._id)])] }, subjectId: data.subjectId, isActive: { $ne: false } }).lean();
     if (!classSubject) {
       return E.badRequest(res, 'This subject is not part of this class\'s curriculum — add it in Curriculum first.');
     }

@@ -39,6 +39,7 @@ const { ok, created, fail, E } = require('../utils/response');
 const ScopeEngine = require('../utils/scopeEngine');
 const { markTimetableChanged } = require('../utils/timetable-publish');
 const { checkConflicts } = require('../utils/timetable-conflicts');
+const { loadCurriculum } = require('../utils/curriculum-guard');
 const { uniqueLessons, tidyShared } = require('../utils/shared-lessons');
 const { buildProblem } = require('../utils/timetable-generator/prepare');
 const { runSolver } = require('../utils/timetable-generator/worker');
@@ -245,6 +246,11 @@ router.post('/runs/:id/apply', authMiddleware, planGate('timetable_generator'), 
       if (left.length) return fail(res, 'STALE_RUN', 'The timetable changed since this was generated: a lesson it replaces is now shared with another class. Generate again.', 409);
     }
 
+    // A subject removed from a class since generating no longer fits either (v5.326.0).
+    const curriculum = await loadCurriculum(tenantContext(req), schoolId, run.lessons.map(l => l.classId));
+    const gone = run.lessons.find(l => l.subjectId && !curriculum.has(l.classId, l.subjectId));
+    if (gone) return fail(res, 'STALE_RUN', `The curriculum changed since this was generated: ${curriculum.refusal(gone)} Generate again.`, 409);
+
     const now = new Date().toISOString();
     const docs = run.lessons.map(l => ({
       ...l, id: uuidv4(), schoolId,
@@ -346,7 +352,9 @@ router.post('/runs/:id/undo', authMiddleware, planGate('timetable_generator'), M
       ? await Timetable.find({ schoolId, id: { $in: backup.map(b => b.id).filter(Boolean) } }).select('id').lean()
       : [];
     const taken = new Set(existing.map(e => e.id));
-    const restore = backup.filter(b => !b.id || !taken.has(b.id));
+    const curriculum = await loadCurriculum(tenantContext(req), schoolId, backup.map(b => b.classId));
+    // Nor a subject its class stopped taking since (v5.326.0).
+    const restore = backup.filter(b => (!b.id || !taken.has(b.id)) && (!b.subjectId || curriculum.has(b.classId, b.subjectId)));
     // Only clashes with lessons added or changed SINCE applying count: the
     // lessons being put back were already there together with everything
     // older (including any clash the school already had), so those are not

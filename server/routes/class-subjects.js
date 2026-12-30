@@ -25,6 +25,7 @@ const { scopeMiddleware } = require('../middleware/scopeMiddleware');
 const AuditService        = require('../services/audit');
 const { leftoversOrNone } = require('../utils/whole-class-leftovers');
 const { enrolStudents, restoreMarks, currentYearId } = require('../utils/subject-enrolment');
+const { subjectInUse } = require('../utils/curriculum-guard');
 
 const router = express.Router();
 
@@ -747,7 +748,9 @@ router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) 
 });
 
 /* ── DELETE /api/class-subjects/:id — remove subject from curriculum ─
-   Blocked if students in this class are still enrolled in the subject. */
+   Blocked if students in this class are still enrolled in the subject, or
+   (v5.326.0) a teacher is assigned to it or it has lessons on the timetable:
+   removing it used to leave those behind for a subject the class doesn't take. */
 router.delete('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
@@ -770,7 +773,18 @@ router.delete('/:id', authMiddleware, rbac('subjects', 'update'), async (req, re
       );
     }
 
-    await tenantModel('class_subjects', tenantContext(req)).deleteOne(_linkQuery(schoolId, req.params.id));
+    const ctx = tenantContext(req);
+    const use = await subjectInUse(ctx, schoolId, { classId: link.classId, subjectId: link.subjectId, yearId: await currentYearId(ctx, schoolId) });
+    if (use.assignments || use.lessons) {
+      const who = use.teachers.length > 3 ? `${use.teachers.slice(0, 3).join(', ')} and ${use.teachers.length - 3} more` : use.teachers.join(', ');
+      const why = [
+        use.assignments && `${who} ${use.teachers.length === 1 ? 'is' : 'are'} assigned to teach it (Timetable → Subject allocation)`,
+        use.lessons && `it has ${use.lessons} lesson${use.lessons === 1 ? '' : 's'} on the timetable`,
+      ].filter(Boolean).join(', and ');
+      return E.badRequest(res, `Cannot remove ${use.subjectName} from ${use.className}: ${why}. Remove ${use.assignments + use.lessons === 1 ? 'that' : 'those'} first.`);
+    }
+
+    await tenantModel('class_subjects', ctx).deleteOne(_linkQuery(schoolId, req.params.id));
     return ok(res, { message: 'Subject removed from class curriculum' });
   } catch (err) {
     console.error('[class-subjects DELETE /:id]', err);

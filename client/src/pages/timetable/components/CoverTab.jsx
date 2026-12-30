@@ -121,7 +121,7 @@ export default function CoverTab({ teachers }) {
       setRestoreTarget(null);
       qc.invalidateQueries({ queryKey: ['timetable'] });
       const d = res?.data ?? {};
-      showT(`Draft replaced with ${d.restored ?? 0} lessons. Your previous draft (${d.replaced ?? 0} lessons) is saved in Publish History. Publish to make it live.`);
+      showT(`Draft replaced with ${d.restored ?? 0} lessons. Your previous draft (${d.replaced ?? 0} lessons) is saved in Publish History.${d.leftOut ? ` ${d.leftOut} lesson${d.leftOut === 1 ? ' was' : 's were'} left out: the class no longer takes that subject.` : ''} Publish to make it live.`);
     },
     onError: err => { setRestoreTarget(null); showT(err?.message ?? 'Restore failed.', 'error'); },
   });

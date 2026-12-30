@@ -703,7 +703,7 @@ export default function CatalogTab({ flash }) {
       const streamNote = p.needsStream?.length
         ? `\n\n${p.needsStream.length} teacher(s) assigned to the whole class will need a stream in Timetable → Subject allocation: ${p.needsStream.map(n => `${n.className} (${n.teacherName})`).join(', ')}.`
         : '';
-      if (!window.confirm(`${name || 'This subject'} is set differently in ${p.changes.length} class${p.changes.length !== 1 ? 'es' : ''}: ${list}.\n\nMake it ${target} in ${p.changes.length !== 1 ? 'all of them' : 'that class'} too?${enrolNote}${streamNote}\n\nCancel keeps each class as it is (you can still change it in Classes → Curriculum).`)) return;
+      if (!window.confirm(`${name || 'This subject'} is set differently in ${p.changes.length} class${p.changes.length !== 1 ? 'es' : ''}: ${list}.\n\nMake it ${target} in ${p.changes.length !== 1 ? 'all of them' : 'that class'} too?${enrolNote}${streamNote}\n\nCancel keeps each class as it is (you can still change it in Subjects → Curriculum).`)) return;
       await csApi.applyCatalog({ subjectId });
       refreshCurriculumViews(qc);
       flash(`${name || 'Subject'} updated in ${p.changes.length} class${p.changes.length !== 1 ? 'es' : ''}`);

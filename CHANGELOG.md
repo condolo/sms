@@ -11,11 +11,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Changed
 - **Timetable → Subject allocation:** the small grey counts and the separate filter buttons are now one set of coloured boxes. Each shows its number, its name and a short explanation, and clicking it filters the list.
 - The numbers follow the section, class, department, teacher and search chosen. Before, they always covered the whole school.
-- New boxes: **To place**, **Too many**, **Not in curriculum** and **Done**. Boxes for rarer problems appear only when there is something in them.
+- New boxes: **To place**, **Too many** and **Done**. Boxes for rarer problems appear only when there is something in them.
 - A bar shows how many subjects are done. Each class has a red, amber or green side bar. Text and pickers are larger.
 - Teachers with no classes are counted in the Teachers panel, next to the tick box that lists them.
 
-Display only: no change to what is saved, who can edit, or any school's data.
+### Fixed
+- **A teacher could stay assigned to a subject the class doesn't take,** and it was then offered in Subject allocation, Lessons to place and the generator. Cause: removing a subject from a class's curriculum checked for enrolled students only. It is now refused while a teacher is assigned or lessons are on this year's timetable, and says who and how many.
+- **A lesson can only be for a subject the class takes,** however it is made: by hand, in bulk, by import, by the generator, by its undo, or by restoring an old version. Moving or editing an older lesson still works, and activities that are not Catalog subjects are still allowed.
+- The lesson form no longer offers a free-text subject while the class's subjects are loading or failed to load.
+- Assignments left over from before are not offered anywhere; Subject allocation lists them in a notice with Remove. Nothing is removed automatically.
+- A subject switched off in the Catalog showed as a code in Subject allocation. It now shows its name and says it is switched off.
+
+### For developers
+- `server/utils/curriculum-guard.js` (`loadCurriculum`, `subjectInUse`). `class_subjects`, `teaching_assignments` and `timetable` are read-only through `/api/collections`; no screen wrote to them there. `GET /api/timetable/allocation` returns `outside` apart from `rows`.
 
 ---
 

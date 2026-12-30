@@ -58,6 +58,7 @@ const teacherAvailability = require('../utils/teacher-availability');
 const { computePlacement } = require('../utils/timetable-placement');
 const ttVersions = require('../utils/timetable-versions');
 const { computeAllocation } = require('../utils/allocation');
+const { loadCurriculum } = require('../utils/curriculum-guard');
 
 const router = express.Router();
 
@@ -365,7 +366,7 @@ async function _rowForClass(schoolId, ctx, base, target) {
   if (base.subjectId) {
     const link = await tenantModel('class_subjects', ctx)
       .findOne({ schoolId, classId: { $in: forms }, subjectId: base.subjectId, isActive: { $ne: false } }).select('subjectId').lean();
-    if (!link) return { error: `${base.subject || 'This subject'} is not in ${cls.name}'s curriculum. Add it under Classes → Curriculum first.` };
+    if (!link) return { error: `${base.subject || 'This subject'} is not in ${cls.name}'s curriculum. Add it under Subjects → Curriculum first.` };
   }
   const row = { classId, streamId: target.streamId || undefined, streamIds: target.streamIds || [] };
   const streamErr = await _applyTogether(schoolId, ctx, row);
@@ -1002,7 +1003,8 @@ router.get('/placement', authMiddleware, PLAN, MODGATE, timetableManageAccess('r
       tenantModel('subjects', ctx).find({ schoolId }).select('id name').lean(),
       tenantModel('teachers', ctx).find({ schoolId }).select('id userId title firstName lastName').lean(),
     ]);
-    return ok(res, computePlacement({ assignments, slots, classes, subjects, teachers }));
+    const curriculum = await loadCurriculum(ctx, schoolId, assignments.map(a => a.classId));
+    return ok(res, computePlacement({ assignments: assignments.filter(a => curriculum.has(a.classId, a.subjectId)), slots, classes, subjects, teachers }));
   } catch (err) { console.error('[timetable GET /placement]', err); return E.serverError(res); }
 });
 
@@ -1042,7 +1044,7 @@ router.get('/allocation', authMiddleware, PLAN, MODGATE, timetableManageAccess('
       tenantModel('classes', ctx).find({ schoolId, status: { $ne: 'inactive' } }).select('id name sectionKey section order').lean(),
       tenantModel('streams', ctx).find({ schoolId, status: 'active' }).select('id classId name status').lean(),
       tenantModel('class_subjects', ctx).find({ schoolId, isActive: { $ne: false } }).select('classId subjectId isCompulsoryForClass isActive').limit(20000).lean(),
-      tenantModel('subjects', ctx).find({ schoolId, isActive: { $ne: false } }).select('id name departmentId').lean(),
+      tenantModel('subjects', ctx).find({ schoolId }).select('id name departmentId isActive').lean(),   // switched-off ones too, for their names
       tenantModel('teachers', ctx).find({ schoolId }).select('id userId title firstName lastName status departmentId subjects').lean(),
       tenantModel('teaching_assignments', ctx).find({ schoolId })
         .select('id classId className streamId streamName subjectId subjectName teacherId teacherName periodsPerWeek doubleLessons lessonGroupId preferredRoomName').limit(20000).lean(),
@@ -1982,6 +1984,10 @@ router.post('/', authMiddleware, PLAN, MODGATE, timetableManageAccess('create'),
     const togetherErr = await _applyTogether(schoolId, tenantContext(req), data);
     if (togetherErr) return E.badRequest(res, togetherErr);
 
+    // Only a subject the class takes can be on its timetable (v5.326.0).
+    const curriculum = await loadCurriculum(tenantContext(req), schoolId, [data.classId]);
+    if (!(await curriculum.allows(data))) return E.badRequest(res, curriculum.refusal(data));
+
     // Resolve + stamp the real academic year/term — Academic Year & Term
     // Dependency Map, finding #6. No client sends this today, so this
     // always defaults to the live-resolved current period, same pattern
@@ -2056,6 +2062,9 @@ router.post('/bulk', authMiddleware, PLAN, MODGATE, timetableManageAccess('creat
     const { workingDays } = await getTimetableSettings(schoolId);
     const offDay = data.slots.find(s => !workingDays.includes(s.day));
     if (offDay) return E.badRequest(res, notWorkingDayMsg(offDay.day));
+
+    const curriculum = await loadCurriculum(tenantContext(req), schoolId, data.slots.map(s => s.classId));
+    for (const s of data.slots) if (!(await curriculum.allows(s))) return E.badRequest(res, curriculum.refusal(s));
 
     // Resolve + stamp the real academic year/term on every slot in the
     // batch — Academic Year & Term Dependency Map, finding #6. Resolved
@@ -2275,6 +2284,12 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, timetableManageAccess('update'
     }
 
     const merged = { ...current, ...data };
+
+    // Checked only when the subject or class changes, so an older lesson can still be moved or edited.
+    if (['subjectId', 'subject', 'classId'].some(f => data[f] !== undefined && String(data[f] || '') !== String(current[f] || ''))) {
+      const curriculum = await loadCurriculum(tenantContext(req), schoolId, [merged.classId]);
+      if (!(await curriculum.allows(merged))) return E.badRequest(res, curriculum.refusal(merged));
+    }
 
     // Re-resolve section + times if period or classId changed
     const scheduleChanged = ['classId', 'streamId', 'day', 'period'].some(f => data[f] !== undefined)

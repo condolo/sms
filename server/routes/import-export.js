@@ -30,6 +30,7 @@ const { _model }              = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { stillHere } = require('../utils/student-status');
 const { markTimetableChanged } = require('../utils/timetable-publish');
+const { loadCurriculum } = require('../utils/curriculum-guard');
 const { checkConflicts: checkTimetableConflicts } = require('../utils/timetable-conflicts');
 const { MAX_CLASSES, sameSharedLesson, tidyShared } = require('../utils/shared-lessons');
 const { getTimetableSettings } = require('../utils/timetable-settings');
@@ -1634,6 +1635,7 @@ async function _importTimetable(rows, schoolId, userId) {
   }
 
   const Timetable  = tenantModel('timetable', { schoolId });
+  const curriculum = await loadCurriculum({ schoolId }, schoolId, Object.values(classMap).map(c => c.id));
   // Lessons go only on the school's working days (Timetable → Days; default Monday–Friday).
   const { workingDays } = await getTimetableSettings(schoolId);
   const VALID_DAYS = new Set(workingDays);
@@ -1792,6 +1794,12 @@ async function _importTimetable(rows, schoolId, userId) {
       const existing = await Timetable.findOne(filter).select('id locked subject teacherId coTeacherIds room sharedLessonId').lean();
       if (existing?.locked) {
         results.errors.push({ row, message: `${classEntry.name} ${day} period ${period} is locked. Unlock it in the Timetable first.` });
+        results.skipped++; continue;
+      }
+      // Only a subject the class takes (v5.326.0). A lesson already there with this subject may still be updated.
+      const lesson = { classId, subject: r.subject?.trim() };
+      if (String(existing?.subject || '').trim().toLowerCase() !== String(lesson.subject || '').toLowerCase() && !(await curriculum.allows(lesson))) {
+        results.errors.push({ row, field: 'subject', message: curriculum.refusal(lesson) });
         results.skipped++; continue;
       }
       // The same lesson in another class: same time, subject, teachers and room.

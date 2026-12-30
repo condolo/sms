@@ -17,7 +17,7 @@
    ============================================================ */
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, AlertTriangle, BookX, CalendarPlus, GitBranch, Layers, UserMinus, CheckCircle2, HelpCircle, ArrowUpCircle, UserX, Loader2, Users, Plus, X, Repeat, ChevronDown, ChevronRight, ExternalLink, ArrowRight } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CalendarPlus, GitBranch, Layers, UserMinus, CheckCircle2, HelpCircle, ArrowUpCircle, UserX, Loader2, Users, Plus, X, Repeat, ChevronDown, ChevronRight, ExternalLink, ArrowRight } from 'lucide-react';
 import { timetable as ttApi, teachingAssignments as taApi } from '@/api/client.js';
 
 const STATUS = {
@@ -43,7 +43,6 @@ const FILTERS = [
   { id: 'over',       label: 'Too many',         hint: 'More lessons on the timetable than it needs',          Icon: ArrowUpCircle, tone: 'sky',     rare: true, test: r => r.status === 'over' },
   { id: 'leftover',   label: 'Needs a stream',   hint: 'Teacher is on the whole class: choose their stream',   Icon: GitBranch,     tone: 'orange',  rare: true, test: isLeftover },
   { id: 'away',       label: 'Teacher away',     hint: 'Teacher is on leave or no longer at the school',       Icon: UserMinus,     tone: 'violet',  rare: true, test: r => r.teacherOnLeave || r.teacherNotCurrent },
-  { id: 'outside',    label: 'Not in curriculum', hint: 'Assigned, but the class does not take this subject',  Icon: BookX,         tone: 'fuchsia', rare: true, test: r => !r.inCurriculum },
   { id: 'done',       label: 'Done',             hint: 'Teacher set and every lesson placed',                  Icon: CheckCircle2,  tone: 'emerald', test: r => !isOpen(r) },
   { id: 'all',        label: 'All subjects',     hint: 'Every subject in every class',                         Icon: Layers,        tone: 'slate',   test: () => true },
 ];
@@ -55,7 +54,6 @@ const TONES = { // [resting tile, icon badge, chosen tile]
   sky:     ['bg-sky-50 border-sky-200 text-sky-900 hover:border-sky-400',                 'bg-sky-600',     'bg-sky-700 border-sky-700'],
   orange:  ['bg-orange-50 border-orange-200 text-orange-900 hover:border-orange-400',     'bg-orange-600',  'bg-orange-700 border-orange-700'],
   violet:  ['bg-violet-50 border-violet-200 text-violet-900 hover:border-violet-400',     'bg-violet-600',  'bg-violet-700 border-violet-700'],
-  fuchsia: ['bg-fuchsia-50 border-fuchsia-200 text-fuchsia-900 hover:border-fuchsia-400', 'bg-fuchsia-600', 'bg-fuchsia-700 border-fuchsia-700'],
   emerald: ['bg-emerald-50 border-emerald-200 text-emerald-900 hover:border-emerald-400', 'bg-emerald-600', 'bg-emerald-700 border-emerald-700'],
   slate:   ['bg-slate-50 border-slate-300 text-slate-900 hover:border-slate-500',         'bg-slate-600',   'bg-slate-800 border-slate-800'],
 };
@@ -114,7 +112,7 @@ function NumberCell({ value, onSave, disabled, max = 40 }) {
 export default function AllocationView({ canEdit, onOpenClass, initialTeacher = null }) {
   const qc = useQueryClient();
   const { data, isLoading, isError, error } = useQuery({ queryKey: ['timetable', 'allocation'], queryFn: ttApi.allocation, staleTime: 15_000 });
-  const res = data?.data ?? { rows: [], teachers: [], summary: {}, departments: [] };
+  const res = data?.data ?? { rows: [], teachers: [], outside: [], summary: {}, departments: [] };
 
   const [filter, setFilter] = useState(initialTeacher ? 'all' : 'open');
   const [section, setSection] = useState('');
@@ -326,6 +324,31 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
         </div>
       </div>
 
+      {res.outside?.length > 0 && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3">
+          <p className="text-sm font-semibold text-amber-900">
+            {res.outside.length} old assignment{res.outside.length === 1 ? ' is' : 's are'} for a subject the class no longer takes
+          </p>
+          <p className="text-xs text-amber-900 mt-0.5">
+            Not offered on the timetable. Remove {res.outside.length === 1 ? 'it' : 'them'}, or add the subject back under Subjects → Curriculum if the class does take it. Records already taken stay.
+          </p>
+          <ul className="mt-2 divide-y divide-amber-200">
+            {res.outside.map(o => (
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-sm text-amber-950">
+                <span><b>{o.subjectName}</b> · {o.className}{o.streamName ? ` ${o.streamName}` : ''} · {o.teacherName}{o.lessons > 0 ? ` · ${o.lessons} lesson${o.lessons === 1 ? '' : 's'} on the timetable` : ''}</span>
+                {canEdit && (
+                  <button
+                    disabled={remove.isPending}
+                    onClick={() => window.confirm(`Remove ${o.teacherName} from ${o.subjectName}, ${o.className}${o.streamName ? ` ${o.streamName}` : ''}? Records already taken stay.`) && remove.mutate(o.id)}
+                    className="text-xs font-semibold text-red-700 bg-white border border-red-300 rounded-lg px-2.5 py-1 hover:bg-red-50 disabled:opacity-50"
+                  >Remove</button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {change && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 space-y-2">
           <p className="text-sm font-semibold text-amber-900">
@@ -366,7 +389,7 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
         <div className="xl:col-span-2 bg-white border border-slate-200 rounded-xl overflow-hidden">
           {byClass.length === 0 ? (
             <p className="text-sm text-slate-400 text-center py-10">
-              {res.rows.length === 0 ? 'No subjects in any class curriculum yet. Add subjects to classes under Classes → Curriculum.' : 'Nothing matches this filter.'}
+              {res.rows.length === 0 ? 'No subjects in any class curriculum yet. Add subjects to classes under Subjects → Curriculum.' : 'Nothing matches this filter.'}
             </p>
           ) : byClass.map(([cid, g]) => (
             <div key={cid} className={`border-b border-slate-100 last:border-b-0 border-l-4 ${g.counts?.noTeacher > 0 ? 'border-l-red-500' : g.counts?.open > 0 ? 'border-l-amber-500' : 'border-l-emerald-500'}`}>
@@ -408,7 +431,7 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
                         <div className="text-[10px] text-slate-400">
                           {r.compulsory ? 'Compulsory' : 'Optional'}
                           {r.taughtTogether && ' · taught together'}
-                          {!r.inCurriculum && <span className="text-amber-600"> · not in this class&apos;s curriculum</span>}
+                          {r.subjectOff && <span className="text-amber-700"> · switched off in the Catalog</span>}
                           {isLeftover(r) && <span className="text-amber-600"> · assigned to the whole class</span>}
                         </div>
                       </td>

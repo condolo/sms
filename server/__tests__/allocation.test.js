@@ -54,10 +54,10 @@ describe('rows: one per curriculum entry', () => {
     expect(r.rows.find(x => x.subjectName === 'Art')).toMatchObject({ status: 'no_teacher', placed: 1 });
   });
 
-  test('an assignment outside the curriculum is shown and flagged, never hidden', () => {
+  test('an assignment outside the curriculum is never offered as a row, only listed apart for removal (v5.326.0)', () => {
     const r = run({ assignments: [{ id: 'a9', classId: 'c8', subjectId: 'art', teacherId: 'u2', periodsPerWeek: 2 }] });
-    const row = r.rows.find(x => x.className === 'Year 8' && x.subjectName === 'Art');
-    expect(row).toMatchObject({ inCurriculum: false, note: 'not_in_curriculum' });
+    expect(r.rows.find(x => x.className === 'Year 8' && x.subjectName === 'Art')).toBeUndefined();
+    expect(r.outside).toEqual([expect.objectContaining({ id: 'a9', subjectName: 'Art', className: 'Year 8' })]);
     expect(r.summary.outsideCurriculum).toBe(1);
   });
 

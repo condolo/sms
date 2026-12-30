@@ -262,7 +262,7 @@ If one of these can't be met, the lesson is left unplaced and listed with the re
 
 **Timetable → Subject allocation** is the one place to see and enter who teaches what. The school decides the allocation; the timetabler enters it here. It is the only place they are entered: a teacher's profile (**Teachers → a teacher → Assignments**) shows the same records read-only, with **Edit in Subject allocation** to jump here filtered to that teacher. One place means the allocation can't be updated two different ways.
 
-**What you see.** One row for every subject in each class's curriculum (Classes → Curriculum). A subject that is compulsory for a class with streams has one row per stream. Each row shows its teacher (or teachers), lessons per week, double lessons, how many lessons are on the draft timetable, and a status:
+**What you see.** One row for every subject in each class's curriculum (Subjects → Curriculum). A subject that is compulsory for a class with streams has one row per stream. Each row shows its teacher (or teachers), lessons per week, double lessons, how many lessons are on the draft timetable, and a status:
 - **No teacher**: nobody is assigned yet.
 - **No lessons/week**: a teacher is assigned but lessons per week isn't set, so Lessons to place and the automatic timetable can't use it.
 - **Needs a stream**: the teacher is assigned to the whole class, but this class needs a teacher per stream.
@@ -272,18 +272,19 @@ If one of these can't be met, the lesson is left unplaced and listed with the re
 
 | Box | What it means | What to do |
 |---|---|---|
-| **Needs attention** | Everything not finished: every subject in the boxes below except Done, All subjects and Not in curriculum | Start here |
+| **Needs attention** | Everything not finished: every subject in the boxes below except Done and All subjects | Start here |
 | **No teacher** | Nobody is assigned | Assign teacher |
 | **No lessons/week** | A teacher is assigned, but lessons per week is missing for at least one of them | Type it in **Lessons/wk** |
 | **To place** | Fewer lessons on the draft timetable than lessons per week | Place them, or use Generate |
 | **Too many** | More lessons on the draft timetable than lessons per week | Remove the extra, or raise lessons per week |
 | **Needs a stream** | The teacher is on the whole class, but each stream needs its own | Move to stream |
 | **Teacher away** | The teacher is on leave, inactive, has left, or has no staff record | Change the teacher, or plan cover |
-| **Not in curriculum** | A teacher is assigned for a subject the class no longer has | Remove it, or add the subject back |
 | **Done** | Teacher set and lessons on the timetable match lessons per week | Nothing |
 | **All subjects** | Every row | |
 
-Too many, Needs a stream, Teacher away and Not in curriculum appear only when there is something in them. The numbers follow the section, class, department and search you choose. The bar down the side of each class is red if a subject has no teacher, amber if anything else needs attention, green when all is done. The **Teachers** panel lists every active teacher, including those with **no classes**; click a teacher to see only their rows. A row marked "not in this class's curriculum" is an assignment for a subject the class no longer has; remove it or add the subject back to the curriculum.
+Too many, Needs a stream and Teacher away appear only when there is something in them. The numbers follow the section, class, department and search you choose. The bar down the side of each class is red if a subject has no teacher, amber if anything else needs attention, green when all is done. The **Teachers** panel lists every active teacher, including those with **no classes**; click a teacher to see only their rows.
+
+**Only subjects the class takes** (*v5.326.0*). A subject that is not in a class's curriculum can't be given a teacher or a lesson there: not by hand, by import, by the generator or by restoring an old version. A subject can't be removed from a class's curriculum while a teacher is assigned to it or it has lessons on this year's timetable; the message says who and how many. Assignments left from before this rule are listed in a yellow notice at the top, with **Remove**. Activities that are not subjects in the Catalog (Assembly, Supervision) can still be imported.
 
 **Entering the allocation.**
 - **Assign teacher / Add teacher**: pick a teacher (those who teach that subject are listed first). Add a second teacher for co-teaching, then click **Together** to link them (§16).

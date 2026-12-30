@@ -123,7 +123,7 @@ export default function AddSlotSlideOver({
   function teacherKey(t) { return t.userId ?? t.id ?? String(t._id); }
 
   /* ── Class curriculum subjects ───────────────────────────── */
-  const { data: csData } = useQuery({
+  const { data: csData, isSuccess: csLoaded, isError: csFailed } = useQuery({
     queryKey: ['class-subjects', classId],
     queryFn:  () => classSubjects.list({ classId }),
     staleTime: 5 * 60_000,
@@ -368,6 +368,9 @@ export default function AddSlotSlideOver({
                   <p className="text-[11px] text-slate-500 pl-1">Current: <span className="font-medium">{form.subject}</span></p>
                 )}
               </div>
+            ) : !csLoaded ? (
+              /* Never offer a free-text subject just because the curriculum hasn't loaded (v5.326.0). */
+              <p className={`text-xs py-2 ${csFailed ? 'text-red-600' : 'text-slate-500'}`}>{csFailed ? "Could not load this class's subjects. Close this and try again." : "Loading this class's subjects…"}</p>
             ) : (
               /* No curriculum configured — free text fallback */
               <input

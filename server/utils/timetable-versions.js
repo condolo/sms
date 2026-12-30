@@ -33,6 +33,7 @@
 
 const { v4: uuidv4 } = require('uuid');
 const { tenantModel } = require('./tenant-model');
+const { loadCurriculum } = require('./curriculum-guard');
 
 const KEEP_COPIES = 10;
 
@@ -131,7 +132,11 @@ async function restoreVersion(ctx, schoolId, versionId, userId) {
 
   // 2. Replace. A copied lesson keeps its id unless an inactive draft row
   //    still uses it (ids are unique in the draft).
-  const restoreDocs = copies.map(({ _id, __v, versionId: _v, ...l }) => ({
+  // Lessons of a subject its class no longer takes stay in the history only (v5.326.0).
+  const curriculum = await loadCurriculum(ctx, schoolId, copies.map(c => c.classId));
+  const fits = copies.filter(c => !c.subjectId || curriculum.has(c.classId, c.subjectId));
+  const leftOut = copies.length - fits.length;
+  const restoreDocs = fits.map(({ _id, __v, versionId: _v, ...l }) => ({
     ...l, schoolId, isActive: true, restoredFromVersionId: versionId, updatedBy: userId, updatedAt: now,
   }));
   let deleted = false;
@@ -163,7 +168,7 @@ async function restoreVersion(ctx, schoolId, versionId, userId) {
   }
 
   await Versions.updateOne({ schoolId, id: versionId }, { $set: { lastRestoredAt: now, lastRestoredBy: userId } });
-  return { restored: restoreDocs.length, replaced: current.length, backupVersionId };
+  return { restored: restoreDocs.length, leftOut, replaced: current.length, backupVersionId };
 }
 
 module.exports = { KEEP_COPIES, draftScope, publishFilter, pruneCopies, restoreVersion };

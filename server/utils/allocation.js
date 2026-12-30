@@ -14,7 +14,10 @@
    Nothing is hidden: an assignment that matches no curriculum row (a
    stream row for an elective, a whole-class row for a streamed
    compulsory subject saved before the stream rule, a subject removed
-   from the curriculum) still gets a row, flagged.
+   from the curriculum) still gets a row, flagged — except one for a subject
+   the class doesn't take (v5.326.0): that is not something to timetable, so it
+   is returned apart, in `outside`, only so it can be removed. It can no longer
+   arise: curriculum-guard.js.
 
    Teachers: EVERY active teacher, including those with no assignments,
    with their classes, lessons per week asked for and placed. Teachers on
@@ -53,7 +56,7 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
   }
   for (const list of streamsByClass.values()) list.sort((a, b) => byText(a.name, b.name));
 
-  const subjectInfo = new Map(subjects.map(s => [s.id || String(s._id), { name: s.name || s.id, departmentId: s.departmentId || null }]));
+  const subjectInfo = new Map(subjects.map(s => [s.id || String(s._id), { name: s.name || s.id, departmentId: s.departmentId || null, off: s.isActive === false }]));
 
   const teacherKey = new Map();
   const teacherInfo = new Map();
@@ -79,7 +82,7 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
       rows.set(key, {
         key, classId: c, className: ci.name, sectionKey: ci.sectionKey || null, classOrder: ci.order ?? null,
         streamId: st || null, streamName: st ? (streamName.get(st) || st) : null,
-        subjectId: sub, subjectName: si.name, departmentId: si.departmentId,
+        subjectId: sub, subjectName: si.name, departmentId: si.departmentId, subjectOff: !!si.off,
         compulsory: false, inCurriculum: true, assignments: [], ...extra,
       });
     }
@@ -147,7 +150,7 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
   const LEFTOVER = 'whole_class_row_for_streamed_subject';
   const sortStream = (r) => (r.note === LEFTOVER ? streamsByClass.get(r.classId)?.[0]?.name : r.streamName);
 
-  const out = [...rows.values()].map(r => {
+  const all = [...rows.values()].map(r => {
     const g = placedBy.get(r.key);
     const linkedOnce = new Set();
     let needed = 0; let missing = false; let doubles = 0;
@@ -178,6 +181,10 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
     (x.classOrder ?? 9999) - (y.classOrder ?? 9999) || byText(x.className, y.className)
     || byText(sortStream(x), sortStream(y)) || byText(x.subjectName, y.subjectName)
     || (y.note === LEFTOVER) - (x.note === LEFTOVER));
+  const out = all.filter(r => r.inCurriculum);
+  const outside = all.filter(r => !r.inCurriculum).flatMap(r => r.assignments.map(a => ({
+    id: a.id, teacherName: a.teacherName, subjectName: r.subjectName, className: r.className, streamName: r.streamName, lessons: r.placed,
+  })));
 
   // ── Teachers, including those with nothing assigned ─────────
   const tRows = new Map();
@@ -210,14 +217,14 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
     short: out.filter(r => r.status === 'short').length,
     over: out.filter(r => r.status === 'over').length,
     done: out.filter(r => r.status === 'done').length,
-    outsideCurriculum: out.filter(r => !r.inCurriculum).length,
+    outsideCurriculum: outside.length,
     needsStream: out.filter(r => r.note === LEFTOVER).length,
     teachers: teacherRows.length,
     teachersWithNoClasses: teacherRows.filter(t => t.status === 'no_classes' && t.staffStatus === 'active').length,
     rowsTeacherOnLeave: out.filter(r => r.teacherOnLeave).length,
     rowsTeacherNotCurrent: out.filter(r => r.teacherNotCurrent).length,
   };
-  return { summary, rows: out, teachers: teacherRows };
+  return { summary, rows: out, outside, teachers: teacherRows };
 }
 
 module.exports = { computeAllocation };

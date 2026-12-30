@@ -183,7 +183,7 @@ const SECTIONS = [
       },
       {
         q: "A subject is compulsory in the Catalog but not in one class. Why?",
-        a: "The Catalog setting is the default for classes that add the subject later; each class keeps its own compulsory or elective setting. To make classes follow the Catalog, save the subject in the Catalog and accept the offer to update the classes, or use \"Match Catalog\" in Classes → Curriculum.",
+        a: "The Catalog setting is the default for classes that add the subject later; each class keeps its own compulsory or elective setting. To make classes follow the Catalog, save the subject in the Catalog and accept the offer to update the classes, or use \"Match Catalog\" in Subjects → Curriculum.",
       },
       {
         q: 'What do the Subjects Warnings mean?',
@@ -290,8 +290,12 @@ const SECTIONS = [
         a: 'In Timetable → Subject allocation (timetabler, admin, principal or deputy). Find the class and subject, click Assign teacher and pick the teacher; where the class has streams, each stream has its own row. Set lessons per week there too. A teacher\'s profile shows their assignments read-only, with a button that opens Subject allocation for them. The subject must already be in that class\'s curriculum (Subjects → Curriculum).',
       },
       {
+        q: 'Why can\'t I remove a subject from a class\'s curriculum?',
+        a: 'Because something still uses it: students are enrolled in it, a teacher is assigned to it, or it has lessons on this year\'s timetable. The message says which. Remove the teacher in Timetable → Subject allocation and the lessons in the class\'s timetable, then remove the subject. This stops a subject the class does not take from appearing on the timetable.',
+      },
+      {
         q: 'What do the coloured boxes in Subject allocation mean?',
-        a: 'Each box is a count and a filter: click it to see only those subjects. Needs attention: everything not finished. No teacher: nobody is assigned. No lessons/week: there is a teacher, but lessons per week is missing. To place: some lessons are not on the timetable yet. Too many: more lessons on the timetable than it needs. Needs a stream: the teacher is on the whole class and must be moved to a stream. Teacher away: the teacher is on leave or no longer at the school. Not in curriculum: assigned, but the class does not take the subject. Done: teacher set and lessons placed. Some boxes appear only when there is something in them.',
+        a: 'Each box is a count and a filter: click it to see only those subjects. Needs attention: everything not finished. No teacher: nobody is assigned. No lessons/week: there is a teacher, but lessons per week is missing. To place: some lessons are not on the timetable yet. Too many: more lessons on the timetable than it needs. Needs a stream: the teacher is on the whole class and must be moved to a stream. Teacher away: the teacher is on leave or no longer at the school. Done: teacher set and lessons placed. Some boxes appear only when there is something in them.',
       },
       {
         q: 'Subject allocation says "Needs a stream", or says to select which stream a teacher covers. What do I do?',
