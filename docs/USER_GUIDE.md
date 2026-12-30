@@ -750,7 +750,7 @@ An Admin switches these on from **Finance**, then ticks **Income**, **Expenses**
 **Income**
 - **All income:** everything received, by date. Fee payments appear by themselves. Refundable deposits, and money collected before the school used Msingi, are shown but not counted as income.
 - **Invoices:** for extra services such as hall hire. Choose or add the customer, add lines, then **Create invoice** or save a draft. Open it to print, record a payment, change or void it. One with money on it must be reversed or refunded before it can be voided.
-- **Items** and **Customers:** saved so you do not retype them. One no longer needed is switched off, not deleted.
+- **Items** and **Customers:** saved so you do not retype them. For a new customer who is a parent, search by the parent's or child's name, phone or email, and pick them. Parents of learners who have left are not listed. One no longer needed is switched off, not deleted.
 - **Other income:** money that needed no invoice, such as a donation.
 
 An extra invoice can name a learner. It never shows on their fees, report card or parent portal.

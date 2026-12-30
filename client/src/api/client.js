@@ -489,6 +489,7 @@ export const finance = {
     reverse:  (id, data) => _post(`/finance/income/receipts/${id}/reverse`, data),
     settings:  { get: () => _get('/finance/income/settings'), save: (data) => _put('/finance/income/settings', data) },
     items:     _resource('finance/income/items'),
+    parents:    (params) => _get('/finance/income/parents', params),
     stockItems: (params) => _get('/finance/income/stock-items', params),
     customers: _resource('finance/income/customers'),
     invoices: {

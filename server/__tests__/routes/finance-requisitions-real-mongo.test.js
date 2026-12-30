@@ -185,6 +185,33 @@ test('an item to charge for can be a stock item, once', async () => {
   expect((await call('get', '/finance/income/stock-items?search=foot')).status).toBe(403);
 });
 
+test('a customer can be a parent already on a student record', async () => {
+  const kid = (id, extra, schoolId = S) => ({ id, schoolId, firstName: id, lastName: 'Otieno', admissionNumber: `A-${id}`, className: 'Grade 4', status: 'active', ...extra });
+  const grace = { motherName: 'Grace Otieno', motherEmail: 'Grace@x.io', motherPhone: '0712 000 111' };
+  await col('students').insertMany([
+    kid('Amy', { ...grace, parentName: 'Grace Otieno', parentEmail: 'grace@x.io', fatherName: 'Peter Otieno', fatherPhone: '0722', medicalNotes: 'private' }),
+    kid('Ben', grace), kid('Cal', { parentName: 'Grace Left' , status: 'transferred' }), kid('Dan', { motherName: 'Grace Elsewhere' }, B),
+  ]);
+  otherBefore = await other();
+  const find = q => get(`/finance/income/parents?search=${encodeURIComponent(q)}`);
+  const g = { name: 'Grace Otieno', email: 'grace@x.io', phone: '0712 000 111', children: [{ id: 'Amy', name: 'Amy Otieno', className: 'Grade 4' }, { id: 'Ben', name: 'Ben Otieno', className: 'Grade 4' }], customer: null };
+  expect(await find('grace')).toEqual([g]);                    // once, with both children
+  expect((await find('amy otieno')).map(p => p.name)).toEqual(['Grace Otieno', 'Peter Otieno']);
+  expect((await find('amy'))[0]).toEqual(g);                  // Ben too, though only Amy was searched for
+  expect((await find('A-Ben')).map(p => p.name)).toEqual(['Grace Otieno']);
+  for (const q of ['', '.*', 'private', 'left', 'elsewhere']) expect([q, await find(q)]).toEqual([q, []]);
+  const login = (id, name, email, studentIds, extra) => ({ id, schoolId: S, role: 'parent', name, email, studentIds, isActive: true, passwordHash: 'x', ...extra });
+  await col('users').insertMany([login('p1', 'G. Otieno', 'GRACE@x.io', ['Amy']), login('p2', 'Ruth Aunt', 'ruth@x.io', ['Ben']), login('p3', 'Ruth Off', 'r3@x.io', ['Ben'], { isActive: false }), login('p4', 'Ruth Gone', 'r4@x.io', ['Cal']), login('p5', 'Ruth Other', 'r5@x.io', ['Dan'])]);
+  expect(await find('ruth')).toEqual([{ name: 'Ruth Aunt', email: 'ruth@x.io', phone: '', children: [g.children[1]], customer: null }]);
+  expect((await find('ben')).map(p => p.name)).toEqual(['Grace Otieno', 'Ruth Aunt']); // Grace's login is Grace
+  const c = good(await call('post', '/finance/income/customers', { name: 'GRACE OTIENO', phone: '+254712000111' }));
+  expect((await find('grace'))[0].customer).toEqual({ id: c.id, name: 'GRACE OTIENO', studentName: null, active: true });
+  good(await call('post', '/finance/income/customers', { name: 'Peter Otieno', phone: '0799 999 999' })); // same name, someone else
+  expect((await find('peter'))[0].customer).toBeNull();
+  as('clerk');
+  expect((await api.get('/api/finance/income/parents?search=grace')).status).toBe(403);
+});
+
 test('budget dates from the school\'s terms, and what was used month by month', async () => {
   expect(await get('/finance/budgets/periods')).toEqual([{ id: 'year:y', label: 'Year 2027', dateFrom: '2027-01-04', dateTo: '2027-11-30' }, { id: 'term:y:t', label: 'Term 1, 2027', dateFrom: '2027-01-04', dateTo: '2027-04-02' }]);
   const plain = (date, amount) => call('post', '/finance/expenses/bills', { payeeName: 'Shop', title: 'x', date, budgetId: 'day', lineItems: [{ categoryId: 'activities', amount: amount - 1 }, { categoryId: 'food', amount: 1 }] });

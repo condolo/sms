@@ -560,6 +560,10 @@ const SECTIONS = [
         a: 'Go to Finance → Expenses → New expense and choose Sports Day under Activity, department or project. For things asked for through Inventory → Requisitions, open Finance → Expenses → Requests to buy and click Record purchase. Finance → Budget → Planned and spent then shows what is spent and what is left.',
       },
       {
+        q: 'Can I invoice a parent without typing their details again?',
+        a: 'Yes. In Finance → Income → Customers → New customer, or while making an invoice, search by the parent\'s or child\'s name, phone or email and pick the parent. Their name, phone and email are filled in.',
+      },
+      {
         q: 'How do we change the categories, and do we type them again for Inventory?',
         a: 'Kinds of expense and income are in Finance → Settings. Inventory has its own categories, in Inventory → Categories. In Finance → Settings → Inventory categories, choose which kind of expense each one is bought under, or add it as a new kind without typing it.',
       },

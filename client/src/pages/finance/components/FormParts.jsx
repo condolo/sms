@@ -128,8 +128,8 @@ export function MoneyFields({ value, onChange, dateLabel = 'Date received', acco
   );
 }
 
-export function useDebounced(delay = 350) {
-  const [now, setNow] = useState(''), [settled, setSettled] = useState(''), [timer] = useState({ id: 0 });
+export function useDebounced(delay = 350, start = '') {
+  const [now, setNow] = useState(start), [settled, setSettled] = useState(start), [timer] = useState({ id: 0 });
   return [now, settled, v => { setNow(v); clearTimeout(timer.id); timer.id = setTimeout(() => setSettled(v), delay); }];
 }
 

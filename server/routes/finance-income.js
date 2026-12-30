@@ -27,6 +27,7 @@ const { round, calcInvoiceTotals } = require('../utils/invoice-math');
 const { versionOf } = require('../utils/invoice-settle');
 const { METHODS, storedPaidAt } = require('../utils/payment-rules');
 const { isFullFinance, requireFullFinance } = require('../utils/full-finance');
+const { findParents } = require('../utils/parent-search');
 const { receiveIncome } = require('../utils/income-ledger');
 const { incomeTotals, incomeRows } = require('../utils/income-view');
 const { reversePayment } = require('../utils/payment-reversal');
@@ -123,6 +124,8 @@ _list('items', ctx => tenantModel('finance_items', ctx), ItemSchema, 'item', ['n
   E.validation(res, [{ field: 'categoryId', message: 'Choose one of the school\'s categories' }]);
   return null;
 });
+/* Parents the school already has, for whoever adds customers. Names and contacts only. */
+router.get('/income/parents', authMiddleware, PLAN, MODGATE, ON, adminOrSub('finance', 'income', 'create'), _h('GET /income/parents', async (req, res, ctx) => ok(res, await findParents(ctx, strParam(req.query.search)))));
 _list('customers', ctx => tenantModel('finance_customers', ctx), CustomerSchema, 'customer', ['name', 'phone', 'email', 'studentName'], async (ctx, d, res) => {
   if (!d.studentId) return { studentId: null, studentName: null };
   const s = await tenantModel('students', ctx).findOne({ schoolId: ctx.schoolId, id: d.studentId }).select('firstName lastName').lean();

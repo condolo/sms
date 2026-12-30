@@ -8358,6 +8358,8 @@ Test: `finance-budgets-real-mongo.test.js`.
 
 **Two category lists, linked and not merged.** `finance_config.expenseCategories` and `inventory_categories` stay separate because stock needs a finer list. `finance_config.stockCategories` maps `stockCategoryId` to `categoryId`; `withCategory` reads it, and ignores a kind that is switched off. Routes: `GET` and `PUT /finance/expenses/stock-categories`.
 
+**`GET /finance/income/parents`** (`utils/parent-search.js`) reads parents from student records and parent logins, for whoever may create Income. The customer is a copy: later changes on the student record do not reach it.
+
 **`finance_items.stockItemId`** points at `inventory_items.id`, at most once per school. Invoicing never changes `quantity`: stock moves only through `inventory_transactions`.
 
 **`POST /inventory/requisitions/:id/fulfill`** takes `itemId`, or `newItem {itemCode, categoryId}` (needs the right to add items) when the requisition was for something new.

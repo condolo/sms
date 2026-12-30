@@ -45,19 +45,46 @@ function LearnerPicker({ value, onPick }) {
   return <div className="space-y-1.5"><input aria-label="Find a learner" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a learner" className={inputCls} />{search.length > 1 && (data?.data ?? []).map(s => <button type="button" key={s.id ?? s._id} onClick={() => onPick({ id: s.id ?? s._id, name: `${s.firstName} ${s.lastName}` })} className="block w-full text-left text-sm border border-slate-200 rounded-lg px-3 py-2 hover:bg-slate-50">{s.firstName} {s.lastName} <span className="text-xs text-slate-500">{s.className}</span></button>)}</div>;
 }
 
+/* A parent the school already has is picked, not typed again. */
+function ParentPicker({ start, value, onPick, onUse }) {
+  const [q, search, setQ] = useDebounced(250, start);
+  const on = search.trim().length > 1 && !value;
+  const { data, isError } = useQuery({ queryKey: ['finance', 'parent-pick', search], queryFn: () => financeApi.income.parents({ search }), enabled: on });
+  const rows = data?.data ?? [];
+  if (value) return <div className="flex justify-between bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm"><span>{value.name}</span><RowBtn onClick={() => { setQ(''); onPick(null); }}>Choose another</RowBtn></div>;
+  return (
+    <div className="space-y-1.5">
+      <input aria-label="Find a parent" value={q} onChange={e => setQ(e.target.value)} placeholder="Parent or child's name, phone or email" className={inputCls} />
+      {on && isError && <p className="text-xs text-slate-500">Parents could not be searched. You can still type the details below.</p>}
+      {on && data && !rows.length && <p className="text-xs text-slate-500">No parent found. Type the details below.</p>}
+      {on && rows.map((p, n) => (
+        <button type="button" key={n} disabled={p.customer && (!onUse || !p.customer.active)} onClick={() => (p.customer ? onUse(p.customer) : onPick(p))} className="block w-full text-left text-sm border border-slate-200 rounded-lg px-3 py-2 hover:bg-slate-50 disabled:opacity-60 disabled:hover:bg-white">
+          {p.name} <span className="text-xs text-slate-500">{p.phone || p.email}</span>
+          <span className="block text-xs text-slate-500">Parent of {p.children.map(c => `${c.name}${c.className ? ` (${c.className})` : ''}`).join(', ')}</span>
+          {p.customer && <span className="block text-xs text-slate-700">{!p.customer.active ? 'Already a customer, but not in use' : onUse ? 'Already a customer. Choose to use it.' : 'Already a customer'}</span>}
+        </button>
+      ))}
+      {on && rows.length === 10 && <p className="text-xs text-slate-500">These are the first 10. Type more to narrow it down.</p>}
+    </div>
+  );
+}
+
 export function CustomerPanel({ customer, start = '', onClose, onSaved }) {
   const [f, setF] = useState(Object.fromEntries(['name', 'phone', 'email', 'address', 'notes'].map(k => [k, customer?.[k] ?? (k === 'name' ? start : '')])));
   const [active, setActive] = useState(customer?.active !== false);
   const [learner, setLearner] = useState(customer?.studentId ? { id: customer.studentId, name: customer.studentName } : null);
+  const [parent, setParent] = useState(null);
+  const pickParent = p => { setParent(p); if (p) setF(x => ({ ...x, name: p.name, phone: p.phone, email: p.email })); else setLearner(null); };
   const { save, saving, problem } = useSave(b => (customer ? financeApi.income.customers.update(customer.id, { ...b, version: customer._v ?? null }) : financeApi.income.customers.create(b)), { said: 'Customer saved', done: r => (onSaved ? onSaved(r.data) : onClose()) });
   const input = (k, label, extra = {}) => <Field label={label}><input value={f[k]} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))} className={inputCls} {...extra} /></Field>;
   return (
     <Panel title={customer ? 'Change customer' : 'New customer'} onClose={onClose} saving={saving} problem={problem} saveDisabled={!f.name.trim()} onSubmit={() => save({ ...f, name: f.name.trim(), studentId: learner?.id ?? null, active })}>
+      {!customer && <div><p className="text-xs font-medium text-slate-700 mb-1.5">Is it a parent already in Msingi? (optional)</p><ParentPicker start={start} value={parent} onPick={pickParent} onUse={onSaved} /></div>}
       {input('name', 'Name', { maxLength: 150, placeholder: 'Person, club or company' })}
       {input('phone', 'Phone (optional)', { maxLength: 40 })}
       {input('email', 'Email (optional)', { type: 'email', maxLength: 200 })}
       {input('address', 'Address (optional)', { maxLength: 300 })}
-      <div><p className="text-xs font-medium text-slate-700 mb-1.5">Learner this is for (optional)</p><LearnerPicker value={learner} onPick={setLearner} /><p className="text-[11px] text-slate-500 mt-1">Printed on the invoice. It does not show on the learner's fees, report card or parent portal.</p></div>
+      <div><p className="text-xs font-medium text-slate-700 mb-1.5">Learner this is for (optional)</p>{parent && !learner && <div className="flex flex-wrap gap-1.5 mb-1.5">{parent.children.map(c => <button type="button" key={c.id} onClick={() => setLearner(c)} className="text-xs border border-slate-200 rounded-full px-3 py-1.5 hover:border-slate-400">{c.name}</button>)}</div>}<LearnerPicker value={learner} onPick={setLearner} /><p className="text-[11px] text-slate-500 mt-1">Printed on the invoice. It does not show on the learner's fees, report card or parent portal.</p></div>
       {input('notes', 'Private note (optional)', { maxLength: 500 })}
       {customer && <InUse on={active} onChange={setActive} />}
     </Panel>

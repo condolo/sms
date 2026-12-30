@@ -15,6 +15,7 @@ Part of the same switch, so off until an Admin turns it on. Requisitions work as
 - **A requisition can carry an estimated cost and the activity it is for.** Whoever approves it sees what is still free in that budget, after other requests. Going over is a warning only.
 - **Finance → Expenses → Requests to buy:** approved requisitions. **Record purchase** opens an expense already filled in, and the two stay linked. One requisition makes one expense; voiding the expense puts it back. **Not buying** takes it off the list, with a reason.
 - **Finance → Settings → Inventory categories:** say which kind of expense each Inventory category is bought under, or add it as a new kind without typing it. A requisition then arrives with its category filled in.
+- **A customer can be picked from the parents already in Msingi**, by the parent's or child's name, phone or email. A parent who is already a customer is shown, not added twice.
 - **An item under Income can be picked from Inventory** instead of typed again. A stock item can be there only once.
 
 ### Fixed
