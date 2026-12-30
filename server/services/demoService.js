@@ -364,7 +364,11 @@ async function _provisionDemo(requestId) {
   }
 
   const remap = (value) => {
-    if (typeof value === 'string') return idMap.get(value) || value;
+    if (typeof value === 'string') {
+      // Finance names an entry "fee:ID" (utils/statement-lines.js).
+      const [, kind, id] = /^(fee|income|expense|transfer):(.+)$/.exec(value) || [];
+      return idMap.get(value) || (idMap.has(id) ? `${kind}:${idMap.get(id)}` : value);
+    }
     if (Array.isArray(value)) return value.map(remap);
     if (value && typeof value === 'object' && !(value instanceof Date)) {
       const out = {};
@@ -404,6 +408,7 @@ async function _provisionDemo(requestId) {
     primaryColor: template.primaryColor || '#4f46e5',
     accentColor: template.accentColor || '#7c3aed',
     plan: template.plan || 'family',
+    ...(template.fullFinance?.enabled === true ? { fullFinance: { enabled: true } } : {}), // its records were copied
     addOns: [],
     adminName: req.name,
     adminEmail: req.email,

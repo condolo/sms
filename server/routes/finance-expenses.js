@@ -293,7 +293,7 @@ router.post('/expenses/payments/:id/reverse', authMiddleware, PLAN, MODGATE, ON,
   if (!data || !await accountOk(ctx, data.accountId, res)) return;
   const r = await reversePayment({ ...data, book: 'expenses', paidAt: storedPaidAt(data.paidAt), schoolId: ctx.schoolId, userId, paymentId: req.params.id });
   if (r.error) return refused(res, r.error);
-  log(req, data.kind === 'mistake' ? 'expense_payment_reversed' : 'expense_refunded', { type: 'expense_payment', id: r.original.id, label: r.original.receiptNumber }, { reversal: r.reversal.receiptNumber, amount: -r.reversal.amount, reason: data.reason });
+  log(req, data.kind === 'mistake' ? 'expense_payment_reversed' : 'expense_refunded', { type: 'expense_payment', id: r.original.id, label: r.original.receiptNumber }, { reversal: r.reversal.receiptNumber, amount: Math.abs(r.reversal.amount), ...(r.payment.wasRefund ? { undidRefund: true } : {}), reason: data.reason });
   return created(res, { payment: clean(r.payment), reversal: clean(r.reversal), invoiceBalance: r.invoice?.balance ?? null });
 }));
 

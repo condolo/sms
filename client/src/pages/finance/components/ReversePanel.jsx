@@ -14,23 +14,32 @@ export const Choice = ({ on, onPick, title, children }) => (
   </button>
 );
 
+/** Can this row still be reversed or refunded? A refund can only be undone, once. */
+export const canUndo = p => (p.reversesPaymentId ? p.reversalKind === 'refund' && p.amount < 0 : p.amount > (p.reversedAmount || 0));
+export const undoLabel = p => (p.reversesPaymentId ? 'Undo refund' : 'Reverse or refund');
+/** What a reversing row is called. */
+export const undoName = (p, refund = 'Refund') => (p.reversalKind === 'refund' || p.wasRefund ? refund : 'Reversal');
+
 export default function ReversePanel({ spending, payment, onInvoice, fmtCurrency, save: send, onClose, onDone }) {
-  const left = Math.round((payment.amount - (payment.reversedAmount || 0)) * 100) / 100;
+  const undoing = !!payment.reversesPaymentId; // a refund that was entered by mistake
+  const left = undoing ? payment.amount : Math.round((payment.amount - (payment.reversedAmount || 0)) * 100) / 100;
   const partGone = left !== payment.amount;
-  const [kind, setKind] = useState(partGone ? 'refund' : '');
+  const [kind, setKind] = useState(undoing ? 'mistake' : partGone ? 'refund' : '');
   const [owed, setOwed] = useState(onInvoice ? null : false);
   const [money, setMoney] = useState({ ...emptyMoney(left), method: payment.method ?? 'cash' });
   const [reason, setReason] = useState('');
-  const { save, saving, problem } = useSave(send, { said: kind === 'refund' ? 'Refund recorded' : 'Payment reversed', done: onDone });
+  const { save, saving, problem } = useSave(send, { said: kind === 'refund' ? 'Refund recorded' : undoing ? 'Refund undone' : 'Payment reversed', done: onDone });
   const ready = reason.trim().length > 2 && (kind === 'mistake' || (kind === 'refund' && owed !== null && !badAmount(money.amount) && Number(money.amount) <= left));
 
   return (
-    <Panel title={`Reverse or refund ${payment.receiptNumber ?? 'payment'}`} onClose={onClose} saving={saving} problem={problem} saveDisabled={!ready}
-      saveLabel={kind === 'refund' ? 'Record refund' : 'Reverse payment'}
+    <Panel title={undoing ? `Undo refund ${payment.receiptNumber}` : `Reverse or refund ${payment.receiptNumber ?? 'payment'}`} onClose={onClose} saving={saving} problem={problem} saveDisabled={!ready}
+      saveLabel={kind === 'refund' ? 'Record refund' : undoing ? 'Undo refund' : 'Reverse payment'}
       onSubmit={() => save({ kind, reason: reason.trim(), ...(kind === 'refund' ? { ...moneyBody(money), stillOwed: owed } : {}) })}>
+      {undoing ? <p className="text-sm text-slate-600">Use this only if {spending ? 'the money never came back' : 'the money was never given back'}. The refund of {fmtCurrency(-payment.amount)} is undone and the first payment counts in full again{payment.invoiceId ? `, so the ${spending ? 'expense' : 'invoice'} no longer owes this amount` : ''}. Every entry stays on record.</p> : <>
       <p className="text-sm text-slate-600">{fmtCurrency(payment.amount)} {spending ? `to ${payment.payeeName}` : `from ${payment.studentName ?? payment.receivedFrom ?? 'unknown'}`}.{partGone && ` ${fmtCurrency(left)} is left after an earlier refund.`} The original entry stays on record.</p>
       {!partGone && <Choice on={kind === 'mistake'} onPick={() => setKind('mistake')} title="It was entered by mistake">{spending ? 'The money was never paid, or it is on the wrong expense. The whole payment is undone and the expense is to be paid again.' : <>The money was never received, or it is on the wrong {onInvoice ? 'invoice' : 'entry'}. The whole payment is undone{onInvoice ? ' and the invoice owes it again' : ''}.</>}</Choice>}
       <Choice on={kind === 'refund'} onPick={() => setKind('refund')} title={spending ? 'Money came back to the school' : 'Money was given back'}>All or part of it was refunded.</Choice>
+      </>}
       {kind === 'refund' && (
         <>
           <MoneyFields spending={spending} value={money} onChange={setMoney} dateLabel={spending ? 'Date it came back' : 'Date given back'} accountLabel={spending ? 'Paid into' : 'Paid from'} />

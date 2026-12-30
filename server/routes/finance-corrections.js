@@ -75,7 +75,7 @@ router.post('/payments/:id/reverse', authMiddleware, PLAN, MODGATE, adminOrSub('
   AuditService.log({
     action: data.kind === 'mistake' ? 'finance.payment_reversed' : 'finance.payment_refunded', actor: req.jwtUser, schoolId,
     target: { type: 'payment', id: r.original.id, label: r.original.receiptNumber },
-    details: { reversal: r.reversal.receiptNumber, amount: -r.reversal.amount, reason: data.reason, stillOwed: data.kind === 'mistake' || !!data.stillOwed, invoiceId: r.original.invoiceId, studentId: r.original.studentId }, req,
+    details: { reversal: r.reversal.receiptNumber, amount: Math.abs(r.reversal.amount), ...(r.payment.wasRefund ? { undidRefund: true } : {}), reason: data.reason, stillOwed: data.kind === 'mistake' || !!data.stillOwed, invoiceId: r.original.invoiceId, studentId: r.original.studentId }, req,
   });
   return created(res, { payment: r.payment, reversal: r.reversal, invoiceBalance: r.invoice?.balance ?? null, discountStays: r.discountStays });
 }));

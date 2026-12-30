@@ -8346,6 +8346,13 @@ Test: `finance-expenses-real-mongo.test.js`.
 
 **Suggestions** (`utils/statement-view.js`) are worked out on every read and never stored. A fee is never `ready` without a person. `utils/statement-file.js` reads the CSV and refuses to guess: unclear dates are asked about.
 
+### Finance audit (v5.334.0)
+- `routes/finance-audit-real-mongo.test.js` reads its list of routes from the Finance routers. A new route with `:id` fails the first test until it has a case there, which then tries it with another school's id.
+- *Undoing a refund* (`utils/payment-reversal.js`, `_undoRefund`): a third row points at the refund, both carry `reversalKind: 'mistake'`, the refund keeps `wasRefund: true`, and the payment's `reversedAmount` goes back down. Refused when the invoice was paid again since. A row that undoes a deposit refund has a minus `depositAmount`.
+- *Purge*: `DELETE /students/purge` refuses learners with fee payments while `isFullFinance`.
+- *Paybill*: `PUT /settings/school` answers 409 `PAYBILL_IN_USE`; the C2B confirmation records nothing when two schools hold the number. Demo schools neither block nor receive.
+- *New collections* holding a school's records go in `TENANT_COLS` (platform.js). Backups include them by themselves. An id inside a longer string (`fee:ID`) has to be handled in `demoService`'s `remap`.
+
 ### Budget, Reports and bank matching (v5.331.0)
 
 **Routes.** `routes/finance-budgets.js` (row `finance__budgets`) and `routes/finance-reports.js` (row `finance__reports`; the account statement and ticks use `finance__accounts`). All strict. `/expenses/budget-choices` and `/expenses/budget-check` belong to the expense form and use `finance__expenses`.

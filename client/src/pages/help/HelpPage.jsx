@@ -533,7 +533,7 @@ const SECTIONS = [
     articles: [
       {
         q: 'How do I undo or refund a payment?',
-        a: 'Go to Fees → Payments and click Reverse or refund. Choose "entered by mistake" to undo the whole payment, or "money was given back" for a refund of all or part of it. Give a reason. The original entry stays on record. An Admin must tick Reverse or Refund Payments for your role first.',
+        a: 'Go to Fees → Payments and click Reverse or refund. Choose "entered by mistake" to undo the whole payment, or "money was given back" for a refund of all or part of it. Give a reason. The original entry stays on record. An Admin must tick Reverse or Refund Payments for your role first. If a refund itself was a mistake, click Undo refund on its row.',
       },
       {
         q: 'A parent paid by M-Pesa but the invoice is still unpaid. Where is the money?',

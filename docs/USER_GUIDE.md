@@ -741,6 +741,10 @@ In **Fees → Payments**, click **Reverse or refund**. You need the **Reverse or
 
 Nothing is deleted. Both entries stay in the list with the reason. The family is not notified, so tell them yourself.
 
+A refund entered by mistake: click **Undo refund** on its row. If the invoice was paid again since, undo that payment first.
+
+While **Income, Expenses and Accounts** is switched on, learners who paid school fees cannot be permanently deleted, because the school's balances would change. Mark them as transferred, graduated or inactive.
+
 ### M-Pesa payments with the wrong invoice number *(v5.329.0)*
 **Fees → Payments → Unmatched M-Pesa** lists money the school received that is on no invoice. Click **Match** and choose the invoice. If one payment covers two children, match part, then match the rest. **Set aside** money that will never be matched, with a reason; you can bring it back.
 

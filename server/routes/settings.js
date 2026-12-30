@@ -622,6 +622,15 @@ router.put('/school', authMiddleware, rbac('settings', 'update'), async (req, re
     if (!Object.keys(update).length) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'No updatable fields provided.' } });
     }
+    // Paybill payments find their school by this number alone, so no two schools may hold it (v5.334.0).
+    if (update.mpesa?.shortCode) {
+      const shortCode = String(update.mpesa.shortCode).trim();
+      update.mpesa = { ...update.mpesa, shortCode };
+      const taken = shortCode && await Schools.findOne({ 'mpesa.shortCode': shortCode, id: { $ne: req.jwtUser.schoolId }, isDemo: { $ne: true } }).select('id').lean();
+      if (taken && taken.id !== req.jwtUser.schoolId) {
+        return res.status(409).json({ success: false, error: { code: 'PAYBILL_IN_USE', message: 'Another school on Msingi already uses this Paybill number, so its payments could reach the wrong school. Nothing was saved. Check the number, or contact Msingi support.' } });
+      }
+    }
 
     // ── Permission-management authorization + self-escalation guard ──
     // Validated BEFORE any write to this request — a rejected permission

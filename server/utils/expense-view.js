@@ -58,7 +58,7 @@ async function expenseTotals(ctx, range = {}) {
   return { expenses, payroll, total: round(expenses + payroll), byCategory: Object.entries(by).map(([categoryId, amount]) => ({ categoryId: categoryId || null, amount })).filter(c => c.amount !== 0).sort((a, b) => b.amount - a.amount) };
 }
 
-const FIELDS = 'id receiptNumber paidAt amount method reference accountId invoiceId relatedInvoiceId expenseNumber supplierId payeeName title reversesPaymentId reversalKind reason reversedAmount';
+const FIELDS = 'id receiptNumber paidAt amount method reference accountId invoiceId relatedInvoiceId expenseNumber supplierId payeeName title reversesPaymentId reversalKind wasRefund reason reversedAmount';
 
 /** One page of money out, newest first. source: expense | payroll | all. */
 async function expenseRows(ctx, { source = 'all', method, search, categoryId, supplierId, skip = 0, limit = 20, ...range } = {}) {

@@ -16,6 +16,10 @@
                      has no invoiceId, because it is not part of what the invoice
                      was paid; relatedInvoiceId says where it came from.
 
+   A refund entered by mistake is undone the same way (v5.334.0): a third row that
+   points at the refund and puts the money back on the payment. Both rows then
+   carry reversalKind 'mistake'; the refund keeps `wasRefund`.
+
    The payment, the new row and the invoice are written together, over the
    versions read here: of two people undoing the same payment, one succeeds.
    ============================================================ */
@@ -41,15 +45,69 @@ const BOOKS = {
 const KEY = { fees: 'fee', income: 'income', expenses: 'expense' };
 
 const LOST = new Error('REVERSAL_CLAIM_LOST');
+const CHANGED = 'Someone else changed this payment or its invoice at the same moment. Nothing was changed. Check it, then try again.';
 const refuse = (code, message) => ({ error: { code, message } });
 
 const leftOf = p => round((p.amount || 0) - (p.reversedAmount || 0));
+
+/** A refund that never happened: its amount stands on the payment again. */
+async function _undoRefund({ book, schoolId, userId, refund, reason }) {
+  const ctx = { schoolId }, Payments = BOOKS[book].payments(ctx), Invoices = BOOKS[book].invoices(ctx);
+  const back = round(-refund.amount);
+  const [first, invoice] = await Promise.all([
+    Payments.findOne({ id: refund.reversesPaymentId, schoolId }).lean(),
+    refund.invoiceId ? Invoices.findOne({ id: refund.invoiceId, schoolId }).lean() : null,
+  ]);
+  if (!first) return refuse('BAD_REQUEST', 'The payment this refund belongs to is no longer on record, so the refund cannot be undone');
+  if (invoice && book === 'fees' && await isYearArchived(schoolId, invoice.academicYearId)) return refuse('BAD_REQUEST', 'Academic year is locked, so the amount on this invoice cannot be changed');
+  if (invoice?.status === 'voided' && book !== 'fees') return refuse('BAD_REQUEST', `This was refunded and then voided. Record the money again on a new ${book === 'expenses' ? 'expense' : 'invoice'} instead`);
+  if (invoice && invoice.status !== 'voided') {
+    const paid = sumOf(await Payments.find({ invoiceId: invoice.id, schoolId }).lean());
+    if (round(paid + back) > round(invoice.total || 0)) return refuse('BAD_REQUEST', `This was paid again after the refund, so only ${round((invoice.total || 0) - paid)} is still owed. Undo the later payment first`);
+  }
+  const now = new Date().toISOString();
+  const number = await nextReversalNumber(schoolId, n => Payments.exists({ schoolId, receiptNumber: n }).then(hit => hit !== null));
+  const saved = await together(async session => {
+    let after = null;
+    if (invoice) {
+      const paid = round(sumOf(await Payments.find({ invoiceId: invoice.id, schoolId }).session(session).lean()) + back);
+      const balance = Math.max(0, round((invoice.total || 0) - paid));
+      after = await Invoices.findOneAndUpdate(
+        { id: invoice.id, schoolId, ...versionOf(invoice) },
+        { $set: { amountPaid: paid, balance, status: invoice.status === 'voided' ? 'voided' : balance <= 0 ? 'paid' : 'partial', updatedBy: userId }, $inc: { _v: 1 } },
+        { new: true, session },
+      ).lean();
+      if (!after) return null;
+    }
+    const undone = await Payments.findOneAndUpdate(
+      { id: refund.id, schoolId, reversalKind: 'refund', reversedAmount: refund.reversedAmount ?? null },
+      { $set: { reversedAmount: back, reversedAt: now, reversedBy: userId, reversalKind: 'mistake', wasRefund: true } }, { new: true, session },
+    ).lean();
+    const gone = round((first.reversedAmount || 0) - back);
+    const stands = undone && await Payments.findOneAndUpdate(
+      { id: first.id, schoolId, reversedAmount: first.reversedAmount ?? null },
+      { $set: { reversedAmount: gone > 0 ? gone : null, reversalKind: gone > 0 ? 'refund' : null } }, { new: true, session },
+    ).lean();
+    if (!stands) throw LOST;
+    const [row] = await Payments.create([{
+      id: uuidv4(), schoolId, reversesPaymentId: refund.id, reversalKind: 'mistake', reason, receiptNumber: number, amount: back,
+      ...Object.fromEntries(['invoiceId', 'relatedInvoiceId', 'reference', 'accountId', ...BOOKS[book].copy].filter(k => refund[k] != null).map(k => [k, refund[k]])),
+      ...(refund.depositAmount ? { depositAmount: -refund.depositAmount } : {}),
+      method: refund.method, paidAt: refund.paidAt, recordedBy: userId, createdBy: userId, createdAt: now,
+    }], { session });
+    await releaseLines(ctx, `${KEY[book]}:${refund.id}`, session);
+    return { payment: undone, reversal: row.toObject ? row.toObject() : row, invoice: after };
+  }).catch(err => { if (err === LOST) return null; throw err; });
+  if (!saved) return refuse('PAYMENT_CHANGED', CHANGED);
+  return { ...saved, original: refund, discountStays: false };
+}
 
 async function reversePayment({ book = 'fees', accountId, schoolId, userId, paymentId, kind, reason, amount, stillOwed, method, paidAt, reference }) {
   const ctx = { schoolId };
   const Payments = BOOKS[book].payments(ctx), Invoices = BOOKS[book].invoices(ctx);
   const payment = await Payments.findOne({ id: paymentId, schoolId }).lean();
   if (!payment) return refuse('NOT_FOUND', 'Payment not found');
+  if (kind === 'mistake' && payment.reversesPaymentId && payment.reversalKind === 'refund' && payment.amount < 0) return _undoRefund({ book, schoolId, userId, refund: payment, reason });
   if (payment.reversesPaymentId || !(payment.amount > 0)) return refuse('BAD_REQUEST', 'This entry is itself a reversal, so it cannot be reversed');
 
   const left = leftOf(payment);
@@ -123,7 +181,7 @@ async function reversePayment({ book = 'fees', accountId, schoolId, userId, paym
     return { payment: claimed, reversal: row.toObject ? row.toObject() : row, invoice: after };
   }).catch(err => { if (err === LOST) return null; throw err; });
 
-  if (!saved) return refuse('PAYMENT_CHANGED', 'Someone else changed this payment or its invoice at the same moment. Nothing was changed. Check it, then try again.');
+  if (!saved) return refuse('PAYMENT_CHANGED', CHANGED);
   return { ...saved, original: payment, discountStays: !!(onInvoice && invoice.earlyPaymentApplied && !invoice.earlyPaymentManual) };
 }
 

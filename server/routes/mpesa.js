@@ -520,9 +520,16 @@ router.post('/c2b/confirmation', async (req, res) => {
 
     // Identify school by Paybill short code
     const Schools = _model('schools');
-    const school  = await Schools.findOne({ 'mpesa.shortCode': String(BusinessShortCode) }).lean();
+    const holder  = { 'mpesa.shortCode': String(BusinessShortCode), isDemo: { $ne: true } };
+    const school  = await Schools.findOne(holder).lean();
     if (!school) {
       console.warn(`[mpesa] C2B: unknown shortCode ${BusinessShortCode}`);
+      return;
+    }
+    // Two schools with one Paybill: never guess whose money it is. Settings refuses the second one (v5.334.0).
+    const twin = await Schools.findOne({ ...holder, id: { $ne: school.id } }).lean();
+    if (twin && twin.id !== school.id) {
+      console.error(`[mpesa] C2B ${TransID} NOT recorded: shortCode ${BusinessShortCode} is set on both ${school.id} and ${twin.id}`);
       return;
     }
 

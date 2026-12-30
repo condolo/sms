@@ -13,7 +13,7 @@ import { SectionFrame, useSubTab } from '../components/SubTabs.jsx';
 import { RowSkeleton, EmptyOrError } from '../components/FinancePrimitives.jsx';
 import { LIMIT } from '../constants.js';
 import { Panel, Field, inputCls, primaryBtn, Sheet, Th, Td, RowBtn, showDay, methodLabel, METHOD_LABELS, useSave, useDebounced, MoneyFields, emptyMoney, moneyBody, badAmount } from '../components/FormParts.jsx';
-import ReversePanel from '../components/ReversePanel.jsx';
+import ReversePanel, { canUndo, undoLabel, undoName } from '../components/ReversePanel.jsx';
 import { PeriodPicker, IncomeTotals, periodRange } from './OverviewSection.jsx';
 import ExtraInvoices from './ExtraInvoices.jsx';
 import { ItemsTab, CustomersTab } from './Lists.jsx';
@@ -70,11 +70,11 @@ function IncomeList({ only, settings, may, fmtCurrency }) {
             <tbody className="divide-y divide-slate-50">{rows.map(r => (
               <tr key={`${r.source}-${r.id}`}>
                 <Td className="whitespace-nowrap">{showDay(r.paidAt)}<span className="block text-xs text-slate-500">{r.receiptNumber}</span></Td>
-                <Td>{r.source === 'fees' ? r.studentName ?? '—' : r.receivedFrom}{r.reversesPaymentId && <span className="block text-xs text-slate-500">{r.reversalKind === 'refund' ? 'Refund' : 'Reversal'}: {r.reason}</span>}</Td>
+                <Td>{r.source === 'fees' ? r.studentName ?? '—' : r.receivedFrom}{r.reversesPaymentId && <span className="block text-xs text-slate-500">{undoName(r)}: {r.reason}</span>}</Td>
                 <Td hide="hidden md:table-cell">{r.source === 'invoice' ? `Invoice ${r.invoiceNumber ?? ''}` : r.source === 'other' ? r.categoryName : SOURCE.fees}{r.description && <span className="block text-xs text-slate-500">{r.description}</span>}{r.deposit !== 0 && <span className="block text-xs text-slate-500">{fmtCurrency(r.deposit)} is a refundable deposit</span>}</Td>
                 <Td hide="hidden sm:table-cell">{methodLabel(r.method)}</Td>
                 <Td right className={`font-semibold ${r.amount < 0 ? 'text-red-700' : 'text-slate-900'}`}>{fmtCurrency(r.amount)}</Td>
-                <Td right>{r.source !== 'fees' && may.reverse && !r.reversesPaymentId && r.amount > (r.reversedAmount || 0) && <RowBtn onClick={() => setOpen(r)}>Reverse or refund</RowBtn>}</Td>
+                <Td right>{r.source !== 'fees' && may.reverse && canUndo(r) && <RowBtn onClick={() => setOpen(r)}>{undoLabel(r)}</RowBtn>}</Td>
               </tr>
             ))}</tbody></table>
         )}

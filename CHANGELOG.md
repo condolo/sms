@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.334.0] - 2026-12-30 - Finance: gaps found by auditing the whole module
+
+Every Finance route was tried with the ids of another school, and none read or changed anything of theirs.
+
+### Added
+- **Undo refund:** a refund entered by mistake can now be undone, for fees, other income and expenses. Before, it could never be put right. The payment counts in full again and every entry stays on record.
+
+### Fixed
+- **Permanently deleting a learner** also deleted their fee payments, so account balances and past reports changed. With Income, Expenses and Accounts switched on, learners who paid can no longer be deleted. Mark them as transferred, graduated or inactive.
+- **One Paybill, one school:** nothing stopped two schools from saving the same Paybill number, and payments then went to whichever school was found first. The second school is now refused. If two ever hold it, the payment is recorded for neither and logged.
+- **Deleting a school** left behind its M-Pesa payments, payroll settings and history, part-time rates, fee settings and stock.
+- **New demo schools** copy the finance switch, and bank ticks point at the copied entries.
+
+---
+
 ## [v5.333.0] - 2026-12-30 - Finance: upload a bank or M-Pesa statement
 
 Part of the same switch as Income and Accounts, so off until an Admin turns it on.

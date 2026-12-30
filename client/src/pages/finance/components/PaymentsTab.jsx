@@ -14,7 +14,7 @@ import { Pagination } from '@/components/ui/Pagination.jsx';
 import { esc, printDoc } from '@/utils/printDoc.js';
 import { RowSkeleton, EmptyOrError } from './FinancePrimitives.jsx';
 import { RowBtn, showDay, methodLabel } from './FormParts.jsx';
-import ReversePanel from './ReversePanel.jsx';
+import ReversePanel, { canUndo, undoLabel, undoName } from './ReversePanel.jsx';
 import UnmatchedMpesa from './UnmatchedMpesa.jsx';
 import { LIMIT } from '../constants.js';
 
@@ -101,7 +101,7 @@ ${p.notes ? `<div class="row"><span class="k">Notes</span><span class="v">${esc(
                 <tr key={p._id ?? p.id} className="hover:bg-slate-50 transition">
                   <td className="py-3.5 px-5">
                     <span className="font-mono text-xs text-slate-500">{p.receiptNumber ?? '—'}</span>
-                    {isReversal && <p className="text-xs text-slate-600 mt-0.5">{p.reversalKind === 'refund' ? 'Refund' : 'Reversal'}: {p.reason}</p>}
+                    {isReversal && <p className="text-xs text-slate-600 mt-0.5">{undoName(p)}: {p.reason}</p>}
                     {back && <p className="text-xs text-red-700 mt-0.5">{p.reversalKind === 'mistake' ? 'Reversed' : `${fmtCurrency(p.reversedAmount)} refunded`}</p>}
                     {isOpening(p) && <p className="text-xs text-slate-500 mt-0.5">Collected before Msingi</p>}
                   </td>
@@ -113,7 +113,7 @@ ${p.notes ? `<div class="row"><span class="k">Notes</span><span class="v">${esc(
                   <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap">{showDay(p.paidAt)}</td>
                   <td className="py-3.5 px-4">
                     <div className="flex items-center justify-end gap-3 whitespace-nowrap">
-                      {canReverse && !isReversal && !isOpening(p) && p.amount > (p.reversedAmount || 0) && <RowBtn onClick={() => setReversing(p)}>Reverse or refund</RowBtn>}
+                      {canReverse && !isOpening(p) && canUndo(p) && <RowBtn onClick={() => setReversing(p)}>{undoLabel(p)}</RowBtn>}
                       {!isReversal && <button onClick={() => printReceipt(p)} title="Print receipt" aria-label="Print receipt" className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"><Printer size={13} /></button>}
                     </div>
                   </td>

@@ -16,6 +16,7 @@ import { LIMIT } from '../constants.js';
 import { inputCls, primaryBtn, Sheet, Th, Td, RowBtn, localDay, showDay, methodLabel, METHOD_LABELS, useDebounced } from '../components/FormParts.jsx';
 import { PeriodPicker, periodRange, ExpenseTotals } from './OverviewSection.jsx';
 import { List } from './Lists.jsx';
+import { undoName } from '../components/ReversePanel.jsx';
 import { ExpensePanel, ExpenseView, ExpenseStatus, SupplierPanel, EXPENSE_STATUS, SayWhy } from './ExpensePanels.jsx';
 
 const showMonth = p => new Date(`${p}-15T12:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
@@ -55,7 +56,7 @@ function AllExpenses(shared) {
                 <Td className="whitespace-nowrap">{showDay(r.paidAt)}<span className="block text-xs text-slate-500">{r.receiptNumber}</span></Td>
                 {r.source === 'payroll'
                   ? <><Td>Salaries, {showMonth(r.payPeriod)}<span className="block text-xs text-slate-500">{r.staff} staff, net pay</span></Td><Td hide="hidden md:table-cell">Salaries</Td></>
-                  : <><Td>{r.payeeName}<span className="block text-xs text-slate-500">{r.reversesPaymentId ? `${r.reversalKind === 'refund' ? 'Money back' : 'Reversal'}: ${r.reason}` : r.title}</span></Td><Td hide="hidden md:table-cell">{r.categoryIds.map(c => categories.find(x => x.id === c)?.name ?? '—').join(', ')}</Td></>}
+                  : <><Td>{r.payeeName}<span className="block text-xs text-slate-500">{r.reversesPaymentId ? `${undoName(r, 'Money back')}: ${r.reason}` : r.title}</span></Td><Td hide="hidden md:table-cell">{r.categoryIds.map(c => categories.find(x => x.id === c)?.name ?? '—').join(', ')}</Td></>}
                 <Td hide="hidden sm:table-cell">{methodLabel(r.method)}</Td>
                 <Td right className={`font-semibold ${r.amount < 0 ? 'text-emerald-700' : 'text-slate-900'}`}>{fmtCurrency(r.amount)}</Td>
                 <Td right>{r.expenseId && <RowBtn onClick={() => setOpen(r.expenseId)}>Open</RowBtn>}</Td>

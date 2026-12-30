@@ -9,7 +9,7 @@ import { finance as financeApi } from '@/api/client.js';
 import { EmptyOrError } from '../components/FinancePrimitives.jsx';
 import { INV_STATUS_BADGE } from '../constants.js';
 import { Panel, Field, inputCls, primaryBtn, plainBtn, Sheet, Td, RowBtn, localDay, showDay, methodLabel, useSave, useDebounced, MoneyFields, emptyMoney, moneyBody, badAmount } from '../components/FormParts.jsx';
-import ReversePanel, { Choice } from '../components/ReversePanel.jsx';
+import ReversePanel, { Choice, canUndo, undoLabel, undoName } from '../components/ReversePanel.jsx';
 import { InUse } from './Lists.jsx';
 import { BudgetWarnings } from './BudgetSection.jsx';
 
@@ -203,8 +203,8 @@ export function ExpenseView({ id, categories, may, fmtCurrency, onClose }) {
           {e.notes && <p className="text-sm text-slate-600 whitespace-pre-line">{e.notes}</p>}
           {e.approval?.log?.length > 0 && <div><p className="text-xs font-medium text-slate-700 mb-1.5">Approval</p><ul className="text-sm text-slate-700 space-y-1.5">{e.approval.log.map((l, n) => <li key={n}>{l.decision === 'approve' ? 'Approved' : 'Not approved'} by {l.byName}, {showDay(l.at)}{l.note && <span className="text-slate-500">: {l.note}</span>}</li>)}</ul></div>}
           {e.payments.length > 0 && <div><p className="text-xs font-medium text-slate-700 mb-1.5">Payments</p><Sheet><table className="w-full"><tbody className="divide-y divide-slate-100">{e.payments.map(p => (
-            <tr key={p.id}><Td>{showDay(p.paidAt)}<span className="block text-xs text-slate-500">{p.receiptNumber}</span></Td><Td>{p.reversesPaymentId ? (p.reversalKind === 'refund' ? 'Money back' : 'Reversal') : methodLabel(p.method)}{(p.reason || p.reference) && <span className="block text-xs text-slate-500">{p.reason || p.reference}</span>}</Td><Td right className="font-medium">{fmtCurrency(p.amount)}</Td>
-              <Td right>{may.reverse && !p.reversesPaymentId && p.amount > (p.reversedAmount || 0) && <RowBtn onClick={() => setAct({ reverse: p })}>Reverse or refund</RowBtn>}</Td></tr>
+            <tr key={p.id}><Td>{showDay(p.paidAt)}<span className="block text-xs text-slate-500">{p.receiptNumber}</span></Td><Td>{p.reversesPaymentId ? undoName(p, 'Money back') : methodLabel(p.method)}{(p.reason || p.reference) && <span className="block text-xs text-slate-500">{p.reason || p.reference}</span>}</Td><Td right className="font-medium">{fmtCurrency(p.amount)}</Td>
+              <Td right>{may.reverse && canUndo(p) && <RowBtn onClick={() => setAct({ reverse: p })}>{undoLabel(p)}</RowBtn>}</Td></tr>
           ))}</tbody></table></Sheet></div>}
         </>
       )}

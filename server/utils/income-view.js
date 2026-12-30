@@ -51,7 +51,7 @@ async function incomeTotals(ctx, range = {}) {
   const [fees, held, handedBack, receipts, opening] = await Promise.all([
     Payments.aggregate([{ $match: { schoolId, ...COLLECTED, ...when } }, sum]),
     shares.size ? Payments.find({ schoolId, ...COLLECTED, ...when, invoiceId: { $in: [...shares.keys()] } }).select('invoiceId amount').lean() : [],
-    Payments.aggregate([{ $match: { schoolId, ...COLLECTED, ...when, depositAmount: { $gt: 0 } } }, { $group: { _id: null, n: { $sum: '$depositAmount' } } }]),
+    Payments.aggregate([{ $match: { schoolId, ...COLLECTED, ...when, depositAmount: { $nin: [null, 0] } } }, { $group: { _id: null, n: { $sum: '$depositAmount' } } }]),
     tenantModel('income_receipts', ctx).aggregate([{ $match: { schoolId, ...when } }, { $group: { _id: '$kind', n: { $sum: '$amount' } } }]),
     Payments.aggregate([{ $match: { schoolId, ...when, $or: [{ openingBalance: true }, { reference: COLLECTED.reference.$ne }] } }, sum]),
   ]);
@@ -65,8 +65,8 @@ async function incomeTotals(ctx, range = {}) {
   };
 }
 
-const FEE_FIELDS = 'id receiptNumber paidAt amount method studentName studentId invoiceId relatedInvoiceId depositAmount reversesPaymentId reversalKind reason reversedAmount reference accountId';
-const RECEIPT_FIELDS = 'id receiptNumber paidAt amount method kind receivedFrom description categoryId categoryName invoiceId invoiceNumber relatedInvoiceId reversesPaymentId reversalKind reason reversedAmount reference notes accountId';
+const FEE_FIELDS = 'id receiptNumber paidAt amount method studentName studentId invoiceId relatedInvoiceId depositAmount reversesPaymentId reversalKind wasRefund reason reversedAmount reference accountId';
+const RECEIPT_FIELDS = 'id receiptNumber paidAt amount method kind receivedFrom description categoryId categoryName invoiceId invoiceNumber relatedInvoiceId reversesPaymentId reversalKind wasRefund reason reversedAmount reference notes accountId';
 
 /** One page of every income row, newest first. source: fees | invoice | other | all. */
 async function incomeRows(ctx, { source = 'all', method, search, skip = 0, limit = 20, ...range } = {}) {
