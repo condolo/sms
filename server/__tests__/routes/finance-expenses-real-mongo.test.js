@@ -170,7 +170,7 @@ describe('approval', () => {
     expect(big.approval.steps).toHaveLength(2);
     expect(mockTell.mock.calls.every(([m]) => m.recipientUserId === 'u_bursar' && m.schoolId === S)).toBe(true);
     expect((await decide(small.id, 1)).status).toBe(403);
-    as('wages');
+    as('payer');
     expect((await pay(small.id, 500, 500)).status).toBe(400); // not yet
     as('head');
     expect((await decide(big.id, 1)).status).toBe(403);       // not their turn
@@ -184,7 +184,7 @@ describe('approval', () => {
     as('head');
     expect((await get('/expenses/approvals')).others).toEqual([]);
     expect(good(await decide(big.id, 2, 'approve', 'ok'))).toMatchObject({ status: 'unpaid', approval: { at: 2, log: [{ by: 'u_bursar' }, { by: 'u_head', byName: 'head', note: 'ok' }] } });
-    as('wages');
+    as('payer');
     good(await pay(big.id, 1000, 1000));
   });
 
@@ -194,7 +194,7 @@ describe('approval', () => {
     expect(e).toMatchObject({ waitingFor: ['admin2'], standIn: false });
     expect((await decide(e.id, 1)).status).toBe(403);
     good(await rules([role('payer')]));
-    as('wages');
+    as('payer');
     const f = await bill(10);
     expect(f).toMatchObject({ standIn: true, waitingFor: ['admin', 'admin2'] });
     expect((await decide(f.id, 1)).status).toBe(403);
