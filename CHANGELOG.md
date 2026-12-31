@@ -6,10 +6,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [v5.342.1] - 2026-12-31 - fix(website): the first-term offer also shows to signed-in visitors
+## [v5.342.1] - 2026-12-31 - fix(website): the first-term offer shows at once, and to signed-in visitors too
 
 ### Changed
 - **The offer card now shows on the public pages even when you are signed in.** It was hidden for anyone with a session, so staff who browse msingi.io while signed in never saw it. It still never shows on app pages, the login page, the contact page, a school's own pages or the Platform Console.
+- **It appears as soon as the page loads.** There is no 3 second pause and no waiting for the cookie choice. While the cookie banner is showing, the card (or its launcher) sits just above it, so Accept and Decline stay clickable.
 
 ## [v5.342.0] - 2026-12-31 - feat(website): floating 3D first-term offer on the public site
 
