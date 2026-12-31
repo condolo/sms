@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import useAuthStore from '@/store/auth';
 import { detectSchool } from '@/utils/schoolDetect';
 import { getPlatformSettings } from '@/utils/landingCMS';
 import { getCookieConsent } from '@/utils/analytics.js';
@@ -12,8 +11,9 @@ import './FirstTermPromo.css';
    router.subscribe and goes to the contact form with router.navigate.
 
    Where it shows: the main site only (never a school's own pages, the
-   demo school, a signed-in user or the Platform Console), on the public
-   marketing pages below, and only until PROMO_ENDS.
+   demo school or the Platform Console), on the public marketing pages
+   below, and only until PROMO_ENDS. Being signed in does not hide it
+   (v5.342.1): the allow-list already keeps it off every app page.
 
    Order of things for a new visitor: the cookie banner first; once they
    have chosen, the card slides in 3 seconds later. Closing it leaves a
@@ -58,7 +58,6 @@ function prefersReducedMotion() {
 
 export default function FirstTermPromo({ router }) {
   const { isSchool } = detectSchool();
-  const isAuthenticated = useAuthStore(s => !!s.session?.user);
   const [path, setPath] = useState(() => window.location.pathname);
   // 'wait' → not yet shown; 'open' → card; 'min' → launcher only
   const [phase, setPhase] = useState(() => {
@@ -74,7 +73,7 @@ export default function FirstTermPromo({ router }) {
   const closeRef = useRef(null);
   const focusAfter = useRef(null);
 
-  const eligible = !isSchool && !isAuthenticated && Date.now() < PROMO_ENDS && isPromoPath(path);
+  const eligible = !isSchool && Date.now() < PROMO_ENDS && isPromoPath(path);
 
   useEffect(() => router?.subscribe?.(state => setPath(state.location.pathname)), [router]);
 
