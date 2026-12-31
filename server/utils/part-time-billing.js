@@ -21,7 +21,7 @@
    A learner with held sessions is not invoiced for the period until they are
    cleared, when the rate depends on what was attended (hour, day, week). */
 const { slotsOn, hoursOf } = require('./learner-type');
-const { onDate } = require('./part-time-sessions');
+const { onDate, inSessionOn } = require('./part-time-sessions');
 
 const DAY_MS = 86_400_000;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -90,7 +90,7 @@ function sessionCountFor(studentId, sessions, marks, from, to, today) {
   const keys = new Set(markOf.keys());
   for (const x of sessions) {
     if (!(x.studentIds || []).includes(studentId)) continue;
-    for (const d of _sessionDates(x, from, to)) keys.add(`${x.id}|${d}`);
+    for (const d of _sessionDates(x, from, to)) if (inSessionOn(x, studentId, d)) keys.add(`${x.id}|${d}`);
   }
   if (!keys.size) return null;
 

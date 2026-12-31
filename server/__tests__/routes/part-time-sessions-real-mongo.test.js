@@ -256,6 +256,43 @@ describe('marking sessions', () => {
     expect(await col('part_time_session_marks').countDocuments({ schoolId: S })).toBe(0);
   });
 
+  test('a learner added part-way: earlier dates are not theirs to mark, list or bill (v5.343.1)', async () => {
+    const today = require('../../utils/school-day').nairobiToday();
+    const put = studentIds => call(api.put(`/api/part-time-sessions/${sid}`).send({ ...PAST, studentIds }));
+    // pt2 is taken out, then added back today.
+    await put(['pt1']);
+    expect((await col('part_time_sessions').findOne({ schoolId: S, id: sid })).learnerSince).toEqual({});
+    await put(['pt1', 'pt2']);
+    let doc = await col('part_time_sessions').findOne({ schoolId: S, id: sid });
+    expect(doc.learnerSince).toEqual({ pt2: today });            // pt1 was there from the start: no entry
+    // Editing again without changing the learners keeps the date.
+    await call(api.put(`/api/part-time-sessions/${sid}`).send({ ...PAST, studentIds: ['pt1', 'pt2'], endTime: '18:30' }));
+    doc = await col('part_time_sessions').findOne({ schoolId: S, id: sid });
+    expect(doc.learnerSince).toEqual({ pt2: today });
+    // Last Tuesday (before today): only pt1 is listed, and pt2 can't be marked.
+    const day = await call(api.get(`/api/part-time-sessions/day?date=${lastTuesday}`));
+    expect(day[0].learners.map(l => l.id)).toEqual(['pt1']);
+    await mark([{ studentId: 'pt2', status: 'present' }], lastTuesday, 400);
+    await mark([{ studentId: 'pt1', status: 'present' }]);
+    // Billing: last Tuesday is not held for pt2; it still is for nobody else.
+    const { sessionCountFor } = require('../../utils/part-time-billing');
+    const from = lastTuesday, to = lastTuesday;
+    expect(sessionCountFor('pt2', [doc], [], from, to, today)).toBeNull();
+    const pt1 = sessionCountFor('pt1', [doc], await col('part_time_session_marks').find({ schoolId: S }).toArray(), from, to, today);
+    expect(pt1).toMatchObject({ sessions: 1, review: [] });
+  });
+
+  test('the joined-date rules, as pure helpers', () => {
+    const existing = { studentIds: ['a', 'b'], learnerSince: { b: '2027-02-01' } };
+    expect(PTS.learnerSinceFor(null, ['a', 'b'], '2027-03-01')).toEqual({});                       // a new session
+    expect(PTS.learnerSinceFor(existing, ['a', 'b', 'c'], '2027-03-01')).toEqual({ b: '2027-02-01', c: '2027-03-01' });
+    expect(PTS.learnerSinceFor(existing, ['a'], '2027-03-01')).toEqual({});                       // b removed: entry dropped
+    const sess = { learnerSince: { c: '2027-03-01' } };
+    expect(PTS.inSessionOn(sess, 'a', '2020-01-01')).toBe(true);
+    expect(PTS.inSessionOn(sess, 'c', '2027-02-28')).toBe(false);
+    expect(PTS.inSessionOn(sess, 'c', '2027-03-01')).toBe(true);
+  });
+
   test('the school-wide day view is for timetable managers only', async () => {
     await mark([{ studentId: 'pt1', status: 'present' }]);
     const day = await call(api.get(`/api/part-time-sessions/day?date=${lastTuesday}`));

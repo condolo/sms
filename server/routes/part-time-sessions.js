@@ -34,6 +34,7 @@ const { HAS_LEFT } = require('../utils/student-status');
 const { resolveAcademicPeriod } = require('../utils/academic-period');
 const { teacherLessonClause } = require('../utils/lesson-audience');
 const PTS = require('../utils/part-time-sessions');
+const { nairobiToday } = require('../utils/school-day');
 
 const router = express.Router();
 const MODGATE = moduleGate('timetable');
@@ -213,7 +214,7 @@ router.put('/:id', authMiddleware, planGate('timetable'), MODGATE, partTimeOn(),
     const p = await prepare(req, res, req.body, existing.id);
     if (!p) return;
     const { id, ...fields } = p.doc;
-    const set = { ...fields, updatedBy: userId, updatedAt: new Date().toISOString() };
+    const set = { ...fields, learnerSince: PTS.learnerSinceFor(existing, fields.studentIds, nairobiToday()), updatedBy: userId, updatedAt: new Date().toISOString() };
     await Sessions(req).updateOne({ schoolId, id: existing.id }, { $set: set });
     const [out] = await withNames(tenantContext(req), schoolId, [{ ...existing, ...set }]);
     return ok(res, { session: out, warnings: p.warnings });
@@ -247,7 +248,7 @@ async function _withMarks(req, sessions, date) {
   const byKey = new Map(marks.map(m => [`${m.sessionId}|${m.studentId}`, m]));
   return named.map(s => ({
     ...s, date,
-    learners: s.learners.map(l => {
+    learners: s.learners.filter(l => PTS.inSessionOn(s, l.id, date)).map(l => {
       const m = byKey.get(`${s.id}|${l.id}`);
       return { ...l, mark: m ? { status: m.status, excusedConfirmed: !!m.excusedConfirmedAt, markedAt: m.markedAt } : null };
     }),
@@ -298,6 +299,7 @@ router.put('/:id/marks', authMiddleware, planGate('timetable'), MODGATE, partTim
     const inSession = new Set(session.studentIds || []);
     for (const m of marks) {
       if (!inSession.has(m?.studentId)) return E.badRequest(res, 'A learner who is not in this session was marked.');
+      if (!PTS.inSessionOn(session, m.studentId, date)) return E.badRequest(res, `A learner was marked for ${date}, before they joined this session (${PTS.joinedOn(session, m.studentId)}).`);
       if (!PTS.MARK_STATUSES.includes(m?.status)) return E.badRequest(res, 'Mark each learner Present, Late, Absent or Excused.');
     }
 
