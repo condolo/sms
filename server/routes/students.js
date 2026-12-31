@@ -289,7 +289,7 @@ router.get('/stats', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), as
     const { schoolId } = req.jwtUser;
     const Students = tenantModel('students', tenantContext(req));
 
-    const [byStatus, byGender, byClass] = await Promise.all([
+    const [byStatus, byGender, byClass, partTimeByStatus] = await Promise.all([
       Students.aggregate([
         { $match: { schoolId } },
         { $group: { _id: '$status', count: { $sum: 1 } } },
@@ -305,6 +305,12 @@ router.get('/stats', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), as
         { $group: { _id: '$classId', className: { $first: '$className' }, count: { $sum: 1 } } },
         { $sort: { count: -1 } },
         { $limit: 10 }
+      ]),
+      // Part-time learners (utils/learner-type.js), counted apart so the Dashboard can show
+      // "120 regular · 15 part-time". A learner with no type is regular, as everywhere else.
+      Students.aggregate([
+        { $match: { schoolId, learnerType: 'part_time' } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
       ]),
     ]);
 
@@ -340,7 +346,15 @@ router.get('/stats', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), as
       .reduce((a, s) => a + s.count, 0);
     const active = byStatus.find(s => s._id === 'active')?.count ?? 0;
 
-    return ok(res, { total, enrolled, active, byStatus, byGender, byClass });
+    // Same "on roll" and "active" meaning as total/active above, for part-timers only.
+    const partTimeTotal  = partTimeByStatus.filter(s => !HAS_LEFT.includes(s._id)).reduce((a, s) => a + s.count, 0);
+    const partTimeActive = partTimeByStatus.find(s => s._id === 'active')?.count ?? 0;
+    const byLearnerType = {
+      regular:  { total: total - partTimeTotal,  active: active - partTimeActive },
+      partTime: { total: partTimeTotal,          active: partTimeActive },
+    };
+
+    return ok(res, { total, enrolled, active, byStatus, byGender, byClass, byLearnerType });
   } catch (err) { console.error('[students GET /stats]', err); return E.serverError(res); }
 });
 

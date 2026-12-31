@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.337.4] - 2026-12-31 - feat(students): part-time learners counted apart on the Dashboard
+
+Asked for directly: part-time learners should be counted separately from the total number of students.
+
+### Added
+- **Dashboard → Total Students:** for schools with Regular and part-time learners switched on, the card's second line reads "120 regular · 15 part-time" instead of "… active · current". The big number is still every student on the roll. Schools without it switched on see no change.
+- `GET /api/students/stats` returns `byLearnerType: { regular: { total, active }, partTime: { total, active } }`, with the same on-roll and active meaning as `total` and `active`. A learner with no type counts as regular.
+
+### Not changed
+- Msingi's own per-student subscription count is untouched.
+
+### Tests
+- `students.test.js`: the split, with inactive and withdrawn part-timers left out. `part-time-learners-real-mongo.test.js`: the same on a real in-memory database, with another school's learners not counted.
+
 ## [v5.337.3] - 2026-12-31 - fix(auth): the School Switcher now appears after login, and only for enabled multi-branch organizations
 
 ### Fixed
