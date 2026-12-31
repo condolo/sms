@@ -345,6 +345,38 @@ describe('GET /api/students', () => {
     mockStudentsAggregate.mockResolvedValue([]);
   });
 
+  /* Part-time learners are counted apart (v5.337.3) so the Dashboard can show
+     "regular · part-time". Same on-roll / active meaning as the totals. */
+  test('stats split the on-roll and active totals into regular and part-time', async () => {
+    mockStudentsAggregate.mockReset();
+    mockStudentsAggregate
+      .mockResolvedValueOnce([   // by status, everyone
+        { _id: 'active', count: 31 },
+        { _id: 'inactive', count: 1 },
+        { _id: 'withdrawn', count: 2 },
+      ])
+      .mockResolvedValueOnce([])  // by gender
+      .mockResolvedValueOnce([])  // by class
+      .mockResolvedValueOnce([   // by status, part-time only
+        { _id: 'active', count: 5 },
+        { _id: 'inactive', count: 1 },
+        { _id: 'withdrawn', count: 1 },
+      ])
+      .mockResolvedValue([]);
+
+    const res = await supertest(buildApp())
+      .get('/api/students/stats')
+      .set('Authorization', 'Bearer fake-token');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.byLearnerType).toEqual({
+      regular:  { total: 26, active: 26 },   // 31 on roll − 5 part-time on roll
+      partTime: { total: 5,  active: 5 },    // inactive / withdrawn part-timers are not on the roll
+    });
+    mockStudentsAggregate.mockReset();
+    mockStudentsAggregate.mockResolvedValue([]);
+  });
+
   /* className is a denormalised DISPLAY field. Imports, seed data, and
      enrolments that predate it carry a valid classId with no name — which
      rendered as a dash in every row of the list. GET /:id already resolved
