@@ -10,6 +10,7 @@ import { motion } from 'framer-motion';
 import { Link2, Plus, ExternalLink, Trash2, Edit2, X, Save, Clock, Users2, Settings, Loader2 } from 'lucide-react';
 import { resources as resourcesApi, classes as classesApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useToast } from '@/hooks/useToast.jsx';
 
 const ROLE_OPTIONS = [
@@ -292,6 +293,9 @@ export default function ResourcesPage() {
     onError: err => toast.error(err?.message ?? 'Failed to remove resource.'),
   });
 
+  const access = useAccess();
+  const canEdit   = access.row('resources', 'update', 'update');
+  const canDelete = access.row('resources', 'delete', 'delete');
   function canManage(r) {
     return FULL_ACCESS_ROLES.has(user?.role) || r.creatorId === user?.id;
   }
@@ -310,10 +314,10 @@ export default function ResourcesPage() {
               <Settings size={14} /> Categories
             </button>
           )}
-          <button onClick={() => setShowForm({ mode: 'add' })}
+          {access.row('resources', 'create', 'create') && <button onClick={() => setShowForm({ mode: 'add' })}
             className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">
             <Plus size={14} /> Share a Resource
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -341,10 +345,10 @@ export default function ResourcesPage() {
               className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col">
               <div className="flex items-start justify-between gap-2 mb-1.5">
                 <p className="font-semibold text-slate-900 text-sm leading-snug">{r.title}</p>
-                {canManage(r) && (
+                {canManage(r) && (canEdit || canDelete) && (
                   <div className="flex gap-1 shrink-0">
-                    <button onClick={() => setShowForm({ mode: 'edit', record: r })} className="text-slate-400 hover:text-violet-600 p-0.5"><Edit2 size={13} /></button>
-                    <button onClick={() => removeResource.mutate(r.id)} className="text-slate-400 hover:text-red-600 p-0.5"><Trash2 size={13} /></button>
+                    {canEdit && <button onClick={() => setShowForm({ mode: 'edit', record: r })} className="text-slate-400 hover:text-violet-600 p-0.5"><Edit2 size={13} /></button>}
+                    {canDelete && <button onClick={() => removeResource.mutate(r.id)} className="text-slate-400 hover:text-red-600 p-0.5"><Trash2 size={13} /></button>}
                   </div>
                 )}
               </div>

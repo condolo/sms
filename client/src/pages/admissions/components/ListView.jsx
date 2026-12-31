@@ -74,12 +74,12 @@ export default function ListView({ cols, onCardClick, onStageClick }) {
                     {formatDate(a.createdAt)}
                   </td>
                   <td className="py-3.5 px-4">
-                    <button
+                    {onStageClick && <button
                       onClick={e => { e.stopPropagation(); onStageClick(a); }}
                       className="opacity-0 group-hover:opacity-100 text-xs text-slate-500 hover:text-slate-900 flex items-center gap-1 transition"
                     >
                       Move <ChevronRight size={12} />
-                    </button>
+                    </button>}
                   </td>
                 </tr>
               );

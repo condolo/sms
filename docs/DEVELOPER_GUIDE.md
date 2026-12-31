@@ -8399,3 +8399,20 @@ A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until 
 
 `routes/finance-permission-rows-real-mongo.test.js` runs the screen's own defaults through the real save, then tries every box against every Finance route.
 
+### What each role sees on screen (v5.339.0)
+
+`client/src/config/access.js` is the only place that decides what is shown. Pages use the hook `useAccess()`:
+
+| Call | Use it for |
+|---|---|
+| `row(mod, row, action)` | One row of Roles & Permissions. Falls back to the module list when the role was never saved. |
+| `strict(mod, row, action)` | A row the server accepts only when ticked by name. |
+| `module(mod, action)` | A request the server checks with a plain `rbac(mod, action)`. |
+| `open(mod)`, `path(address)` | Menu items and links. |
+| `report(row)` | A Reports tab. |
+
+- Do not use `can(mod)` without an action to show something: any ticked row makes it true.
+- Link to another module with `<GoLink>`. It renders nothing, or with `keep` only its content, when the person may not open the page.
+- `ModuleGuard` in `AppShell` covers page addresses. A new module needs an entry in `PAGES`, and in `OPENING_ROWS` when some of its rows show nothing by themselves.
+- `server/utils/duties.js` names the people the workflow settings let in without a tick.
+- This is display only. Routes keep their own checks.

@@ -19,6 +19,7 @@ import {
 import clsx from 'clsx';
 import { messages as msgsApi, teacherPortalApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import {
   canBroadcast, fmtListDate, isPortalRole, matchesSearch, reSubject, roleLabel,
 } from './constants.js';
@@ -53,7 +54,7 @@ function msgKey(m) {
 }
 
 /* ── empty states ─────────────────────────────────────────── */
-function EmptyDetail({ tab, hasMessages = false, onCreateGroup, onCompose }) {
+function EmptyDetail({ tab, canSend, hasMessages = false, onCreateGroup, onCompose }) {
   if (tab === 'groups') {
     return (
       <div className="flex h-full flex-col items-center justify-center bg-slate-50 px-8 text-center">
@@ -67,12 +68,12 @@ function EmptyDetail({ tab, hasMessages = false, onCreateGroup, onCompose }) {
         <p className="mt-1 max-w-xs text-xs leading-relaxed text-slate-400">
           Build a group once for a class, department or committee, then message everyone in it without picking names each time.
         </p>
-        <button
+        {canSend && <button
           onClick={onCreateGroup}
           className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-violet-200 transition hover:bg-violet-700"
         >
           <Plus size={13} /> Create a group
-        </button>
+        </button>}
       </div>
     );
   }
@@ -102,12 +103,12 @@ function EmptyDetail({ tab, hasMessages = false, onCreateGroup, onCompose }) {
               : 'Pick a sent message on the left to reread it, or start a new conversation.')
           : 'Pick a conversation on the left to read it, or start a direct message to one person, several people, or a saved group.'}
       </p>
-      <button
+      {canSend && <button
         onClick={() => onCompose?.()}
         className="relative mt-4 inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-violet-200 transition hover:bg-violet-700"
       >
         <Plus size={13} /> New message
-      </button>
+      </button>}
     </div>
   );
 }
@@ -178,6 +179,8 @@ export default function MessagesPage() {
   const userId = user?.id;
   const userRole = user?.role ?? '';
   const portal = isPortalRole(userRole);
+  const access = useAccess();
+  const canSend = portal || access.row('messages', 'send', 'create');
   const broadcastAllowed = canBroadcast(userRole);
   const qc = useQueryClient();
 
@@ -203,7 +206,7 @@ export default function MessagesPage() {
   /* Only the teacher portal pairs conversations for a role that can reach
      this page (see the comment above), so there is no parent branch here. */
   const chatApi = teacherPortalApi;
-  const canStartChat = chatCapable;
+  const canStartChat = chatCapable && canSend;
 
   const PAGE_SIZE = 30;
 
@@ -734,12 +737,12 @@ export default function MessagesPage() {
                   <Eye size={14} /> Oversight
                 </button>
               )}
-              <button
+              {canSend && <button
                 onClick={() => openCompose({})}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-sm shadow-violet-200 transition hover:bg-violet-700 active:scale-[0.98]"
               >
                 <Plus size={14} /> <span className="hidden sm:inline">Compose</span><span className="sm:hidden">New</span>
-              </button>
+              </button>}
             </div>
           </div>
         </div>
@@ -826,12 +829,12 @@ export default function MessagesPage() {
               <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                 {groups.length} saved {groups.length === 1 ? 'group' : 'groups'}
               </p>
-              <button
+              {canSend && <button
                 onClick={() => openCompose({ mode: 'group', createNew: true })}
                 className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2 py-1 text-[10px] font-semibold text-violet-700 transition hover:bg-violet-100"
               >
                 <Plus size={10} /> New group
-              </button>
+              </button>}
             </div>
           ) : tab === 'chats' ? (
             <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-3 pb-2.5">
@@ -900,7 +903,7 @@ export default function MessagesPage() {
                   <p className="mt-1 text-[11px] text-slate-400">
                     {search ? 'Try a different name or member.' : 'Create one for a class, department or committee.'}
                   </p>
-                  {!search && (
+                  {!search && canSend && (
                     <button
                       onClick={() => openCompose({ mode: 'group', createNew: true })}
                       className="mt-3 inline-flex items-center gap-1 rounded-lg bg-violet-600 px-3 py-1.5 text-[10px] font-semibold text-white hover:bg-violet-700"
@@ -1114,7 +1117,7 @@ export default function MessagesPage() {
                 onBack={() => { setShowMobileDetail(false); setSelectedGroupId(null); }}
               />
             ) : (
-              <EmptyDetail
+              <EmptyDetail canSend={canSend}
                 tab="groups"
                 onCreateGroup={() => openCompose({ mode: 'group', createNew: true })}
                 onCompose={() => openCompose({})}
@@ -1171,6 +1174,7 @@ export default function MessagesPage() {
               onMarkUnread={tab === 'inbox' ? id => markUnread.mutate(id) : null}
               markingUnread={markUnread.isPending}
               onBack={() => { setShowMobileDetail(false); setSelectedId(null); syncMsgParam(null); }}
+              canSend={canSend}
               onReply={m => replyPrefill(m, false)}
               onReplyAll={m => replyPrefill(m, true)}
               onQuickReply={(m, text) => quickReply.mutateAsync({ msg: m, body: text })}
@@ -1181,7 +1185,7 @@ export default function MessagesPage() {
               downloadingAttachment={attachmentDownload.isPending}
             />
           ) : (
-            <EmptyDetail
+            <EmptyDetail canSend={canSend}
               tab={tab}
               hasMessages={msgs.length > 0}
               onCreateGroup={() => openCompose({ mode: 'group', createNew: true })}

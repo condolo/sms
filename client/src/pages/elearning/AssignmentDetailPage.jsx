@@ -8,6 +8,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowLeft, Award, CheckCircle2, ChevronDown, ChevronRight,
@@ -142,7 +143,8 @@ export default function AssignmentDetailPage() {
   });
 
   const isCreator = assignment?.teacherId === user?.id;
-  const canDelete = isCreator || ['admin', 'superadmin', 'principal', 'deputy_principal', 'deputy'].includes(user?.role);
+  const canEdit   = useAccess().row('elearning', 'edit', 'update');   // the server asks this for deleting, grading and reopening
+  const canDelete = canEdit && (isCreator || ['admin', 'superadmin', 'principal', 'deputy_principal', 'deputy'].includes(user?.role));
   const questionById = useMemo(
     () => Object.fromEntries((assignment?.questions || []).map(q => [q.id, q])),
     [assignment],
@@ -329,7 +331,10 @@ export default function AssignmentDetailPage() {
                       )}>
                         {graded ? 'Graded' : sub?.status === 'TURNED_IN' ? 'Submitted' : 'Not submitted'}
                       </span>
-                      {assignment.type !== 'MATERIAL' && (
+                      {assignment.type !== 'MATERIAL' && !canEdit && graded && (
+                        <span className="text-sm text-slate-700 tabular-nums">{current} / {assignment.maxPoints}</span>
+                      )}
+                      {assignment.type !== 'MATERIAL' && canEdit && (
                         <div className="flex items-center gap-2">
                           <input
                             type="number" min="0" max={assignment.maxPoints || undefined}

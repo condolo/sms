@@ -15,6 +15,7 @@ import { behaviour as behaviourApi, students as studentsApi } from '@/api/client
 import { StageBadge, MilestoneBadge, StatCard } from './BehaviourPrimitives.jsx';
 import SharePreviewModal, { minimiseName } from '@/components/share/SharePreviewModal.jsx';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 
 export default function OverviewTab() {
   /* Report sharing (Phase 1) is offered where the server will actually
@@ -23,6 +24,7 @@ export default function OverviewTab() {
      aggregates are a later phase). Showing a teacher a button that 403s
      would be worse than showing none. */
   const role = useAuthStore(s => s.session?.user?.role ?? '');
+  const access = useAccess();
   const school = useAuthStore(s => s.session?.school || null);
   const canShare = ['admin', 'superadmin'].includes(role);
   const [shareTarget, setShareTarget] = useState(null);
@@ -35,6 +37,7 @@ export default function OverviewTab() {
   const { data: stuData } = useQuery({
     queryKey: ['students', 'list', { limit: 500 }],
     queryFn:  () => studentsApi.list({ limit: 500, status: 'active' }),
+    enabled:  access.module('students'),
     staleTime: 5 * 60_000,
   });
 

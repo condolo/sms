@@ -21,7 +21,7 @@ import {
   GraduationCap, UserRound, ShieldCheck, RotateCcw,
 } from 'lucide-react';
 import { settings as settingsApi } from '@/api/client.js';
-import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { STAFF_ROLE_KEYS, roleLabel } from '@/utils/roleLabels.js';
 import { Toast, RolePill, SYSTEM_ROLES, PROTECTED_ROLES, USER_ROLE_GROUPS, initialsOf } from './SettingsPrimitives.jsx';
 import PaginationBar from './PaginationBar.jsx';
@@ -86,9 +86,9 @@ function StatCard({ icon: Icon, label, value, sub, tone = 'slate', onClick, acti
 
 export default function UsersTab() {
   const qc = useQueryClient();
-  const can        = useAuthStore(s => s.can.bind(s));
-  const sessionRole = useAuthStore(s => s.session?.user?.role ?? '');
-  const canManage  = can('settings') || sessionRole === 'admin' || sessionRole === 'superadmin';
+  const access     = useAccess();
+  const canManage  = access.row('settings', 'users', 'update');
+  const canInvite  = access.row('settings', 'users', 'create');
 
   const [toast, setToast]             = useState(null);
   const [showInvite, setShowInvite]   = useState(false);
@@ -267,7 +267,7 @@ export default function UsersTab() {
           </div>
         </div>
 
-        {canManage && (
+        {canInvite && (
           <div className="flex items-center gap-2">
             <button
               onClick={() => { setShowRemoved(v => !v); setRemovedPage(1); }}

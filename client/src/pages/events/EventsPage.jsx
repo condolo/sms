@@ -10,7 +10,7 @@ import {
   Video, Lock, ExternalLink, Loader2,
 } from 'lucide-react';
 import { events as eventsApi, academicConfig } from '@/api/client.js';
-import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { Toast } from '../grades/components/GradesPrimitives.jsx';
 
 /* ── Constants ────────────────────────────────────────────── */
@@ -314,12 +314,10 @@ function EventModal({ event, onClose, onSave, onDelete, canEdit, canDelete, savi
    ══════════════════════════════════════════════════════════ */
 export default function EventsPage() {
   const qc       = useQueryClient();
-  const user     = useAuthStore(s => s.session?.user);
-  const can      = useAuthStore(s => s.can.bind(s));
-  const isAdminLevel = user?.role === 'admin' || user?.role === 'superadmin';
-  const canCreate = isAdminLevel || can('events', 'create');
-  const canEdit   = isAdminLevel || can('events', 'update');
-  const canDelete = isAdminLevel || can('events', 'delete');
+  const access    = useAccess();
+  const canCreate = access.row('events', 'create', 'create');
+  const canEdit   = access.row('events', 'edit', 'update');
+  const canDelete = access.row('events', 'delete', 'delete');
 
   const [view, setView]         = useState('month'); // 'month' | 'list' | 'birthdays'
   const [current, setCurrent]   = useState(() => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() }; });
@@ -532,7 +530,7 @@ export default function EventsPage() {
             Today
           </button>
 
-          {view !== 'birthdays' && (
+          {view !== 'birthdays' && access.row('events', 'export') && (
             <button
               onClick={() => exportEventsCSV(view === 'list' ? upcomingEvents : monthEvents)}
               className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition">

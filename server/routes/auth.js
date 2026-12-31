@@ -19,6 +19,7 @@ const AuditService         = require('../services/audit');
 const { provisionIdentityForUser } = require('../utils/provision-identities');
 const { isIdentityCutoverEnabled } = require('../utils/identity-cutover');
 const { MODULE_REGISTRY } = require('../config/moduleRegistry');
+const { dutiesOf } = require('../utils/duties');
 const { _mergeUserOverrides } = require('../middleware/rbac');
 const { roleFinance, accountFinance } = require('../utils/family-finance');
 const { issueCsrfCookie, clearCsrfCookie } = require('../utils/csrf');
@@ -1786,8 +1787,11 @@ router.get('/permissions', authMiddleware, async (req, res) => {
     }
     // Use all roles the user holds so secondary roles are honoured
     const allRoles = Array.isArray(roles) && roles.length ? roles : [role];
-    const permissions = await _loadMergedPermissions(schoolId, allRoles, userId);
-    res.json({ permissions: permissions ?? {}, userId });
+    const [permissions, duties] = await Promise.all([
+      _loadMergedPermissions(schoolId, allRoles, userId),
+      dutiesOf(tenantContext(req), schoolId, userId),
+    ]);
+    res.json({ permissions: permissions ?? {}, duties, userId });
   } catch (err) {
     console.error('[auth/permissions]', err);
     res.status(500).json({ error: 'Failed to load permissions' });

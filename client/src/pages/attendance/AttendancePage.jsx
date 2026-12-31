@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { attendance as attendanceApi, classes as classesApi, streams as streamsApi, timetable as timetableApi, classSubjects as classSubjectsApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { LearnerBadges } from '@/components/learners/LearnerFields.jsx';
 import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
 import { isDayOff, daysUnknown, hoursOn } from '@/utils/learnerType.js';
@@ -225,6 +226,9 @@ export default function AttendancePage() {
          failed, so floor roles/explicit grants never wait on a request. */
   const ATTENDANCE_FLOOR_ROLES = ['admin', 'superadmin', 'principal', 'deputy_principal', 'deputy'];
   const isAttendanceFloor = ATTENDANCE_FLOOR_ROLES.includes(role);
+  const access    = useAccess();
+  const canMark   = access.row('attendance', 'mark', 'create');
+  const canExport = access.row('attendance', 'export');
   const canViewReport    = isAttendanceFloor || can('attendance__report', 'read');
   const canViewAbsentees = isAttendanceFloor || can('attendance__absentees', 'read');
   const canViewConflictsDirect = isAttendanceFloor || can('attendance__conflicts', 'read');
@@ -601,7 +605,7 @@ export default function AttendancePage() {
             )}
 
             {/* Export / Print register */}
-            {classId && !registerLoading && merged.length > 0 && (
+            {canExport && classId && !registerLoading && merged.length > 0 && (
               <>
                 <button
                   onClick={exportRegisterCSV}
@@ -717,7 +721,7 @@ export default function AttendancePage() {
         ) : (
           <>
             {/* Quick-action toolbar */}
-            <div className="flex items-center gap-2 flex-wrap">
+            {canMark && <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-medium text-slate-500 mr-1">Quick mark:</span>
               {STATUSES.map(s => (
                 <button
@@ -738,7 +742,7 @@ export default function AttendancePage() {
                   Clear edits
                 </button>
               )}
-            </div>
+            </div>}
 
             {leftOutCount > 0 && (
               <p className="text-xs text-slate-500">
@@ -813,6 +817,7 @@ export default function AttendancePage() {
                           return (
                             <button
                               key={s.value}
+                              disabled={!canMark}
                               onClick={() => setStatus(r.studentId, s.value)}
                               title={s.label}
                               className={`w-[74px] py-1.5 text-xs font-semibold rounded-lg border transition-all ${

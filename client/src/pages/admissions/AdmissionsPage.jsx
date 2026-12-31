@@ -16,9 +16,12 @@ import AddSlideOver from './components/AddSlideOver.jsx';
 import StageModal   from './components/StageModal.jsx';
 import DetailPanel  from './components/DetailPanel.jsx';
 import { AddStudentSlideOver } from '../students/StudentList.jsx';
+import { useAccess } from '@/hooks/useAccess.js';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
 
 export default function AdmissionsPage() {
+  const access  = useAccess();
+  const canMove = access.row('admissions', 'move', 'update');
   const qc = useQueryClient();
 
   /* UI state */
@@ -105,36 +108,36 @@ export default function AdmissionsPage() {
                   </button>
                 ))}
               </div>
-              <button
+              {access.row('admissions', 'export') && <button
                 onClick={() => exportAdmissionsCSV(kanbanCols)}
                 className="flex items-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-sm font-medium px-3 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 title="Export applicants CSV"
               >
                 <Download size={14} />
                 Export
-              </button>
-              <button
+              </button>}
+              {access.row('students', 'import', 'create') && <button
                 onClick={() => setShowStudentImport(true)}
                 className="flex items-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-sm font-medium px-3 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 title="Bulk import students from CSV"
               >
                 <Upload size={14} />
                 Import Students
-              </button>
-              <button
+              </button>}
+              {access.row('students', 'create', 'create') && <button
                 onClick={() => setShowEnroll(true)}
                 className="flex items-center gap-1.5 border border-emerald-300 hover:border-emerald-400 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <GraduationCap size={15} />
                 Enrol Student
-              </button>
-              <button
+              </button>}
+              {access.row('admissions', 'create', 'create') && <button
                 onClick={() => setShowAdd(true)}
                 className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <UserPlus size={15} />
                 New Application
-              </button>
+              </button>}
             </div>
           </div>
 
@@ -182,8 +185,8 @@ export default function AdmissionsPage() {
       {/* ── Content ─────────────────────────────────────────── */}
       <div className="max-w-screen-2xl mx-auto px-6 py-6">
         {viewMode === 'kanban'
-          ? <KanbanBoard cols={kanbanCols} onCardClick={setDetailPanel} onStageClick={setStageModal} />
-          : <ListView    cols={kanbanCols} onCardClick={setDetailPanel} onStageClick={setStageModal} />
+          ? <KanbanBoard cols={kanbanCols} onCardClick={setDetailPanel} onStageClick={canMove ? setStageModal : null} />
+          : <ListView    cols={kanbanCols} onCardClick={setDetailPanel} onStageClick={canMove ? setStageModal : null} />
         }
       </div>
 
@@ -212,7 +215,7 @@ export default function AdmissionsPage() {
           <BulkImportSlideOver
             type="students"
             label="Students"
-            showExport
+            showExport={access.row('students', 'export')}
             onClose={() => setShowStudentImport(false)}
             onImported={() => qc.invalidateQueries({ queryKey: ['students'] })}
           />

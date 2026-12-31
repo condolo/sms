@@ -39,6 +39,7 @@ import PastResultsTab from './components/PastResultsTab.jsx';
 import { TypePill, Toast, Skeleton } from '../grades/components/GradesPrimitives.jsx';
 import { DEFAULT_CUSTOM_TYPES, _pct, _scoreColor } from '../grades/constants.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
 import { mergeServerMarks, collectMarksToSave, remainingEdits, cellKey } from './markbookSync.js';
 
@@ -46,7 +47,8 @@ const LIMIT = 20;
 
 /* ══════════════════════════════════════════════════════════════ */
 export default function ExamsPage() {
-  const [tab, setTab] = useState('exams');
+  const [chosen, setTab] = useState('exams');
+  const access = useAccess();
   const role = useAuthStore(s => s.session?.user?.role ?? '');
   const can  = useAuthStore(s => s.can);
   // v5.279.0: role floor, or its own Settings row ticked (the row itself, never the general module grant, so roles never re-saved in Settings look exactly as before).
@@ -68,16 +70,17 @@ export default function ExamsPage() {
     || can('grades', 'update', 'mark_submissions');
 
   const TABS = [
-    { id: 'exams',        label: 'Exams',                  icon: FileText,    adminOnly: false },
-    { id: 'markbook',     label: 'Markbook',                icon: BookMarked,  adminOnly: false },
-    { id: 'marklist',     label: 'Mark List',               icon: ListChecks,  adminOnly: false },
+    { id: 'exams',        label: 'Exams',                  icon: FileText,    adminOnly: false, visible: access.row('exams', 'view') || canCreate },
+    { id: 'markbook',     label: 'Markbook',                icon: BookMarked,  adminOnly: false, visible: access.row('grades', 'view_grades') || access.row('grades', 'enter_marks', 'create') },
+    { id: 'marklist',     label: 'Mark List',               icon: ListChecks,  adminOnly: false, visible: access.row('grades', 'view_grades') || access.strict('reports', 'mark_list_school_wide') },
     { id: 'review',       label: 'Review',                  icon: Send,        adminOnly: true, visible: canReviewSubmissions },
-    { id: 'reminders',    label: 'Reminders',                icon: Bell,        adminOnly: false },
+    { id: 'reminders',    label: 'Reminders',                icon: Bell,        adminOnly: false, visible: access.module('grades') },
     { id: 'kg-templates', label: 'Kindergarten Templates',  icon: Baby,        adminOnly: true  },
     // Same rule as the server (past-results.js _canImport): admins, or full exam rights.
     { id: 'past-results', label: 'Past Results',            icon: History,     adminOnly: true, visible: ['admin', 'superadmin'].includes(role) || can('grades__enter_marks', 'delete') },
     { id: 'config',       label: 'Configuration',           icon: Settings,    adminOnly: true  },
   ].filter(t => t.visible !== undefined ? t.visible : (!t.adminOnly || canConfigure));
+  const tab = TABS.some(t => t.id === chosen) ? chosen : TABS[0]?.id;
 
   /* ── Shared data loaded once at page level ── */
   const { data: yearsRaw } = useQuery({

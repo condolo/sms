@@ -7,7 +7,7 @@ import {
   ImagePlus, Upload, Loader2,
 } from 'lucide-react';
 import { library as libApi, classes as classesApi, students as studentsApi, teachers as teachersApi } from '@/api/client.js';
-import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useToast } from '@/hooks/useToast.jsx';
 import { resizeImageToDataUrl } from '@/utils/imageResize.js';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
@@ -429,14 +429,16 @@ function LoanModal({ onClose, onSave }) {
 export default function LibraryPage() {
   const qc      = useQueryClient();
   const { toast } = useToast();
-  const role = useAuthStore(s => s.session?.user?.role ?? 'student');
-  const can  = useAuthStore(s => s.can.bind(s));
   // library:read is granted broadly by default (everyone can browse the
   // catalogue) — check the 'create' action specifically so read-only roles
   // don't see manage controls they'd just get a 403 clicking. The real
   // enforcement boundary is the server's rbac('library', action, subKey)
   // checks, not this UI gate.
-  const canEdit = can('library', 'create') || role === 'admin' || role === 'superadmin';
+  const access     = useAccess();
+  const canManage  = access.row('library', 'manage', 'create');
+  const canIssue   = access.row('library', 'issue', 'create');
+  const canDelete  = access.row('library', 'delete', 'delete');
+  const canReports = access.row('library', 'reports');
 
   const [tab,    setTab]    = useState('books');    // books | loans
   const [search, setSearch] = useState('');
@@ -450,7 +452,7 @@ export default function LibraryPage() {
     queryKey: ['library-summary'],
     queryFn:  () => libApi.summary(),
     staleTime: 60_000,
-    enabled:  canEdit, // GET /summary is librarian/admin-only server-side
+    enabled:  canReports, // GET /summary is librarian/admin-only server-side
   });
 
   const { data: booksRaw, isLoading: booksLoading } = useQuery({
@@ -570,20 +572,20 @@ export default function LibraryPage() {
             <p className="text-xs text-slate-500">Book catalogue &amp; loans</p>
           </div>
         </div>
-        {canEdit && (
+        {(canIssue || canManage) && (
           <div className="flex gap-2">
-            <button onClick={() => setTab('loans') || setLoanModal(true)}
+            {canIssue && <button onClick={() => setTab('loans') || setLoanModal(true)}
               className="flex items-center gap-2 px-3 py-2 text-sm rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700">
               <BookOpen size={15} /> Issue Book
-            </button>
-            <button onClick={() => setShowImport(true)}
+            </button>}
+            {canManage && <button onClick={() => setShowImport(true)}
               className="flex items-center gap-2 px-3 py-2 text-sm rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700">
               <Upload size={15} /> Import / Export
-            </button>
-            <button onClick={() => setBookModal('new')}
+            </button>}
+            {canManage && <button onClick={() => setBookModal('new')}
               className="flex items-center gap-2 px-3 py-2 text-sm rounded-xl bg-blue-600 text-white hover:bg-blue-700">
               <Plus size={15} /> Add Book
-            </button>
+            </button>}
           </div>
         )}
       </div>
@@ -599,7 +601,7 @@ export default function LibraryPage() {
       )}
 
       {/* KPIs — librarian/admin only (GET /summary is gated server-side) */}
-      {canEdit && (
+      {canReports && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <KpiCard icon={<BookOpen size={18} />}      label="Total Books"   value={summary.totalBooks}   colorIndex={0} />
           <KpiCard icon={<BookMarked size={18} />}    label="Total Copies"  value={summary.totalCopies}  colorIndex={1} />
@@ -610,7 +612,7 @@ export default function LibraryPage() {
 
       {/* Tabs */}
       <div className="flex gap-1 p-1 bg-slate-100 rounded-xl w-fit">
-        {[{ id: 'books', label: 'Books' }, { id: 'loans', label: canEdit ? 'Loans' : 'My Loans' }].map(t => (
+        {[{ id: 'books', label: 'Books' }, { id: 'loans', label: canIssue ? 'Loans' : 'My Loans' }].map(t => (
           <button key={t.id} onClick={() => setTab(t.id)}
             className={`px-4 py-1.5 text-sm rounded-lg transition ${tab === t.id ? 'bg-white text-slate-800 shadow-sm font-medium' : 'text-slate-500 hover:text-slate-700'}`}>
             {t.label}
@@ -644,7 +646,7 @@ export default function LibraryPage() {
                     <th className="px-4 py-3 text-left hidden md:table-cell">Category</th>
                     <th className="px-4 py-3 text-center">Copies</th>
                     <th className="px-4 py-3 text-center">Available</th>
-                    {canEdit && <th className="px-4 py-3" />}
+                    {(canManage || canDelete) && <th className="px-4 py-3" />}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -671,17 +673,17 @@ export default function LibraryPage() {
                           {book.available ?? 0}
                         </span>
                       </td>
-                      {canEdit && (
+                      {(canManage || canDelete) && (
                         <td className="px-4 py-3">
                           <div className="flex gap-1 justify-end">
-                            <button onClick={() => setBookModal(book)}
+                            {canManage && <button onClick={() => setBookModal(book)}
                               className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-700">
                               <Edit2 size={14} />
-                            </button>
-                            <button onClick={() => setDeletingBook(book)}
+                            </button>}
+                            {canDelete && <button onClick={() => setDeletingBook(book)}
                               className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500">
                               <Trash2 size={14} />
-                            </button>
+                            </button>}
                           </div>
                         </td>
                       )}
@@ -697,7 +699,7 @@ export default function LibraryPage() {
       {/* ── Loans tab ── */}
       {tab === 'loans' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          {canEdit ? (
+          {canIssue ? (
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
               <span className="text-sm text-slate-500">{loans.length} loan record{loans.length !== 1 ? 's' : ''}</span>
               <button onClick={() => syncOverdue.mutate()}
@@ -726,7 +728,7 @@ export default function LibraryPage() {
                     <th className="px-4 py-3 text-left hidden md:table-cell">Due Date</th>
                     <th className="px-4 py-3 text-center">Status</th>
                     <th className="px-4 py-3 text-right hidden sm:table-cell">Fine</th>
-                    {canEdit && <th className="px-4 py-3" />}
+                    {canIssue && <th className="px-4 py-3" />}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -754,7 +756,7 @@ export default function LibraryPage() {
                           : <span className="text-slate-400">—</span>
                         }
                       </td>
-                      {canEdit && (
+                      {canIssue && (
                         <td className="px-4 py-3">
                           {(loan.status === 'active' || loan.status === 'overdue') && (
                             <div className="flex items-center justify-end gap-1.5">

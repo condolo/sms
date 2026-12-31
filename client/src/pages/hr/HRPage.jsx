@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { hr as hrApi, teachers as teachersApi, departments as deptsApi, subjects as subjectsApi, settings as settingsApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import StaffFormModal   from './StaffFormModal.jsx';
 import StaffDetailPanel from './StaffDetailPanel.jsx';
 import PayrollSettingsModal from './PayrollSettingsModal.jsx';
@@ -757,14 +758,21 @@ export default function HRPage() {
   const isHR   = isAdminLevel || user?.role === 'hr' || can('hr__staff_overview', 'read');
   // Mark as paid: Admin, or "Release Payroll" ticked (hr.js _canReleasePayroll).
   const canReleasePayroll = isAdminLevel || can('hr__payroll_release', 'update');
-  const canApproveLeave   = isHR || can('hr', 'update', 'leave_approve');
-  const canManageWorkflow = isHR || can('hr', 'manage_workflow');
-  const canViewPayroll    = isHR || can('hr', 'read',   'payroll_view');
-  const canManagePayroll  = isHR || can('hr', 'create', 'payroll_view');
-  const canDeletePayroll  = isHR || can('hr', 'delete', 'payroll_view');
-  const canViewDocuments  = isHR || can('hr', 'read',   'documents');
-  const canCreateDocument = isHR || can('hr', 'create', 'documents');
-  const canDeleteDocument = isHR || can('hr', 'delete', 'documents');
+  // v5.339.0: each of these follows its own row, as on the server. The Staff tab alone no longer shows payroll or documents.
+  const access  = useAccess();
+  const hrFloor = isAdminLevel || user?.role === 'hr';
+  const canStaff = isHR && access.module('teachers');
+  const canAddStaff    = access.row('teachers', 'create', 'create');
+  const canRemoveStaff = access.row('teachers', 'delete', 'delete');
+  const canInvite      = access.row('settings', 'users', 'create');
+  const canApproveLeave   = isAdminLevel || can('hr', 'update', 'leave_approve');
+  const canManageWorkflow = isAdminLevel || can('hr', 'manage_workflow');
+  const canViewPayroll    = isAdminLevel || can('hr', 'read',   'payroll_view');
+  const canManagePayroll  = hrFloor || access.strict('hr', 'payroll_view', 'create');
+  const canDeletePayroll  = hrFloor || access.strict('hr', 'payroll_view', 'delete');
+  const canViewDocuments  = isAdminLevel || can('hr', 'read',   'documents');
+  const canCreateDocument = isAdminLevel || can('hr', 'create', 'documents');
+  const canDeleteDocument = isAdminLevel || can('hr', 'delete', 'documents');
   // Recruitment (v5.318.0): its own view/manage pair, checked STRICTLY the
   // same way the server does (HR floor role, or an explicit
   // hr__recruitment_view / hr__recruitment_manage sub-grant) — a coarse
@@ -773,7 +781,7 @@ export default function HRPage() {
   const canViewRecruitment   = hasRecruitmentAccess(user, 'read',   'recruitment_view');
   const canManageRecruitment = hasRecruitmentAccess(user, 'update', 'recruitment_manage');
 
-  const [tab, setTab]                 = useState(() => isHR ? 'staff' : 'leave');
+  const [tab, setTab]                 = useState(() => canStaff ? 'staff' : 'leave');
   const [showLeaveForm, setLeaveForm] = useState(false);
   const [payPeriod, setPayPeriod]     = useState(() => new Date().toISOString().slice(0, 7));
   const [showDocForm, setDocForm]     = useState(false);
@@ -804,6 +812,7 @@ export default function HRPage() {
   const { data: teachersData } = useQuery({
     queryKey: ['teachers'],
     queryFn:  () => teachersApi.list({ limit: 100 }),
+    enabled:  access.module('teachers'),
   });
 
   const { data: leaveData } = useQuery({
@@ -814,7 +823,7 @@ export default function HRPage() {
   const { data: workflowConfigData } = useQuery({
     queryKey: ['hr','leave','workflow-config'],
     queryFn:  () => hrApi.leave.workflowConfig(),
-    enabled:  isHR || canApproveLeave || canManageWorkflow,
+    enabled:  canManageWorkflow,
   });
   const workflowConfig = workflowConfigData?.data?.steps?.length ? workflowConfigData.data : null;
 
@@ -859,7 +868,7 @@ export default function HRPage() {
     queryKey: ['settings-users'],
     queryFn:  () => settingsApi.users.list(),
     select:   r => r?.data?.users ?? r?.users ?? (Array.isArray(r?.data) ? r.data : []),
-    enabled:  isHR,
+    enabled:  isHR && access.module('settings'),
     staleTime: 60_000,
   });
 
@@ -870,7 +879,7 @@ export default function HRPage() {
     queryKey: ['settings', 'custom-roles'],
     queryFn:  () => settingsApi.customRoles.list(),
     select:   r => r?.data ?? [],
-    enabled:  isHR || canManageWorkflow,
+    enabled:  canManageWorkflow || (isHR && access.module('settings')),
     staleTime: 60_000,
   });
 
@@ -1129,11 +1138,11 @@ export default function HRPage() {
   // page — see isHR's own comment above for why this replaced a single
   // all-or-nothing flag.
   const TABS = [
-    ...(isHR ? [{ id:'staff', label:'Staff', Icon: Users }] : []),
+    ...(canStaff ? [{ id:'staff', label:'Staff', Icon: Users }] : []),
     { id:'leave', label:`${isHR ? 'Leave' : 'My Leaves'}${pendingLeaves.length ? ` (${pendingLeaves.length})` : ''}`, Icon: Calendar },
     ...(canViewPayroll
       ? [{ id:'payroll', label:'Payroll', Icon: Wallet }]
-      : (!isHR ? [{ id:'payslip', label:'My Payslip', Icon: Wallet }] : [])),
+      : [{ id:'payslip', label:'My Payslip', Icon: Wallet }]),
     ...(canViewDocuments ? [{ id:'documents', label:'Documents', Icon: FolderOpen }] : []),
     ...(canViewRecruitment ? [{ id:'recruitment', label:'Recruitment', Icon: Briefcase }] : []),
   ];
@@ -1223,7 +1232,7 @@ export default function HRPage() {
           <StatCard label="Active"         value={summary.activeStaff ?? '—'}            Icon={UserCheck}  color="green"  />
           <StatCard label="On Leave"       value={summary.onLeave ?? '—'}                Icon={Clock}      color="amber"  />
           <StatCard label="Pending Leaves" value={summary.pendingLeaves ?? pendingLeaves.length} Icon={AlertCircle} color="red" />
-          <StatCard label="Net Payroll"    value={fmtMoney(summary.totalNetPayroll, sym)} sub={fmtPeriodLabel(payPeriod)} Icon={Wallet} color="blue" />
+          {canViewPayroll && <StatCard label="Net Payroll"    value={fmtMoney(summary.totalNetPayroll, sym)} sub={fmtPeriodLabel(payPeriod)} Icon={Wallet} color="blue" />}
         </div>
       )}
 
@@ -1241,7 +1250,7 @@ export default function HRPage() {
       </div>
 
       {/* ── STAFF TAB ── */}
-      {tab === 'staff' && isHR && (
+      {tab === 'staff' && canStaff && (
         <div role="tabpanel" id="hr-panel-staff" aria-labelledby="hr-tab-staff">
           {/* Toolbar */}
           <div className="flex items-center gap-3 mb-4 flex-wrap">
@@ -1264,14 +1273,14 @@ export default function HRPage() {
                 <option key={r.key} value={r.key}>{r.label}</option>
               ))}
             </select>
-            {isHR && (
+            {access.row('teachers', 'import', 'create') && (
               <button
                 onClick={() => setShowStaffImport(true)}
                 className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition">
                 <Upload size={14} /> Import Staff
               </button>
             )}
-            {isHR && (
+            {canAddStaff && (
               <button
                 onClick={() => setShowActivatePicker(true)}
                 title="Give an existing login account (e.g. a superadmin added before HR existed for them) a real HR staff profile — no re-typing their name/email, and it links to their existing login instead of risking a duplicate."
@@ -1279,7 +1288,7 @@ export default function HRPage() {
                 <UserCheck size={14} /> Activate Existing User
               </button>
             )}
-            {isHR && (
+            {canAddStaff && (
               <button
                 onClick={() => setStaffModal({ mode: 'add' })}
                 className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-2 text-sm font-semibold text-white hover:bg-violet-700 transition">
@@ -1299,7 +1308,7 @@ export default function HRPage() {
                 <X size={13} />
               </button>
               <div className="h-4 w-px bg-slate-700 mx-1" />
-              <button
+              {canInvite && <button
                 onClick={() => {
                   const toInvite = teachers.filter(t => selectedStaffIds.has(t.id ?? t._id) && t.email);
                   bulkInviteStaff(toInvite);
@@ -1309,16 +1318,15 @@ export default function HRPage() {
               >
                 {bulkInviting ? <Loader2 size={12} className="animate-spin" /> : <KeyRound size={12} />}
                 Create Login Accounts
-              </button>
-              <div className="h-4 w-px bg-slate-700 mx-1" />
-              <button
+              </button>}
+              {canRemoveStaff && <button
                 onClick={() => bulkDeleteStaff([...selectedStaffIds])}
                 disabled={bulkDeleting || bulkInviting}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 transition text-xs font-medium"
               >
                 {bulkDeleting ? <Loader2 size={12} className="animate-spin" /> : <UserMinus size={12} />}
                 Delete Selected
-              </button>
+              </button>}
             </div>
           )}
 
@@ -1422,7 +1430,7 @@ export default function HRPage() {
               <div className="text-center py-16">
                 <Users size={32} className="mx-auto text-slate-300 mb-3" />
                 <p className="text-slate-500 text-sm">{q ? `No staff match "${q}"` : 'No staff records found.'}</p>
-                {!q && isHR && (
+                {!q && canAddStaff && (
                   <button onClick={() => setStaffModal({ mode:'add' })}
                     className="mt-3 text-violet-600 text-sm hover:underline">Add the first staff member</button>
                 )}
@@ -1447,7 +1455,7 @@ export default function HRPage() {
                       }`}
                     >
                       {/* Checkbox — stops propagation so it doesn't open the detail panel */}
-                      {isHR && (
+                      {(canInvite || canRemoveStaff) && (
                         <div
                           className="absolute top-3 right-3 z-10"
                           onClick={e => {
@@ -1490,7 +1498,7 @@ export default function HRPage() {
                             <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_COLORS[t.status] ?? 'bg-slate-100 text-slate-500'}`}>
                               {t.status ?? 'active'}
                             </span>
-                            {!hasLogin && t.email && (
+                            {usersData && !hasLogin && t.email && (
                               <span className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-700 flex items-center gap-0.5">
                                 <ShieldAlert size={8} /> No login
                               </span>
@@ -1685,7 +1693,7 @@ export default function HRPage() {
                   <Plus size={13} /> Add Entry
                 </button>
               )}
-              {payrollRecs.length > 0 && (
+              {payrollRecs.length > 0 && (isHR || can('hr', 'read', 'payroll_export')) && (
                 <button onClick={exportPayrollCSV}
                   className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
                   <Download size={13} /> Export CSV
@@ -2103,6 +2111,8 @@ export default function HRPage() {
               subjects={subjectsList}
               responsibilities={responsibilities}
               isHR={isHR}
+              canEdit={access.row('teachers', 'edit', 'update')}
+              canInvite={canInvite}
               users={schoolUsers}
               onClose={() => setSelectedStaff(null)}
               onEdit={() => setStaffModal({ mode: 'edit' })}

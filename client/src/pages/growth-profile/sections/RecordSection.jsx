@@ -106,20 +106,20 @@ function RecordCard({ record, config, canEdit, canVerify, isAdmin, onEdit, onDel
           />
           {canEdit && (
             <>
-              <button
+              {canEdit.edit && <button
                 onClick={() => onEdit(record)}
                 className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
                 title="Edit"
               >
                 <Edit2 size={13} />
-              </button>
-              <button
+              </button>}
+              {canEdit.remove && <button
                 onClick={() => onDelete(record)}
                 className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition"
                 title="Delete"
               >
                 <Trash2 size={13} />
-              </button>
+              </button>}
             </>
           )}
           {expanded ? <ChevronUp size={14} className="text-slate-400" /> : <ChevronDown size={14} className="text-slate-400" />}
@@ -390,7 +390,7 @@ export default function RecordSection({ type, studentId, canEdit, canVerify, isA
         <div>
           <p className="text-xs text-slate-400">{records.length} record{records.length !== 1 ? 's' : ''}</p>
         </div>
-        {canEdit && !showForm && !editRecord && (
+        {canEdit?.create && !showForm && !editRecord && (
           <button
             onClick={() => setShowForm(true)}
             className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 border border-slate-200 hover:border-slate-300 rounded-lg px-3 py-1.5 transition"

@@ -19,6 +19,7 @@ import {
   Megaphone, ShieldAlert, Users, Vote, Plus, X, Loader2, CheckCircle2,
   Search, CalendarDays, ChevronRight, Send, EyeOff, ArrowUp,
 } from 'lucide-react';
+import { useAccess } from '@/hooks/useAccess.js';
 import { council as councilApi, students as studentsApi } from '@/api/client.js';
 
 const TABS = [
@@ -60,7 +61,11 @@ function Stat({ label, value, tone = 'slate' }) {
 }
 
 export default function CouncilPage() {
-  const [tab, setTab] = useState('cases');
+  const access = useAccess();
+  const tabs = TABS.filter(t => (t.key === 'cases' ? access.row('council', 'view') || access.row('council', 'manage', 'update')
+    : ['read', 'create', 'update'].some(a => access.row('council', t.key, a))));
+  const [chosen, setTab] = useState('cases');
+  const tab = tabs.some(t => t.key === chosen) ? chosen : tabs[0]?.key;
   const overview = useQuery({ queryKey: ['council', 'overview'], queryFn: () => councilApi.admin.overview() });
   /* /council is the patron console; teachers and other non-patron staff
      with council:read land on the read-only staff feed instead. me() is
@@ -137,7 +142,7 @@ export default function CouncilPage() {
       </div>
 
       <div className="flex items-center gap-1 border-b border-slate-200">
-        {TABS.map(({ key, label, Icon }) => (
+        {tabs.map(({ key, label, Icon }) => (
           <button
             key={key}
             data-testid={`council-tab-${key}`}

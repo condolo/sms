@@ -6,6 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.339.0] - 2026-12-31 - Nobody sees a module, tab or button their role was not given
+
+Settings saves each ticked row on its own and also a module-wide list, the sum of its rows. Most screens asked the module-wide list, so one ticked row showed the whole module.
+
+### Changed
+- **One rule for every screen** (`client/src/config/access.js`): the menu, page addresses, tabs, buttons, links and the Dashboard all ask it. Each row answers for itself. A role never saved in Settings has no rows and looks as before.
+- **Typing the address** of a page the role may not use shows "not for your role".
+- **Dashboard:** every card, chart, count, link and Quick Action needs its own module, for office staff and for teachers. With no fee permission there are no fee figures.
+- **Reports:** a tab needs its row and the module its figures come from.
+- **My HR:** the "Staff Tab & HR Overview" row no longer shows Payroll, Documents or the net pay total. Each needs its own row. The server no longer sends the pay total without it.
+- **Named officers:** the Behaviour Officer and the Attendance Conflict Resolver see their module in the menu without a tick (`GET /auth/permissions` now returns `duties`).
+
+### Not changed
+- What the server allows. Many requests are still checked against the module-wide list; checking each by its row is separate work.
+- No saved permission was changed.
+
+### Tests
+- `client/access.test.js` runs the real rule. Each of the 160 permission rows was also opened alone on the real screens, with every page and tab it showed.
+
+---
+
 ## [v5.338.0] - 2026-12-30 - A Super Admin's open tab no longer shows one person while signed in as another
 
 ### Fixed

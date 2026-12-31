@@ -1,9 +1,11 @@
 import { useState, useEffect, useLayoutEffect, useCallback } from 'react';
-import { Outlet, useLocation, Link } from 'react-router-dom';
+import { useLocation, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
 import Sidebar from './Sidebar.jsx';
 import TopBar  from './TopBar.jsx';
+import ModuleGuard from '@/components/guards/ModuleGuard.jsx';
+import { seesAll } from '@/config/access.js';
 import useAuthStore from '@/store/auth.js';
 import { sessionOwnerAction, storedUserId } from '@/utils/sessionOwner.js';
 import { auth as authApi } from '@/api/client.js';
@@ -30,6 +32,7 @@ export default function AppShell() {
   // A primitive (the user's id), not the whole `session.user` object — see
   // below for why that distinction is the entire fix.
   const sessionUserId = useAuthStore(s => s.session?.user?.id);
+  const canRenew      = useAuthStore(s => seesAll(s.session?.user));
   const faviconUrl    = school?.faviconUrl ?? null;
   const schoolName    = school?.name ?? null;
 
@@ -68,7 +71,7 @@ export default function AppShell() {
         }
         if (action === 'reload') { window.location.assign('/dashboard'); return; }
         if (action === 'signin') { useAuthStore.getState().logout(); window.location.assign('/login'); return; }
-        patchUser({ permissions: res.permissions ?? undefined });
+        patchUser({ permissions: res.permissions ?? undefined, duties: res.duties });
       })
       .catch(() => {}); // silent — stale permissions are acceptable
   }, [sessionUserId, patchUser]);
@@ -195,13 +198,15 @@ export default function AppShell() {
                   : ''}.
                 Staff features stay available; student and parent portals pause after the grace period.
               </span>
-              <Link to="/settings?tab=subscription" className="ml-auto shrink-0 font-semibold underline">
-                Renew
-              </Link>
+              {canRenew && (
+                <Link to="/settings?tab=subscription" className="ml-auto shrink-0 font-semibold underline">
+                  Renew
+                </Link>
+              )}
             </div>
           )}
           <main className="flex-1 overflow-y-auto">
-            <Outlet />
+            <ModuleGuard />
           </main>
         </div>
 

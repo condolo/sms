@@ -22,6 +22,7 @@ import {
   classSubjects as csApi,
 } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useSections } from '@/hooks/useSections.js';
 import { refreshCurriculumViews } from './refreshCurriculumViews.js';
 import { refreshEnrolmentViews } from './refreshCurriculumViews.js';
@@ -633,16 +634,16 @@ function DeptCard({ dept, subjects, canCreate, canEdit, canDelete, enrollCounts,
 export default function CatalogTab({ flash }) {
   const role = useAuthStore(s => s.session?.user?.role ?? '');
   const can  = useAuthStore(s => s.can.bind(s));
-  const isAdminLevel = role === 'admin' || role === 'superadmin';
   /* Was: canEdit(role) = ['superadmin','admin','deputy'].includes(role) — a
      hardcoded array checking the legacy 'deputy' alias, not the real
      'deputy_principal' role key, so it silently never matched a real
      deputy principal even after Settings granted them subjects access.
      Split into the 3 real server actions (subjects.js/departments.js/
      student-subjects.js all gate on the coarse 'subjects' array). */
-  const canCreate = isAdminLevel || can('subjects', 'create');
-  const canEdit   = isAdminLevel || can('subjects', 'update');
-  const canDelete = isAdminLevel || can('subjects', 'delete');
+  const access    = useAccess();
+  const canCreate = access.row('subjects', 'create', 'create');
+  const canEdit   = access.row('subjects', 'edit', 'update');
+  const canDelete = access.row('subjects', 'delete', 'delete');
   const qc       = useQueryClient();
 
   const [search, setSearch]           = useState('');

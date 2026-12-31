@@ -28,7 +28,8 @@ const email = require('../utils/email');
 const { _model } = require('../utils/model');
 const { resolveAcademicPeriod } = require('../utils/academic-period');
 const { isYearArchived } = require('../utils/archival');
-const { getWorkflowConfig, saveWorkflowConfig, resolveStep } = require('../utils/workflow-config');
+const { getWorkflowConfig, saveWorkflowConfig } = require('../utils/workflow-config');
+const { DUTIES, holdsDuty } = require('../utils/duties');
 const { isManagement } = require('../utils/subject-scope');
 const { htmlToPdfBufferOrFallback } = require('../utils/html-to-pdf');
 const { renderIncidentsReportHtml, renderIncidentsReportPdf } = require('../utils/behaviour-report');
@@ -40,7 +41,7 @@ const router = express.Router();
 const PLAN   = planGate('behaviour');
 const MODGATE = moduleGate('behaviour');
 
-const OFFICER_WORKFLOW_KEY = 'behaviour_officer';
+const OFFICER_WORKFLOW_KEY = DUTIES.behaviour;
 
 /* Is this user the currently-assigned Behaviour Officer? Reuses the
    same {assigneeType:'role'|'user', assigneeValue} + resolveStep()
@@ -48,16 +49,7 @@ const OFFICER_WORKFLOW_KEY = 'behaviour_officer';
    (server/utils/workflow-config.js), rather than the hardcoded
    exams_officer pattern — that one is baked into RBAC checks/arrays
    throughout the codebase and isn't actually school-configurable. */
-async function _isBehaviourOfficer(schoolId, ctx, userId) {
-  if (!userId) return false;
-  const cfg = await getWorkflowConfig(ctx, schoolId, OFFICER_WORKFLOW_KEY);
-  const steps = cfg?.steps ?? [];
-  for (const step of steps) {
-    const candidates = await resolveStep(ctx, schoolId, step);
-    if (candidates.some(u => u.id === userId)) return true;
-  }
-  return false;
-}
+const _isBehaviourOfficer = (schoolId, ctx, userId) => holdsDuty(ctx, schoolId, userId, OFFICER_WORKFLOW_KEY);
 
 /* Drop-in replacement for rbac('behaviour', action): the assigned
    Behaviour Officer passes through unconditionally (confirmed with

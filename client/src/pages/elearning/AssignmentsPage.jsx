@@ -6,6 +6,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle, ChevronRight, ClipboardList, Loader2, Plus,
@@ -17,6 +18,7 @@ function cls(...parts) {
 }
 
 export default function AssignmentsPage() {
+  const canCreate = useAccess().row('elearning', 'create', 'create');
   const navigate = useNavigate();
   const [filters, setFilters] = useState({ classId: '', subjectId: '' });
 
@@ -71,13 +73,13 @@ export default function AssignmentsPage() {
             Issue work, collect submissions and grade — no Google account needed.
           </p>
         </div>
-        <button
+        {canCreate && <button
           type="button"
           onClick={() => navigate('/elearning/assignments/new')}
           className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700"
         >
           <Plus size={15} /> New assignment
-        </button>
+        </button>}
       </div>
 
       {exceptions.length > 0 && (
@@ -113,13 +115,13 @@ export default function AssignmentsPage() {
             <ClipboardList size={28} className="mx-auto text-slate-300" />
             <p className="mt-3 text-sm font-semibold text-slate-700">No assignments yet</p>
             <p className="text-xs text-slate-400 mt-1">Create one and it appears for every student in the class immediately.</p>
-            <button
+            {canCreate && <button
               type="button"
               onClick={() => navigate('/elearning/assignments/new')}
               className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700"
             >
               <Plus size={14} /> New assignment
-            </button>
+            </button>}
           </div>
         ) : (
           <div className="space-y-2">

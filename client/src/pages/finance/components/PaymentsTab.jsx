@@ -20,7 +20,7 @@ import { LIMIT } from '../constants.js';
 
 const isOpening = p => p.openingBalance === true || p.reference === 'Opening balance import';
 
-export default function PaymentsTab({ fmtCurrency, page, onPage, school, full, canRecord }) {
+export default function PaymentsTab({ fmtCurrency, page, onPage, school, full, canRecord, canPrint }) {
   const user = useAuthStore(s => s.session?.user);
   const canReverse = hasFinanceRow(user, 'reverse_payment', 'create');
   const [params, setParams] = useSearchParams();
@@ -114,7 +114,7 @@ ${p.notes ? `<div class="row"><span class="k">Notes</span><span class="v">${esc(
                   <td className="py-3.5 px-4">
                     <div className="flex items-center justify-end gap-3 whitespace-nowrap">
                       {canReverse && !isOpening(p) && canUndo(p) && <RowBtn onClick={() => setReversing(p)}>{undoLabel(p)}</RowBtn>}
-                      {!isReversal && <button onClick={() => printReceipt(p)} title="Print receipt" aria-label="Print receipt" className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"><Printer size={13} /></button>}
+                      {canPrint && !isReversal && <button onClick={() => printReceipt(p)} title="Print receipt" aria-label="Print receipt" className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"><Printer size={13} /></button>}
                     </div>
                   </td>
                 </tr>

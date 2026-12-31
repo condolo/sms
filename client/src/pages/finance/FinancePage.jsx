@@ -17,6 +17,7 @@ import AccountsSection from './sections/AccountsSection.jsx';
 import BudgetSection   from './sections/BudgetSection.jsx';
 import ReportsSection  from './sections/ReportsSection.jsx';
 import SettingsSection from './sections/SettingsSection.jsx';
+import { NotForYourRole } from '@/components/guards/ModuleGuard.jsx';
 import { SectionFrame } from './components/SubTabs.jsx';
 
 export default function FinancePage() {
@@ -29,10 +30,10 @@ export default function FinancePage() {
   const { approver, waiting, loading } = useApprovals(full);
   const allowed = financeSections(user, full, approver);
   const has = id => allowed.some(s => s.id === id);
-  const section = wanted ? allowed.find(s => s.id === wanted)?.id : full ? allowed[0].id : 'fees';
+  const section = (wanted ? allowed.find(s => s.id === wanted) : allowed[0])?.id;
   if (full === undefined && wanted !== 'fees') return null; // about to know which sections there are
-  if (!section && wanted === 'expenses' && loading) return null; // and whether they approve
-  if (!section) return full ? <Navigate to="/finance" replace /> : <FeesSection full={full} fmtCurrency={fmtCurrency} school={school} />;
+  if (!section && loading) return null; // and whether they approve
+  if (!section) return allowed.length ? <Navigate to="/finance" replace /> : <NotForYourRole />;
 
   if (section === 'overview') return <SectionFrame title="Finance" about="Money in, money out, and what needs a look"><OverviewSection fmtCurrency={fmtCurrency} sees={{ income: has('income'), expenses: hasFinanceRow(user, 'expenses'), accounts: has('accounts'), budgets: has('budget') }} waiting={waiting} /></SectionFrame>;
   if (section === 'income')   return <IncomeSection   fmtCurrency={fmtCurrency} school={school} />;

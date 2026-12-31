@@ -179,7 +179,7 @@ A **"Data Backup & Export"** card is visible on the Super Admin dashboard, below
 - **Always back up before a major platform update** (you will be reminded automatically by dashboard banners and email)
 
 ### Permission-Aware Layout
-The dashboard only shows cards, charts, and Quick Actions for modules your role can access. A teacher will never see Finance cards; a Finance Officer will not see student-enrolment stats. The sidebar already works this way — the dashboard now follows the same rules.
+The dashboard only shows cards, charts, and Quick Actions for modules your role can access. A teacher will never see Finance cards; a Finance Officer will not see student-enrolment stats. The menu, page tabs and buttons follow the same rules: what your role was not given is not shown. If something you need is missing, ask your Admin to tick it under **Settings → Roles & Permissions**.
 
 ### Admin / Super Admin / Deputy Principal
 - **KPI cards**: total students, staff, attendance rate, fee collection rate

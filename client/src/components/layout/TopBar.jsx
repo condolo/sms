@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import useAuthStore from '@/store/auth.js';
 import { auth as authApi, APIError } from '@/api/client.js';
 import { useToast } from '@/hooks/useToast.jsx';
+import { canOpen } from '@/config/access.js';
 import NotificationBell from './NotificationBell.jsx';
 
 const BREADCRUMB_MAP = {
@@ -163,7 +164,7 @@ export default function TopBar({ onMenuClick, collapsed = false, onExpand }) {
           {plan}
         </span>
 
-        <NotificationBell myUserId={user?.id} onSelect={() => navigate('/messages')} />
+        {canOpen(user, 'messages') && <NotificationBell myUserId={user?.id} onSelect={() => navigate('/messages')} />}
 
         {/* User avatar + dropdown */}
         <div className="relative" ref={dropRef}>

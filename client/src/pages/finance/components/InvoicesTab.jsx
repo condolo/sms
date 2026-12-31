@@ -1,7 +1,7 @@
 /* ============================================================
    InvoicesTab — paginated invoice list with search/filter,
    print, and void actions
-   Props: fmtCurrency fn, page, onPage, canImport, canIssue, canVoid, school
+   Props: fmtCurrency fn, page, onPage, canImport, canPrint, canIssue, canVoid, school
    ============================================================ */
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -16,7 +16,7 @@ import { LIMIT, INV_STATUS_BADGE } from '../constants.js';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
 import AcademicPeriodPicker from './AcademicPeriodPicker.jsx';
 
-export default function InvoicesTab({ fmtCurrency, page, onPage, canImport, canIssue, canVoid, school }) {
+export default function InvoicesTab({ fmtCurrency, page, onPage, canImport, canPrint, canIssue, canVoid, school }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [search,       setSearch]       = useState('');
@@ -210,13 +210,15 @@ ${inv.discountAmount > 0 ? `<tr><td colspan="3" style="padding:7px 12px">Discoun
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition">
-                        <button
-                          onClick={() => printInvoice(inv)}
-                          className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
-                          title="Print invoice"
-                        >
-                          <Printer size={13} />
-                        </button>
+                        {canPrint && (
+                          <button
+                            onClick={() => printInvoice(inv)}
+                            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
+                            title="Print invoice"
+                          >
+                            <Printer size={13} />
+                          </button>
+                        )}
                         {canIssue && inv.status === 'draft' && (
                           <button
                             onClick={() => issueInvoice(id)}

@@ -53,7 +53,7 @@ function InfoRow({ label, value, mono }) {
   );
 }
 
-export default function StaffDetailPanel({ teacher: t, departments = [], subjects = [], responsibilities, isHR, users = [], onClose, onEdit, onCreateLogin }) {
+export default function StaffDetailPanel({ teacher: t, departments = [], subjects = [], responsibilities, isHR, canEdit = isHR, canInvite = isHR, users = [], onClose, onEdit, onCreateLogin }) {
   const [tab, setTab] = useState('profile');
 
   if (!t) return null;
@@ -86,7 +86,7 @@ export default function StaffDetailPanel({ teacher: t, departments = [], subject
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
             <X size={15} />
           </button>
-          {isHR && (
+          {canEdit && (
             <button onClick={onEdit}
               className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition">
               <Edit2 size={12} /> Edit
@@ -168,7 +168,7 @@ export default function StaffDetailPanel({ teacher: t, departments = [], subject
             )}
 
             {/* ── Login account status ── */}
-            {isHR && t.email && (
+            {isHR && canInvite && t.email && (
               <div className={`mt-5 rounded-xl border px-4 py-3.5 flex items-start gap-3 ${
                 hasAccount
                   ? 'bg-emerald-50 border-emerald-100'
@@ -277,7 +277,7 @@ export default function StaffDetailPanel({ teacher: t, departments = [], subject
             {!hasHRData && (
               <div className="text-center py-10">
                 <p className="text-sm text-slate-400">No HR records entered yet.</p>
-                {isHR && (
+                {canEdit && (
                   <button onClick={onEdit}
                     className="mt-3 text-xs text-violet-600 hover:underline font-medium">
                     Click Edit to add them

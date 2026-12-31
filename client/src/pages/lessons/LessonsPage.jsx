@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { lessons as lessonsApi, academicConfig as academicConfigApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
 
 /* ── Role helpers ────────────────────────────────────────────── */
@@ -360,8 +361,8 @@ function TopicRow({ topic, classId, streamId, streamName, subjectId, academicYea
           )}
           {canManage && (
             <>
-              <button onClick={() => onEdit(topic)} className="p-1 text-slate-300 hover:text-indigo-500 rounded"><Pencil size={13} /></button>
-              <button onClick={() => onDelete(topic)} className="p-1 text-slate-300 hover:text-red-500 rounded"><Trash2 size={13} /></button>
+              {canManage.edit && <button onClick={() => onEdit(topic)} className="p-1 text-slate-300 hover:text-indigo-500 rounded"><Pencil size={13} /></button>}
+              {canManage.remove && <button onClick={() => onDelete(topic)} className="p-1 text-slate-300 hover:text-red-500 rounded"><Trash2 size={13} /></button>}
             </>
           )}
           {hasSubs && (
@@ -478,7 +479,7 @@ function DrillDown({ item, onBack, canManage }) {
             {partial > 0 ? `, ${partial} in progress` : ''}
           </p>
         </div>
-        {canManage && (
+        {canManage.create && (
           <button
             onClick={() => { setEditing(null); setShowSlider(true); }}
             className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium px-3 py-2 rounded-lg"
@@ -627,14 +628,18 @@ function DrillDown({ item, onBack, canManage }) {
 /* ── Teacher: My Classes tab ─────────────────────────────────── */
 function MyClassesTab() {
   const { isAdmin, isHod } = useRole();
-  const can = useAuthStore(s => s.can.bind(s));
   // Was: unconditional `true` ("teachers can always manage their own
   // topics") — safe in effect today only because the SERVER'S OWN
   // per-class ownership check (added 2026-09-30, lessons.js's POST/PUT/
   // DELETE /topics) is the real backstop; this client gate had never
   // actually reflected a revoked Settings grant. Matches the rest of the
   // app's convention (real permission check, not a hardcoded assumption).
-  const canManage = isAdmin || can('lessons', 'create') || can('lessons', 'update');
+  const access = useAccess();
+  const canManage = {
+    create: isAdmin || access.row('lessons', 'create', 'create'),
+    edit:   isAdmin || access.row('lessons', 'edit', 'update'),
+    remove: isAdmin || access.row('lessons', 'delete', 'delete'),
+  };
   const [drilldown, setDrilldown] = useState(null);
 
   const { data: resp, isLoading } = useQuery({

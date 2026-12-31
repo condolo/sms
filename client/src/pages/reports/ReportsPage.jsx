@@ -20,6 +20,7 @@ import {
   behaviour  as behaviourApi,
 } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { Stat, Card, ChartTip, COLORS } from './ReportsPrimitives.jsx';
 import TrendsCard from './TrendsCard.jsx';
 
@@ -48,32 +49,35 @@ const TABS = [
    ══════════════════════════════════════════════════════════ */
 export default function ReportsPage() {
   const navigate = useNavigate();
-  const can  = useAuthStore(s => s.can.bind(s));
+  const access = useAccess();
   const school         = useAuthStore(s => s.session?.school);
   const sym            = school?.currencySymbol ?? 'KSh';
 
-  const canOverview   = can('reports', 'read', 'view');
-  const canAttendance = can('reports', 'read', 'attendance_analytics');
-  const canFinance    = can('reports', 'read', 'finance_analytics');
-  const canBehaviour  = can('reports', 'read', 'behaviour_analytics');
-  const canEnrollment = can('reports', 'read', 'enrollment_analytics');
+  // Each tab needs its own row, and the module its figures come from (config/access.js).
+  const canOverview   = access.report('view');
+  const canAttendance = access.report('attendance_analytics');
+  const canFinance    = access.report('finance_analytics');
+  const canBehaviour  = access.report('behaviour_analytics');
+  const canEnrollment = access.report('enrollment_analytics');
   /* The time-series route is gated on its own 'analytics' permission (plus the
      analytics plan and the reports module), so the trend card must not appear
      just because the Overview tab is readable. */
-  const canAnalytics  = can('analytics', 'read');
+  const canAnalytics  = access.row('analytics', 'view');
+  const canAcademic   = access.module('grades');
+  const canExport     = access.row('reports', 'export');
 
   const tabAllowed = {
     overview: canOverview, attendance: canAttendance, finance: canFinance,
-    behaviour: canBehaviour, academic: true, enrollment: canEnrollment,
+    behaviour: canBehaviour, academic: canAcademic, enrollment: canEnrollment,
   };
-  const visibleTabs = useMemo(() => TABS.filter(t => tabAllowed[t.id]), [canOverview, canAttendance, canFinance, canBehaviour, canEnrollment]);
+  const visibleTabs = useMemo(() => TABS.filter(t => tabAllowed[t.id]), [canOverview, canAttendance, canFinance, canBehaviour, canEnrollment, canAcademic]);
 
-  const [tab, setTab] = useState(() => (canOverview ? 'overview' : (visibleTabs[0]?.id ?? 'overview')));
+  const [tab, setTab] = useState(() => visibleTabs.find(t => t.id !== 'academic')?.id);
   // If the active tab's own grant is revoked (or the role changes) out from
   // under an already-open page, fall back to the first tab still visible
   // instead of silently rendering a panel the user shouldn't see.
   useEffect(() => {
-    if (!tabAllowed[tab] && visibleTabs.length) setTab(visibleTabs[0].id);
+    if (!tabAllowed[tab]) setTab(visibleTabs.find(t => t.id !== 'academic')?.id);
   }, [tab, visibleTabs]);
 
   /* ── Data fetches ── */
@@ -203,12 +207,12 @@ export default function ReportsPage() {
           <h1 className="text-xl font-bold text-slate-900">Reports & Analytics</h1>
           <p className="text-slate-500 text-sm mt-0.5">School-wide insights and performance data.</p>
         </div>
-        <button
+        {canExport && tab && <button
           onClick={exportCurrentTab}
           className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition"
         >
           <Download size={14} /> Export {tab.charAt(0).toUpperCase() + tab.slice(1)}
-        </button>
+        </button>}
       </div>
 
       {/* Tabs */}
@@ -268,7 +272,7 @@ export default function ReportsPage() {
 
             {/* Students per class */}
             <Card title="Students per Class" action={
-              <button onClick={() => exportCSV('students')} className="text-xs text-violet-600 hover:underline flex items-center gap-1">
+              canExport && <button onClick={() => exportCSV('students')} className="text-xs text-violet-600 hover:underline flex items-center gap-1">
                 <Download size={11} /> CSV
               </button>
             }>
@@ -334,7 +338,7 @@ export default function ReportsPage() {
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card title="Invoice Status Distribution" action={
-              <button onClick={() => exportCSV('finance')} className="text-xs text-violet-600 hover:underline flex items-center gap-1">
+              canExport && <button onClick={() => exportCSV('finance')} className="text-xs text-violet-600 hover:underline flex items-center gap-1">
                 <Download size={11} /> CSV
               </button>
             }>
@@ -431,7 +435,7 @@ export default function ReportsPage() {
           {/* Full class enrollment bar */}
           {studStats?.byClass && studStats.byClass.length > 0 && (
             <Card title="Enrollment by Class" action={
-              <button
+              canExport && <button
                 onClick={() => exportCSV('students')}
                 className="text-xs text-violet-600 hover:underline flex items-center gap-1"
               >

@@ -11,7 +11,7 @@ import {
   RotateCcw, SlidersHorizontal, ClipboardList, ImagePlus, Upload,
 } from 'lucide-react';
 import { inventory as inventoryApi } from '@/api/client.js';
-import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { resizeImageToDataUrl } from '@/utils/imageResize.js';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
 import RequisitionsTab from './components/RequisitionsTab.jsx';
@@ -30,18 +30,20 @@ const ORIGINS = [
 
 export default function InventoryPage() {
   const [tab, setTab] = useState('items');
-  const can = useAuthStore(s => s.can);
-  const canManage      = can('inventory', 'create');
-  const canTransact     = can('inventory', 'create') || can('inventory__transact', 'create');
-  const canSeeRequisitions = can('inventory', 'read') || can('inventory__requisition', 'read');
+  const access = useAccess();
+  const canView     = access.row('inventory', 'view');
+  const canManage   = access.row('inventory', 'manage', 'create');
+  const canDelete   = access.row('inventory', 'manage', 'delete');
+  const canTransact = access.row('inventory', 'transact', 'create');
+  const canSeeRequisitions = access.row('inventory', 'requisition');
 
   const TABS = [
-    { id: 'items', label: 'Items', icon: Boxes },
-    { id: 'transactions', label: 'Stock Transactions', icon: ArrowLeftRight },
+    ...(canView ? [{ id: 'items', label: 'Items', icon: Boxes }] : []),
+    ...(canView ? [{ id: 'transactions', label: 'Stock Transactions', icon: ArrowLeftRight }] : []),
     ...(canSeeRequisitions ? [{ id: 'requisitions', label: 'Requisitions', icon: ClipboardList }] : []),
-    ...(canManage ? [{ id: 'categories', label: 'Categories', icon: Tag }] : []),
+    ...(canView && canManage ? [{ id: 'categories', label: 'Categories', icon: Tag }] : []),
   ];
-  const activeTab = TABS.some(t => t.id === tab) ? tab : (TABS[0]?.id ?? 'items');
+  const activeTab = TABS.some(t => t.id === tab) ? tab : TABS[0]?.id;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -74,10 +76,10 @@ export default function InventoryPage() {
 
       <div className="max-w-screen-xl mx-auto px-6 py-5">
         <AnimatePresence mode="wait">
-          {activeTab === 'items'        && <ItemsTab key="items" canManage={canManage} />}
+          {activeTab === 'items'        && <ItemsTab key="items" canManage={canManage} canDelete={canDelete} />}
           {activeTab === 'transactions' && <TransactionsTab key="transactions" canTransact={canTransact} />}
           {activeTab === 'requisitions' && <RequisitionsTab key="requisitions" />}
-          {activeTab === 'categories'   && <CategoriesTab key="categories" />}
+          {activeTab === 'categories'   && <CategoriesTab key="categories" canDelete={canDelete} />}
         </AnimatePresence>
       </div>
     </div>
@@ -87,7 +89,7 @@ export default function InventoryPage() {
 /* ══════════════════════════════════════════════════════════════
    ITEMS
    ══════════════════════════════════════════════════════════════ */
-function ItemsTab({ canManage }) {
+function ItemsTab({ canManage, canDelete }) {
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -213,12 +215,12 @@ function ItemsTab({ canManage }) {
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
                         <button onClick={() => { setEditing(item); setShowForm(true); }} className="text-slate-400 hover:text-slate-700 transition"><Edit2 size={13} /></button>
-                        <button
+                        {canDelete && <button
                           onClick={() => { if (confirm(`Delete "${item.name}"?`)) deleteMutation.mutate(item.id); }}
                           className="text-slate-300 hover:text-red-500 transition"
                         >
                           <Trash2 size={13} />
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   )}
@@ -587,7 +589,7 @@ function TransactionForm({ items, onClose, onSaved }) {
 /* ══════════════════════════════════════════════════════════════
    CATEGORIES
    ══════════════════════════════════════════════════════════════ */
-function CategoriesTab() {
+function CategoriesTab({ canDelete }) {
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
@@ -618,12 +620,12 @@ function CategoriesTab() {
             {categories.map(c => (
               <li key={c.id} className="flex items-center justify-between px-4 py-3">
                 <span className="text-sm text-slate-800">{c.name}</span>
-                <button
+                {canDelete && <button
                   onClick={() => { if (confirm(`Delete category "${c.name}"?`)) deleteMutation.mutate(c.id); }}
                   className="text-slate-300 hover:text-red-500 transition"
                 >
                   <Trash2 size={13} />
-                </button>
+                </button>}
               </li>
             ))}
           </ul>

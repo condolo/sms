@@ -14,6 +14,7 @@ import {
   classes as classesApi, streams as streamsApi,
 } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useToast } from '@/hooks/useToast.jsx';
 import LearnerFields, { LearnerBadges, learnerErrors } from '@/components/learners/LearnerFields.jsx';
 import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
@@ -133,6 +134,7 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
   const av     = avatarColor(`${a.firstName}${a.lastName}`);
   const pri    = PRIORITY_CONFIG[a.priority] ?? PRIORITY_CONFIG.normal;
   const school = useAuthStore(s => s.session?.school);
+  const access = useAccess();
   const qc     = useQueryClient();
 
   const [showLetter, setShowLetter] = useState(false);
@@ -329,7 +331,7 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
                     Save
                   </button>
                 </>
-              ) : (
+              ) : access.row('admissions', 'edit', 'update') && (
                 <button
                   onClick={() => setEditing(true)}
                   className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition"
@@ -485,7 +487,7 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
                     <EnrollIcon size={14} />
                     Enrolled — a Student record has been created
                   </div>
-                ) : (a.stage === 'acceptance' || a.stage === 'enrolled') && (
+                ) : (a.stage === 'acceptance' || a.stage === 'enrolled') && access.module('admissions', 'update') && access.row('students', 'create', 'create') && (
                   <button
                     onClick={() => enrollMut.mutate()}
                     disabled={enrollMut.isPending}
@@ -495,7 +497,7 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
                     Enroll Student
                   </button>
                 )}
-                <button
+                {access.row('admissions', 'move', 'update') && <button
                   onClick={onStageChange}
                   className="w-full flex items-center justify-between bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors"
                 >
@@ -504,7 +506,7 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
                     Move to next stage
                   </span>
                   <ChevronRight size={14} />
-                </button>
+                </button>}
                 <button
                   onClick={() => setShowLetter(true)}
                   className="w-full flex items-center justify-center gap-2 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium px-4 py-2.5 rounded-xl transition-colors"

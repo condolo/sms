@@ -49,7 +49,7 @@ function RecipientPills({ msg }) {
 export default function MessageDetail({
   msg, userId, userRole, onDelete, deleting, onBack,
   onMarkUnread, markingUnread,
-  onReply, onReplyAll, onQuickReply, replying,
+  onReply, onReplyAll, onQuickReply, replying, canSend = true,
   onVote, voting, onDownloadAttachment, downloadingAttachment,
 }) {
   const can = useAuthStore(s => s.can.bind(s));
@@ -123,14 +123,14 @@ export default function MessageDetail({
                   {markingUnread ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} />}
                 </button>
               )}
-              <button
+              {canSend && <button
                 onClick={() => onReply?.(msg)}
                 title="Reply"
                 className="rounded-lg p-2 text-slate-400 transition hover:bg-violet-50 hover:text-violet-600"
               >
                 <CornerUpLeft size={16} />
-              </button>
-              {!isAnnouncement && !isGroup && participantCount > 1 && (
+              </button>}
+              {canSend && !isAnnouncement && !isGroup && participantCount > 1 && (
                 <button
                   onClick={() => onReplyAll?.(msg)}
                   title="Reply all"
@@ -224,7 +224,7 @@ export default function MessageDetail({
           </div>
 
           {/* Quick reply */}
-          {!isMine ? (
+          {!isMine ? canSend && (
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
@@ -269,9 +269,9 @@ export default function MessageDetail({
               <span className="inline-flex items-center gap-2">
                 <CheckCheck size={15} /> You sent this message.
               </span>
-              <button onClick={() => onReply?.(msg)} className="font-semibold underline underline-offset-2">
+              {canSend && <button onClick={() => onReply?.(msg)} className="font-semibold underline underline-offset-2">
                 Send again
-              </button>
+              </button>}
             </div>
           )}
         </div>

@@ -10,6 +10,7 @@ import { BarChart3, Star, Scale, Send, Home, Tag, MessageCircle } from 'lucide-r
 import { useQuery } from '@tanstack/react-query';
 import { behaviour as behaviourApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import OverviewTab   from './components/OverviewTab.jsx';
 import AwardTab      from './components/AwardTab.jsx';
 import IncidentsTab  from './components/IncidentsTab.jsx';
@@ -19,7 +20,10 @@ import CategoriesTab from './components/CategoriesTab.jsx';
 import ParentRepliesTab from './components/ParentRepliesTab.jsx';
 
 export default function BehaviourPage() {
-  const [tab, setTab] = useState('overview');
+  const [chosen, setTab] = useState('overview');
+  const access   = useAccess();
+  const canView  = access.row('behaviour', 'view') || access.duty('behaviour');
+  const canAward = access.row('behaviour', 'create', 'create') || access.duty('behaviour');
   const role    = useAuthStore(s => s.session?.user?.role ?? '');
   // v5.279.0: role floor, or its own Settings row ticked (the row itself, never the general module grant, so roles never re-saved in Settings look exactly as before). Categories save through
   // behaviourAccess('create'|'update'|'delete') (behaviour.js).
@@ -31,18 +35,22 @@ export default function BehaviourPage() {
     queryKey: ['behaviour', 'replies', 'inbox'],
     queryFn: () => behaviourApi.replies.inbox().then(r => r.data),
     refetchInterval: 60_000,
+    enabled: canView,
   });
   const unreadReplies = repliesData?.unreadTotal ?? 0;
 
   const TABS = [
-    { id: 'overview',   label: 'Overview',     icon: BarChart3 },
-    { id: 'award',      label: 'Award Points',  icon: Star      },
+    ...(canView ? [{ id: 'overview', label: 'Overview', icon: BarChart3 }] : []),
+    ...(canAward ? [{ id: 'award', label: 'Award Points', icon: Star }] : []),
+    ...(canView ? [
     { id: 'incidents',  label: 'Incidents',     icon: Scale     },
     { id: 'appeals',    label: 'Appeals',       icon: Send      },
     { id: 'replies',    label: 'Parent Replies', icon: MessageCircle, badge: unreadReplies },
     { id: 'houses',     label: 'Houses',        icon: Home      },
+    ] : []),
     ...(isAdmin ? [{ id: 'categories', label: 'Categories', icon: Tag }] : []),
   ];
+  const tab = TABS.some(t => t.id === chosen) ? chosen : TABS[0]?.id;
 
   return (
     <div className="min-h-screen bg-slate-50">

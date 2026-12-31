@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { hostel as hostelApi } from '@/api/client.js';
 import { KpiCard } from '@/components/ui/KpiCard.jsx';
-import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useToast } from '@/hooks/useToast.jsx';
 import { EmptyState } from '@/components/ui/EmptyState.jsx';
 
@@ -306,13 +306,14 @@ function AssignModal({ hostels, rooms, onClose, onSave }) {
 export default function HostelPage() {
   const qc      = useQueryClient();
   const { toast } = useToast();
-  const role = useAuthStore(s => s.session?.user?.role ?? 'student');
-  const can  = useAuthStore(s => s.can.bind(s));
   // hostel:read is granted broadly by default (everyone can browse hostels/
   // rooms) — check 'create' specifically so read-only roles don't see
   // manage controls they'd just get a 403 clicking. The real enforcement
   // boundary is the server's rbac('hostel', action, subKey) checks.
-  const canEdit = can('hostel', 'create') || role === 'admin' || role === 'superadmin';
+  const access    = useAccess();
+  const canManage = access.row('hostel', 'manage', 'create');
+  const canAssign = access.row('hostel', 'assign', 'create');
+  const canDelete = access.row('hostel', 'delete', 'delete');
 
   const [tab,          setTab]          = useState('hostels');
   const [hostelModal,  setHostelModal]  = useState(null);
@@ -443,20 +444,20 @@ export default function HostelPage() {
             <p className="text-xs text-slate-500">Boarding facilities &amp; residents</p>
           </div>
         </div>
-        {canEdit && (
+        {(canManage || canAssign) && (
           <div className="flex gap-2 flex-wrap">
-            <button onClick={() => { setTab('assignments'); setAssignModal(true); }}
+            {canAssign && <button onClick={() => { setTab('assignments'); setAssignModal(true); }}
               className="flex items-center gap-2 px-3 py-2 text-sm rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700">
               <UserPlus size={15} /> Assign Student
-            </button>
-            <button onClick={() => { setTab('rooms'); setRoomModal('new'); }}
+            </button>}
+            {canManage && <button onClick={() => { setTab('rooms'); setRoomModal('new'); }}
               className="flex items-center gap-2 px-3 py-2 text-sm rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700">
               <Home size={15} /> Add Room
-            </button>
-            <button onClick={() => setHostelModal('new')}
+            </button>}
+            {canManage && <button onClick={() => setHostelModal('new')}
               className="flex items-center gap-2 px-3 py-2 text-sm rounded-xl bg-purple-600 text-white hover:bg-purple-700">
               <Plus size={15} /> New Hostel
-            </button>
+            </button>}
           </div>
         )}
       </div>
@@ -498,7 +499,7 @@ export default function HostelPage() {
                     <th className="px-4 py-3 text-left hidden sm:table-cell">Warden</th>
                     <th className="px-4 py-3 text-center hidden sm:table-cell">Capacity</th>
                     <th className="px-4 py-3 text-right hidden md:table-cell">Fee/Term</th>
-                    {canEdit && <th className="px-4 py-3" />}
+                    {(canManage || canDelete) && <th className="px-4 py-3" />}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -519,17 +520,17 @@ export default function HostelPage() {
                       <td className="px-4 py-3 text-right text-slate-700 hidden md:table-cell">
                         {h.feePerTerm > 0 ? `KSh ${h.feePerTerm.toLocaleString()}` : '—'}
                       </td>
-                      {canEdit && (
+                      {(canManage || canDelete) && (
                         <td className="px-4 py-3">
                           <div className="flex gap-1 justify-end">
-                            <button onClick={() => setHostelModal(h)}
+                            {canManage && <button onClick={() => setHostelModal(h)}
                               className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-700">
                               <Edit2 size={14} />
-                            </button>
-                            <button onClick={() => setDeletingHostel(h)}
+                            </button>}
+                            {canDelete && <button onClick={() => setDeletingHostel(h)}
                               className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500">
                               <Trash2 size={14} />
-                            </button>
+                            </button>}
                           </div>
                         </td>
                       )}
@@ -559,7 +560,7 @@ export default function HostelPage() {
                     <th className="px-4 py-3 text-center">Occupancy</th>
                     <th className="px-4 py-3 text-center hidden sm:table-cell">Type</th>
                     <th className="px-4 py-3 text-center hidden md:table-cell">Gender</th>
-                    {canEdit && <th className="px-4 py-3" />}
+                    {canDelete && <th className="px-4 py-3" />}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -587,7 +588,7 @@ export default function HostelPage() {
                         <td className="px-4 py-3 text-center hidden md:table-cell">
                           <span className={`px-2 py-0.5 rounded-full text-xs font-medium capitalize ${genderBadge(r.gender)}`}>{r.gender}</span>
                         </td>
-                        {canEdit && (
+                        {canDelete && (
                           <td className="px-4 py-3">
                             <button onClick={() => deleteRoom.mutate(r.id ?? r._id)}
                               disabled={deleteRoom.isPending}
@@ -623,7 +624,7 @@ export default function HostelPage() {
                     <th className="px-4 py-3 text-center hidden sm:table-cell">Bed</th>
                     <th className="px-4 py-3 text-center hidden md:table-cell">Since</th>
                     <th className="px-4 py-3 text-center">Status</th>
-                    {canEdit && <th className="px-4 py-3" />}
+                    {canAssign && <th className="px-4 py-3" />}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -644,7 +645,7 @@ export default function HostelPage() {
                           {a.status}
                         </span>
                       </td>
-                      {canEdit && (
+                      {canAssign && (
                         <td className="px-4 py-3">
                           {a.status === 'active' && (
                             <button onClick={() => discharge.mutate(a.id ?? a._id)}

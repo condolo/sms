@@ -94,7 +94,7 @@ function EarlyPaymentPanel({ termId, money, canConfirm }) {
   );
 }
 
-export default function TermBillingTab({ fmtCurrency, canCreate }) {
+export default function TermBillingTab({ fmtCurrency, canCreate, canConfirm }) {
   const qc = useQueryClient();
   const [period, setPeriod] = useState({ academicYearId: '', termId: '' });
   const [preview, setPreview] = useState(null);
@@ -206,7 +206,7 @@ export default function TermBillingTab({ fmtCurrency, canCreate }) {
       )}
 
       {period.termId && (
-        <EarlyPaymentPanel termId={period.termId} money={money} canConfirm={canCreate} />
+        <EarlyPaymentPanel termId={period.termId} money={money} canConfirm={canConfirm} />
       )}
     </div>
   );

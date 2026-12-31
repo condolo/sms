@@ -1503,14 +1503,15 @@ router.get('/summary', hrFloorOnly, async (req, res) => {
 
     const ts = teacherStats[0] ?? { total: 0, active: 0, onLeave: 0 };
     const pa = payrollAgg[0]   ?? { totalNetPayroll: 0, count: 0 };
+    // The pay total goes only to those who may view payroll (v5.339.0).
+    const seesPay = HR_ROLES.has(req.jwtUser?.role) || await hasExplicitSubGrant(req, 'hr', 'payroll_view', 'read');
 
     return ok(res, {
       totalStaff:      ts.total,
       activeStaff:     ts.active,
       onLeave:         ts.onLeave,
       pendingLeaves,
-      totalNetPayroll: pa.totalNetPayroll,
-      payrollCount:    pa.count,
+      ...(seesPay ? { totalNetPayroll: pa.totalNetPayroll, payrollCount: pa.count } : {}),
     });
   } catch (err) {
     console.error('[hr/summary GET]', err);
