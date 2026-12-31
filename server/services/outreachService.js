@@ -236,8 +236,51 @@ function csvHeaderMap(headerRow) {
   });
 }
 
-async function ensureDefaultTemplates() {
+/* Seed the default templates lazily. This used to run on every
+   listTemplates() call - 12 write operations (6 upserts + 6 version
+   updates) per Templates page load, which made the screen sluggish on a
+   remote database. The seed only has work to do when a default is missing
+   or below DEFAULT_TEMPLATE_VERSION, both of which are rare:
+
+     - one indexed read (key $in [...]) decides whether anything needs
+       writing; when all defaults are present and current, no write runs;
+     - a successful check is remembered for 5 minutes per process, and
+       concurrent callers share one in-flight check;
+     - a failed check or write is never remembered: the next call retries.
+
+   The TTL rather than a permanent flag lets a default deleted directly in
+   the database come back without a restart. Another process/instance keeps
+   its own copy; the check is idempotent and indexed. */
+const DEFAULT_TEMPLATES_CACHE_TTL_MS = 5 * 60 * 1000;
+let _defaultTemplatesCheckedUntil = 0;
+let _defaultTemplatesCheckInFlight = null;
+let _defaultTemplatesCacheEpoch = 0;
+
+/* Test/maintenance hook. Bumping the epoch keeps an older in-flight check
+   from arming the cache after this invalidation. */
+function invalidateDefaultTemplatesCache() {
+  _defaultTemplatesCacheEpoch += 1;
+  _defaultTemplatesCheckedUntil = 0;
+  _defaultTemplatesCheckInFlight = null;
+}
+
+async function _seedDefaultTemplates() {
   const Templates = model('outreach_templates');
+  const existing = await Templates.find({ key: { $in: DEFAULT_TEMPLATES.map(template => template.key) } })
+    .select({ _id: 0, key: 1, systemVersion: 1, isSystemEdited: 1 })
+    .lean();
+  const byKey = new Map((existing || []).map(doc => [doc.key, doc]));
+  const needsSeed = DEFAULT_TEMPLATES.some(template => {
+    const doc = byKey.get(template.key);
+    return !doc || ((doc.systemVersion || 0) < DEFAULT_TEMPLATE_VERSION && !doc.isSystemEdited);
+  });
+  if (!needsSeed) return;
+
+  /* Every default gets both operations, as before. The upsert recreates a
+     missing (or deleted-after-check) default; the guarded update upgrades an
+     outdated (or inserted-after-check) one and never touches an edit. Keeping
+     both per key is what makes the write safe against a change landing
+     between the check above and this bulkWrite. */
   const operations = DEFAULT_TEMPLATES.flatMap(template => [
     {
       updateOne: {
@@ -261,10 +304,30 @@ async function ensureDefaultTemplates() {
       if (!exists) {
         await Templates.create({ ...template, id: `otpl_${crypto.randomUUID()}`, isArchived: false, systemVersion: DEFAULT_TEMPLATE_VERSION });
       } else if ((exists.systemVersion || 0) < DEFAULT_TEMPLATE_VERSION && !exists.isSystemEdited) {
-        await Templates.updateOne({ id: exists.id }, { $set: { ...template, systemVersion: DEFAULT_TEMPLATE_VERSION, updatedAt: new Date() } });
+        await Templates.updateOne({ id: exists.id, isSystemEdited: { $ne: true } }, { $set: { ...template, systemVersion: DEFAULT_TEMPLATE_VERSION, updatedAt: new Date() } });
       }
     }
   }
+}
+
+async function ensureDefaultTemplates() {
+  if (_defaultTemplatesCheckedUntil > Date.now()) return;
+  if (_defaultTemplatesCheckInFlight) return _defaultTemplatesCheckInFlight;
+  const epoch = _defaultTemplatesCacheEpoch;
+  let inFlight;
+  inFlight = _seedDefaultTemplates()
+    .then(() => {
+      if (_defaultTemplatesCacheEpoch === epoch) {
+        _defaultTemplatesCheckedUntil = Date.now() + DEFAULT_TEMPLATES_CACHE_TTL_MS;
+      }
+    })
+    .finally(() => {
+      if (_defaultTemplatesCacheEpoch === epoch && _defaultTemplatesCheckInFlight === inFlight) {
+        _defaultTemplatesCheckInFlight = null;
+      }
+    });
+  _defaultTemplatesCheckInFlight = inFlight;
+  return inFlight;
 }
 
 async function listLeads({ q = '', status = '', page = 1, pageSize = 50 } = {}) {
@@ -1386,6 +1449,7 @@ registerRecoveryHook(() => recoverStaleOutreach());
 module.exports = {
   CAMPAIGN_STATUSES,
   DEFAULT_TEMPLATES,
+  DEFAULT_TEMPLATE_VERSION,
   ELIGIBLE_LEAD_STATUSES,
   LEAD_STATUSES,
   MAX_IMPORT_ROWS,
@@ -1404,6 +1468,7 @@ module.exports = {
   getOutreachSettings,
   getTemplate,
   importLeads,
+  invalidateDefaultTemplatesCache,
   launchCampaign,
   listCampaigns,
   listLeads,

@@ -15,6 +15,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.337.1] - 2026-12-30 - perf(outreach): the Templates tab no longer re-seeds defaults on every load
+
+### Changed
+- **Default template seeding is now cached.** `ensureDefaultTemplates()` ran 12 write operations (six upserts + six version updates) on every `GET /api/platform/outreach/templates` call (and on default-sequence campaign creation). It now reads the six default `key` values with one indexed query and skips the write entirely when every default is present and at `DEFAULT_TEMPLATE_VERSION` (or edited by a human); otherwise it still emits the same 12 race-safe operations as before. A successful check is remembered for 5 minutes per process; concurrent callers share one in-flight check; a failed check or write is never remembered, so the next request retries. A human-edited template (`isSystemEdited`) is still never overwritten, and the non-`bulkWrite` fallback path also enforces the edit guard in its `updateOne` filter.
+- `invalidateDefaultTemplatesCache()` clears the remembered check (used by tests; the TTL also lets a default deleted directly in the database come back within five minutes without a restart).
+- `DEFAULT_TEMPLATE_VERSION` is exported for tests.
+
+### Tests
+- `server/__tests__/outreach-service.test.js`: no writes (and a paged list works) when defaults are current; no check on the next list call; missing defaults seed once with the guarded upsert+upgrade pair; outdated defaults upgrade once; a default exactly at `DEFAULT_TEMPLATE_VERSION` is not rewritten; human-edited templates are never overwritten while another default seeds; archived defaults are not resurrected or unarchived; default-sequence campaign creation shares the check; concurrent calls coalesce; failed seeding retries; the check re-runs after the 5-minute TTL; an invalidated in-flight check cannot arm the cache; the fallback path re-reads each template and keeps the edit guard (12 new tests).
+
+---
+
 ## [v5.337.0] - 2026-12-30 - Payroll: Kenyan deductions for every Kenyan school; releasing is for HR
 
 ### Fixed
