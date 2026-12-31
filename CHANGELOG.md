@@ -6,6 +6,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.337.2] - 2026-12-31 - fix(auth): the School Switcher now appears after login
+
+### Fixed
+- **School Switcher was unreachable after a fresh sign-in.** The server returned `availableSchools` (`{id,name}[]` of the user's other branches) on every web login, OTP, school-picker completion, password-change and OAuth-exchange response, but `Login.jsx` dropped the field from all six `setSession(...)` calls. `TopBar`'s Switch School menu renders only when the session carries that list, and the only code that wrote it was the switch handler itself — a chicken-and-egg gap that left multi-branch admins with no switcher until an out-of-band session edit. Every login path now forwards `res.availableSchools`; the auth store's stale "never persisted" comment was corrected. No API or response-shape change.
+
+### Verified
+- Real browser flow against a seeded 3-branch organization: group admin login persists both other branches, the Switch School menu lists them, switching Westlands → Kilimani mints the exchange code, reloads into the target school and re-lists the remaining branches; a Finance-role login shows Finance navigation without HR/Users administration entries. Adversarial review verdict PASS (DEGRADED — single-model only).
+
+---
+
 ## [v5.337.1] - 2026-12-30 - perf(outreach): the Templates tab no longer re-seeds defaults on every load
 
 ### Changed
