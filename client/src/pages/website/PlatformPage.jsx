@@ -29,16 +29,16 @@ const MODULES = {
   'Attendance':      'Daily and per-period register marking on any device in under 90 seconds. Absent students trigger parent notifications automatically.',
   'Grades & Exams':  'Assessment entry against curriculum criteria (CBC, CAIE, IB, WASSCE, custom). Totals, averages, and grades calculated automatically.',
   'Report Cards':    'Auto-generated from grade data. Marks are reviewed and approved before a report publishes: Teacher → Reviewer approval → Principal → Parent Portal. SHA-256 signed with QR verification — an immutable, term-by-term academic archive, permanent and attributable.',
-  'Timetable':       'Drag-and-drop timetable builder with clash detection. Links directly to lesson records and teacher workload views.',
+  'Timetable':       'Drag-and-drop timetable builder with clash detection and colour per subject. One lesson can serve several classes, and part-time learners get their own sessions, evenings and weekends included.',
   'Subjects':        'Curriculum mapping per class, stream, and year group. Subjects link to assessments, grading schemes, and syllabus coverage.',
-  'Lessons':         'Lesson planning linked to schemes of work and CBC/CAIE objectives. Syllabus coverage tracked live — no notebook required.',
+  'Lesson Plan':     'Lesson planning linked to schemes of work and CBC/CAIE objectives. Syllabus coverage tracked live — no notebook required.',
   'E-Learning':      'Lessons, notes, videos, and assignments published online. Student progress tracked per module. Feeds directly into Grades.',
   'Growth Profile':  'Digital student portfolio tracking co-curricular achievements, competencies, and development across the full school journey.',
   'Weekly Snapshot': 'One-page weekly rollup per student — attendance, behaviour, and academic activity, with medical details auto-redacted by role. Downloadable as a PDF for parents.',
   'Admissions':      'Kanban pipeline from enquiry to enrolled. Offer tracking, waiting list management, and automatic student record creation on enrolment.',
   // Operations
-  'Finance':         'M-Pesa Paybill reconciliation built in. Fee structures, bursary management, arrears tracking, and term statements in one module.',
-  'HR':              'Staff records, leave requests, payroll preparation, and appraisal tracking. Leave balances updated automatically on approval.',
+  'Finance':         'Full school finance: fee structures and invoices, M-Pesa STK Push and Paybill reconciliation, other income, expenses with approvals, budgets, bank and M-Pesa statement matching, and reports.',
+  'HR':              'Recruitment from vacancy to hire, staff records, leave requests, and payroll with Kenyan statutory deductions. Leave balances updated automatically on approval.',
   'Library':         'Book catalogue, member management, borrowing records, and overdue alerts. No separate system needed.',
   'Hostel':          'Boarder records, room allocation, and term boarding fee management integrated with the Finance module.',
   'Transport':       'Route management, vehicle allocation, and student transport records. Parents can see route status through the portal.',
@@ -58,7 +58,7 @@ const MODULES = {
 };
 
 const GROUPS = [
-  { label: 'Academic',   nodes: ['Students', 'Teachers', 'Classes', 'Attendance', 'Grades & Exams', 'Report Cards', 'Timetable', 'Subjects', 'Lessons', 'E-Learning', 'Growth Profile', 'Weekly Snapshot', 'Admissions'] },
+  { label: 'Academic',   nodes: ['Students', 'Teachers', 'Classes', 'Attendance', 'Grades & Exams', 'Report Cards', 'Timetable', 'Subjects', 'Lesson Plan', 'E-Learning', 'Growth Profile', 'Weekly Snapshot', 'Admissions'] },
   { label: 'Operations', nodes: ['Finance', 'HR', 'Library', 'Hostel', 'Transport', 'Events', 'Messages', 'Behaviour', 'Student Council', 'Resources', 'Medical Centre', 'Inventory'] },
   { label: 'Insights',   nodes: ['Analytics', 'Reports'] },
   { label: 'Portals',    nodes: ['Student Portal', 'Parent Portal'] },

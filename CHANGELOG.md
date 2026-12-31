@@ -6,6 +6,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.340.1] - 2026-12-31 - docs(website): the public site describes the finance module as it is now
+
+The public pages had not changed since 20 December, so they missed the new Finance work and several other features. Text only; nothing else changes.
+
+### Changed
+- **Homepage → Finance module preview:** fees, other income, expenses with approvals, budgets and requests to buy, bank and M-Pesa statement upload, and reports. The Finance tile now reads "Fees, spending, budgets".
+- **Homepage previews:** Student Records mentions regular and part-time learners; Timetable mentions shared lessons, subject colours and part-time sessions; HR & Payroll mentions recruitment and Kenyan payroll deductions.
+- **Lessons is now Lesson Plan** on the homepage and the platform overview, as in the app since v5.327.0.
+- **For Finance page:** the "Bursary & scholarship tracking" feature is removed, because Msingi has no bursary module. It is replaced by Expenses & approvals, Budgets & requests to buy, and Statement upload & reports.
+- **Platform overview:** the Finance, HR and Timetable descriptions are updated, and the bursary claim is removed.
+- **Roadmap:** STK Push, sign-in codes, multi-branch schools with a group dashboard, and the school calendar move from "Next" and "Future" to "Now", because they are live. School finance, recruitment and part-time learners are added under "Now". Bursaries stay under "Next".
+
 ## [v5.340.0] - 2026-12-31 - feat(markbook): a part-timer's session teacher enters their marks and report comment for that subject
 
 Step 2 of the part-time plan, second part. Asked for by the school: a part-timer in Year 11 takes Biology with Ms. Joyce in a part-time session, though Year 11 Biology is Mr. Raila's. Ms. Joyce, not Mr. Raila, then enters that learner's Biology marks and comment. **The session is the handover**; there is nothing else to set up. Rules agreed with the school:

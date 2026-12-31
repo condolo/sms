@@ -60,13 +60,14 @@ const SOLUTIONS = {
     opening: 'Every morning, a finance officer downloads an M-Pesa statement and matches it row by row against a fee register. Msingi does that automatically.',
     narrative: [
       'Fee management in an East African school is not like fee management anywhere else. It involves Paybill codes, multiple fee structures across streams and year groups, bursary allocations, partial payments, term balances carried forward, and parent disputes about receipts that were sent to an old phone number.',
-      'Msingi understands all of that. M-Pesa Paybill reconciliation is built in — not integrated, built in. Fee structures, bursary management, arrears tracking, and term statements are all part of the same system that handles the rest of the school.',
+      'Msingi understands all of that. M-Pesa Paybill reconciliation is built in — not integrated, built in. Fee structures, arrears tracking, other income, expenses, budgets and bank accounts are all part of the same system that handles the rest of the school.',
     ],
     features: [
       { title: 'M-Pesa Paybill reconciliation', desc: 'Incoming M-Pesa payments are automatically matched to student accounts. Unmatched payments are flagged, not lost.' },
-      { title: 'Multi-structure fee management', desc: 'Different fee structures for different streams, year groups, and boarding statuses — all managed in one place.' },
-      { title: 'Bursary & scholarship tracking', desc: 'Allocate bursaries, track disbursements, and generate bursary reports for governors and sponsors.' },
-      { title: 'Arrears management & statements', desc: 'One-click term statements. Automated arrears reports. Parent communication directly from the finance module.' },
+      { title: 'Multi-structure fee management', desc: 'Different fee structures for streams, year groups, boarding, part-time learners or chosen learners — invoices issued in one step, parents notified.' },
+      { title: 'Expenses & approvals', desc: 'Bills, suppliers and payments with approval steps your school sets. Payroll totals and statutory amounts owed arrive ready to record.' },
+      { title: 'Budgets & requests to buy', desc: 'Budgets for the whole school or one activity or department. Over-budget warnings, and approved requisitions that become expenses.' },
+      { title: 'Statement upload & reports', desc: 'Upload a bank or M-Pesa statement to match line by line. Income and expenses, who owes you and who you owe — printable or for Excel.' },
     ],
     before: [
       ['M-Pesa reconciliation takes two hours every morning.', 'Reconciliation runs automatically. You review exceptions, not every row.'],
@@ -74,7 +75,7 @@ const SOLUTIONS = {
       ['End-of-term fee reports take two days to compile.', 'Term fee reports generate in one click, always up to date.'],
     ],
     cta: 'Book a Demo',
-    meta: { title: 'For Finance Officers | Msingi', desc: 'Msingi automates M-Pesa Paybill reconciliation, fee management, bursary tracking, and term statements for school finance teams.' },
+    meta: { title: 'For Finance Officers | Msingi', desc: 'Msingi automates M-Pesa reconciliation and fee management, and gives school finance teams expenses, budgets, bank matching and reports.' },
   },
 
   parent: {
