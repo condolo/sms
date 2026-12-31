@@ -69,7 +69,7 @@ const INFRA_PILLARS = [
 const STAKEHOLDERS = [
   { role: 'Principals',      href: '/solutions/principal',  line: 'One dashboard. Every department. Real time.' },
   { role: 'Teachers',        href: '/solutions/teacher',    line: 'Mark attendance in 90 seconds. Grade faster.' },
-  { role: 'Finance officers',href: '/solutions/finance',    line: 'M-Pesa reconciliation in minutes, not mornings.' },
+  { role: 'Finance officers',href: '/solutions/finance',    line: 'Fees, expenses, budgets and bank matching in one module.' },
   { role: 'Parents',         href: '/solutions/parent',     line: 'Know how your child is doing before report day.' },
   { role: 'Admissions',      href: '/solutions/admissions', line: 'From enquiry to enrolled in one workflow.' },
 ];
@@ -81,7 +81,7 @@ const SOFTWARE_SCHEMA = {
   applicationCategory: 'EducationalApplication',
   operatingSystem: 'All',
   url: 'https://msingi.io',
-  description: 'School management platform for African schools — attendance, grades, M-Pesa fees, admissions, report cards, and parent portals in one connected system.',
+  description: 'School management platform for African schools — attendance, grades, M-Pesa fees, school finance and budgets, admissions, report cards, and parent portals in one connected system.',
   offers: [
     { '@type': 'Offer', name: 'Base',           price: '250.00', priceCurrency: 'KES', description: 'KES 250 per student per term — full admin & teacher access' },
     { '@type': 'Offer', name: 'Student Portal', price: '300.00', priceCurrency: 'KES', description: 'KES 300 per student per term — adds student portal' },

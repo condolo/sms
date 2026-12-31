@@ -21,14 +21,14 @@ export const ECOSYSTEM_NODES = [
   { label: 'Subjects',        Icon: BookMarked,    color: 'bg-violet-400',  desc: 'Curriculum mapped'  },
   { label: 'Timetable',       Icon: Calendar,      color: 'bg-sky-500',     desc: 'Lessons scheduled'  },
   { label: 'Attendance',      Icon: CheckCircle,   color: 'bg-emerald-500', desc: 'Daily tracked'      },
-  { label: 'Lessons',         Icon: BookCheck,     color: 'bg-cyan-500',    desc: 'Curriculum covered' },
+  { label: 'Lesson Plan',     Icon: BookCheck,     color: 'bg-cyan-500',    desc: 'Curriculum covered' },
   { label: 'Grades & Exams',  Icon: GraduationCap, color: 'bg-violet-500',  desc: 'Marks attributed'   },
   { label: 'Report Cards',    Icon: FileBarChart2, color: 'bg-fuchsia-500', desc: 'Comments approved'  },
   { label: 'eLearning',       Icon: MonitorPlay,   color: 'bg-purple-600',  desc: 'Online learning'    },
   // Operations
   { label: 'Behaviour',       Icon: ShieldCheck,   color: 'bg-orange-500',  desc: 'Incidents logged'   },
   { label: 'Student Council', Icon: Megaphone,     color: 'bg-rose-600',    desc: 'Student voice heard' },
-  { label: 'Finance',         Icon: DollarSign,    color: 'bg-amber-500',   desc: 'Fees collected'     },
+  { label: 'Finance',         Icon: DollarSign,    color: 'bg-amber-500',   desc: 'Fees, spending, budgets' },
   { label: 'Messages',        Icon: MessageSquare, color: 'bg-sky-600',     desc: 'Staff connected'    },
   { label: 'Events',          Icon: CalendarDays,  color: 'bg-yellow-500',  desc: 'School calendar'    },
   { label: 'HR & Payroll',    Icon: UserCog,       color: 'bg-slate-600',   desc: 'Staff & payroll'    },
@@ -177,6 +177,7 @@ export const MODULE_PREVIEWS = {
       'Academic history, attendance, behaviour and fee records all accessible in one place',
       'Every edit timestamped and attributed — an immutable audit trail behind every record',
       'Records preserved permanently after a student leaves, transfers or graduates',
+      'Regular and part-time learners on the same register — part-timers counted apart, with their own days, hours and rates',
     ],
     results: [
       'One record per student — no reconciling data across separate registers',
@@ -231,6 +232,8 @@ export const MODULE_PREVIEWS = {
       'Conflict detection is automatic — no teacher or room is ever double-booked',
       'Students and teachers see their own schedule the moment they log in',
       'Timetable changes publish instantly — no printing and redistributing paper copies',
+      'One lesson can be shared by several classes, and every subject has its own colour on the grid',
+      'Part-time learners get their own sessions at any time, evenings and weekends included — teachers mark each session Present, Late, Absent or Excused',
     ],
     results: [
       'Scheduling errors caught before publishing, not discovered in week one of term',
@@ -238,7 +241,7 @@ export const MODULE_PREVIEWS = {
       'Timetable changes take effect across all portals immediately',
     ],
     badge: 'Conflict-Free',
-    connectedModules: ['Attendance', 'Lessons', 'Classes', 'Student Records'],
+    connectedModules: ['Attendance', 'Lesson Plan', 'Classes', 'Student Records'],
     demoPath: '/timetable',
     mockup: {
       type: 'timetable',
@@ -276,7 +279,7 @@ export const MODULE_PREVIEWS = {
       ],
     },
   },
-  'Lessons': {
+  'Lesson Plan': {
     tagline: 'Syllabus coverage tracked per class — principals can see what has been taught at any time.',
     outcomes: [
       'Admin defines the syllabus once — all teachers of a subject work from the same topic list',
@@ -476,7 +479,7 @@ export const MODULE_PREVIEWS = {
       "Medical details shown only where the school's settings and the viewer's role allow",
     ],
     badge: 'Automatic',
-    connectedModules: ['Attendance', 'Lessons', 'Behaviour', 'Growth Profile'],
+    connectedModules: ['Attendance', 'Lesson Plan', 'Behaviour', 'Growth Profile'],
     demoPath: '/weekly-snapshot',
     mockup: {
       type: 'stats',
@@ -489,20 +492,22 @@ export const MODULE_PREVIEWS = {
     },
   },
   'Finance': {
-    tagline: 'Fee structures, M-Pesa collections and a live arrears register — reconciled automatically.',
+    tagline: 'The whole school\'s money in one place — fees, other income, expenses, budgets and bank accounts.',
     outcomes: [
-      'Build fee structures by class, term and item — tuition, boarding, transport and activities',
-      "M-Pesa STK Push sends a payment prompt to the parent's phone — confirmed and reconciled in seconds",
-      'Paybill, bank transfer and cash all recorded in the same ledger with receipt numbers',
-      'Overdue accounts flagged automatically — parents notified without a manual phone call from the bursar',
+      'Fee structures by class, term, item or chosen learners — invoices issued in one step and parents notified, with monthly and termly payers both catered for',
+      "M-Pesa STK Push and Paybill reconcile automatically — money paid with a wrong reference is listed to match, split or set aside, never lost",
+      'Other income, extra invoices for services and donations recorded alongside fees, without touching a learner\'s fee balance',
+      'Expenses, bills and suppliers with approval steps each school sets — nobody approves what they recorded themselves',
+      'Budgets for the whole school or one activity, department or project, with over-budget warnings and requests to buy that turn into expenses',
+      'Upload a bank or M-Pesa statement and Msingi suggests what each line is — nothing changes until someone confirms it',
     ],
     results: [
-      'Fee arrears visible per student in real time — no end-of-term reconciliation exercise',
-      'Every payment accounted for regardless of method — one audit-ready ledger',
-      'Bursars focus on exceptions, not on manually matching bank statements to registers',
+      'Fee arrears visible per learner in real time — no end-of-term reconciliation exercise',
+      'Income and expenses, who owes the school and who the school owes — printable or downloaded for Excel',
+      'Mistakes are voided or reversed with a reason, never deleted — one audit-ready ledger',
     ],
-    badge: 'M-Pesa Integrated',
-    connectedModules: ['Analytics', 'Reports', 'Student Records', 'Admissions'],
+    badge: 'Full School Finance',
+    connectedModules: ['Analytics', 'Reports', 'Student Records', 'HR & Payroll', 'Inventory'],
     demoPath: '/finance',
     mockup: {
       type: 'ledger',
@@ -741,7 +746,7 @@ export const MODULE_PREVIEWS = {
       'Curriculum structure preserved accurately across academic years',
     ],
     badge: 'Curriculum Mapped',
-    connectedModules: ['Classes', 'Teachers', 'Timetable', 'Lessons'],
+    connectedModules: ['Classes', 'Teachers', 'Timetable', 'Lesson Plan'],
     demoPath: '/subjects',
     mockup: {
       type: 'list',
@@ -806,11 +811,12 @@ export const MODULE_PREVIEWS = {
     },
   },
   'HR & Payroll': {
-    tagline: 'Staff employment, payroll, and leave — managed in one place, not a spreadsheet.',
+    tagline: 'Recruitment, staff records, leave and payroll — managed in one place, not a spreadsheet.',
     outcomes: [
+      'Vacancies with a public application link, automatic shortlisting, interview rounds and hiring straight into a staff record',
       'Employee records created with contract type, start date, department, and salary grade',
       'Leave requests submitted and approved within the platform — balances updated automatically',
-      'Monthly payroll processed against confirmed attendance and approved deductions',
+      'Kenyan payroll deductions built in, including current NSSF limits and the housing levy — paid salaries flow into Finance as money out',
       'Staff documents (contracts, appraisals, certificates) stored securely per employee',
     ],
     results: [
@@ -845,7 +851,7 @@ export const MODULE_PREVIEWS = {
       'Assessment results from online submissions feed directly into Grades',
     ],
     badge: 'Online Learning',
-    connectedModules: ['Lessons', 'Grades & Exams', 'Student Records', 'Subjects'],
+    connectedModules: ['Lesson Plan', 'Grades & Exams', 'Student Records', 'Subjects'],
     demoPath: '/elearning',
     mockup: {
       type: 'list',
