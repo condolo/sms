@@ -196,6 +196,13 @@ Many schools set homework (HW) and continuous assessment (CA) more than once a t
 - If the mark was entered through an older Exams → Results screen, tell the administrator which screen and approximate date. Older results may need a reviewed migration into the current Markbook.
 - Do not re-enter a whole class until an administrator has checked for existing records and migration conflicts.
 
+### Part-time learners taught in a session
+
+If your school has part-time learners, a part-timer may take a subject in a **part-time session** with a different teacher from the class's subject teacher. That session's teacher enters the learner's marks and comment for the subject, for the whole term.
+- **If you teach the session:** the learner's class and subject appear in your Markbook even if you don't teach that class. Only your part-time learners are listed. Enter and save marks and comments as usual.
+- **If you teach the class:** the learner's row is locked and shows "Part-time: entered by" the session teacher. You can see their marks but not change them. The rest of your class is unchanged.
+- The learner's report card shows the session teacher's name on that subject.
+
 ## 8. Add subject comments and report-card remarks
 
 ### Subject-teacher comment

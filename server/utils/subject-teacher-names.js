@@ -81,11 +81,22 @@ async function subjectTeacherResolver(ctx, schoolId, classId, subjectIds = null)
       if (!bySubject.has(a.subjectId)) bySubject.set(a.subjectId, []);
       bySubject.get(a.subjectId).push({ ...a, name });
     }
-    return (streamId) => {
+    // Part-time handover (v5.340.0, session-handover.js): a learner whose subject is taught in a
+    // part-time session shows that session's teacher, who also wrote the comment.
+    // Looked up for the whole school (few sessions) and matched per learner below, so a leaver's
+    // published report still finds their session teacher.
+    let handed = new Map();
+    try {
+      handed = await require('./session-handover').handovers(ctx, schoolId, subjectIds ? { subjectIds } : {});
+    } catch { /* class teachers' names only */ }
+    return (streamId, studentId = null) => {
       const out = {};
       for (const [subjectId, list] of bySubject) {
         const a = pickAssignment(list, streamId, electives.has(subjectId));
         if (a) out[subjectId] = a.name;
+      }
+      if (studentId) {
+        for (const h of handed.values()) if (h.studentId === studentId && h.teacherName) out[h.subjectId] = h.teacherName;
       }
       return out;
     };

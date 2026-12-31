@@ -109,6 +109,19 @@ async function prepare(req, res, body, existingId = null) {
   }
 
   const forms = new Set(teacherForms(teacher));
+
+  // One session teacher per learner per subject (v5.340.0): that teacher enters the learner's
+  // marks and report comment for the subject (utils/session-handover.js), so two would be ambiguous.
+  const sameSubject = await Sessions(req).find({
+    schoolId, isActive: { $ne: false }, subjectId: s.subjectId, studentIds: { $in: s.studentIds },
+  }).select('id teacherId teacherName studentIds').lean();
+  const other = sameSubject.find(o => o.id !== existingId && !forms.has(String(o.teacherId)));
+  if (other) {
+    const who = students.filter(st => (other.studentIds || []).includes(st.id)).map(nameOf).join(', ');
+    E.conflict(res, `${who} already ${who.includes(',') ? 'have' : 'has'} ${subject.name} sessions with ${other.teacherName}. A learner has one session teacher per subject, who also enters their marks and report comment for it.`);
+    return null;
+  }
+
   const period = await resolveAcademicPeriod(schoolId, ctx, {});
   const yearId = period.error ? null : (period.academicYearId ?? null);
   const [others, lessons] = await Promise.all([

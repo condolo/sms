@@ -721,6 +721,9 @@ export const assessment = {
   enterMark:    (data)       => _post('/assessment/marks', data),
   bulkMarks:    (data)       => _post('/assessment/marks/bulk', data),
   deleteMark:   (id)         => _delete(`/assessment/marks/${id}`),
+  // Part-time handover (v5.340.0): learners whose subject a session teacher owns.
+  myHandovers:  ()           => _get('/assessment/handovers/mine'),
+  handovers:    (params)     => _get('/assessment/handovers', params),
 
   // MarkList (2026-10-18) — every subject for a class/sitting as columns
   // in one table, so a missing mark doesn't need checking subject by subject.

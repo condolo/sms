@@ -8409,6 +8409,17 @@ Part-timers' own sessions, outside the bell schedule. Gated on `learnerTypesEnab
 - **UI:** `client/src/pages/timetable/components/SessionsView.jsx` (tab `sessions`, `partTimeOnly`), `client/src/components/learners/PartTimeSessionsList.jsx` (profile Timetable tab, teacher's `TimetablePortal`). API: `partTimeSessions` in `client/src/api/client.js`.
 - Tests: `server/__tests__/routes/part-time-sessions-real-mongo.test.js`.
 
+## Part-time Subject Handover (v5.340.0, 2026-12-31)
+
+- **Rule:** a part-time session for (learner, subject) whose dates touch the current term hands that learner's marks and subject comment to the session's teacher. Term from `resolveAcademicPeriod` (falls back to the year; no year → active sessions only). A removed session counts up to its `removedAt`. Only when `learnerTypesEnabled`.
+- **`utils/session-handover.js`:** `handovers(ctx, schoolId, {studentIds, subjectIds})` → Map `studentId|subjectId` → {teacherId, teacherName, sessionId}; looks up sessions first and returns empty when none or on error (normal rules then apply). `splitByHandover(req, items)` → {mine, others, rest}; management / school-wide mark grant get all `rest`. Teacher match uses `teacherIdForms`.
+- **Write sites:** assessment.js (single, bulk, delete), indicator-marks.js bulk, report-cards.js draft subject comment and `PUT /:id/comments`. `others` → 403 naming the teacher; `mine` skip canWriteSubject/elective checks; `rest` unchanged. Curriculum check still applies to all.
+- **Reads:** `GET /assessment/marks` ORs in the caller's handed learners for the requested subject; `comment-scope.js` keeps subject comments for the caller's handed (learner, subject) pairs.
+- **One teacher per learner per subject:** enforced in `routes/part-time-sessions.js` `prepare()` (409).
+- **Names:** `subjectTeacherResolver(...)` returns `(streamId, studentId?)`; with a learner, a handover's teacher overrides the class assignment.
+- **Client:** `ExamsPage.jsx` MarkbookTab — `assessment.myHandovers` adds classes/subjects and builds the roster when `handoverOnly`; `assessment.handovers` locks handed rows for the class teacher (`handedTo`).
+- **Tests:** `server/__tests__/routes/part-time-marks-handover-real-mongo.test.js`.
+
 ## Marking Part-time Sessions (v5.339.0, 2026-12-31)
 
 - **Collection `part_time_session_marks`:** `{ id, schoolId, sessionId, date, studentId, status: present|late|absent|excused, subjectId, subjectName, teacherId, startTime, endTime, excusedConfirmedBy, excusedConfirmedAt, markedBy, markedAt }`. Unique `(schoolId, sessionId, date, studentId)` (`utils/indexes.js`); upserted. Subject, teacher and times are copied from the session at marking time, so billing reflects what was taught even if the session is edited later.
