@@ -8427,3 +8427,11 @@ Part-timers' own sessions, outside the bell schedule. Gated on `learnerTypesEnab
 - **Who:** `PUT /:id/marks` — the session's teacher (any id form of the signed-in login's staff record) or a timetable manager. `GET /my/day` self-scoped; `GET /day` managers.
 - **Billing contract for step 3:** present/late billed; absent not; excused not once confirmed, held until then; no mark = held.
 - **UI:** `client/src/components/learners/SessionRegister.jsx` (`mode` 'mine' | 'all'), on the teacher's `TimetablePortal` and the Sessions tab's **Mark a day**.
+
+## Part-time Billing from Session Marks (v5.341.0, 2026-12-31)
+
+- **Count:** `utils/part-time-billing.js` `sessionCountFor(studentId, sessions, marks, from, to, today)`. Occurrences are each session's dates in the period (`onDate`; a removed session up to the day before `removedAt`) plus every mark in the period, so an edited or removed session still counts what was marked. present/late → billed (hours from the mark's copied `startTime`/`endTime`, else the session's); absent and confirmed excused → not billed; unconfirmed excused and no mark → `review[]` (`reason` 'excused' with `markId`, or 'unmarked' with `upcoming` when after today). Returns null when the learner had no session in the period; `_partTimeRows` then uses the register count (`source: 'register'`).
+- **Hold:** `holdsBilling(basis, count)` — any review item stops billing for hour/day/week rates. Rows carry `held`; `/generate` re-reads the rows and skips held learners ("N sessions to review first"). Month/term rates are never held.
+- **Confirm:** `POST /finance/part-time-billing/confirm-excused { markIds }` (explicit `finance__term_billing` create). `updateMany` on `{ schoolId, id ∈ markIds, status: 'excused', excusedConfirmedAt: null }`; returns `{ confirmed, unchanged }`; audit `finance.part_time_excused_confirmed`. Finance never marks a session.
+- **UI:** `client/src/pages/finance/components/PartTimeBillingTab.jsx` (review list per learner, Confirm Excused).
+- **Tests:** `server/__tests__/routes/part-time-billing-sessions-real-mongo.test.js` (a second school with the same ids must be untouched).

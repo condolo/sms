@@ -723,7 +723,9 @@ Click **Fee Settings** on the Fee Structures tab to configure:
 ### Part-time learners *(v5.322.0)*
 Only for schools that turned on **Regular and part-time learners**. Set each learner's rate on their profile first.
 1. Go to **Finance → Part-time**, choose the first and last day, and click **Show learners**.
-2. Fill the quantities from **Planned days and hours** or from **Days attended in the register**. Change any of them. Planned days include holidays, so lower the quantity where the school was closed. A per-month or per-term rate is blank unless the dates are whole calendar months.
+2. Fill the quantities from **Planned days and hours** or from **What they attended**. Change any of them. Planned days include holidays, so lower the quantity where the school was closed. A per-month or per-term rate is blank unless the dates are whole calendar months.
+   - **What they attended:** a learner with part-time sessions in those dates is counted from the teachers' session marks. **Present** and **Late** are billed (Late in full); **Absent** and a confirmed **Excused** are not. A learner with no sessions is counted from days marked Present or Late in the register, as before *(v5.341.0)*.
+   - **To review:** sessions nobody has marked yet, and Excused marks not yet confirmed, are listed under the learner. Tick an Excused session and click **Confirm Excused** to confirm it is not billed. A session nobody marked is for its teacher to mark on their timetable (or someone who manages the timetable, from **Mark a day**); Finance can't mark it. A learner billed per hour, day or week shows **Can't bill yet** until nothing is left to review. One billed per month or term can be billed, and the list is shown for information.
 3. Click **Create draft invoices**, then check and issue them in **Invoices**. Families see nothing until then. Automatic discounts are not applied.
 
 A learner already billed for any of those days is shown and skipped. Void that invoice to bill the days again.

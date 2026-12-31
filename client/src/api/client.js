@@ -455,6 +455,7 @@ export const finance = {
   partTimeBilling: {
     preview:  (data) => _post('/finance/part-time-billing/preview', data),
     generate: (data) => _post('/finance/part-time-billing/generate', data),
+    confirmExcused: (markIds) => _post('/finance/part-time-billing/confirm-excused', { markIds }),
   },
   invoices: {
     ..._resource('finance/invoices'),

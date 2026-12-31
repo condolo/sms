@@ -1208,6 +1208,7 @@ router.post('/term-billing/generate', authMiddleware, PLAN, MODGATE, explicitSub
    GET  /learner-rates               one learner's (or applicant's) rate
    POST /part-time-billing/preview   each part-timer: rate, planned and attended counts
    POST /part-time-billing/generate  one DRAFT invoice per learner for the period
+   POST /part-time-billing/confirm-excused  Finance confirms Excused session marks (v5.341.0)
 
    • The rate always comes from learner_rates, never from the browser. The
      bursar chooses the quantity.
@@ -1215,6 +1216,10 @@ router.post('/term-billing/generate', authMiddleware, PLAN, MODGATE, explicitSub
    • A period overlapping one already billed to the same learner is refused;
      the unique index inv_part_time_unique stops two runs at the same time.
    • Automatic discounts are not applied: the rate is already the learner's own.
+   • A learner with part-time sessions in the period is counted from the session
+     marks, not the register (utils/part-time-billing.js sessionCountFor). Held
+     sessions (not marked, or Excused not yet confirmed) stop the invoice when the
+     rate is per hour, day or week, checked again here on generate.
    Uses the "Run Term Billing" permission.
    ══════════════════════════════════════════════════════════════ */
 async function _learnersOn(schoolId) {
@@ -1244,13 +1249,19 @@ async function _partTimeRows(req, from, to) {
   const idOf = s => s.id ?? String(s._id);
   const ids  = students.map(idOf);
 
-  const [rates, present, billed] = await Promise.all([
+  const [rates, present, billed, sessions, marks] = await Promise.all([
     tenantModel('learner_rates', ctx).find({ schoolId, studentId: { $in: ids } }).sort({ updatedAt: 1 }).lean(),
     tenantModel('attendance', ctx).find({ schoolId, studentId: { $in: ids }, date: { $gte: from, $lte: to }, status: { $in: ['present', 'late'] } })
       .select('studentId date').lean(),
     tenantModel('invoices', ctx).find({ schoolId, studentId: { $in: ids }, status: { $ne: 'voided' }, partTimeFrom: { $lte: to }, partTimeTo: { $gte: from } })
       .select('studentId invoiceNumber partTimeFrom partTimeTo').lean(),
+    // Removed sessions too: what was taught before the removal still counts.
+    tenantModel('part_time_sessions', ctx).find({ schoolId, studentIds: { $in: ids } })
+      .select('id studentIds repeat day date startDate endDate startTime endTime subjectName teacherName isActive removedAt').lean(),
+    tenantModel('part_time_session_marks', ctx).find({ schoolId, studentId: { $in: ids }, date: { $gte: from, $lte: to } })
+      .select('id sessionId studentId date status excusedConfirmedAt subjectName startTime endTime').lean(),
   ]);
+  const today = new Date().toISOString().slice(0, 10);
   const rateOf   = new Map(rates.map(r => [r.studentId, r]));
   const billedOf = new Map(billed.map(i => [i.studentId, i]));
   const datesOf  = new Map();
@@ -1259,7 +1270,8 @@ async function _partTimeRows(req, from, to) {
   return students.map(s => {
     const id = idOf(s), rate = rateOf.get(id), inv = billedOf.get(id);
     const planned  = PartTime.plannedFor(s, from, to);
-    const attended = PartTime.attendedFor(s, datesOf.get(id) || []);
+    const fromSessions = PartTime.sessionCountFor(id, sessions, marks, from, to, today);
+    const attended = fromSessions || { source: 'register', ...PartTime.attendedFor(s, datesOf.get(id) || []) };
     return {
       studentId: id,
       studentName: [s.firstName, s.middleName, s.lastName].filter(Boolean).join(' '),
@@ -1271,6 +1283,7 @@ async function _partTimeRows(req, from, to) {
         attended: PartTime.quantityFor(rate.basis, attended, from, to),
       } : { planned: null, attended: null },
       alreadyBilled: inv ? { invoiceNumber: inv.invoiceNumber, from: inv.partTimeFrom, to: inv.partTimeTo } : null,
+      held: !!rate && PartTime.holdsBilling(rate.basis, attended),
     };
   });
 }
@@ -1323,6 +1336,7 @@ router.post('/part-time-billing/generate', authMiddleware, PLAN, MODGATE, explic
       if (!r)              { skip('Not an active part-time learner in this school'); continue; }
       if (!r.rate)         { skip('No rate is set'); continue; }
       if (r.alreadyBilled) { skip(`Already billed for ${r.alreadyBilled.from} to ${r.alreadyBilled.to} (${r.alreadyBilled.invoiceNumber})`); continue; }
+      if (r.held) { const n = r.attended.review.length; skip(`${n} session${n === 1 ? '' : 's'} to review first`); continue; }
       const lineItems = [{ description: PartTime.describe(r.rate.basis, quantity, from, to), quantity, unitPrice: r.rate.amount }];
       const totals = _calcInvoiceTotals(lineItems, 0);
       try {
@@ -1350,6 +1364,29 @@ router.post('/part-time-billing/generate', authMiddleware, PLAN, MODGATE, explic
     AuditService.log({ action: 'finance.part_time_billing_generated', actor: req.jwtUser, schoolId, target: { type: 'period', id: `${from}_${to}`, label: `${from} to ${to}` }, details: { created: createdIds.length, skipped: skipped.length }, req });
     return ok(res, { created: createdIds.length, skipped });
   } catch (err) { console.error('[finance POST /part-time-billing/generate]', err); return E.serverError(res); }
+});
+
+/* Finance confirms Excused session marks: a confirmed Excused session is not
+   billed. Only a mark still Excused and not yet confirmed changes; if the
+   teacher later changes it, their save clears the confirmation. */
+const ConfirmExcusedSchema = z.object({ markIds: z.array(z.string().min(1).max(100)).min(1).max(500) });
+
+router.post('/part-time-billing/confirm-excused', authMiddleware, PLAN, MODGATE, explicitSub('finance', 'term_billing', 'create'), async (req, res) => {
+  try {
+    const { schoolId, userId } = req.jwtUser;
+    if (!(await _learnersOn(schoolId))) return E.badRequest(res, 'Regular / part-time learners is not switched on for this school.');
+    const { data, error } = _validate(ConfirmExcusedSchema, req.body);
+    if (error) return E.validation(res, error);
+    const markIds = [...new Set(data.markIds)];
+    const now = new Date().toISOString();
+    const r = await tenantModel('part_time_session_marks', tenantContext(req)).updateMany(
+      { schoolId, id: { $in: markIds }, status: 'excused', excusedConfirmedAt: null },
+      { $set: { excusedConfirmedBy: userId, excusedConfirmedAt: now } },
+    );
+    const confirmed = r.modifiedCount ?? r.nModified ?? 0;
+    AuditService.log({ action: 'finance.part_time_excused_confirmed', actor: req.jwtUser, schoolId, target: { type: 'part_time_session_marks', id: markIds.join(',').slice(0, 200), label: `${confirmed} Excused session${confirmed === 1 ? '' : 's'}` }, details: { asked: markIds.length, confirmed }, req });
+    return ok(res, { confirmed, unchanged: markIds.length - confirmed });
+  } catch (err) { console.error('[finance POST /part-time-billing/confirm-excused]', err); return E.serverError(res); }
 });
 
 /* ══════════════════════════════════════════════════════════════
