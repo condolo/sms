@@ -8408,3 +8408,11 @@ Part-timers' own sessions, outside the bell schedule. Gated on `learnerTypesEnab
 - **Who:** manage = `TIMETABLE_FLOOR_ROLES` or the strict `timetable__manage` grant; `/my` = self-scoped; `/student/:id` = `rbac('students','read')`. Only current part-timers (`learnerType: 'part_time'`, status not in `HAS_LEFT`) can be in a session.
 - **UI:** `client/src/pages/timetable/components/SessionsView.jsx` (tab `sessions`, `partTimeOnly`), `client/src/components/learners/PartTimeSessionsList.jsx` (profile Timetable tab, teacher's `TimetablePortal`). API: `partTimeSessions` in `client/src/api/client.js`.
 - Tests: `server/__tests__/routes/part-time-sessions-real-mongo.test.js`.
+
+## Marking Part-time Sessions (v5.339.0, 2026-12-31)
+
+- **Collection `part_time_session_marks`:** `{ id, schoolId, sessionId, date, studentId, status: present|late|absent|excused, subjectId, subjectName, teacherId, startTime, endTime, excusedConfirmedBy, excusedConfirmedAt, markedBy, markedAt }`. Unique `(schoolId, sessionId, date, studentId)` (`utils/indexes.js`); upserted. Subject, teacher and times are copied from the session at marking time, so billing reflects what was taught even if the session is edited later.
+- **Rules:** `PTS.fallsOn(session, date)` (the date is one the active session occurs on), `PTS.tooEarly(date)` (refuses dates more than one day past UTC today, for time zones), `PTS.MARK_STATUSES`. A confirmed Excused (`excusedConfirmedAt`) is kept only when the new mark is also Excused.
+- **Who:** `PUT /:id/marks` — the session's teacher (any id form of the signed-in login's staff record) or a timetable manager. `GET /my/day` self-scoped; `GET /day` managers.
+- **Billing contract for step 3:** present/late billed; absent not; excused not once confirmed, held until then; no mark = held.
+- **UI:** `client/src/components/learners/SessionRegister.jsx` (`mode` 'mine' | 'all'), on the teacher's `TimetablePortal` and the Sessions tab's **Mark a day**.

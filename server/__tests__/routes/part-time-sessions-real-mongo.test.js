@@ -194,3 +194,73 @@ describe('pure helpers', () => {
     expect(PTS.onDate(list, '2027-01-12').map(s => s.id)).toEqual(['a', 'c', 'b']);
   });
 });
+
+/* ── Marking sessions (step 2, v5.339.0) ───────────────────────── */
+describe('marking sessions', () => {
+  // A Tuesday session that started months ago, so recent Tuesdays can be marked.
+  const lastTuesday = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() - 2 + 7) % 7 || 7)); return d.toISOString().slice(0, 10); })();
+  const nextTuesday = (() => { const d = new Date(`${lastTuesday}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 14); return d.toISOString().slice(0, 10); })();
+  const PAST = { ...TUE, startDate: '2026-01-06', studentIds: ['pt1', 'pt2'] };
+  let sid;
+  const mark = (marks, date = lastTuesday, status = 200) => call(api.put(`/api/part-time-sessions/${sid}/marks`).send({ date, marks }), status);
+
+  beforeEach(async () => {
+    // pt2's own hours don't matter here; the warning is fine.
+    ({ session: { id: sid } } = await add(PAST));
+  });
+
+  test('the session\'s teacher marks it; the day view shows the marks', async () => {
+    as('teacher', {}, { userId: 'u_t1', email: 'grace@t.test' });
+    const out = await mark([{ studentId: 'pt1', status: 'present' }, { studentId: 'pt2', status: 'late' }]);
+    expect(out.learners.map(l => [l.id, l.mark.status])).toEqual([['pt1', 'present'], ['pt2', 'late']]);
+    const day = await call(api.get(`/api/part-time-sessions/my/day?date=${lastTuesday}`));
+    expect(day).toHaveLength(1);
+    expect(day[0].learners.find(l => l.id === 'pt1').mark.status).toBe('present');
+    const stored = await col('part_time_session_marks').findOne({ schoolId: S, studentId: 'pt1' });
+    expect(stored).toMatchObject({ sessionId: sid, date: lastTuesday, subjectId: 'maths', teacherId: 'tch_1', startTime: '17:00', endTime: '18:00', markedBy: 'u_t1' });
+  });
+
+  test('marking again changes the mark, never adds a second one', async () => {
+    await mark([{ studentId: 'pt1', status: 'present' }]);
+    await mark([{ studentId: 'pt1', status: 'absent' }]);
+    expect(await col('part_time_session_marks').countDocuments({ schoolId: S, studentId: 'pt1' })).toBe(1);
+    expect((await col('part_time_session_marks').findOne({ schoolId: S, studentId: 'pt1' })).status).toBe('absent');
+  });
+
+  test('a confirmed Excused stays confirmed only while it stays Excused', async () => {
+    await mark([{ studentId: 'pt1', status: 'excused' }]);
+    await col('part_time_session_marks').updateOne({ schoolId: S, studentId: 'pt1' }, { $set: { excusedConfirmedBy: 'u_admin', excusedConfirmedAt: '2026-12-01T00:00:00Z' } });
+    let out = await mark([{ studentId: 'pt1', status: 'excused' }]);
+    expect(out.learners.find(l => l.id === 'pt1').mark.excusedConfirmed).toBe(true);
+    out = await mark([{ studentId: 'pt1', status: 'present' }]);
+    expect(out.learners.find(l => l.id === 'pt1').mark.excusedConfirmed).toBe(false);
+    out = await mark([{ studentId: 'pt1', status: 'excused' }]);
+    expect(out.learners.find(l => l.id === 'pt1').mark.excusedConfirmed).toBe(false);   // needs confirming again
+  });
+
+  test('another teacher cannot mark it; a timetable manager can', async () => {
+    as('teacher', {}, { userId: 'u_t2', email: 'x@t.test' });
+    await mark([{ studentId: 'pt1', status: 'present' }], lastTuesday, 403);
+    as('admin', true, { userId: 'u_admin' });
+    await mark([{ studentId: 'pt1', status: 'present' }]);
+  });
+
+  test('wrong dates, ahead of time, outsiders and bad marks are refused', async () => {
+    const wednesday = (() => { const d = new Date(`${lastTuesday}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
+    await mark([{ studentId: 'pt1', status: 'present' }], wednesday, 400);       // the session isn't on Wednesdays
+    await mark([{ studentId: 'pt1', status: 'present' }], '2025-12-30', 400);    // before it started
+    await mark([{ studentId: 'pt1', status: 'present' }], nextTuesday, 400);     // ahead of time
+    await mark([{ studentId: 'reg', status: 'present' }], lastTuesday, 400);     // not in this session
+    await mark([{ studentId: 'pt1', status: 'sick' }], lastTuesday, 400);
+    await mark([], lastTuesday, 400);
+    expect(await col('part_time_session_marks').countDocuments({ schoolId: S })).toBe(0);
+  });
+
+  test('the school-wide day view is for timetable managers only', async () => {
+    await mark([{ studentId: 'pt1', status: 'present' }]);
+    const day = await call(api.get(`/api/part-time-sessions/day?date=${lastTuesday}`));
+    expect(day[0].learners.find(l => l.id === 'pt1').mark.status).toBe('present');
+    as('teacher', {}, { userId: 'u_t1' });
+    await call(api.get(`/api/part-time-sessions/day?date=${lastTuesday}`), 403);
+  });
+});

@@ -317,3 +317,15 @@ Go to **Timetable → Part-time sessions → Add session**:
 A session isn't saved if its teacher, one of its learners or its room is already in another session at that time, or if the teacher (or room) has a timetable lesson then. The message says which. If a session is outside a learner's own days and hours, it's saved with a note naming the learner and their hours.
 
 Each learner's sessions show on their profile's **Timetable** tab. Each teacher's sessions show on their own timetable under **My part-time sessions**.
+
+### Marking sessions
+
+Each session's teacher marks it from their own timetable, under **Mark my part-time sessions**: pick the day, mark each learner **Present, Late, Absent or Excused**, then **Save marks**. To mark for someone else (e.g. a teacher who is away), use **Part-time sessions → Mark a day**.
+
+What the marks mean for billing:
+- **Present** and **Late** are billed.
+- **Absent** is not billed.
+- **Excused** is not billed once the office confirms it. Until then, it's held for review.
+- A session nobody marked is held for review, never billed automatically.
+
+A session can't be marked ahead of its date, or for a day it doesn't run.

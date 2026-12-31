@@ -6,6 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.339.0] - 2026-12-31 - feat(timetable): teachers mark each part-time session (Present, Late, Absent, Excused)
+
+Step 2 of the part-time plan, first part: the teacher of each session marks its learners, so billing (step 3) can follow what actually happened. The school's rules, as given: **Present** and **Late** are billed; **Absent** is not; **Excused** is not billed once someone confirms it (until then it's held for review); a session **nobody marked** is held for review, never billed automatically.
+
+### Added
+- **Teacher's own timetable → Mark my part-time sessions:** pick a day (today by default), mark each learner Present, Late, Absent or Excused, and **Save marks**. Saved marks show when the day is opened again and can be changed.
+- **Timetable → Part-time sessions → Mark a day:** the same register for every session of a day, for the people who manage the timetable (e.g. when a teacher is away).
+- Only the session's own teacher, or a timetable manager, can mark it. Marks are refused for a date the session doesn't fall on, for a date ahead of time, for a learner who isn't in the session, and for any mark other than the four.
+- `part_time_session_marks`: one row per learner per session per date (unique index), with the session's subject, teacher and times copied in when marked, so later changes to the session don't rewrite what was taught. A confirmed Excused stays confirmed only while it stays Excused; changing it clears the confirmation. Routes: `GET /api/part-time-sessions/my/day`, `GET /day`, `PUT /:id/marks`.
+
+### Fixed
+- `part_time_sessions` (v5.338.0) and `part_time_session_marks` are now placed in the stream-move registry (`utils/stream-move-registry.js`): neither links to a class or stream. The registry's guard test failed on GitHub without this.
+
+### Tests / verified
+- 6 new cases in `part-time-sessions-real-mongo.test.js` (18 in all): the session's teacher marks and the day view shows it, marking again never adds a second row, confirmed Excused handling, another teacher refused and a manager allowed, wrong / early / outsider / bad marks refused, the school-wide day view for managers only. Related suites pass (279). RBAC and tenant scanners unchanged. Client build compiles.
+- In the browser on the local demo school: added a one-off session for this evening, marked Zawadi Present and Patience Excused from **Mark a day** as admin; signed in as the demo teacher, the same marks showed on **Mark my part-time sessions**, and changing Patience to Late saved.
+
+### Not yet
+- The session teacher entering the part-timer's **marks and report comment** for that subject (step 2, second part): needs its own design, because the markbook decides who may enter marks per class and subject in about 26 places.
+- Confirming Excused and billing from these marks (step 3).
+
 ## [v5.338.0] - 2026-12-31 - feat(timetable): part-time sessions — part-timers' own sessions at any time, evenings and weekends included
 
 Step 1 of the plan for part-time learners (asked for by a tuition centre): part-timers mostly have their **own** sessions, one learner or a few together, often in the evening or at the weekend, outside the bell schedule. Steps 2 (teachers mark each session) and 3 (billing from those marks) build on this. Only for schools with **Regular and part-time learners** switched on.

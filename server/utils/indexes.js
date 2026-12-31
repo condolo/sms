@@ -14,6 +14,24 @@ const { _model } = require('./model');
 const { isConnected } = require('../config/db');
 
 const INDEXES = [
+  /* ── part_time_session_marks (v5.339.0) ─────────────────────────
+     One mark per learner per session per date: two quick saves can't
+     leave two marks for billing (step 3) to count. */
+  {
+    col: 'part_time_session_marks',
+    indexes: [
+      { key: { schoolId: 1, sessionId: 1, date: 1, studentId: 1 }, name: 'ptsm_one_per_learner_date', unique: true },
+      { key: { schoolId: 1, studentId: 1, date: 1 },                name: 'ptsm_student_date' },
+    ],
+  },
+  /* ── part_time_sessions (v5.338.0) ── */
+  {
+    col: 'part_time_sessions',
+    indexes: [
+      { key: { schoolId: 1, day: 1, isActive: 1 }, name: 'pts_day' },
+      { key: { schoolId: 1, studentIds: 1 },      name: 'pts_student' },
+    ],
+  },
   /* ── smart_reminder_runs ────────────────────────────────────────
      The idempotency lock for utils/smart-reminders.js: one row per
      (school, rule, window). The unique index IS the guarantee — two

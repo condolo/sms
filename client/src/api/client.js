@@ -762,6 +762,10 @@ export const partTimeSessions = {
   create:     (data)     => _post('/part-time-sessions', data),
   update:     (id, data) => _put(`/part-time-sessions/${encodeURIComponent(id)}`, data),
   remove:     (id)       => _delete(`/part-time-sessions/${encodeURIComponent(id)}`),
+  // Marking (v5.339.0): one day's sessions with each learner's mark; save a session's marks.
+  myDay:      (date)     => _get('/part-time-sessions/my/day', { date }),
+  day:        (date)     => _get('/part-time-sessions/day', { date }),
+  saveMarks:  (id, date, marks) => _put(`/part-time-sessions/${encodeURIComponent(id)}/marks`, { date, marks }),
 };
 
 export const timetable = {

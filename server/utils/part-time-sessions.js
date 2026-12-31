@@ -144,4 +144,30 @@ function onDate(sessions, isoDate) {
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
 }
 
-module.exports = { DAYS, MAX_LEARNERS, SessionSchema, sessionProblem, sessionsMeet, meetsLesson, whenText, clashes, outsideHours, onDate, weekdayOf };
+/* ── Marking a session (step 2, v5.339.0) ──────────────────────
+   The session's teacher (or someone who manages the timetable) marks
+   each learner for one date the session falls on. Stored one row per
+   learner per date in `part_time_session_marks`:
+     { id, schoolId, sessionId, date, studentId, status,
+       subjectId, subjectName, teacherId, startTime, endTime,   (copied from the session when marked)
+       excusedConfirmedBy, excusedConfirmedAt,                   (step 3 confirms Excused)
+       markedBy, markedAt }
+   Billing (step 3): Present and Late are billed, Absent is not, Excused is
+   not once confirmed (held until then), and an unmarked session is held. */
+const MARK_STATUSES = ['present', 'late', 'absent', 'excused'];
+
+/** True when the (active) session falls on this date. */
+function fallsOn(session, isoDate) {
+  return ISO.test(isoDate) && _validIso(isoDate) && onDate([session], isoDate).length === 1;
+}
+
+/** Marks may be made for today and earlier, never ahead (one day's leeway for time zones). */
+function tooEarly(isoDate, now = new Date()) {
+  const tomorrow = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+  return isoDate > tomorrow;
+}
+
+module.exports = {
+  DAYS, MAX_LEARNERS, SessionSchema, sessionProblem, sessionsMeet, meetsLesson, whenText, clashes, outsideHours, onDate, weekdayOf,
+  MARK_STATUSES, fallsOn, tooEarly,
+};
