@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.337.2] - 2026-12-31 - fix(import): CSV imports were refused with "Request could not be verified"
+
+Reported: importing opening-balance invoices from a CSV showed "Request could not be verified. Please refresh and try again."
+
+**Root cause:** every signed-in POST must repeat the `csrf_token` cookie in an `X-CSRF-Token` header (`server/utils/csrf.js`). Requests through the shared client (`_req`) add it, but three places build their own `fetch()` and never did, so the server refused them:
+- `importExport.importCSV` (`client/src/api/client.js`) — **every CSV import**: invoices, students, teachers, classes, timetable, payroll, inventory, library.
+- E-Learning's own `apiFetch` (`ELearningPage.jsx`) — every E-Learning save (linking Google Classroom courses, Zoom sessions, …).
+- The teacher Students page's roster batch (`TeacherStudents.jsx`) — rosters failed to load.
+
+**Fix:** all three now send the header.
+
+### Tests
+- New `server/__tests__/client-csrf-header-guard.test.js` scans `client/src` for direct `fetch()` calls that send POST/PUT/PATCH/DELETE without the CSRF token (public signed-out pages listed). It fails on the old code (import and rosters) and passes now. Import suites pass (101 tests). Client build compiles.
+- Not yet checked on the live site.
+
 ## [v5.337.1] - 2026-12-30 - perf(outreach): the Templates tab no longer re-seeds defaults on every load
 
 ### Changed
