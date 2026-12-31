@@ -8435,3 +8435,15 @@ Part-timers' own sessions, outside the bell schedule. Gated on `learnerTypesEnab
 - **Confirm:** `POST /finance/part-time-billing/confirm-excused { markIds }` (explicit `finance__term_billing` create). `updateMany` on `{ schoolId, id ∈ markIds, status: 'excused', excusedConfirmedAt: null }`; returns `{ confirmed, unchanged }`; audit `finance.part_time_excused_confirmed`. Finance never marks a session.
 - **UI:** `client/src/pages/finance/components/PartTimeBillingTab.jsx` (review list per learner, Confirm Excused).
 - **Tests:** `server/__tests__/routes/part-time-billing-sessions-real-mongo.test.js` (a second school with the same ids must be untouched).
+
+## First-term Offer Card (v5.342.0, 2026-12-31)
+
+`client/src/components/landing/FirstTermPromo.jsx` with its own `FirstTermPromo.css` (every class starts `ftp-`). It is mounted in `main.jsx` beside `FloatingWidgets`, outside `RouterProvider`, so it takes `router` as a prop: it follows route changes with `router.subscribe` and navigates with `router.navigate`.
+
+- **Pages:** `isPromoPath()` is an allow-list of public marketing paths plus `/solutions/*` and `/legal/*`. `/contact` (where the button goes), `/login`, school pages and app routes are left out. It renders nothing for `isSchool`, a signed-in user, or after `PROMO_ENDS`.
+- **Timing:** waits until `getCookieConsent()` is set, then 3 s.
+- **State:** `sessionStorage.msingi_promo_first_term_2027` is `min` or `open`.
+- **Modals:** steps aside while a modal is open, using the same selector as `CookieConsentBanner`.
+- **Z-index:** 40 on desktop, below the z-50 modal layer. 51 on phones, so the WhatsApp button cannot cover the button.
+- **Contact form:** `Contact.jsx` reads `?offer=first-term-2027` to prefill the enquiry type and message.
+- **Next campaign:** change the copy, `PROMO_CTA`, `PROMO_ENDS` and `STATE_KEY` (a new key shows the card again to people who closed the old one).
