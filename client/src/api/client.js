@@ -846,6 +846,11 @@ export const importExport = {
     const { slug } = detectSchool();
     const headers = { 'Content-Type': 'text/csv' };
     if (slug) headers['X-School-Slug'] = slug;
+    // Every POST must echo the CSRF cookie (server/utils/csrf.js). This call
+    // builds its own fetch, so it must add it itself — without it every CSV
+    // import was refused with "Request could not be verified".
+    const csrf = _csrfToken();
+    if (csrf) headers['X-CSRF-Token'] = csrf;
 
     const res = await fetch(`${BASE}/import-export/${type}`, {
       method: 'POST',
