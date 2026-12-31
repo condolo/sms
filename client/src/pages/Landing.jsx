@@ -480,7 +480,7 @@ export default function Landing() {
                   Live in {PARTNER_SCHOOLS.length} schools across Kenya.
                 </p>
                 <p className="text-slate-500 text-base leading-relaxed">
-                  We are actively onboarding partner schools for the 2026 academic year. Early schools have direct input into the product roadmap.
+                  We are onboarding partner schools for the 2027 academic year. Partner schools have direct input into the product roadmap.
                 </p>
                 <Link
                   to="/schools"
@@ -496,7 +496,7 @@ export default function Landing() {
               <motion.div variants={fadeUp} className="flex-shrink-0">
                 <Link to="/contact"
                   className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-6 py-3 text-sm font-semibold text-white hover:bg-amber-500 transition-all">
-                  Enquire about early access <ArrowRight size={14} />
+                  Talk to us about joining <ArrowRight size={14} />
                 </Link>
               </motion.div>
             </motion.div>

@@ -569,7 +569,7 @@ export const MODULE_PREVIEWS = {
         ['Form 3 Physics Notes',    'Mr Otieno',   'Form 3A'],
         ['CBC Grade 7 Scheme',      'Mrs Wanjiru', 'Grade 7'],
         ['Exam Revision Pack',      'Ms Achieng',  'Form 4'],
-        ['Parents Handbook 2026',   'Admin',       'All'],
+        ['Parents Handbook 2027',   'Admin',       'All'],
       ],
     },
   },
@@ -804,9 +804,9 @@ export const MODULE_PREVIEWS = {
       type: 'list',
       headers: ['Event', 'Date', 'Audience'],
       rows: [
-        ['Open Day',         'Jun 28, 2025', 'Parents & Students'],
-        ['Prize Giving',     'Jul 5, 2025',  'Whole School'],
-        ['Term 2 Begins',    'Jul 14, 2025', 'All Staff'],
+        ['Open Day',         'Feb 27, 2027', 'Parents & Students'],
+        ['Prize Giving',     'Apr 1, 2027',  'Whole School'],
+        ['Term 2 Begins',    'Apr 26, 2027', 'All Staff'],
       ],
     },
   },
@@ -918,7 +918,7 @@ export const CMS_DEFAULTS = {
   })),
   trust: {
     schools: PARTNER_SCHOOLS.map(s => s.name),
-    tagline: 'Now live in 4 schools · actively onboarding more for 2026',
+    tagline: `Now live in ${PARTNER_SCHOOLS.length} schools · onboarding more for 2027`,
   },
   footer: {
     tagline: 'Decision Intelligence for Educational Leaders.',
