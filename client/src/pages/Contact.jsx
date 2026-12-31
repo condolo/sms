@@ -65,12 +65,16 @@ export default function Contact() {
   const waUrl          = useWaUrl();
   const [searchParams] = useSearchParams();
   const planParam      = searchParams.get('plan');
-  const defaultInquiry = PLAN_INQUIRY_MAP[planParam] || '';
+  // ?offer=first-term-2027 comes from the floating offer card (FirstTermPromo).
+  const fromOffer      = searchParams.get('offer') === 'first-term-2027';
+  const defaultInquiry = fromOffer ? 'Explore institutional onboarding' : (PLAN_INQUIRY_MAP[planParam] || '');
 
   const [form, setForm] = useState({
     name: '', institution: '', role: '', email: '', phone: '',
     inquiry: defaultInquiry,
-    message: planParam
+    message: fromOffer
+      ? "We'd like to register for the first-term offer (100% off our first term, paying the one-time setup fee) and go live in January 2027."
+      : planParam
       ? `I'm interested in the ${planParam.charAt(0).toUpperCase() + planParam.slice(1)} plan.`
       : '',
   });

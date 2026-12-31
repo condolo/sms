@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.342.0] - 2026-12-31 - feat(website): floating 3D first-term offer on the public site
+
+### Added
+- **First-term offer card** on the public marketing pages: "100% OFF · YOUR FIRST TERM · You only pay the one-time setup fee · REGISTER TODAY AND BE LIVE IN JANUARY 2027", on a navy card with a turning mint 3D coin and a slight tilt that follows the mouse.
+  - **When it shows:** 3 seconds after the visitor has answered the cookie banner, so the two never sit on top of each other. Main site only: never on a school's own pages, the demo school, the login page, a signed-in user or the Platform Console. It also steps aside while any pop-up window is open.
+  - **Close:** shrinks it to a small round "%" launcher, and that sticks for the rest of the browser session. The launcher reopens it. Escape also closes it.
+  - **REGISTER TODAY** goes to `/contact?offer=first-term-2027`; the form opens with "Explore institutional onboarding" and an offer message filled in. The card does not show on the contact page itself.
+  - **Desktop:** bottom-right, left of the WhatsApp button so that stays usable. **Phones:** a compact sheet across the bottom, respecting the safe area.
+  - **Reduced motion:** no floating, swaying or turning; the coin rests at an angle.
+  - **Ends by itself** on 1 February 2027 (`PROMO_ENDS` in the component), since it promises a January start.
+  - Uses the real logo from Platform Console → Branding.
+
+### Tests / verified
+- `vite build` passes. Checked in the browser at 1440×900 and 375×812: it arrives 3 seconds after the cookie choice; there's no sideways scroll; the card doesn't overlap the WhatsApp button on desktop; the button is tappable on a phone; close, the next page (launcher only), reopen and Escape all work; the button reaches the prefilled form; nothing shows on /login.
+
 ## [v5.341.1] - 2026-12-31 - docs(website): dated text on the public site brought up to date
 
 ### Changed
