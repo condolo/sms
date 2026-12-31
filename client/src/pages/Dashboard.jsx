@@ -43,6 +43,7 @@ import MobileAppWishlistPromo from '@/components/MobileAppWishlistPromo.jsx';
 import DateRangeFilter, { computeDateRange, DEFAULT_RANGE, RANGE_PRESETS } from '@/components/ui/DateRangeFilter.jsx';
 import { useSchoolTheme, withOpacity } from '@/hooks/useSchoolTheme.js';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
+import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
 import UsersPermissionsSlideOver from './dashboard/components/UsersPermissionsSlideOver.jsx';
 import StudentAttendanceSheet from './dashboard/components/StudentAttendanceSheet.jsx';
 
@@ -252,6 +253,10 @@ export default function Dashboard() {
   const statsObj      = stuStats?.data ?? {};
   const totalStudents = statsObj.total   ?? null;
   const activeStudents= statsObj.active  ?? null;
+  // Regular vs part-time, for schools that switched part-time on (Settings → School):
+  // shown apart on the Total Students card, e.g. "120 regular · 15 part-time".
+  const learnerTypes  = useLearnerTypes();
+  const learnerSplit  = learnerTypes ? (statsObj.byLearnerType ?? null) : null;
 
   // Gender pie data
   const genderData = (statsObj.byGender ?? []).map(g => ({
@@ -430,7 +435,9 @@ export default function Dashboard() {
               icon={<Users size={18} />}
               label="Total Students"
               value={fmt(totalStudents)}
-              sub={activeStudents != null ? `${fmt(activeStudents)} active · current` : null}
+              sub={learnerSplit
+                ? `${fmt(learnerSplit.regular.total)} regular · ${fmt(learnerSplit.partTime.total)} part-time`
+                : activeStudents != null ? `${fmt(activeStudents)} active · current` : null}
               to="/students"
               loading={stuLoading} error={stuError}
             />
