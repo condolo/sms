@@ -6,13 +6,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [v5.337.2] - 2026-12-31 - fix(auth): the School Switcher now appears after login
+## [v5.337.2] - 2026-12-31 - fix(auth): the School Switcher now appears after login, and only for enabled multi-branch organizations
 
 ### Fixed
 - **School Switcher was unreachable after a fresh sign-in.** The server returned `availableSchools` (`{id,name}[]` of the user's other branches) on every web login, OTP, school-picker completion, password-change and OAuth-exchange response, but `Login.jsx` dropped the field from all six `setSession(...)` calls. `TopBar`'s Switch School menu renders only when the session carries that list, and the only code that wrote it was the switch handler itself — a chicken-and-egg gap that left multi-branch admins with no switcher until an out-of-band session edit. Every login path now forwards `res.availableSchools`; the auth store's stale "never persisted" comment was corrected. No API or response-shape change.
+- **Switcher could linger after multi-school was switched off.** `_availableSchools()` now re-reads the organization's live `multiSchoolEnabled` flag and returns an empty list when it is off or the org is gone, even for a JWT that still carries an `orgId` claim from before the change (tokens live up to their absolute expiry). The menu therefore renders only for organizations that currently have multiple branches with switching enabled; the switch route already enforced the same flag.
 
 ### Verified
-- Real browser flow against a seeded 3-branch organization: group admin login persists both other branches, the Switch School menu lists them, switching Westlands → Kilimani mints the exchange code, reloads into the target school and re-lists the remaining branches; a Finance-role login shows Finance navigation without HR/Users administration entries. Adversarial review verdict PASS (DEGRADED — single-model only).
+- Real browser flow against a seeded 3-branch organization: group admin login persists both other branches, the Switch School menu lists them, switching Westlands → Kilimani reloads into the target school and re-lists the remaining branches; the Finance → Fee Structure tab shows only the current branch's records before and after a switch (API isolation test: one uniquely-marked fee structure per branch, zero cross-branch reads; a Westlands token stays pinned to Westlands even with a Kilimani slug header); a single-branch Finance login shows no Switch School entry; the ordinary single-school `demo` organization returns no `availableSchools`.
+- 296 auth tests pass across 25 suites, including 3 new `_availableSchools` live-gate tests. Adversarial review verdict PASS for the client change (DEGRADED — single-model only); server gate reviewed separately.
 
 ---
 

@@ -388,6 +388,28 @@ async function _resolveIdentitySchools(identityId, orgId) {
  */
 async function _availableSchools(payload) {
   if (!payload.orgId || !payload.identityId) return [];
+  /* Re-check the LIVE opt-in. The orgId claim is only minted while
+     multiSchoolEnabled is true, but a JWT issued before an operator turns
+     switching off still carries orgId until it expires. Without this read the
+     Switch School menu would keep rendering for that session and every click
+     would hit switch-school's own 403 ("not enabled"). The menu must exist
+     only for organizations that currently have multi-school switched on.
+     This is enrichment, not authentication: a read failure degrades to "no
+     switcher" and must never fail the login-family response (which by this
+     point may already have created a session, consumed an OTP or changed a
+     password), the same non-fatal convention _resolveIdentitySchools uses. */
+  let orgEnabled = false;
+  try {
+    const org = await _model('organizations')
+      .findOne({ id: payload.orgId })
+      .select('multiSchoolEnabled')
+      .lean();
+    orgEnabled = !!org?.multiSchoolEnabled;
+  } catch (err) {
+    console.error('[auth] availableSchools org lookup failed (non-fatal):', err.message);
+    return [];
+  }
+  if (!orgEnabled) return [];
   const eligible = await _resolveIdentitySchools(payload.identityId, payload.orgId);
   return eligible
     .filter(s => s.schoolId !== payload.schoolId)
