@@ -6,7 +6,7 @@ import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Search, Users, ChevronRight, AlertTriangle } from 'lucide-react';
-import { teacherPortalApi } from '@/api/client.js';
+import { teacherPortalApi, _csrfToken } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 
 export default function TeacherStudents() {
@@ -34,7 +34,8 @@ export default function TeacherStudents() {
         const res = await fetch('/api/classes/rosters/batch', {
           method: 'POST',
           credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
+          // A POST, so it must echo the CSRF cookie (server/utils/csrf.js).
+          headers: { 'Content-Type': 'application/json', ...(_csrfToken() ? { 'X-CSRF-Token': _csrfToken() } : {}) },
           body: JSON.stringify({ classIds: ids.slice(i, i + 20), status: 'active' }),
         });
         if (!res.ok) throw new Error(`Could not load class rosters (${res.status}).`);

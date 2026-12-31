@@ -6,15 +6,32 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [v5.337.2] - 2026-12-31 - fix(auth): the School Switcher now appears after login, and only for enabled multi-branch organizations
+## [v5.337.3] - 2026-12-31 - fix(auth): the School Switcher now appears after login, and only for enabled multi-branch organizations
 
 ### Fixed
 - **School Switcher was unreachable after a fresh sign-in.** The server returned `availableSchools` (`{id,name}[]` of the user's other branches) on every web login, OTP, school-picker completion, password-change and OAuth-exchange response, but `Login.jsx` dropped the field from all six `setSession(...)` calls. `TopBar`'s Switch School menu renders only when the session carries that list, and the only code that wrote it was the switch handler itself — a chicken-and-egg gap that left multi-branch admins with no switcher until an out-of-band session edit. Every login path now forwards `res.availableSchools`; the auth store's stale "never persisted" comment was corrected. No API or response-shape change.
-- **Switcher could linger after multi-school was switched off.** `_availableSchools()` now re-reads the organization's live `multiSchoolEnabled` flag and returns an empty list when it is off or the org is gone, even for a JWT that still carries an `orgId` claim from before the change (tokens live up to their absolute expiry). The menu therefore renders only for organizations that currently have multiple branches with switching enabled; the switch route already enforced the same flag.
+- **Switcher could linger after multi-school was switched off.** `_availableSchools()` now re-reads the organization's live `multiSchoolEnabled` flag and returns an empty list when it is off or the org is gone, even for a JWT that still carries an `orgId` claim from before the change (tokens live up to their absolute expiry). The org read is non-fatal: a database error degrades to "no switcher" instead of failing a login-family response that may already have created a session, consumed an OTP or changed a password. The switch route already enforced the same flag.
 
 ### Verified
 - Real browser flow against a seeded 3-branch organization: group admin login persists both other branches, the Switch School menu lists them, switching Westlands → Kilimani reloads into the target school and re-lists the remaining branches; the Finance → Fee Structure tab shows only the current branch's records before and after a switch (API isolation test: one uniquely-marked fee structure per branch, zero cross-branch reads; a Westlands token stays pinned to Westlands even with a Kilimani slug header); a single-branch Finance login shows no Switch School entry; the ordinary single-school `demo` organization returns no `availableSchools`.
-- 296 auth tests pass across 25 suites, including 3 new `_availableSchools` live-gate tests. Adversarial review verdict PASS for the client change (DEGRADED — single-model only); server gate reviewed separately.
+- Auth suites pass (25 files), including 4 new `_availableSchools` tests (flag off, org missing, flag on, org-read rejection). Adversarial review: client change PASS; server gate's one blocker (bare org read could fail login after side effects) fixed with the non-fatal guard + regression test. DEGRADED — single-model only.
+
+---
+
+## [v5.337.2] - 2026-12-31 - fix(import): CSV imports were refused with "Request could not be verified"
+
+Reported: importing opening-balance invoices from a CSV showed "Request could not be verified. Please refresh and try again."
+
+**Root cause:** every signed-in POST must repeat the `csrf_token` cookie in an `X-CSRF-Token` header (`server/utils/csrf.js`). Requests through the shared client (`_req`) add it, but three places build their own `fetch()` and never did, so the server refused them:
+- `importExport.importCSV` (`client/src/api/client.js`) — **every CSV import**: invoices, students, teachers, classes, timetable, payroll, inventory, library.
+- E-Learning's own `apiFetch` (`ELearningPage.jsx`) — every E-Learning save (linking Google Classroom courses, Zoom sessions, …).
+- The teacher Students page's roster batch (`TeacherStudents.jsx`) — rosters failed to load.
+
+**Fix:** all three now send the header.
+
+### Tests
+- New `server/__tests__/client-csrf-header-guard.test.js` scans `client/src` for direct `fetch()` calls that send POST/PUT/PATCH/DELETE without the CSRF token (public signed-out pages listed). It fails on the old code (import and rosters) and passes now. Import suites pass (101 tests). Client build compiles.
+- Not yet checked on the live site.
 
 ---
 
