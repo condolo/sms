@@ -255,6 +255,7 @@ For schools where some learners come only on certain days or hours. An admin tur
 - **Days and hours** (part-time): add one row per day or time. A learner can have several times on the same day.
 - **What they pay** (part-time): an amount per hour, day, week, month or term. Only people with Finance access see it.
 - Changing a learner to Regular keeps their days on file but stops using them.
+- **Part-time sessions** (Timetable → Part-time sessions): a part-timer's own lessons, with a subject, a teacher, one or more part-time learners, a day and a time, every week or once. Any time on any day, evenings and weekends included. A session is refused if the teacher, a learner or the room is already busy then; a session outside a learner's own hours is saved with a warning. A learner's sessions show on their profile's Timetable tab, and a teacher's on their own timetable under **My part-time sessions**.
 - In **Students → Filters** you can list only part-timers, or only virtual or homeschooled learners. Export does not use these two filters.
 - The Dashboard's **Total Students** card shows regular and part-time learners apart, e.g. "120 regular · 15 part-time" (students on the roll; those who have left aren't counted).
 

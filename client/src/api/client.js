@@ -754,6 +754,16 @@ export const admissions = {
   enroll:      (id)       => _post(`/admissions/${id}/enroll`, {}), // 2026-09 — creates the real Student record
 };
 
+// Part-timers' own sessions (v5.338.0) — any time on any day, outside the bell schedule.
+export const partTimeSessions = {
+  list:       (params)   => _get('/part-time-sessions', params),
+  my:         (date)     => _get('/part-time-sessions/my', date ? { date } : undefined),
+  forStudent: (id)       => _get(`/part-time-sessions/student/${encodeURIComponent(id)}`),
+  create:     (data)     => _post('/part-time-sessions', data),
+  update:     (id, data) => _put(`/part-time-sessions/${encodeURIComponent(id)}`, data),
+  remove:     (id)       => _delete(`/part-time-sessions/${encodeURIComponent(id)}`),
+};
+
 export const timetable = {
   list:        (params)     => _get('/timetable', params),
   byClass:     (classId, p) => _get(`/timetable/class/${classId}`, p),
@@ -1842,6 +1852,7 @@ const api = {
   admissions,
   council,
   timetable,
+  partTimeSessions,
   announcements,
   settings,
   bellSchedule,

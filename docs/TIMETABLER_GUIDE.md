@@ -302,3 +302,18 @@ Too many, Needs a stream and Teacher away appear only when there is something in
 ---
 
 *Last reviewed: 2026-11-15 (v5.273.0); Move to stream added 2026-11-25 (v5.282.0) — checked directly against `client/src/pages/timetable/` (incl. `components/AllocationView.jsx`, `components/PublishModal.jsx`, `components/CoverTab.jsx`), `server/utils/allocation.js`, `server/utils/timetable-versions.js`, `client/src/pages/teachers/TeacherList.jsx`, `server/routes/timetable.js`, `server/routes/timetable-generate.js`, `server/routes/teaching-assignments.js`, `server/routes/rooms.js`, `server/utils/lesson-audience.js` and `server/utils/elective-groups.js`.*
+
+## Part-time Sessions
+
+For schools with **Regular and part-time learners** switched on (Settings → School). Part-timers often have their own sessions rather than joining a class's lessons, often in the evening or at the weekend.
+
+Go to **Timetable → Part-time sessions → Add session**:
+
+1. Choose the **subject**, the **teacher** and one or more **learners**. Only current part-timers are listed.
+2. Choose **Every week** (a day, and the dates it runs from and until) or **Once** (a date).
+3. Set the **start and end times**. Any time works: these sessions aren't tied to the bell schedule.
+4. Optionally choose a **room** and add a note. Then **Save**.
+
+A session isn't saved if its teacher, one of its learners or its room is already in another session at that time, or if the teacher (or room) has a timetable lesson then. The message says which. If a session is outside a learner's own days and hours, it's saved with a note naming the learner and their hours.
+
+Each learner's sessions show on their profile's **Timetable** tab. Each teacher's sessions show on their own timetable under **My part-time sessions**.

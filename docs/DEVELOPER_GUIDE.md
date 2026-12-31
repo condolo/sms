@@ -8399,3 +8399,12 @@ A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until 
 
 `routes/finance-permission-rows-real-mongo.test.js` runs the screen's own defaults through the real save, then tries every box against every Finance route.
 
+## Part-time Sessions (v5.338.0, 2026-12-31)
+
+Part-timers' own sessions, outside the bell schedule. Gated on `learnerTypesEnabled(school.admissionConfig)` (403 otherwise).
+
+- **Collection `part_time_sessions`:** `{ id, schoolId, subjectId, subjectName, teacherId, teacherName, studentIds[], repeat: 'weekly'|'once', day, date, startDate, endDate, startTime, endTime, roomId, room, notes, isActive, createdBy/At, updatedBy/At, removedBy/At }`. `teacherId` is the staff record's own id (`teachers.id`, else `String(_id)`); the route accepts any id form and matches `/my` across `id`/`userId`/`_id`. A one-off's `day` is derived from its date. Delete is soft (`isActive: false`): step 2's marks and step 3's invoices will reference sessions.
+- **Rules (`server/utils/part-time-sessions.js`, pure):** `sessionsMeet(a, b)` = same weekday, overlapping times, and date ranges that intersect (weekly: `startDate`–`endDate` or open; once: its date). `clashes()` checks teacher (by every id form), learners and room against other active sessions, and teacher/room against this academic year's `timetable` lessons on that weekday (`teacherLessonClause`, co-teachers included). `outsideHours()` gives warnings from each learner's `partTimeSchedule`. `onDate(sessions, iso)` lists one day's sessions.
+- **Who:** manage = `TIMETABLE_FLOOR_ROLES` or the strict `timetable__manage` grant; `/my` = self-scoped; `/student/:id` = `rbac('students','read')`. Only current part-timers (`learnerType: 'part_time'`, status not in `HAS_LEFT`) can be in a session.
+- **UI:** `client/src/pages/timetable/components/SessionsView.jsx` (tab `sessions`, `partTimeOnly`), `client/src/components/learners/PartTimeSessionsList.jsx` (profile Timetable tab, teacher's `TimetablePortal`). API: `partTimeSessions` in `client/src/api/client.js`.
+- Tests: `server/__tests__/routes/part-time-sessions-real-mongo.test.js`.

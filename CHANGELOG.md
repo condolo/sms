@@ -6,6 +6,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.338.0] - 2026-12-31 - feat(timetable): part-time sessions — part-timers' own sessions at any time, evenings and weekends included
+
+Step 1 of the plan for part-time learners (asked for by a tuition centre): part-timers mostly have their **own** sessions, one learner or a few together, often in the evening or at the weekend, outside the bell schedule. Steps 2 (teachers mark each session) and 3 (billing from those marks) build on this. Only for schools with **Regular and part-time learners** switched on.
+
+### Added
+- **Timetable → Part-time sessions** (people who manage the timetable): a session is a subject, a teacher, one or more part-time learners, a day and a time, **every week** (from a date, optionally until a date) or **once** (a date). Any time on any day, not tied to the bell schedule. Filter by teacher or learner; edit; remove.
+- **Clash checks:** a session is refused when its teacher, any of its learners or its room is already in another session at an overlapping time on a date both can fall on, or when the teacher (or room) has a timetable lesson then (this academic year). Only current part-timers can be added. A session outside a learner's own days and hours is saved, with a warning naming the learner and their hours.
+- **Learner profile → Timetable:** "Their part-time sessions", above the class timetable.
+- **Teacher's own timetable:** "My part-time sessions" with each session's learners. It shows even before the timetable is published, since sessions aren't part of it.
+- `part_time_sessions` collection and `/api/part-time-sessions` (`GET /`, `GET /my?date=`, `GET /student/:id`, `POST`, `PUT /:id`, `DELETE /:id` — soft, so later attendance and billing keep their history). `server/utils/part-time-sessions.js` (pure rules), `server/routes/part-time-sessions.js`.
+
+### Tests / verified
+- New `server/__tests__/routes/part-time-sessions-real-mongo.test.js` (12, real routes on an in-memory database): saving weekly and one-off sessions, only part-timers, bad times and dates, teacher / learner / room clashes, timetable-lesson clashes, sessions that never meet (other weeks, back-to-back, other days), edit without self-clash and remove freeing the slot, a teacher sees only their own (and only a date's with `?date`), a teacher can't list or add school-wide, a learner's sessions need student access, a school with part-time off gets none of it, and another school's records are never touched or shown. Related suites pass (332). RBAC and tenant scanners unchanged. Client build compiles.
+- In the browser on the local demo school (part-time switched on, two learners marked part-time): added Mathematics with Demo Teacher for Zawadi every Tuesday 17:00–18:00; an English session for the same teacher at 17:30 was refused with "The teacher already has a Mathematics session then"; moved to Saturday 13:00–14:00 it saved with "Patience Adhiambo's own hours on Saturday are 09:00–13:00". Zawadi's profile listed her session; signed in as the demo teacher, "My part-time sessions" listed both with the learners, and the school-wide list was refused.
+
+### Not yet
+- Teachers marking each session, and billing from those marks (steps 2 and 3).
+- Part-time columns in the student import.
+
 ## [v5.337.4] - 2026-12-31 - feat(students): part-time learners counted apart on the Dashboard
 
 Asked for directly: part-time learners should be counted separately from the total number of students.

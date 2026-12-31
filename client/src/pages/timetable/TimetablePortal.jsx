@@ -16,7 +16,9 @@ import {
   CalendarDays, Printer, AlertTriangle, Loader2,
   ChevronRight, User, Users, BookOpen, Clock, Lock,
 } from 'lucide-react';
-import { timetable as ttApi } from '@/api/client.js';
+import { timetable as ttApi, partTimeSessions as sessionsApi } from '@/api/client.js';
+import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
+import PartTimeSessionsList from '@/components/learners/PartTimeSessionsList.jsx';
 import useAuthStore from '@/store/auth.js';
 import RoleGuide from '@/components/RoleGuide.jsx';
 import { DAYS, DAY_SHORT, DAY_FULL, daysToShow } from './constants.js';
@@ -190,6 +192,18 @@ function TeacherPortalView() {
   const message     = payload.message;
   const notPublished = message?.includes('not been published');
 
+  // This teacher's part-time sessions (v5.338.0). Not part of the published timetable,
+  // so they show even before the timetable is published.
+  const learnerTypes = useLearnerTypes();
+  const { data: sessionsData } = useQuery({
+    queryKey: ['part-time-sessions', 'my'],
+    queryFn:  () => sessionsApi.my(),
+    enabled:  learnerTypes,
+    staleTime: 60_000,
+  });
+  const mySessions = learnerTypes ? (sessionsData?.data ?? []) : [];
+  const sessionsCard = <PartTimeSessionsList sessions={mySessions} showTeacher={false} showLearners heading="My part-time sessions" />;
+
   // Summary stats
   const totalLessons = slots.filter(s => !s.type || s.type === 'lesson').length;
   const byDay = daysToShow(DAYS, slots).map(d => ({ day: d, count: slots.filter(s => (s.day || '').toLowerCase() === d).length }));
@@ -201,7 +215,12 @@ function TeacherPortalView() {
     </div>
   );
 
-  if (isError || notPublished) return <NotPublished />;
+  if (isError || notPublished) return (
+    <div className="space-y-4">
+      <NotPublished />
+      {sessionsCard}
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -243,6 +262,8 @@ function TeacherPortalView() {
       <div id="print-timetable">
         <ReadGrid slots={slots} byClass />
       </div>
+
+      {sessionsCard}
     </div>
   );
 }
