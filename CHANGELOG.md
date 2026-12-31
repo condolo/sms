@@ -6,6 +6,54 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.340.0] - 2026-12-31 - feat(markbook): a part-timer's session teacher enters their marks and report comment for that subject
+
+Step 2 of the part-time plan, second part. Asked for by the school: a part-timer in Year 11 takes Biology with Ms. Joyce in a part-time session, though Year 11 Biology is Mr. Raila's. Ms. Joyce, not Mr. Raila, then enters that learner's Biology marks and comment. **The session is the handover**; there is nothing else to set up. Rules agreed with the school:
+1. **One session teacher per learner per subject.** A session with a different teacher for the same learner and subject is refused, naming the teacher who has them.
+2. **For the term.** Any session for that learner and subject in the current term counts, so if sessions stop mid-term (an end date, or the session removed), the session teacher keeps the term's marks.
+3. **The class teacher still sees** the learner's marks and comment, read-only.
+
+Management, and anyone with the school-wide mark grant, can still edit everything, as before. Only for schools with Regular and part-time learners switched on.
+
+### Added
+- **Markbook, session teacher:** the learner's class and subject appear in the pickers without a class assignment, with only their handed-over learners in the roster. Marks and the comment save as usual.
+- **Markbook, class teacher:** the learner's row is locked, with "Part-time: entered by <teacher>". The rest of the class is unchanged.
+- **Report cards** name the session teacher on that learner's subject (`utils/subject-teacher-names.js` now takes the learner as well as the stream).
+- `utils/session-handover.js` (`handovers`, `splitByHandover`, `myHandovers`, `myStudentIds`); `GET /api/assessment/handovers/mine` and `GET /api/assessment/handovers?classId&subjectId`.
+
+### Changed
+- Who may write follows the handover in every place that saves marks or subject comments: `POST /assessment/marks`, `/marks/bulk`, `DELETE /assessment/marks/:id`, `POST /indicator-marks/bulk`, `PUT /report-cards/draft-comments/:studentId/subject/:subjectId` and `PUT /report-cards/:id/comments`. A mark for a learner handed to someone else is refused, naming them; one handed to the caller skips the class's teaching checks; every other mark is checked exactly as before. The subject must still be in the class's curriculum.
+- Reading: `GET /assessment/marks` and `GET /report-cards/draft-comments` also return the session teacher's own handed-over learners, and only those.
+
+### Tests / verified
+- New `part-time-marks-handover-real-mongo.test.js` (15 cases): session teacher writes and reads only their learner; class teacher refused for that learner but not the rest; other subjects unaffected; management unaffected; mark deletion; comments both ways; term rule (ended earlier this term counts, last term doesn't; removed this term counts); switched-off schools unchanged; one teacher per learner per subject; report card names. Another school with the same ids is checked unchanged after every test.
+- Mark, report-card, comment and session suites pass; RBAC 100%, tenant ratchet held, client build OK.
+- In the browser on the local demo: Demo Teacher, with no Standard 5A English assignment, saw only Patience in Standard 5A English, saved her mark and comment and read them back. In Form 6A Maths, Zawadi's row was locked "entered by Mr. Peter Kamau" while classmates stayed editable.
+
+### Not yet
+- Confirming Excused and billing from session marks (step 3).
+
+## [v5.339.0] - 2026-12-31 - feat(timetable): teachers mark each part-time session (Present, Late, Absent, Excused)
+
+Step 2 of the part-time plan, first part: the teacher of each session marks its learners, so billing (step 3) can follow what actually happened. The school's rules, as given: **Present** and **Late** are billed; **Absent** is not; **Excused** is not billed once someone confirms it (until then it's held for review); a session **nobody marked** is held for review, never billed automatically.
+
+### Added
+- **Teacher's own timetable → Mark my part-time sessions:** pick a day (today by default), mark each learner Present, Late, Absent or Excused, and **Save marks**. Saved marks show when the day is opened again and can be changed.
+- **Timetable → Part-time sessions → Mark a day:** the same register for every session of a day, for the people who manage the timetable (e.g. when a teacher is away).
+- Only the session's own teacher, or a timetable manager, can mark it. Marks are refused for a date the session doesn't fall on, for a date ahead of time, for a learner who isn't in the session, and for any mark other than the four.
+- `part_time_session_marks`: one row per learner per session per date (unique index), with the session's subject, teacher and times copied in when marked, so later changes to the session don't rewrite what was taught. A confirmed Excused stays confirmed only while it stays Excused; changing it clears the confirmation. Routes: `GET /api/part-time-sessions/my/day`, `GET /day`, `PUT /:id/marks`.
+
+### Fixed
+- `part_time_sessions` (v5.338.0) and `part_time_session_marks` are now placed in the stream-move registry (`utils/stream-move-registry.js`): neither links to a class or stream. The registry's guard test failed on GitHub without this.
+
+### Tests / verified
+- 6 new cases in `part-time-sessions-real-mongo.test.js` (18 in all): the session's teacher marks and the day view shows it, marking again never adds a second row, confirmed Excused handling, another teacher refused and a manager allowed, wrong / early / outsider / bad marks refused, the school-wide day view for managers only. Related suites pass (279). RBAC and tenant scanners unchanged. Client build compiles.
+- In the browser on the local demo school: added a one-off session for this evening, marked Zawadi Present and Patience Excused from **Mark a day** as admin; signed in as the demo teacher, the same marks showed on **Mark my part-time sessions**, and changing Patience to Late saved.
+
+### Not yet
+- The session teacher entering the part-timer's **marks and report comment** for that subject (step 2, second part): needs its own design, because the markbook decides who may enter marks per class and subject in about 26 places.
+- Confirming Excused and billing from these marks (step 3).
+
 ## [v5.338.0] - 2026-12-31 - feat(timetable): part-time sessions — part-timers' own sessions at any time, evenings and weekends included
 
 Step 1 of the plan for part-time learners (asked for by a tuition centre): part-timers mostly have their **own** sessions, one learner or a few together, often in the evening or at the weekend, outside the bell schedule. Steps 2 (teachers mark each session) and 3 (billing from those marks) build on this. Only for schools with **Regular and part-time learners** switched on.

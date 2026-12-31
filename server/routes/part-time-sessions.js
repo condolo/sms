@@ -109,6 +109,19 @@ async function prepare(req, res, body, existingId = null) {
   }
 
   const forms = new Set(teacherForms(teacher));
+
+  // One session teacher per learner per subject (v5.340.0): that teacher enters the learner's
+  // marks and report comment for the subject (utils/session-handover.js), so two would be ambiguous.
+  const sameSubject = await Sessions(req).find({
+    schoolId, isActive: { $ne: false }, subjectId: s.subjectId, studentIds: { $in: s.studentIds },
+  }).select('id teacherId teacherName studentIds').lean();
+  const other = sameSubject.find(o => o.id !== existingId && !forms.has(String(o.teacherId)));
+  if (other) {
+    const who = students.filter(st => (other.studentIds || []).includes(st.id)).map(nameOf).join(', ');
+    E.conflict(res, `${who} already ${who.includes(',') ? 'have' : 'has'} ${subject.name} sessions with ${other.teacherName}. A learner has one session teacher per subject, who also enters their marks and report comment for it.`);
+    return null;
+  }
+
   const period = await resolveAcademicPeriod(schoolId, ctx, {});
   const yearId = period.error ? null : (period.academicYearId ?? null);
   const [others, lessons] = await Promise.all([
@@ -205,6 +218,114 @@ router.put('/:id', authMiddleware, planGate('timetable'), MODGATE, partTimeOn(),
     const [out] = await withNames(tenantContext(req), schoolId, [{ ...existing, ...set }]);
     return ok(res, { session: out, warnings: p.warnings });
   } catch (err) { console.error('[part-time-sessions PUT /:id]', err); return E.serverError(res); }
+});
+
+/* ══════════════════════════════════════════════════════════════
+   MARKING SESSIONS (step 2, v5.339.0) — utils/part-time-sessions.js
+     GET /my/day?date=      the signed-in teacher's sessions that day, with marks
+     GET /day?date=         every session that day, with marks (scheduling admins)
+     PUT /:id/marks         { date, marks: [{ studentId, status }] }
+   Marking: the session's own teacher, or someone who manages the timetable.
+   ══════════════════════════════════════════════════════════════ */
+const Marks = req => tenantModel('part_time_session_marks', tenantContext(req));
+const dateParam = q => (typeof q === 'string' && ISO.test(q) ? q : null);
+
+async function _myTeacher(req) {
+  const { schoolId, userId, email } = req.jwtUser;
+  const Teachers = tenantModel('teachers', tenantContext(req));
+  return await Teachers.findOne({ schoolId, userId }).lean()
+    || (email ? await Teachers.findOne({ schoolId, email: String(email).toLowerCase() }).lean() : null);
+}
+
+/* Sessions of one date, each learner with their mark for that date (or null). */
+async function _withMarks(req, sessions, date) {
+  const { schoolId } = req.jwtUser;
+  const named = await withNames(tenantContext(req), schoolId, sessions);
+  const marks = sessions.length
+    ? await Marks(req).find({ schoolId, date, sessionId: { $in: sessions.map(s => s.id) } }).lean()
+    : [];
+  const byKey = new Map(marks.map(m => [`${m.sessionId}|${m.studentId}`, m]));
+  return named.map(s => ({
+    ...s, date,
+    learners: s.learners.map(l => {
+      const m = byKey.get(`${s.id}|${l.id}`);
+      return { ...l, mark: m ? { status: m.status, excusedConfirmed: !!m.excusedConfirmedAt, markedAt: m.markedAt } : null };
+    }),
+  }));
+}
+
+router.get('/my/day', authMiddleware, planGate('timetable'), MODGATE, partTimeOn(), async (req, res) => { // rbac: self-scoped — only sessions this login teaches
+  try {
+    const date = dateParam(req.query.date);
+    if (!date) return E.badRequest(res, 'Choose a date.');
+    const teacher = await _myTeacher(req);
+    if (!teacher) return ok(res, []);
+    const forms = new Set(teacherForms(teacher));
+    const all = await Sessions(req).find({ schoolId: req.jwtUser.schoolId, isActive: { $ne: false } }).limit(2000).lean();
+    const mine = PTS.onDate(all.filter(s => forms.has(String(s.teacherId))), date);
+    return ok(res, await _withMarks(req, mine, date));
+  } catch (err) { console.error('[part-time-sessions GET /my/day]', err); return E.serverError(res); }
+});
+
+router.get('/day', authMiddleware, planGate('timetable'), MODGATE, partTimeOn(), manageAccess('read'), async (req, res) => {
+  try {
+    const date = dateParam(req.query.date);
+    if (!date) return E.badRequest(res, 'Choose a date.');
+    const all = await Sessions(req).find({ schoolId: req.jwtUser.schoolId, isActive: { $ne: false } }).limit(2000).lean();
+    return ok(res, await _withMarks(req, PTS.onDate(all, date), date));
+  } catch (err) { console.error('[part-time-sessions GET /day]', err); return E.serverError(res); }
+});
+
+router.put('/:id/marks', authMiddleware, planGate('timetable'), MODGATE, partTimeOn(), async (req, res) => { // rbac: the session's own teacher, or a timetable manager — checked inline below
+  try {
+    const { schoolId, userId, role } = req.jwtUser;
+    const session = await Sessions(req).findOne({ schoolId, id: req.params.id, isActive: { $ne: false } }).lean();
+    if (!session) return E.notFound(res, 'Session not found');
+
+    // Who may mark: this session's teacher (any id form of their login), or a timetable manager.
+    let allowed = ScopeEngine.TIMETABLE_FLOOR_ROLES.has(role) || await hasExplicitSubGrant(req, 'timetable', 'manage', 'update');
+    if (!allowed) {
+      const teacher = await _myTeacher(req);
+      allowed = !!teacher && teacherForms(teacher).includes(String(session.teacherId));
+    }
+    if (!allowed) return E.forbidden(res, 'Only this session\'s teacher, or someone who manages the timetable, can mark it.');
+
+    const date = dateParam(req.body?.date);
+    if (!date || !PTS.fallsOn(session, date)) return E.badRequest(res, 'This session does not take place on that date.');
+    if (PTS.tooEarly(date)) return E.badRequest(res, 'A session can be marked on the day or afterwards, not ahead.');
+    const marks = Array.isArray(req.body?.marks) ? req.body.marks : [];
+    if (!marks.length) return E.badRequest(res, 'Mark at least one learner.');
+    const inSession = new Set(session.studentIds || []);
+    for (const m of marks) {
+      if (!inSession.has(m?.studentId)) return E.badRequest(res, 'A learner who is not in this session was marked.');
+      if (!PTS.MARK_STATUSES.includes(m?.status)) return E.badRequest(res, 'Mark each learner Present, Late, Absent or Excused.');
+    }
+
+    const now = new Date().toISOString();
+    const existing = await Marks(req).find({ schoolId, sessionId: session.id, date, studentId: { $in: marks.map(m => m.studentId) } }).lean();
+    const before = new Map(existing.map(m => [m.studentId, m]));
+    for (const m of marks) {
+      const prev = before.get(m.studentId);
+      // A confirmed Excused stays confirmed only while it stays Excused.
+      const keepConfirm = prev?.status === 'excused' && m.status === 'excused' && prev.excusedConfirmedAt;
+      await Marks(req).updateOne(
+        { schoolId, sessionId: session.id, date, studentId: m.studentId },
+        {
+          $set: {
+            status: m.status, markedBy: userId, markedAt: now,
+            subjectId: session.subjectId, subjectName: session.subjectName, teacherId: session.teacherId,
+            startTime: session.startTime, endTime: session.endTime,
+            excusedConfirmedBy: keepConfirm ? prev.excusedConfirmedBy : null,
+            excusedConfirmedAt: keepConfirm ? prev.excusedConfirmedAt : null,
+          },
+          $setOnInsert: { id: uuidv4(), schoolId, sessionId: session.id, date, studentId: m.studentId },
+        },
+        { upsert: true },
+      );
+    }
+    const [out] = await _withMarks(req, [session], date);
+    return ok(res, out);
+  } catch (err) { console.error('[part-time-sessions PUT /:id/marks]', err); return E.serverError(res); }
 });
 
 /* ── DELETE /:id (soft) ────────────────────────────────────── */

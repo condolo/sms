@@ -35,6 +35,7 @@ const { aggregateAssessmentMarks, computeFinalScores } = require('../utils/acade
 const { isYearArchived, firstArchivedYear } = require('../utils/archival');
 const { canWriteSubject, unassignedPairs } = require('../utils/subject-scope');
 const { isElective, electiveMarkProblem, isInCurriculum, pairsNotInCurriculum, enrolledStudentIds } = require('../utils/elective-scope');
+const handover = require('../utils/session-handover');
 const { restrictToTaught, taughtSubjectIds, taughtPairs } = require('../utils/teaching-scope');
 const ScopeEngine         = require('../utils/scopeEngine');
 const { includeUnstamped } = require('../utils/unstamped-records');
@@ -974,9 +975,16 @@ router.get('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), scop
     // teacher does not teach (reported live, Mascit, 2026-12-17). Reading
     // only: what they may WRITE is still decided by canWriteSubject.
     const homeroomStreamIds = req.scope ? await ScopeEngine.resolveHomeroomStreamIds(req) : [];
-    const finalFilter = homeroomStreamIds.length
+    let finalFilter = homeroomStreamIds.length
       ? { $or: [filter, { ...requested, streamId: { $in: homeroomStreamIds } }] }
       : filter;
+    // Part-time handover (v5.340.0): a session teacher also sees the marks of the learners handed
+    // to them for that subject — and only those — even without a teaching assignment in the class.
+    if (req.scope && requested.subjectId) {
+      const handed = await handover.myStudentIds(req, requested.subjectId);
+      const ids = requested.studentId ? handed.filter(id => id === requested.studentId) : handed;
+      if (ids.length) finalFilter = { $or: [finalFilter, { ...requested, studentId: { $in: ids } }] };
+    }
 
     const docs = await tenantModel('assessment_marks', tenantContext(req)).find(finalFilter)
       .sort({ termNumber: 1, assessmentType: 1, instance: 1 }).limit(5000).lean();
@@ -1009,6 +1017,29 @@ router.get('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), scop
  * can never drift from what the screen just showed. Throws { status,
  * message } for the route to turn into an error response.
  */
+/* ── Part-time handover (v5.340.0, utils/session-handover.js) ──────
+   GET /handovers/mine                 the caller's handed-over learners this term
+   GET /handovers?classId=&subjectId=  learners of a class handed to a session teacher
+                                       for a subject — the class's teacher sees them read-only */
+router.get('/handovers/mine', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), async (req, res) => {
+  try {
+    return _ok(res, await handover.myHandovers(req));
+  } catch (err) { console.error('[assessment/handovers/mine GET]', err); return E.serverError(res); }
+});
+
+router.get('/handovers', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), async (req, res) => {
+  try {
+    const { schoolId } = req.jwtUser;
+    const classId = typeof req.query.classId === 'string' ? req.query.classId : null;
+    const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId : null;
+    if (!classId || !subjectId) return _err(res, 'classId and subjectId are required');
+    const students = await tenantModel('students', tenantContext(req)).find({ schoolId, classId, status: require('../utils/student-status').stillHere() }).select('id').lean();
+    if (!students.length) return _ok(res, []);
+    const map = await handover.handovers(tenantContext(req), schoolId, { studentIds: students.map(s => s.id), subjectIds: [subjectId] });
+    return _ok(res, [...map.values()].map(h => ({ studentId: h.studentId, teacherName: h.teacherName })));
+  } catch (err) { console.error('[assessment/handovers GET]', err); return E.serverError(res); }
+});
+
 async function _computeMarkList(req) {
   const { schoolId } = req.jwtUser;
   const { classId, streamId, termNumber, assessmentType, academicYearId } = req.query;
@@ -1242,10 +1273,16 @@ router.post('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), a
 
     // Guard: subject-teacher scoping (RC6) — unconditional (see subject-scope.js)
     // Electives: teaching and enrolment are checked per student, not by stream.
-    const electiveProblem = await electiveMarkProblem(req, [{ classId: d.classId, subjectId: d.subjectId, studentId: d.studentId }]);
-    if (electiveProblem) return _err(res, electiveProblem, 403);
-    if (!(await isElective(req, d.classId, d.subjectId)) && !(await canWriteSubject(req, d.classId, d.subjectId, markStudent?.streamId))) {
-      return _err(res, 'You are not assigned to teach this subject in this class.', 403);
+    // Part-time handover (v5.340.0, utils/session-handover.js): a learner whose subject is taught
+    // in a part-time session has their marks entered by that session's teacher — not the class's.
+    const ho = await handover.splitByHandover(req, [{ classId: d.classId, subjectId: d.subjectId, studentId: d.studentId }]);
+    if (ho.others.length) return _err(res, handover.othersMessage(ho.others), 403);
+    if (!ho.mine.length) {
+      const electiveProblem = await electiveMarkProblem(req, [{ classId: d.classId, subjectId: d.subjectId, studentId: d.studentId }]);
+      if (electiveProblem) return _err(res, electiveProblem, 403);
+      if (!(await isElective(req, d.classId, d.subjectId)) && !(await canWriteSubject(req, d.classId, d.subjectId, markStudent?.streamId))) {
+        return _err(res, 'You are not assigned to teach this subject in this class.', 403);
+      }
     }
 
     // Load config once (shared for type validation + permission check)
@@ -1450,9 +1487,16 @@ router.post('/marks/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
     for (const p of distinctPairs) {
       if (await isElective(req, p.classId, p.subjectId)) electiveKeys.add(`${p.classId}::${p.subjectId}`);
     }
-    const electiveProblem = await electiveMarkProblem(req, marks);
+    // Part-time handover (v5.340.0): marks for learners handed to this caller skip the class's
+    // teaching checks; marks for learners handed to someone else are refused; the rest are
+    // checked exactly as before.
+    const ho = await handover.splitByHandover(req, marks);
+    if (ho.others.length) return _err(res, handover.othersMessage(ho.others), 403);
+    const checked = ho.rest;
+    const checkedPairs = distinctPairs.filter(p => checked.some(m => m.classId === p.classId && m.subjectId === p.subjectId && (streamByStudent[m.studentId] ?? null) === p.streamId));
+    const electiveProblem = await electiveMarkProblem(req, checked);
     if (electiveProblem) return _err(res, electiveProblem, 403);
-    const denied = await unassignedPairs(req, distinctPairs.filter(p => !electiveKeys.has(`${p.classId}::${p.subjectId}`)));
+    const denied = await unassignedPairs(req, checkedPairs.filter(p => !electiveKeys.has(`${p.classId}::${p.subjectId}`)));
     if (denied.length > 0) {
       return _err(res, `You are not assigned to teach: ${denied.map(p => p.subjectId).join(', ')}`, 403);
     }
@@ -1666,7 +1710,9 @@ router.delete('/marks/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'delet
     // Saved before the class had streams: the student's stream now decides (v5.282.1).
     const targetStream = target.streamId || (await tenantModel('students', tenantContext(req))
       .findOne({ schoolId, id: target.studentId, classId: target.classId }).select('streamId').lean())?.streamId;
-    if (!(await canWriteSubject(req, target.classId, target.subjectId, targetStream))) {
+    const ho = await handover.splitByHandover(req, [{ classId: target.classId, subjectId: target.subjectId, studentId: target.studentId }]);
+    if (ho.others.length) return _err(res, handover.othersMessage(ho.others), 403);
+    if (!ho.mine.length && !(await canWriteSubject(req, target.classId, target.subjectId, targetStream))) {
       return _err(res, 'You are not assigned to teach this subject in this class.', 403);
     }
 

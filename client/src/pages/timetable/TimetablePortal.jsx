@@ -19,6 +19,7 @@ import {
 import { timetable as ttApi, partTimeSessions as sessionsApi } from '@/api/client.js';
 import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
 import PartTimeSessionsList from '@/components/learners/PartTimeSessionsList.jsx';
+import SessionRegister from '@/components/learners/SessionRegister.jsx';
 import useAuthStore from '@/store/auth.js';
 import RoleGuide from '@/components/RoleGuide.jsx';
 import { DAYS, DAY_SHORT, DAY_FULL, daysToShow } from './constants.js';
@@ -202,7 +203,13 @@ function TeacherPortalView() {
     staleTime: 60_000,
   });
   const mySessions = learnerTypes ? (sessionsData?.data ?? []) : [];
-  const sessionsCard = <PartTimeSessionsList sessions={mySessions} showTeacher={false} showLearners heading="My part-time sessions" />;
+  // The weekly list, then the register to mark a day's sessions (v5.339.0).
+  const sessionsCard = mySessions.length ? (
+    <>
+      <PartTimeSessionsList sessions={mySessions} showTeacher={false} showLearners heading="My part-time sessions" />
+      <div className="bg-white border border-slate-200 rounded-xl p-4"><SessionRegister mode="mine" /></div>
+    </>
+  ) : null;
 
   // Summary stats
   const totalLessons = slots.filter(s => !s.type || s.type === 'lesson').length;

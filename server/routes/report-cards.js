@@ -60,6 +60,7 @@ const { studentPlacement, canWriteClassRemark, scopeDraftCommentsForCaller } = r
 const { canViewFullReport, viewReportFor } = require('../utils/report-view-scope');
 const { linkedStudentIds } = require('../utils/self-service-scope');
 const { isElective, enrolledStudentIds, canTeachElective, isInCurriculum } = require('../utils/elective-scope');
+const handover = require('../utils/session-handover');
 const { enrolmentIssues } = require('../utils/subject-enrolment');
 const { leaveOutLeavers } = require('../utils/report-leavers');
 const { getWorkflowConfig, saveWorkflowConfig, resolveStep, resolveAssigneeLabel } = require('../utils/workflow-config');
@@ -1023,7 +1024,7 @@ router.get('/publish-names', authMiddleware, PLAN, MODGATE, rbac('grades', 'crea
     const changes = new Map();
     for (const s of reports) {
       const sid = streamOf(s.studentId, s.streamId);
-      const today = teachersFor(sid);
+      const today = teachersFor(sid, s.studentId);
       for (const [subjectId, from] of Object.entries(s.subjectTeacherNames || {})) {
         const to = today[subjectId] || null;
         if (!from || from === to) continue;
@@ -1424,7 +1425,7 @@ router.post('/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
           schoolPrincipalName,
           // Same again for the subject teachers named beside their comments
           // (v5.284.0), outside the hash allowlist like the names above.
-          subjectTeacherNames: namesToSave(Object.keys(r.subjects || {}), teachersFor(stu.streamId || null), keepTeacherNames ? prev?.subjectTeacherNames : null),
+          subjectTeacherNames: namesToSave(Object.keys(r.subjects || {}), teachersFor(stu.streamId || null, r.studentId), keepTeacherNames ? prev?.subjectTeacherNames : null),
 
           attendanceSummary: null,
           financialBlock:    blockedStudentIds.has(r.studentId),
@@ -2455,7 +2456,7 @@ router.get('/bulk-pdf', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), s
         if (snap.financialBlock && req.query.force !== '1' && !isAdmin) continue; // skip blocked
         const studentExtra = {
           ...bulkExtraBase,
-          subjectTeacherNames: namesToShow(snap, bulkTeachers(snap.streamId)),   // saved at publishing, else this student's stream
+          subjectTeacherNames: namesToShow(snap, bulkTeachers(snap.streamId, snap.studentId)),   // saved at publishing, else this student's stream
           behaviour:   behaviourResults[i],
           deviations:  computeTermDeviation(snap.subjects, deviationResults[i]?.subjects),
         };
@@ -2786,8 +2787,11 @@ router.put('/:id/comments', authMiddleware, PLAN, MODGATE, rbac('grades', 'updat
     // grades:update holder could overwrite any subject's comment on any
     // published report card regardless of teaching_assignments.
     if (data.subjectComments && typeof data.subjectComments === 'object' && snap.classId) {
-      const pairs = Object.keys(data.subjectComments).map(subjectId => ({ classId: snap.classId, subjectId, streamId: snap.streamId }));
-      const denied = await unassignedPairs(req, pairs);
+      const pairs = Object.keys(data.subjectComments).map(subjectId => ({ classId: snap.classId, subjectId, streamId: snap.streamId, studentId: snap.studentId }));
+      // Part-time handover (v5.340.0): the session teacher owns this learner's comment for the subject.
+      const ho = await handover.splitByHandover(req, pairs);
+      if (ho.others.length) return E.forbidden(res, handover.othersMessage(ho.others).replace('marks', 'marks and comment'));
+      const denied = await unassignedPairs(req, ho.rest);
       if (denied.length > 0) {
         return E.forbidden(res, `You are not assigned to teach: ${denied.map(p => p.subjectId).join(', ')}`);
       }
@@ -2975,7 +2979,7 @@ async function _loadRenderExtras(req, schoolId, snap) {
   ]);
   const deviations = computeTermDeviation(snap.subjects, prevSnap?.subjects);
   // Saved at publishing, else by the stream the student was in then (utils/subject-teacher-names.js).
-  const subjectTeacherNames = namesToShow(snap, teachersFor(snap.streamId));
+  const subjectTeacherNames = namesToShow(snap, teachersFor(snap.streamId, snap.studentId));
   const subjectNames = Object.fromEntries(subjectDocs.map(s => [s.id, s.name]));
   return {
     school, behaviour, deviations, subjectTeacherNames, subjectNames,
@@ -3849,7 +3853,7 @@ router.post('/preview-html', authMiddleware, PLAN, MODGATE, rbac('grades', 'read
     // Same subject-teacher resolution _loadRenderExtras does for a
     // published snapshot — see classId's own schema comment above for
     // why this needed a new field, not just a new query.
-    const subjectTeacherNames = (await subjectTeacherResolver(tenantContext(req), schoolId, classId, Object.keys(student.subjects || {})))(previewStudentDoc?.streamId);
+    const subjectTeacherNames = (await subjectTeacherResolver(tenantContext(req), schoolId, classId, Object.keys(student.subjects || {})))(previewStudentDoc?.streamId, student.studentId);
 
     // The client's `school` (useAuthStore session data) never carries
     // principalSignatureUrl/schoolStampUrl — those aren't session fields —
@@ -3981,7 +3985,7 @@ router.post('/preview-pdf', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'
       .select('id name').lean().catch(() => []);
     const subjectNames = Object.fromEntries(subjectDocs.map(s => [s.id, s.name]));
 
-    const subjectTeacherNames = (await subjectTeacherResolver(tenantContext(req), schoolId, classId, Object.keys(student.subjects || {})))(previewStudentDoc?.streamId);
+    const subjectTeacherNames = (await subjectTeacherResolver(tenantContext(req), schoolId, classId, Object.keys(student.subjects || {})))(previewStudentDoc?.streamId, student.studentId);
 
     const signOffDoc = await _model('schools').findOne({ id: schoolId }, { principalSignatureUrl: 1, schoolStampUrl: 1, principalName: 1, timezone: 1, address: 1, tagline: 1, email: 1, phone: 1, website: 1, country: 1, reportCardWatermarkEnabled: 1, reportCardWatermarkOpacity: 1 }).lean().catch(() => null);
     const schoolWithSignOff = {
@@ -4300,7 +4304,13 @@ router.put('/draft-comments/:studentId/subject/:subjectId', authMiddleware, PLAN
       return E.badRequest(res, 'This subject is not part of this class\'s curriculum.');
     }
 
-    if (await isElective(req, classId, subjectId)) {
+    // Part-time handover (v5.340.0, utils/session-handover.js): the session teacher writes this
+    // learner's comment for the subject; the class's subject teacher no longer can.
+    const ho = await handover.splitByHandover(req, [{ classId, subjectId, studentId }]);
+    if (ho.others.length) return E.forbidden(res, handover.othersMessage(ho.others).replace('marks', 'marks and comment'));
+    if (ho.mine.length) {
+      // handed to the caller: the class's teaching checks don't apply
+    } else if (await isElective(req, classId, subjectId)) {
       if (!(await canTeachElective(req, classId, subjectId))) {
         return E.forbidden(res, 'You are not assigned to teach this elective in this class.');
       }

@@ -721,6 +721,9 @@ export const assessment = {
   enterMark:    (data)       => _post('/assessment/marks', data),
   bulkMarks:    (data)       => _post('/assessment/marks/bulk', data),
   deleteMark:   (id)         => _delete(`/assessment/marks/${id}`),
+  // Part-time handover (v5.340.0): learners whose subject a session teacher owns.
+  myHandovers:  ()           => _get('/assessment/handovers/mine'),
+  handovers:    (params)     => _get('/assessment/handovers', params),
 
   // MarkList (2026-10-18) — every subject for a class/sitting as columns
   // in one table, so a missing mark doesn't need checking subject by subject.
@@ -762,6 +765,10 @@ export const partTimeSessions = {
   create:     (data)     => _post('/part-time-sessions', data),
   update:     (id, data) => _put(`/part-time-sessions/${encodeURIComponent(id)}`, data),
   remove:     (id)       => _delete(`/part-time-sessions/${encodeURIComponent(id)}`),
+  // Marking (v5.339.0): one day's sessions with each learner's mark; save a session's marks.
+  myDay:      (date)     => _get('/part-time-sessions/my/day', { date }),
+  day:        (date)     => _get('/part-time-sessions/day', { date }),
+  saveMarks:  (id, date, marks) => _put(`/part-time-sessions/${encodeURIComponent(id)}/marks`, { date, marks }),
 };
 
 export const timetable = {

@@ -16,6 +16,7 @@ import {
   students as studentsApi,
   subjects as subjectsApi,
 } from '@/api/client.js';
+import SessionRegister from '@/components/learners/SessionRegister.jsx';
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const title = d => d.charAt(0).toUpperCase() + d.slice(1);
@@ -168,12 +169,24 @@ function SessionForm({ initial, teachers, rooms, learners, subjects, onClose, on
   );
 }
 
+function ModeSwitch({ mode, setMode }) {
+  return (
+    <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 w-fit">
+      {[['list', 'Sessions'], ['mark', 'Mark a day']].map(([v, t]) => (
+        <button key={v} type="button" onClick={() => setMode(v)}
+          className={`px-3 py-1 text-xs font-medium rounded-md ${mode === v ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{t}</button>
+      ))}
+    </div>
+  );
+}
+
 export default function SessionsView({ teachers = [], rooms = [], canEdit = false }) {
   const qc = useQueryClient();
   const [teacherFilter, setTeacherFilter] = useState('');
   const [learnerFilter, setLearnerFilter] = useState('');
   const [editing, setEditing] = useState(null);   // null | 'new' | session
   const [notice, setNotice] = useState(null);
+  const [mode, setMode] = useState('list');   // list | mark (v5.339.0)
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['part-time-sessions', 'all'],
@@ -211,8 +224,16 @@ export default function SessionsView({ teachers = [], rooms = [], canEdit = fals
 
   const select = 'text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 max-w-xs';
 
+  if (mode === 'mark') return (
+    <div className="space-y-4">
+      <ModeSwitch mode={mode} setMode={setMode} />
+      <SessionRegister mode="all" />
+    </div>
+  );
+
   return (
     <div className="space-y-4">
+      <ModeSwitch mode={mode} setMode={setMode} />
       <div className="flex items-center gap-2 flex-wrap">
         <select value={teacherFilter} onChange={e => setTeacherFilter(e.target.value)} className={select} aria-label="Filter by teacher">
           <option value="">All teachers</option>
