@@ -34,6 +34,8 @@ import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
 import { studentStage, studentMilestone, demeritTotal, meritTotal, STAGES, MILESTONES } from '@/pages/behaviour/bpsConstants.js';
 import LearnerFields, { LearnerBadges, learnerErrors } from '@/components/learners/LearnerFields.jsx';
 import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
+import PartTimeSessionsList from '@/components/learners/PartTimeSessionsList.jsx';
+import { partTimeSessions as sessionsApi } from '@/api/client.js';
 import { useLearnerRate } from '@/hooks/useLearnerRate.js';
 import EditClash from '@/components/ui/EditClash.jsx';
 import { changedFields } from '@/utils/editChanges.js';
@@ -581,7 +583,10 @@ td:last-child{font-weight:500}
               </div>
             )}
             {tab === 'timetable' && (
-              <TimetableTab data={timetableData?.data} loading={timetableLoading} learner={learnerTypes ? student : null} />
+              <div className="space-y-4">
+                {learnerTypes && student.learnerType === 'part_time' && <LearnerSessions studentId={student.id ?? studentId} />}
+                <TimetableTab data={timetableData?.data} loading={timetableLoading} learner={learnerTypes ? student : null} />
+              </div>
             )}
             {tab === 'medical' && (
               <MedicalTab key={studentId} student={student} saving={saving} onSave={updateStudent} canEdit={can('students', 'update') && student.medicalAccess?.edit !== false} />
@@ -1491,6 +1496,20 @@ const BLOOD_GROUPS = ['A+','A-','B+','B-','O+','O-','AB+','AB-','Unknown'];
    just filtered to one student's own week.
    ══════════════════════════════════════════════════════════════ */
 const WEEKDAY_ORDER = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+/* A part-timer's own sessions (v5.338.0), above their class timetable. */
+function LearnerSessions({ studentId }) {
+  const { data } = useQuery({
+    queryKey: ['part-time-sessions', 'student', studentId],
+    queryFn:  () => sessionsApi.forStudent(studentId),
+    staleTime: 60_000,
+  });
+  const sessions = data?.data ?? [];
+  if (!sessions.length) return (
+    <p className="text-xs text-slate-400">No part-time sessions yet. They are added under Timetable → Part-time sessions.</p>
+  );
+  return <PartTimeSessionsList sessions={sessions} heading="Their part-time sessions" />;
+}
+
 function TimetableTab({ data, loading, learner }) {
   if (loading) return (
     <div className="space-y-3">

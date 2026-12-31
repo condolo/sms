@@ -26,6 +26,7 @@ import useAuthStore from '@/store/auth.js';
 import TimetablePortal       from './TimetablePortal.jsx';
 import { DAYS, DAY_SHORT, DAY_FULL, DEFAULT_BELL, inferSection, daysToShow } from './constants.js';
 import { useSections } from '@/hooks/useSections.js';
+import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
 import TimetableGrid          from './components/TimetableGrid.jsx';
 import TimeBandGrid           from './components/TimeBandGrid.jsx';
 import WorkloadPanel          from './components/WorkloadPanel.jsx';
@@ -34,6 +35,7 @@ import AddSlotSlideOver       from './components/AddSlotSlideOver.jsx';
 import BellScheduleSlideOver  from './components/BellScheduleSlideOver.jsx';
 import OverviewView           from './components/OverviewView.jsx';
 import CoverTab               from './components/CoverTab.jsx';
+import SessionsView           from './components/SessionsView.jsx';
 import PublishModal           from './components/PublishModal.jsx';
 import RoomsTab               from './components/RoomsTab.jsx';
 import RoomView               from './components/RoomView.jsx';
@@ -55,6 +57,8 @@ const VIEWS = [
   { id: 'overview', label: 'Institution',  Icon: Globe                         },
   { id: 'rooms',    label: 'Rooms',        Icon: DoorOpen, adminOnly: true      },
   { id: 'cover',    label: 'Cover / Subs', Icon: UserX,   adminOnly: true      },
+  // Part-timers' own sessions (v5.338.0): only for schools with part-time learners switched on.
+  { id: 'sessions', label: 'Part-time sessions', Icon: Clock, partTimeOnly: true },
 ];
 
 export default function TimetablePage() {
@@ -85,6 +89,8 @@ export default function TimetablePage() {
   const canEdit      = isFloorRole || can('timetable__manage', 'update');
   // Same gate as routes/timetable-generate.js: floor roles, or the strict "Generate Timetable" grant.
   const canGenerate  = isFloorRole || (can('timetable__generate', 'update') && can('timetable__manage', 'read'));
+  // Regular / part-time learners switched on (Settings → School): shows the Part-time sessions tab.
+  const learnerTypes = useLearnerTypes();
 
   // Non-admin roles see the read-only portal
   if (!isAdminRole) return <TimetablePortal />;
@@ -556,7 +562,7 @@ export default function TimetablePage() {
               decorative circles above) — same convention as SettingsPage.jsx
               and InventoryPage.jsx's tab bars. */}
           <div className="flex gap-0.5 mt-5 overflow-x-auto">
-            {VIEWS.filter(v => (!v.adminOnly || canEdit) && (!v.generateOnly || canGenerate)).map(v => (
+            {VIEWS.filter(v => (!v.adminOnly || canEdit) && (!v.generateOnly || canGenerate) && (!v.partTimeOnly || learnerTypes)).map(v => (
               <button
                 key={v.id}
                 onClick={() => setActiveView(v.id)}
@@ -765,6 +771,10 @@ export default function TimetablePage() {
             <span className="text-xs text-slate-500">Daily cover arrangements · substitution management</span>
           )}
 
+          {activeView === 'sessions' && (
+            <span className="text-xs text-slate-500">Part-time learners' own sessions · any time on any day, evenings and weekends included</span>
+          )}
+
           {activeView === 'allocation' && (
             <span className="text-xs text-slate-500">Who teaches each subject in each class, and lessons per week · the one place this is entered (teacher profiles show it read-only)</span>
           )}
@@ -909,6 +919,7 @@ export default function TimetablePage() {
           <GenerateView classList={classList} sections={sectionTabs} days={workingDays} />
         )}
         {activeView === 'cover'    && <CoverTab teachers={teacherList} />}
+        {activeView === 'sessions' && learnerTypes && <SessionsView teachers={teacherList} rooms={roomList} canEdit={canEdit} />}
 
         {activeView === 'rooms' && (
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
