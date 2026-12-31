@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, MessageCircle, ShieldCheck } from 'lucide-react';
 import { useWaUrl } from '@/hooks/useWaUrl';
 import { getPlatformSettings } from '@/utils/landingCMS';
+import { PARTNER_SCHOOLS } from '@/data/landingData';
 import { reopenCookiePreferences } from '@/utils/analytics.js';
 
 const COLS = [
@@ -141,8 +142,10 @@ export default function PublicFooter() {
             <span className="text-xs font-semibold text-emerald-400">Now Live</span>
           </div>
           <p className="text-xs text-slate-400">
-            Msingi is live at <span className="text-slate-200 font-medium">Mascit Lab Academy</span> and actively onboarding partner schools for the 2026 academic year.{' '}
-            <Link to="/contact" className={`text-indigo-400 hover:text-indigo-300 transition-colors rounded ${focusOnDark}`}>Enquire about early access →</Link>
+            Msingi is live in <span className="text-slate-200 font-medium">{PARTNER_SCHOOLS.length} schools across Kenya</span> and onboarding partner schools for the 2027 academic year.{' '}
+            <Link to="/schools" className={`text-indigo-400 hover:text-indigo-300 transition-colors rounded ${focusOnDark}`}>See the schools</Link>
+            {' · '}
+            <Link to="/contact" className={`text-indigo-400 hover:text-indigo-300 transition-colors rounded ${focusOnDark}`}>Talk to us about joining →</Link>
           </p>
         </div>
       </div>

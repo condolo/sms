@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.341.1] - 2026-12-31 - docs(website): dated text on the public site brought up to date
+
+### Changed
+- **Footer, on every public page:** "live at Mascit Lab Academy … for the 2026 academic year" becomes "live in 5 schools across Kenya and onboarding partner schools for the 2027 academic year", with links to the schools directory and the contact page. The count comes from the partner school list, so it stays right.
+- **Homepage and roadmap:** 2027 instead of 2026, and "Enquire about early access" becomes "Talk to us about joining", since Msingi is live.
+- **CMS fallback tagline:** "Now live in 4 schools … 2026" now uses the partner school count and 2027.
+- **Illustrative mockups:** the dashboard shows Term 2 · 2026–27; the events list and handbook use 2027 dates instead of 2025/2026.
+- **`llms.txt`** (read by AI search tools): prices now match the website (KES 250 / 300 / 350 per student per term, setup fee from KES 45,000; it said 150 / 200 / 250 and no setup fee), 27 modules plus portals (it said 24), the support address, the live schools, and the new finance, payroll, part-time and multi-branch features.
+- **`sitemap.xml`:** last-changed dates for the four pages edited today.
+
+### Not changed
+- The legal pages. The Accessibility Statement still says one issue is "being addressed in Q3 2026"; that date has passed, and the wording is for the owner to decide.
+
 ## [v5.341.0] - 2026-12-31 - feat(finance): part-time billing follows the teachers' session marks
 
 Step 3 of the part-time plan. **Finance → Part-time** now counts what a part-timer attended from their part-time sessions, with the school's rules: **Present** and **Late** are billed (Late in full), **Absent** is not, **Excused** is not billed once Finance confirms it, and a session **nobody marked** is held, never billed automatically. Agreed with the school: a learner with held sessions waits until they are cleared; only Finance confirms Excused; only the teacher (or a timetable manager) marks a session; a learner with no sessions is still counted from the register.

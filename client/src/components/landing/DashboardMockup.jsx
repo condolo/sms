@@ -84,7 +84,7 @@ export default function DashboardMockup() {
               <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-full px-2.5 py-1">
                 <span className="text-[10px] text-slate-500 font-semibold">Sample preview</span>
               </div>
-              <span className="text-[10px] text-slate-400 bg-slate-100 rounded-lg px-2 py-1 font-medium">Term 2 · 2025–26</span>
+              <span className="text-[10px] text-slate-400 bg-slate-100 rounded-lg px-2 py-1 font-medium">Term 2 · 2026–27</span>
               <div className="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-white text-[10px] font-bold">PM</div>
             </div>
           </div>

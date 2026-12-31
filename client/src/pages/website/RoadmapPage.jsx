@@ -162,7 +162,7 @@ export default function RoadmapPage() {
               <motion.p variants={fadeUp} className="text-slate-400 mb-8">Schools that onboard early have direct input into what gets built next.</motion.p>
               <motion.div variants={fadeUp}>
                 <Link to="/contact" className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-all">
-                  Enquire about early access <ArrowRight size={14} />
+                  Talk to us about joining <ArrowRight size={14} />
                 </Link>
               </motion.div>
             </motion.div>
