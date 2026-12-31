@@ -534,7 +534,7 @@ export default function Login() {
         .then(r => r.json())
         .then(res => {
           if (!res.user) throw new Error('Invalid exchange response');
-          setSession({ user: res.user, school: res.school, moduleRegistry: res.moduleRegistry });
+          setSession({ user: res.user, school: res.school, availableSchools: res.availableSchools, moduleRegistry: res.moduleRegistry });
           _goAfterLogin(res.user?.role);
         })
         .catch(() => {
@@ -610,7 +610,7 @@ export default function Login() {
       const res = await authApi.login({ email: demoEmail.toLowerCase(), password: demoPassword });
       if (res?.mfaRequired) { setPendingMfa({ userId: res.userId, schoolId: res.schoolId }); setMode(MODES.OTP); setLoading(false); return; }
       if (res?.passwordExpired) { setPendingPw({ ticket: res.ticket, schoolId: res.schoolId, schoolSlug: res.schoolSlug, reason: res.reason }); setMode(MODES.CHANGE_PASSWORD); setLoading(false); return; }
-      setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, moduleRegistry: res.moduleRegistry });
+      setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, availableSchools: res.availableSchools, moduleRegistry: res.moduleRegistry });
       _goAfterLogin(res.user?.role);
     } catch (err) {
       setError(err instanceof APIError ? err.message : 'Demo login failed — please try again.');
@@ -661,7 +661,7 @@ export default function Login() {
         return;
       }
 
-      setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, moduleRegistry: res.moduleRegistry });
+      setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, availableSchools: res.availableSchools, moduleRegistry: res.moduleRegistry });
       _goAfterLogin(res.user?.role);
     } catch (err) {
       if (err instanceof APIError && err.code === 'DEMO_EXPIRED') {
@@ -690,7 +690,7 @@ export default function Login() {
         return;
       }
 
-      setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, moduleRegistry: res.moduleRegistry });
+      setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, availableSchools: res.availableSchools, moduleRegistry: res.moduleRegistry });
       _goAfterLogin(res.user?.role);
     } catch (err) {
       setError(err instanceof APIError ? err.message : 'Could not complete sign-in. Please try again.');
@@ -722,7 +722,7 @@ export default function Login() {
         schoolId: pendingMfa.schoolId,
         otp:      otp.trim(),
       }, pendingMfa.schoolSlug ? { schoolSlug: pendingMfa.schoolSlug } : undefined);
-      setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, moduleRegistry: res.moduleRegistry });
+      setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, availableSchools: res.availableSchools, moduleRegistry: res.moduleRegistry });
       _goAfterLogin(res.user?.role);
     } catch (err) {
       setError(err instanceof APIError ? err.message : 'Invalid code. Please try again.');
@@ -766,7 +766,7 @@ export default function Login() {
         ticket:      pendingPw.ticket,
         newPassword,
       }, pendingPw.schoolSlug ? { schoolSlug: pendingPw.schoolSlug } : undefined);
-      setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, moduleRegistry: res.moduleRegistry });
+      setSession({ user: res.user, school: res.school, absoluteExpiry: res.absoluteExpiry, availableSchools: res.availableSchools, moduleRegistry: res.moduleRegistry });
       _goAfterLogin(res.user?.role);
     } catch (err) {
       setError(err instanceof APIError ? err.message : 'Password change failed.');

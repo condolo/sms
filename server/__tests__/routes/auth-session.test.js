@@ -97,6 +97,7 @@ let mockOrgDoc = null;          // C9 — set per multi-school test, null otherw
 let mockMembershipDoc = null;   // C9 — set per multi-school test, null otherwise (still used by _buildTokenPayload's own orgId/membershipId enrichment)
 let mockOtherSchoolDocs = [];   // C9 — .find({organizationId}) results: the org's schools, used by _resolveIdentitySchools' join
 let mockEligibleUserDocs = [];  // C9 — .find({identityId,...}) results: which schools an identity has a real account at, used by _resolveIdentitySchools
+let mockOrgReadError = null;    // C9 — when set, the organizations findOne query rejects (DB blip simulation)
 
 // Supports both .lean() directly and .select(...).lean() — the two chain
 // shapes real Mongoose query builders (and this codebase's call sites)
@@ -145,7 +146,11 @@ jest.mock('../../utils/model', () => {
         };
       }
       if (collection === 'organizations') {
-        return { findOne: jest.fn(() => mockChain(() => mockOrgDoc)) };
+        return {
+          findOne: jest.fn(() => mockOrgReadError
+            ? { select: jest.fn().mockReturnThis(), lean: jest.fn().mockRejectedValue(mockOrgReadError) }
+            : mockChain(() => mockOrgDoc)),
+        };
       }
       if (collection === 'memberships') {
         return {
@@ -225,6 +230,7 @@ beforeEach(() => {
   mockMembershipDoc = null;
   mockOtherSchoolDocs = [];
   mockEligibleUserDocs = [];
+  mockOrgReadError = null;
   jest.clearAllMocks();
   // C8/MR-001 Phase 3 — guarantee a deterministic "cutover disabled"
   // baseline regardless of any other test file's env state (defense
@@ -942,5 +948,51 @@ describe('POST /api/auth/login — C9 availableSchools', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.availableSchools).toBeUndefined();
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════
+   _availableSchools — LIVE multiSchoolEnabled gate
+
+   The JWT orgId claim is minted only while the org is opted in, but a token
+   issued before an operator switches multi-school OFF still carries orgId
+   until expiry. The switcher must disappear for that stale session too,
+   rather than render entries whose clicks 403 at switch-school.
+   ══════════════════════════════════════════════════════════════ */
+describe('_availableSchools live opt-in gate (stale-token defence)', () => {
+  const payload = { orgId: 'org_demo', identityId: 'idt_demo_001', schoolId: 'sch_demo_001' };
+
+  beforeEach(() => {
+    mockOtherSchoolDocs = [
+      { id: 'sch_demo_001',  name: 'Demo School',  slug: 'demo' },
+      { id: 'sch_other_001', name: 'Other Campus', slug: 'other' },
+    ];
+    mockEligibleUserDocs = [
+      { id: 'usr_demo_001',  schoolId: 'sch_demo_001',  identityId: 'idt_demo_001', isActive: true },
+      { id: 'usr_other_001', schoolId: 'sch_other_001', identityId: 'idt_demo_001', isActive: true },
+    ];
+  });
+
+  test('returns [] when the live org flag is false even though the payload carries orgId', async () => {
+    mockOrgDoc = { multiSchoolEnabled: false };
+    const out = await authRouter._availableSchools(payload);
+    expect(out).toEqual([]);
+  });
+
+  test('returns [] when the org can no longer be loaded', async () => {
+    mockOrgDoc = null;
+    const out = await authRouter._availableSchools(payload);
+    expect(out).toEqual([]);
+  });
+
+  test('lists the other school when the live org flag is true', async () => {
+    mockOrgDoc = { multiSchoolEnabled: true };
+    const out = await authRouter._availableSchools(payload);
+    expect(out).toEqual([{ id: 'sch_other_001', name: 'Other Campus' }]);
+  });
+
+  test('an organizations read failure degrades to [] instead of throwing (login must not 500 after side effects)', async () => {
+    mockOrgReadError = new Error('database unavailable');
+    await expect(authRouter._availableSchools(payload)).resolves.toEqual([]);
   });
 });

@@ -120,10 +120,10 @@ const useAuthStore = create((set, get) => ({
   get schoolId()        { return get().session?.user?.schoolId ?? null; },
   get role()            { return get().session?.user?.role ?? null; },
   get plan()            { return get().session?.school?.plan ?? get().session?.user?.plan ?? 'core'; },
-  // C9 (D-004) — other schools this user can switch to. Set only by a
-  // login/exchange response that included it (never persisted, so it's
-  // absent again until the next such response — acceptable since a page
-  // refresh doesn't call login again either).
+  // C9 (D-004) — other schools this user can switch to. Populated from a
+  // login/exchange response that included it and persisted by saveSession
+  // (Login.jsx must forward res.availableSchools into setSession), so a
+  // hard reload after switching keeps the switcher populated.
   get availableSchools(){ return get().session?.availableSchools ?? []; },
 
   // ─── Actions ────────────────────────────────────────────────────────────────
