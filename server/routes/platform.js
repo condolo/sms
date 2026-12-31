@@ -2385,6 +2385,8 @@ const TENANT_COLS = [
   // Parents' phone numbers, salaries, rates and stock: left behind until v5.334.0.
   'mpesa_transactions','payroll_config','payroll_history','learner_rates','discount_policies','fee_config','invoice_reminder_config',
   'inventory_categories','inventory_items','inventory_transactions','inventory_requisitions',
+  // Part-time sessions and their marks (v5.338.0 / v5.339.0): left behind until v5.341.0.
+  'part_time_sessions','part_time_session_marks',
 
   // Grades, exams & report cards
   'grades','exams','exam_results',

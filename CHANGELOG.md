@@ -6,6 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.341.0] - 2026-12-31 - feat(finance): part-time billing follows the teachers' session marks
+
+Step 3 of the part-time plan. **Finance → Part-time** now counts what a part-timer attended from their part-time sessions, with the school's rules: **Present** and **Late** are billed (Late in full), **Absent** is not, **Excused** is not billed once Finance confirms it, and a session **nobody marked** is held, never billed automatically. Agreed with the school: a learner with held sessions waits until they are cleared; only Finance confirms Excused; only the teacher (or a timetable manager) marks a session; a learner with no sessions is still counted from the register.
+
+### Added
+- **What they attended** (was "Days attended in the register"): from session marks when the learner had sessions in the dates, otherwise from the register. Each row says which, with sessions billed, absent and excused.
+- **To review**, under each learner: sessions nobody marked (with the teacher who should mark them, or "Not taken place yet") and Excused marks waiting. Tick and **Confirm Excused**.
+- **Can't bill yet** for a learner billed per hour, day or week while anything is left to review. Create draft invoices skips them on the server too. Monthly and termly rates don't depend on attendance, so they are never held; their list is shown for information.
+- `POST /api/finance/part-time-billing/confirm-excused` (Run Term Billing permission). Only a mark still Excused and not yet confirmed changes. If the teacher changes it afterwards, it needs confirming again (unchanged since v5.339.0).
+
+### Fixed
+- **Deleting a school** (Platform Console) left its part-time sessions and session marks behind (since v5.338.0 / v5.339.0). Both are now removed with the school. Found by the Finance guard test once Finance read them.
+
+### Tests / verified
+- New `part-time-billing-sessions-real-mongo.test.js` (15): the four marks, hours from the mark's own times, register fallback, removed sessions, holds and generate refusing them, confirm then mark clears the hold, a confirmed Excused changed and changed back is held again, monthly rates not held, future sessions flagged, confirm touching only unconfirmed Excused, permission, validation, switch off, and a second school with the same ids untouched. Related part-time suites pass (69 in all). RBAC coverage and tenant ratchet unchanged. Client build compiles.
+- In the browser on the local demo school: Zawadi (per hour) showed 3 to review and Can't bill yet; confirming her Excused left 2; after her two sessions were marked she was billable at 3 hours (3 billed, 1 absent, 1 excused). Patience (monthly) listed 5 to review but stayed billable.
+
+### Not yet
+- Part-time columns in the student import.
+- A learner added to a weekly session part-way through shows the weeks before they joined as not marked; the teacher marks them Absent to clear them.
+
 ## [v5.340.1] - 2026-12-31 - docs(website): the public site describes the finance module as it is now
 
 The public pages had not changed since 20 December, so they missed the new Finance work and several other features. Text only; nothing else changes.
