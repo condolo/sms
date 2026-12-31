@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import useAuthStore from '@/store/auth';
 import { detectSchool } from '@/utils/schoolDetect';
 import { getPlatformSettings } from '@/utils/landingCMS';
-import { getCookieConsent } from '@/utils/analytics.js';
 import './FirstTermPromo.css';
 
 /* First-term offer: a floating 3D card on the public site (v5.342.0).
@@ -12,11 +10,13 @@ import './FirstTermPromo.css';
    router.subscribe and goes to the contact form with router.navigate.
 
    Where it shows: the main site only (never a school's own pages, the
-   demo school, a signed-in user or the Platform Console), on the public
-   marketing pages below, and only until PROMO_ENDS.
+   demo school or the Platform Console), on the public marketing pages
+   below, and only until PROMO_ENDS. Being signed in does not hide it
+   (v5.342.1): the allow-list already keeps it off every app page.
 
-   Order of things for a new visitor: the cookie banner first; once they
-   have chosen, the card slides in 3 seconds later. Closing it leaves a
+   It slides in as soon as the page loads (v5.342.1: no delay, no waiting
+   for the cookie choice). While the cookie banner is up, the card and the
+   launcher sit just above it so its buttons stay reachable. Closing it leaves a
    small round launcher for the rest of the browser session (sessionStorage),
    so it never pops up again on the next page. It also steps aside while
    any modal is open, the same way the cookie banner does. */
@@ -24,7 +24,6 @@ import './FirstTermPromo.css';
 export const PROMO_CTA = '/contact?offer=first-term-2027';
 const PROMO_ENDS = Date.parse('2027-02-01T00:00:00+03:00');
 const STATE_KEY = 'msingi_promo_first_term_2027';
-const SHOW_DELAY_MS = 3000;
 
 // The contact form is where the button goes, so the card is not shown there.
 const PUBLIC_PATHS = new Set([
@@ -58,13 +57,10 @@ function prefersReducedMotion() {
 
 export default function FirstTermPromo({ router }) {
   const { isSchool } = detectSchool();
-  const isAuthenticated = useAuthStore(s => !!s.session?.user);
   const [path, setPath] = useState(() => window.location.pathname);
-  // 'wait' → not yet shown; 'open' → card; 'min' → launcher only
-  const [phase, setPhase] = useState(() => {
-    const saved = readState();
-    return saved === 'min' ? 'min' : saved === 'open' ? 'open' : 'wait';
-  });
+  // 'open' → card; 'min' → launcher only
+  const [phase, setPhase] = useState(() => (readState() === 'min' ? 'min' : 'open'));
+  const [lift, setLift] = useState(0); // px to clear the cookie banner
   const [entered, setEntered] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [logoUrl, setLogoUrl] = useState(null);
@@ -74,7 +70,7 @@ export default function FirstTermPromo({ router }) {
   const closeRef = useRef(null);
   const focusAfter = useRef(null);
 
-  const eligible = !isSchool && !isAuthenticated && Date.now() < PROMO_ENDS && isPromoPath(path);
+  const eligible = !isSchool && Date.now() < PROMO_ENDS && isPromoPath(path);
 
   useEffect(() => router?.subscribe?.(state => setPath(state.location.pathname)), [router]);
 
@@ -84,18 +80,6 @@ export default function FirstTermPromo({ router }) {
     getPlatformSettings().then(s => { if (s?.logoUrl) setLogoUrl(s.logoUrl); }).catch(() => {});
   }, [eligible, logoUrl]);
 
-  // First appearance: after the cookie decision, then a 3 second pause.
-  useEffect(() => {
-    if (!eligible || phase !== 'wait') return undefined;
-    let timer = 0;
-    const poll = setInterval(() => {
-      if (getCookieConsent() === null || timer) return;
-      clearInterval(poll);
-      timer = setTimeout(() => setPhase('open'), SHOW_DELAY_MS);
-    }, 500);
-    return () => { clearInterval(poll); if (timer) clearTimeout(timer); };
-  }, [eligible, phase]);
-
   // Slide-in: mount hidden, then flip to the entered state on the next frame.
   useEffect(() => {
     if (phase !== 'open' || !eligible) { setEntered(false); return undefined; }
@@ -103,19 +87,24 @@ export default function FirstTermPromo({ router }) {
     return () => cancelAnimationFrame(f);
   }, [phase, eligible]);
 
-  // Step aside while a modal is open.
+  // Step aside while a modal is open; sit above the cookie banner while it shows.
   useEffect(() => {
-    if (!eligible || phase === 'wait') return undefined;
-    const update = () => setModalOpen(!!document.querySelector(MODAL_SELECTOR));
+    if (!eligible) return undefined;
+    const update = () => {
+      setModalOpen(!!document.querySelector(MODAL_SELECTOR));
+      const banner = document.querySelector('[aria-label="Cookie consent"]');
+      setLift(banner ? Math.ceil(window.innerHeight - banner.getBoundingClientRect().top) : 0);
+    };
     update();
+    window.addEventListener('resize', update);
     let frame = 0;
     const observer = new MutationObserver(() => {
       if (frame) return;
       frame = requestAnimationFrame(() => { frame = 0; update(); });
     });
     observer.observe(document.body, { childList: true, subtree: true });
-    return () => { observer.disconnect(); if (frame) cancelAnimationFrame(frame); };
-  }, [eligible, phase]);
+    return () => { observer.disconnect(); window.removeEventListener('resize', update); if (frame) cancelAnimationFrame(frame); };
+  }, [eligible]);
 
   // Move focus to whichever control replaced the one that was clicked.
   useEffect(() => {
@@ -166,7 +155,8 @@ export default function FirstTermPromo({ router }) {
     router.navigate(PROMO_CTA);
   }
 
-  if (!eligible || phase === 'wait' || modalOpen) return null;
+  if (!eligible || modalOpen) return null;
+  const liftStyle = lift > 0 ? { bottom: `${lift + 12}px` } : undefined;
 
   if (phase === 'min') {
     return (
@@ -174,6 +164,7 @@ export default function FirstTermPromo({ router }) {
         ref={launcherRef}
         type="button"
         className="ftp-launcher"
+        style={liftStyle}
         onClick={reopen}
         aria-label="Show the offer: 100% off your first term"
         title="100% off your first term"
@@ -187,6 +178,7 @@ export default function FirstTermPromo({ router }) {
   return (
     <aside
       className="ftp-root"
+      style={liftStyle}
       data-entered={entered ? 'true' : 'false'}
       aria-label="Msingi ERP offer: 100% off your first term"
       onKeyDown={onKeyDown}

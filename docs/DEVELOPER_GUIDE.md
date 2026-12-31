@@ -8440,8 +8440,8 @@ Part-timers' own sessions, outside the bell schedule. Gated on `learnerTypesEnab
 
 `client/src/components/landing/FirstTermPromo.jsx` with its own `FirstTermPromo.css` (every class starts `ftp-`). It is mounted in `main.jsx` beside `FloatingWidgets`, outside `RouterProvider`, so it takes `router` as a prop: it follows route changes with `router.subscribe` and navigates with `router.navigate`.
 
-- **Pages:** `isPromoPath()` is an allow-list of public marketing paths plus `/solutions/*` and `/legal/*`. `/contact` (where the button goes), `/login`, school pages and app routes are left out. It renders nothing for `isSchool`, a signed-in user, or after `PROMO_ENDS`.
-- **Timing:** waits until `getCookieConsent()` is set, then 3 s.
+- **Pages:** `isPromoPath()` is an allow-list of public marketing paths plus `/solutions/*` and `/legal/*`. `/contact` (where the button goes), `/login`, school pages and app routes are left out. It renders nothing for `isSchool` or after `PROMO_ENDS`. Being signed in does not hide it (v5.342.1); the allow-list keeps it off every app page.
+- **Timing:** shows on load (v5.342.1). While the cookie banner is in the page, the card and launcher get an inline `bottom` that clears it; the same MutationObserver and a resize listener keep that current.
 - **State:** `sessionStorage.msingi_promo_first_term_2027` is `min` or `open`.
 - **Modals:** steps aside while a modal is open, using the same selector as `CookieConsentBanner`.
 - **Z-index:** 40 on desktop, below the z-50 modal layer. 51 on phones, so the WhatsApp button cannot cover the button.
