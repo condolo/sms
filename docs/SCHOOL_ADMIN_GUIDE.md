@@ -290,6 +290,14 @@ Available from **Students → Import**. Upload a CSV of up to 500 students per b
 
 The template mirrors the Admissions form field-for-field, including the same **Admission Requirements** settings (Settings → School Profile) — by default, Date of Birth and Gender are required on every row, and the same Mother/Father-with-mandatory-email rule applies (or use the older combined `parentName`+phone/email columns instead, if that's what your existing records use — either is accepted, but at least one must be filled in unless your school has turned that requirement off). House, Allergies, and Emergency Contact columns are optional and land in the same places as on the Admissions form. Opening fee columns are optional and only needed when migrating student balances from another system — download the template from the Import screen for the full column list with example rows.
 
+**Part-time learners in the import** *(v5.343.0)*. Schools with **Regular and part-time learners** switched on (Settings → School Profile) can fill five optional columns:
+- `learnerType`: `regular` or `part_time`. Blank means regular.
+- `learningMode`: `centre`, `virtual` or `homeschool`.
+- `partTimeDays`: the days and hours they come, separated by `;`, for example `Mon 16:00-18:00; Sat 09:00-12:00`. Use 24-hour times; two times on one day are fine.
+- `partTimeRate` and `partTimeRateBasis` (`hour`, `day`, `week`, `month` or `term`): what the learner pays.
+
+Only someone with Finance access (Create or Edit) can import a rate. For anyone else, a row with a rate is refused, and the reason is shown. Rates are kept apart from the student record, as when set on the profile, and each one is recorded in the audit log. If the switch is off, these columns are ignored, and the import says so once.
+
 ### Finding and resolving duplicate students *(2026-09)*
 
 If two student records ever end up sharing the same admission number — most often from data brought in before this platform started checking for it — a **Duplicates** button appears in the toolbar on the Students page (admins only), showing how many groups need attention. Opening it shows every group side by side: name, class, gender, house, status, parent contact, how many invoices/payments are attached to each, and when each was added. One record in each group is marked **Suggested** — whichever has more invoices/payments attached (the one actually in use), or whichever was added first if neither has any — but that's only a suggestion; review each group before removing anything.

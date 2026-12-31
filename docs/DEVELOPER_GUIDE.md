@@ -8447,3 +8447,11 @@ Part-timers' own sessions, outside the bell schedule. Gated on `learnerTypesEnab
 - **Z-index:** 40 on desktop, below the z-50 modal layer. 51 on phones, so the WhatsApp button cannot cover the button.
 - **Contact form:** `Contact.jsx` reads `?offer=first-term-2027` to prefill the enquiry type and message.
 - **Next campaign:** change the copy, `PROMO_CTA`, `PROMO_ENDS` and `STATE_KEY` (a new key shows the card again to people who closed the old one).
+
+## Part-time Columns in the Student Import (v5.343.0, 2026-12-31)
+
+The `students` template in `server/routes/import-export.js` has five more columns: `learnerType`, `learningMode`, `partTimeDays`, `partTimeRate` and `partTimeRateBasis`. They're read only when `learnerTypesEnabled(admissionConfig)`. Otherwise they're ignored, with one note in `errors` (the row isn't skipped).
+
+- **`_parsePartTimeDays`:** turns `"Mon 16:00-18:00; Sat 09:00-12:00"` into `partTimeSchedule`. Days are full names or three letters; `H:MM` is padded. It uses the same `scheduleProblem` and `sortSchedule` as the profile form.
+- **Rates:** `canSetRates(req)` is resolved once per batch, and only if some row has a rate or basis. A rate row without it is skipped with a reason. After `insertMany`, each created student's rate goes through `saveRate` (learner_rates, audited `finance.learner_rate_changed`). It never goes on the student. The reply carries `ratesSaved`.
+- **Tests:** `import-part-time-learners-real-mongo.test.js` (19), with a second school holding the same ids.

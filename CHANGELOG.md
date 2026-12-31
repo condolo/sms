@@ -6,6 +6,34 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.343.0] - 2026-12-31 - feat(students): part-time columns in the student import
+
+The part-time plan's open item: a tuition centre can bring in its part-timers in one file instead of setting each up by hand.
+
+### Added
+- **Five optional columns in the student CSV:**
+  - `learnerType` (regular / part_time)
+  - `learningMode` (centre / virtual / homeschool)
+  - `partTimeDays`, e.g. `Mon 16:00-18:00; Sat 09:00-12:00`
+  - `partTimeRate` with `partTimeRateBasis` (hour / day / week / month / term)
+- **Template:** the downloaded template lists them, with notes and a part-time example row.
+- **Days:** written as `Mon` or `Monday` with 24-hour times. They're checked by the same rules as the profile form: the end must be after the start, and times on the same day can't overlap.
+- **Rates:** saved apart from the student record, as on the profile, and audited. Only someone with Finance Create or Edit can import one; for anyone else, a row with a rate is refused with the reason.
+- **Schools without the switch:** the columns are ignored, the students still come in, and the import says once that they were ignored. Old files without the columns import exactly as before.
+
+### Tests / verified
+- New `import-part-time-learners-real-mongo.test.js` (19). It covers:
+  - a part-timer with type, mode, days and rate;
+  - regular and blank types;
+  - 11 kinds of bad value, each refused with nothing created;
+  - no Finance access versus Finance Edit;
+  - a row that already exists never getting a rate;
+  - the switch off, and old files;
+  - the template;
+  - a second school with the same ids left untouched.
+- The existing import and part-time suites pass (96 tests across 5 suites).
+- Security scan clean, RBAC coverage 100%, tenant ratchet held at 35.
+
 ## [v5.342.1] - 2026-12-31 - fix(website): the first-term offer shows at once, and to signed-in visitors too
 
 ### Changed

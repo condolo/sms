@@ -41,6 +41,8 @@ const { BUILTIN_EXTRA_ROLE_VALUES } = require('../config/staffResponsibilities')
 const { parseCSV } = require('../utils/csv');
 const { resolveRequiredFields } = require('../utils/admission-requirements');
 const { PURCHASE_ORIGINS } = require('../utils/purchase-origin');
+const { DAYS, LEARNING_MODES, learnerTypesEnabled, scheduleProblem, sortSchedule } = require('../utils/learner-type');
+const { RATE_BASES, canSetRates, saveRate } = require('../utils/learner-rates');
 const {
   reserveFreeAdmissionNumbers,
   reserveStaffIds,
@@ -131,6 +133,10 @@ const TEMPLATES = {
       // explicit, live mechanism used for every other student, not
       // something bulk student import should silently trigger on its own.
       'openingFeeTitle', 'openingFeeAmount', 'openingFeePaid', 'openingFeeDueDate',
+      // Regular / part-time learners (v5.343.0) — only read when the school
+      // has them switched on (Settings → School Profile). The rate goes to
+      // learner_rates (Finance only), never onto the student record.
+      'learnerType', 'learningMode', 'partTimeDays', 'partTimeRate', 'partTimeRateBasis',
     ],
     examples: [
       {
@@ -147,6 +153,7 @@ const TEMPLATES = {
         schoolEmail: 'amara.osei@school.ac.ke',
         address: 'Nairobi, Kenya', enrollmentDate: '2026-01-15', status: 'active', medicalNotes: '',
         openingFeeTitle: 'Term 2 2025 Fees', openingFeeAmount: '45000', openingFeePaid: '20000', openingFeeDueDate: '2025-06-30',
+        learnerType: 'regular', learningMode: '', partTimeDays: '', partTimeRate: '', partTimeRateBasis: '',
       },
       {
         admissionNumber: 'MLA-330297',
@@ -162,6 +169,7 @@ const TEMPLATES = {
         schoolEmail: '',
         address: 'Mombasa, Kenya', enrollmentDate: '2026-01-15', status: 'active', medicalNotes: '',
         openingFeeTitle: '', openingFeeAmount: '', openingFeePaid: '', openingFeeDueDate: '',
+        learnerType: 'part_time', learningMode: 'centre', partTimeDays: 'Mon 16:00-18:00; Sat 09:00-12:00', partTimeRate: '1000', partTimeRateBasis: 'hour',
       },
     ],
     notes: [
@@ -213,6 +221,20 @@ const TEMPLATES = {
       '#   openingFeeDueDate    — format YYYY-MM-DD. Leave blank for no due date.',
       '#   For a student\'s regular/ongoing termly fees (not a migration balance),',
       '#   import students first, then use Finance -> Fee Structures -> Generate.',
+      '#',
+      '# Regular and part-time learners (all optional). Only used if your school has',
+      '# "Regular and part-time learners" switched on (Settings -> School Profile);',
+      '# otherwise these columns are ignored:',
+      '#   learnerType          — regular | part_time. Blank = regular.',
+      '#   learningMode         — centre | virtual | homeschool. Optional.',
+      '#   partTimeDays         — the days and hours they come, separated by ; e.g.',
+      '#                          "Mon 16:00-18:00; Wed 16:00-17:00; Sat 09:00-12:00".',
+      '#                          Day as Mon or Monday; 24-hour times. Two times on one day are fine.',
+      '#   partTimeRate         — what this learner pays, e.g. 1000. Needs partTimeRateBasis.',
+      '#   partTimeRateBasis    — hour | day | week | month | term.',
+      '#                          Only someone with Finance access (Create or Edit) can import a rate;',
+      '#                          for anyone else, a row with a rate is refused. Rates are kept apart',
+      '#                          from the student record, as when they are set one at a time.',
       '#',
       '#   Rows beginning with # are ignored.',
       '#   Maximum 500 students per import file.',
@@ -574,6 +596,28 @@ router.get('/template/:type', authMiddleware, async (req, res) => { // rbac: sta
    ──────────────────────────────────────────────────────────── */
 
 /* ── Student import handler ───────────────────────── */
+/* partTimeDays: "Mon 16:00-18:00; Sat 09:00-12:00" → [{ day, startTime, endTime }].
+   Returns { slots } or { error }. Days by full name or first three letters;
+   times as H:MM or HH:MM (24-hour). The same rules as the profile form. */
+const _DAY_BY_KEY = Object.fromEntries(DAYS.flatMap(d => [[d, d], [d.slice(0, 3), d]]));
+function _parsePartTimeDays(text) {
+  const slots = [];
+  const pad = t => (t.length === 4 ? `0${t}` : t);
+  for (const part of String(text).split(/[;|\n]/).map(p => p.trim()).filter(Boolean)) {
+    const m = part.match(/^([a-z]+)\.?\s+(\d{1,2}:\d{2})\s*(?:-|–|to)\s*(\d{1,2}:\d{2})$/i);
+    const day = m && _DAY_BY_KEY[m[1].toLowerCase()];
+    if (!m || !day) return { error: `Can't read "${part}". Write each day like "Mon 16:00-18:00", separated by ;` };
+    const startTime = pad(m[2]), endTime = pad(m[3]);
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime)) {
+      return { error: `"${part}": use 24-hour times such as 08:00 or 16:30.` };
+    }
+    slots.push({ day, startTime, endTime });
+  }
+  if (slots.length > 42) return { error: 'At most 42 day-and-time entries per learner.' };
+  const problem = scheduleProblem(slots);
+  return problem ? { error: problem } : { slots: sortSchedule(slots) };
+}
+
 async function _importStudents(rows, schoolId, userId, req) {
   const [classMap, streamMap] = await Promise.all([
     _buildClassMap(schoolId),
@@ -625,6 +669,13 @@ async function _importStudents(rows, schoolId, userId, req) {
 
   const results   = { created: 0, skipped: 0, alreadyExists: 0, errors: [] };
   const validRows = []; // collect valid rows before touching counters
+
+  // Regular / part-time columns (v5.343.0). Off for the school → ignored,
+  // with one note so nobody thinks they were saved.
+  const learnersOn = learnerTypesEnabled(admCfg);
+  const LEARNER_COLS = ['learnerType', 'learningMode', 'partTimeDays', 'partTimeRate', 'partTimeRateBasis'];
+  const mayImportRates = learnersOn && rows.some(r => r.partTimeRate?.trim() || r.partTimeRateBasis?.trim()) ? await canSetRates(req) : false;
+  let learnerNoteGiven = false;
 
   for (let i = 0; i < rows.length; i++) {
     const r   = rows[i];
@@ -775,9 +826,56 @@ async function _importStudents(rows, schoolId, userId, req) {
       results.alreadyExists++;
       continue;
     }
+    // Regular / part-time learner columns
+    let learner = null;
+    if (!learnersOn) {
+      if (!learnerNoteGiven && LEARNER_COLS.some(k => r[k]?.trim())) {
+        learnerNoteGiven = true;
+        results.errors.push({ row, field: 'learnerType', message: 'learnerType, learningMode, partTimeDays and partTimeRate were ignored for every row: switch on "Regular and part-time learners" in Settings -> School Profile first.' });
+      }
+    } else {
+      const typeRaw = r.learnerType?.trim().toLowerCase().replace(/[\s-]+/g, '_');
+      const learnerType = !typeRaw ? null : typeRaw === 'parttime' ? 'part_time' : typeRaw;
+      if (learnerType && !['regular', 'part_time'].includes(learnerType)) {
+        results.errors.push({ row, field: 'learnerType', message: `Invalid learnerType '${r.learnerType}'. Use: regular, part_time` });
+        results.skipped++; continue;
+      }
+      const learningMode = r.learningMode?.trim().toLowerCase() || null;
+      if (learningMode && !LEARNING_MODES.includes(learningMode)) {
+        results.errors.push({ row, field: 'learningMode', message: `Invalid learningMode '${r.learningMode}'. Use: ${LEARNING_MODES.join(', ')}` });
+        results.skipped++; continue;
+      }
+      let partTimeSchedule = null;
+      if (r.partTimeDays?.trim()) {
+        const parsed = _parsePartTimeDays(r.partTimeDays);
+        if (parsed.error) { results.errors.push({ row, field: 'partTimeDays', message: parsed.error }); results.skipped++; continue; }
+        partTimeSchedule = parsed.slots;
+      }
+      let rate = null;
+      const rateRaw = r.partTimeRate?.trim().replace(/,/g, '');
+      const basis   = r.partTimeRateBasis?.trim().toLowerCase();
+      if (rateRaw || basis) {
+        if (!mayImportRates) {
+          results.errors.push({ row, field: 'partTimeRate', message: 'Only someone with Finance access can set what a learner pays. Leave partTimeRate blank, or ask Finance to import this file.' });
+          results.skipped++; continue;
+        }
+        const amount = Number(rateRaw);
+        if (!rateRaw || !Number.isFinite(amount) || amount < 0 || amount > 100_000_000) {
+          results.errors.push({ row, field: 'partTimeRate', message: `partTimeRate must be an amount of 0 or more. Got: '${r.partTimeRate || ''}'` });
+          results.skipped++; continue;
+        }
+        if (!RATE_BASES.includes(basis)) {
+          results.errors.push({ row, field: 'partTimeRateBasis', message: `partTimeRateBasis must be one of: ${RATE_BASES.join(', ')}. Got: '${r.partTimeRateBasis || ''}'` });
+          results.skipped++; continue;
+        }
+        rate = { basis, amount };
+      }
+      learner = { learnerType, learningMode, partTimeSchedule, rate };
+    }
+
     if (manualAdmNo) knownAdmNos.add(manualAdmNo); // prevent within-batch duplicates too
 
-    validRows.push({ r, row, gender, status, parentEmail, schoolEmail, classId, className, streamId, streamName, houseId, manualAdmNo });
+    validRows.push({ r, row, gender, status, parentEmail, schoolEmail, classId, className, streamId, streamName, houseId, manualAdmNo, learner });
   }
 
   // Reserve admission numbers only for rows that don't supply their own —
@@ -791,7 +889,7 @@ async function _importStudents(rows, schoolId, userId, req) {
     : [];
   let autoIdx = 0;
 
-  const toInsert = validRows.map(({ r, gender, status, parentEmail, schoolEmail, classId, className, streamId, streamName, houseId, manualAdmNo }) => {
+  const toInsert = validRows.map(({ r, gender, status, parentEmail, schoolEmail, classId, className, streamId, streamName, houseId, manualAdmNo, learner }) => {
     // Mother/Father → legacy parentName/Email/Phone, same derivation
     // Admissions uses (server/utils/guardian-contact.js). Only overrides
     // the raw parentName/Email/Phone columns when Mother/Father data is
@@ -850,6 +948,9 @@ async function _importStudents(rows, schoolId, userId, req) {
           ...(r.emergencyContactRelation?.trim() ? { emergencyRelation: r.emergencyContactRelation.trim() } : {}),
         },
       } : {}),
+      ...(learner?.learnerType      ? { learnerType: learner.learnerType } : {}),
+      ...(learner?.learningMode     ? { learningMode: learner.learningMode } : {}),
+      ...(learner?.partTimeSchedule ? { partTimeSchedule: learner.partTimeSchedule } : {}),
       createdBy:       userId,
       updatedBy:       userId,
     };
@@ -871,6 +972,19 @@ async function _importStudents(rows, schoolId, userId, req) {
         });
         results.created = toInsert.length - failedStudentIndices.size;
       } else throw err;
+    }
+  }
+
+  // What each part-timer pays → learner_rates (audited, Finance only), for
+  // the students that were actually created.
+  const rateRows = validRows.map((vr, idx) => ({ ...vr, idx })).filter(({ idx, learner }) => !failedStudentIndices.has(idx) && learner?.rate);
+  for (const { idx, row, learner } of rateRows) {
+    try {
+      await saveRate(req, { studentId: toInsert[idx].id }, learner.rate);
+      results.ratesSaved = (results.ratesSaved || 0) + 1;
+    } catch (err) {
+      console.error('[import] learner rate:', err.message);
+      results.errors.push({ row, field: 'partTimeRate', message: 'The student was created but their rate was not saved. Set it on their profile.' });
     }
   }
 
@@ -2151,6 +2265,7 @@ router.post('/:type', authMiddleware, rawText, /* rbac: dynamic — checked via 
         // existing student — reported as their own outcome, not an error
         // (see _importStudents' own comment for the reasoning)
         ...(type === 'students' && results.alreadyExists ? { alreadyExists: results.alreadyExists } : {}),
+        ...(type === 'students' && results.ratesSaved ? { ratesSaved: results.ratesSaved } : {}),
         // students: opening fee invoices created alongside new student records
         ...(type === 'students' && results.invoicesCreated ? { invoicesCreated: results.invoicesCreated } : {}),
         // finance: opening balance payment records created
