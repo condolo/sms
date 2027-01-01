@@ -652,7 +652,7 @@ const DEFAULT_OUTREACH_SETTINGS = {
   replyTo: '',
   dailyLimit: 25,
   logoUrl: 'https://msingi.io/api/public/platform-asset/logo',
-  phone: '+254 769 024 153',
+  phone: '+254 739 375 706',
   trustLine: 'Tenant-isolated records • Audited operator actions',
   /* The old line quoted the BASE tier (250) as if it were the price. A
      300-student head teacher reads that as 75,000 a term and stops there.

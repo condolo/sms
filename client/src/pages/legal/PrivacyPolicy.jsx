@@ -8,7 +8,6 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { ArrowLeft, Shield, ChevronRight } from 'lucide-react';
-import FloatingActions from '@/components/landing/FloatingActions';
 
 const LAST_UPDATED  = '14 June 2026';
 const EFFECTIVE     = '14 June 2026';
@@ -555,7 +554,6 @@ export default function PrivacyPolicy() {
         </div>
       </footer>
 
-      <FloatingActions />
     </div>
   );
 }

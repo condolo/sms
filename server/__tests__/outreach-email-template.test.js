@@ -25,7 +25,7 @@ describe('outreach email renderer', () => {
     expect(result.html).toContain('background:#00e898');
     expect(result.html).toContain('v:roundrect');
     expect(result.html).toContain('https://msingi.io/api/public/platform-asset/logo');
-    expect(result.html).toContain('https://wa.me/254769024153');
+    expect(result.html).toContain('https://wa.me/254739375706');
     expect(result.html).toContain('Kivuli &lt;Academy&gt;');
     expect(result.html).not.toContain('Kivuli <Academy>');
     expect(result.html).toContain('utm_campaign=camp_1');

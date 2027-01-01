@@ -5,7 +5,7 @@ import {
   ShieldCheck, TrendingUp, UserCheck, UserCog, Users,
 } from 'lucide-react';
 
-export const WA_NUMBER  = '254769024153';
+export const WA_NUMBER  = '254739375706';
 export const WA_MESSAGE = encodeURIComponent('Hello Msingi, I would like to learn more about the platform.');
 export const WA_URL     = `https://wa.me/${WA_NUMBER}?text=${WA_MESSAGE}`;
 
@@ -112,8 +112,8 @@ export const PORTAL_TIERS_LANDING = [
     name:     'Student',
     rate:     300,
     tagline:  'Base + dedicated student login and dashboard',
-    badge:    'Popular',
-    dark:     true,
+    badge:    null,
+    dark:     false,
     portals:  ['Admin Portal', 'Teacher Portal', 'Student Portal'],
     features: [
       'Everything in Base',
@@ -127,8 +127,8 @@ export const PORTAL_TIERS_LANDING = [
     name:     'Family',
     rate:     350,
     tagline:  'Student + parent portal with full family visibility',
-    badge:    'Recommended',
-    dark:     false,
+    badge:    'Most popular',
+    dark:     true,
     portals:  ['Admin Portal', 'Teacher Portal', 'Student Portal', 'Parent Portal'],
     features: [
       'Everything in Student',
@@ -891,6 +891,13 @@ export const PARTNER_SCHOOLS = [
   { name: 'Trinity International School',    logo: '/logos/trinity-international-school.png' },
   { name: 'Kileleshwa Academy',              logo: '/logos/kileleshwa-academy.png' },
   { name: 'Green Hills International School', logo: '/logos/green-hills-international-school.jpg' },
+];
+
+// ── What schools value (Landing.jsx). Quotes from the schools, confirmed by the
+// owner on 2027-01-01. Do not reword or add a person's name without asking the school.
+export const SCHOOL_VALUES = [
+  { school: PARTNER_SCHOOLS[0], quote: 'We are happy with how the system adapts to our needs.' },
+  { school: PARTNER_SCHOOLS[1], quote: 'We value how connected the system is. We do not need a third-party app.' },
 ];
 
 // ── CMS defaults (shown when DB has no override) ───────────────

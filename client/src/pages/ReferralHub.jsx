@@ -16,7 +16,7 @@ import PublicNav from '@/components/landing/PublicNav';
 import PublicFooter from '@/components/landing/PublicFooter';
 
 function money(amount, currency = 'KES') {
-  return `${currency} ${Number(amount || 0).toLocaleString()}`;
+  return `${currency === 'KES' ? 'KSh' : currency} ${Number(amount || 0).toLocaleString()}`;
 }
 
 function when(value) {

@@ -19,3 +19,15 @@ export function useWaUrl() {
 
   return waUrl;
 }
+
+/** The same phone for a "Call us" link, e.g. "tel:+254739375706". */
+export function useTelUrl() {
+  const [tel, setTel] = useState(`tel:+${WA_NUMBER}`);
+  useEffect(() => {
+    getPlatformSettings().then(settings => {
+      const raw = (settings?.contactPhone || '').replace(/\D/g, '');
+      if (raw) setTel(`tel:+${raw}`);
+    }).catch(() => {});
+  }, []);
+  return tel;
+}

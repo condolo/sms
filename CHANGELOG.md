@@ -6,6 +6,28 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.349.0] - 2027-01-01 - Public website corrections
+
+A review of msingi.io found wrong contact details, a missing picture and pages that disagreed with each other.
+
+### Fixed
+- **"Call us" on Plans** dialled a made-up number. It now uses the phone saved in Platform Console → Branding & Settings (`useTelUrl`), and the built-in spare number is the same one.
+- **The picture shown when a link is shared** (`/images/og-landing.png`) did not exist. Added.
+- **The logo** has white lettering and was unreadable on the light menu bar. It now sits on a dark ground.
+- **The first-term offer card** is smaller on computers and phones, with the same offer and dates.
+- **"Most popular"** is now Family Portal on every page, and prices read KSh throughout. Structured data keeps the currency code KES.
+- **Mistyped addresses and missing files answer 404** instead of 200 (`server/utils/known-pages.js`). Visitors see "Page not found" instead of the sign-in page.
+- **The WhatsApp button** covered "Accept" on the cookie notice on phones, and five pages drew two of them on top of each other. There is one now (`FloatingWidgets`); `FloatingActions.jsx` is removed.
+- **The built-in spare phone number**, also used in outreach emails when none is saved, is now +254 739 375 706.
+- `/platform-overview` is pre-rendered (the list had `/platform`), and the answers on Plans are in the page before they are opened, so search engines can read both.
+- The page description said 24 modules; it is 27.
+
+### Added
+- **Social links in the footer**, from Platform Console → Branding & Settings, and in the structured data.
+- **"What schools value in Msingi"** on the home page: short quotes from Mascit Lab Academy and Trinitas International School, confirmed by the owner.
+
+---
+
 ## [v5.348.0] - 2027-01-01 - Calendar events show on every dashboard
 
 Events were saved and showed on the Events page, but the staff dashboard, the teacher view and the parents' notices always said there were none.

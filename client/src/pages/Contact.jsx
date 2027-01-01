@@ -10,7 +10,6 @@ import { fadeUp, stagger, VP } from '@/utils/animations';
 import PublicNav    from '@/components/landing/PublicNav';
 import PublicFooter from '@/components/landing/PublicFooter';
 import BreadcrumbSchema from '@/components/landing/BreadcrumbSchema';
-import FloatingActions from '@/components/landing/FloatingActions';
 import TurnstileWidget  from '@/components/landing/TurnstileWidget';
 import { useWaUrl } from '@/hooks/useWaUrl';
 
@@ -377,7 +376,6 @@ export default function Contact() {
       </main>
 
       <PublicFooter />
-      <FloatingActions />
     </div>
   );
 }

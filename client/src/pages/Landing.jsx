@@ -10,7 +10,7 @@ import {
   ArrowRight, CheckCircle2, ChevronRight,
   Globe, Layers, Lock, ShieldCheck, Menu, X,
 } from 'lucide-react';
-import { ECOSYSTEM_NODES, PARTNER_SCHOOLS } from '@/data/landingData';
+import { ECOSYSTEM_NODES, PARTNER_SCHOOLS, SCHOOL_VALUES } from '@/data/landingData';
 import { EASE, fadeUp, stagger, VP } from '@/utils/animations';
 import { schoolPortalUrl, storeSchoolSlug } from '@/utils/schoolDetect.js';
 import { getLandingCMS } from '@/utils/landingCMS';
@@ -21,7 +21,6 @@ import DeviceMockup from '@/components/landing/DeviceMockup';
 import LogoMarquee  from '@/components/landing/LogoMarquee';
 import PlansSection    from '@/components/landing/PlansSection';
 import ReferAndEarnSection from '@/components/landing/ReferAndEarnSection';
-import FloatingActions from '@/components/landing/FloatingActions';
 import ModulePreviewPanel from '@/components/landing/ModulePreviewPanel';
 
 const MORNING_MOMENTS = [
@@ -77,15 +76,15 @@ const STAKEHOLDERS = [
 const SOFTWARE_SCHEMA = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
-  name: 'Msingi',
+  name: 'Msingi ERP',
   applicationCategory: 'EducationalApplication',
   operatingSystem: 'All',
   url: 'https://msingi.io',
   description: 'School management platform for African schools — attendance, grades, M-Pesa fees, school finance and budgets, admissions, report cards, and parent portals in one connected system.',
   offers: [
-    { '@type': 'Offer', name: 'Base',           price: '250.00', priceCurrency: 'KES', description: 'KES 250 per student per term — full admin & teacher access' },
-    { '@type': 'Offer', name: 'Student Portal', price: '300.00', priceCurrency: 'KES', description: 'KES 300 per student per term — adds student portal' },
-    { '@type': 'Offer', name: 'Family Portal',  price: '350.00', priceCurrency: 'KES', description: 'KES 350 per student per term — adds parent portal' },
+    { '@type': 'Offer', name: 'Base',           price: '250.00', priceCurrency: 'KES', description: 'KSh 250 per student per term — full admin & teacher access' },
+    { '@type': 'Offer', name: 'Student Portal', price: '300.00', priceCurrency: 'KES', description: 'KSh 300 per student per term — adds student portal' },
+    { '@type': 'Offer', name: 'Family Portal',  price: '350.00', priceCurrency: 'KES', description: 'KSh 350 per student per term — adds parent portal' },
   ],
   audience: { '@type': 'EducationalAudience', educationalRole: 'administrator' },
   provider: {
@@ -102,8 +101,15 @@ const SOFTWARE_SCHEMA = {
 const ORG_SCHEMA = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
-  name: 'Msingi',
+  name: 'Msingi ERP',
+  alternateName: 'Msingi',
   url: 'https://msingi.io',
+  sameAs: [
+    'https://www.linkedin.com/company/msingi-erp/',
+    'https://www.facebook.com/msingierp',
+    'https://www.instagram.com/msingi_erp/',
+    'https://www.youtube.com/@MsingiERP',
+  ],
   logo: 'https://msingi.io/favicon.svg',
   email: 'support@msingi.io',
   description: 'School management platform built for East African schools — CBC, CAIE, IB, M-Pesa, attendance, grades, admissions, and parent portals in one institution-grade system.',
@@ -142,18 +148,18 @@ export default function Landing() {
   return (
     <div className="min-h-screen bg-white text-slate-900 antialiased">
       <Helmet>
-        <title>Msingi | School Management Platform Built for Africa</title>
+        <title>Msingi ERP | School Management Platform Built for Africa</title>
         <meta name="description" content="The school management platform built for Africa — by someone who taught here. CBC, CAIE, IB, M-Pesa, attendance, grades, report cards, and parent portals in one connected system." />
         <meta name="keywords" content="school management system Africa, school ERP Kenya, CBC school software, M-Pesa school fees, school management Kenya, school ERP Uganda Tanzania, student portal Africa, school admissions software" />
         <link rel="canonical" href="https://msingi.io/" />
         <meta property="og:type"        content="website" />
         <meta property="og:url"         content="https://msingi.io/" />
-        <meta property="og:title"       content="Msingi | School Management Platform Built for Africa" />
+        <meta property="og:title"       content="Msingi ERP | School Management Platform Built for Africa" />
         <meta property="og:description" content="The school management platform built for Africa — by someone who taught here. CBC, CAIE, IB, M-Pesa, attendance, grades, and parent portals in one system." />
         <meta property="og:image"       content="https://msingi.io/images/og-landing.png" />
-        <meta property="og:site_name"   content="Msingi" />
+        <meta property="og:site_name"   content="Msingi ERP" />
         <meta name="twitter:card"        content="summary_large_image" />
-        <meta name="twitter:title"       content="Msingi | School Management Platform Built for Africa" />
+        <meta name="twitter:title"       content="Msingi ERP | School Management Platform Built for Africa" />
         <meta name="twitter:description" content="CBC, CAIE, IB, M-Pesa, attendance, grades, report cards, and parent portals in one connected school platform." />
         <meta name="twitter:image"       content="https://msingi.io/images/og-landing.png" />
         <script type="application/ld+json">{JSON.stringify(SOFTWARE_SCHEMA)}</script>
@@ -504,6 +510,23 @@ export default function Landing() {
             <motion.div initial="hidden" whileInView="visible" viewport={VP} variants={fadeUp}>
               <LogoMarquee schools={PARTNER_SCHOOLS} />
             </motion.div>
+
+            <motion.div initial="hidden" whileInView="visible" viewport={VP} variants={stagger()} className="mt-12">
+              <motion.h2 variants={fadeUp} className="font-['Crimson_Pro'] text-2xl font-bold text-slate-900 mb-5">
+                What schools value in Msingi
+              </motion.h2>
+              <div className="grid sm:grid-cols-2 gap-5">
+                {SCHOOL_VALUES.map(({ school, quote }) => (
+                  <motion.figure key={school.name} variants={fadeUp} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm flex flex-col justify-between gap-5">
+                    <blockquote className="text-lg text-slate-800 leading-relaxed">“{quote}”</blockquote>
+                    <figcaption className="flex items-center gap-3">
+                      <img src={school.logo} alt="" className="h-10 w-10 object-contain rounded-md" loading="lazy" />
+                      <span className="text-sm font-semibold text-slate-600">{school.name}</span>
+                    </figcaption>
+                  </motion.figure>
+                ))}
+              </div>
+            </motion.div>
           </div>
         </section>
 
@@ -546,7 +569,6 @@ export default function Landing() {
       </main>
 
       <PublicFooter />
-      <FloatingActions />
     </div>
   );
 }

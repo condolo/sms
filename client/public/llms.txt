@@ -1,4 +1,4 @@
-# Msingi
+# Msingi ERP
 
 > School management platform built for African schools. 27 connected modules, plus student and parent portals, covering attendance, grades, finance, admissions, report cards, timetabling, HR and payroll, medical centre, inventory, and more.
 
@@ -12,11 +12,11 @@ Collins Ndolo — Physics teacher, academic coordinator, STEM educator, AI in Ed
 
 ## Pricing
 
-- Base: KES 250 per student per term (full admin + teacher access, all modules)
-- Student Portal: KES 300 per student per term (adds student-facing portal)
-- Family Portal: KES 350 per student per term (adds parent-facing portal)
+- Base: KSh 250 per student per term (full admin + teacher access, all modules)
+- Student Portal: KSh 300 per student per term (adds student-facing portal)
+- Family Portal: KSh 350 per student per term (adds parent-facing portal)
 
-One-time setup fee from KES 45,000, by school size (see /pricing). No lock-in. No module-by-module pricing.
+One-time setup fee from KSh 45,000, by school size (see /pricing). No lock-in. No module-by-module pricing.
 
 ## Where Msingi operates
 
