@@ -49,6 +49,7 @@ const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, fail, E } = require('../utils/response');
 const { parseCSV, csvCell } = require('../utils/csv');
 const { isYearArchived } = require('../utils/archival');
+const { assessmentNames } = require('../utils/assessment-names');
 const { recordClassHistory, yearIdOf } = require('../utils/class-history');
 const { tagUntaggedMarks } = require('../utils/untagged-marks');
 const AuditService = require('../services/audit');
@@ -137,9 +138,10 @@ async function _plan(req, body) {
   // The school-wide setup — the same one report cards use (report-cards.js
   // _loadCaConfig), so imported assessments count on past report cards.
   const config = await getConfig(schoolId, null);
-  const typeDef = (config.customTypes || []).find(t => String(t.key).toUpperCase() === assessmentType);
+  const types = (await assessmentNames(ctx, schoolId)).types(config.customTypes, { academicYearId, termNumber });
+  const typeDef = types.find(t => String(t.key).toUpperCase() === assessmentType);
   if (!typeDef) {
-    return fatal(`"${assessmentType}" is not one of the school's assessments (Exams → Configuration). Set up: ${(config.customTypes || []).map(t => t.label || t.key).join(', ') || 'none'}.`);
+    return fatal(`"${assessmentType}" is not one of the school's assessments (Exams → Configuration). Set up: ${types.map(t => t.label || t.key).join(', ') || 'none'}.`);
   }
   const maxInstances = Number(typeDef.instances) || 1;
   const weightWarning = !(Number(typeDef.weight) > 0)

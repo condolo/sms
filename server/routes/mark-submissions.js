@@ -50,6 +50,7 @@ const { resolveRcTemplate } = require('../utils/rc-template-scale');
 // exact same "fetch or seed this school's customTypes" helper assessment.js's
 // own /marks write routes validate assessmentType against (see below).
 const { getConfig } = require('./assessment');
+const { assessmentNames } = require('../utils/assessment-names');
 
 const router = express.Router();
 const PLAN   = planGate('mark_submissions');
@@ -223,7 +224,7 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), async (re
       .sort({ createdAt: -1 })
       .limit(500)
       .lean();
-    return ok(res, docs);
+    return ok(res, (await assessmentNames(tenantContext(req), schoolId)).rows(docs));
   } catch (err) {
     console.error('[mark-submissions GET /]', err);
     return E.serverError(res);
@@ -289,7 +290,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async 
         const kgCfg = await getConfig(schoolId, data.academicYearId || null);
         const validCycles = new Set(kgCfg.customTypes.map(t => t.key));
         if (!validCycles.has(encodedCycle)) {
-          return E.badRequest(res, `Invalid cycle "${encodedCycle}". Configured types: ${[...validCycles].join(', ')}`);
+          return E.badRequest(res, `Invalid cycle "${encodedCycle}". Configured types: ${kgCfg.customTypes.map(t => t.code || t.key).join(', ')}`);
         }
       }
     } else {
@@ -300,7 +301,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async 
       const cfg = await getConfig(schoolId, data.academicYearId || null);
       const validKeys = new Set(cfg.customTypes.map(t => t.key));
       if (!validKeys.has(data.assessmentType)) {
-        return E.badRequest(res, `Invalid assessment type "${data.assessmentType}". Configured types: ${[...validKeys].join(', ')}`);
+        return E.badRequest(res, `Invalid assessment type "${data.assessmentType}". Configured types: ${cfg.customTypes.map(t => t.code || t.key).join(', ')}`);
       }
     }
 
@@ -367,7 +368,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async 
       tenantModel('subjects', tenantContext(req)).findOne({ id: data.subjectId, schoolId }).select('name').lean(),
     ]);
     const notifyLabel = `${subjectDoc?.name ?? data.subjectId} — ${classDoc?.name ?? data.classId}`;
-    const typeLabel   = isKg ? 'Kindergarten indicator' : data.assessmentType;
+    const typeLabel   = isKg ? 'Kindergarten indicator' : (await assessmentNames(tenantContext(req), schoolId)).code(data);
     const notifyBody  = `${typeLabel} marks for Term ${data.termNumber} have been submitted for review.`;
 
     if (existing) {

@@ -59,8 +59,9 @@ export default function PastResultsTab({ years = [] }) {
   const termCount = Math.max(1, Math.min(3, year?.terms?.length || 3));
 
   const { data: cfgRaw } = useQuery({
-    queryKey: ['assessment', 'config'],
-    queryFn:  () => assessmentApi.getConfig(),
+    queryKey: ['assessment', 'config', { yearId, termNumber }],
+    queryFn:  () => assessmentApi.getConfig(termNumber ? { namesForTerm: termNumber, namesForYear: yearId || undefined } : undefined),
+    placeholderData: prev => prev,
     staleTime: 10 * 60_000,
   });
   const types = cfgRaw?.data?.customTypes ?? DEFAULT_CUSTOM_TYPES;

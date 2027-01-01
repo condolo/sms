@@ -227,7 +227,7 @@ export default function WeeklySnapshotDetail() {
                   <ul className="space-y-1.5 text-sm text-slate-700">
                     {sections.assignments.map((a, i) => (
                       <li key={i} className="flex justify-between">
-                        <span>{a.assessmentType} #{a.instance}{a.label ? ` — ${a.label}` : ''}</span>
+                        <span>{a.typeCode ?? a.assessmentType} #{a.instance}{a.label ? ` — ${a.label}` : ''}</span>
                         <span className="font-semibold tabular-nums">{a.rawScore}/100</span>
                       </li>
                     ))}

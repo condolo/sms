@@ -341,8 +341,9 @@ export default function ReportCardsTab() {
   // even before a class is picked, unlike generateData's own customTypes
   // (which only arrives after a successful generate).
   const { data: assessmentConfigData } = useQuery({
-    queryKey: ['assessment', 'config'],
-    queryFn:  () => assessmentApi.getConfig(),
+    queryKey: ['assessment', 'config', { yearId, termNum }],
+    queryFn:  () => assessmentApi.getConfig(termNum ? { namesForTerm: termNum, namesForYear: yearId || undefined } : undefined),
+    placeholderData: prev => prev,
     staleTime: 5 * 60_000,
   });
   const schoolCustomTypes = assessmentConfigData?.data?.customTypes ?? DEFAULT_CUSTOM_TYPES;

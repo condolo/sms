@@ -171,7 +171,7 @@ export default function MarkListTab({ years }) {
               label="Instance"
               value={String(instance)}
               onChange={v => setInstance(Number(v))}
-              options={Array.from({ length: instanceCount }, (_, i) => ({ value: String(i + 1), label: `${selectedEntry.assessmentType} ${i + 1}` }))}
+              options={Array.from({ length: instanceCount }, (_, i) => ({ value: String(i + 1), label: `${selectedEntry.typeCode ?? selectedEntry.assessmentType} ${i + 1}` }))}
             />
           )}
         </div>

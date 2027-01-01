@@ -186,7 +186,7 @@ The dashboard only shows cards, charts, and Quick Actions for modules your role 
 - **Quick Actions grid**: all modules your role can access — Enrol Student, Mark Attendance, Admissions, Finance, HR, Lessons, Reports, and more; each tile shows only when you have permission
 - **Recently Enrolled**: latest student enrolments
 - **Students by Gender** chart and monthly enrolment trend
-- **Upcoming Events**, **Announcements**, and **Birthdays** widgets
+- **Upcoming Events** (the next six, including any still running), **Announcements**, and **Birthdays** widgets
 
 ### Teacher / Staff
 Teachers and staff land on the main `/dashboard` (inside the sidebar shell) — not a separate portal. The teacher view includes:
@@ -483,6 +483,8 @@ Navigate to **Grades & Assessment** in the sidebar for the structured term-based
 | **ET** | End-Term Exam | 40% |
 
 Weights are fully configurable by the school admin. The system enforces that they always total **100%** — it will block saving if they don't.
+
+**Renaming a type (v5.347.0).** In **Exams → Configuration → Assessment Types**, type a new code or name, for example PR and Presentation in place of HW. Choose the term the **new name starts from**, and check what **earlier terms keep**. Then save. Marks stay where they are, and reports for earlier terms keep the old name, even if you publish them again. Do not add a second type for this: it would start with no marks.
 
 ### Mark Entry (Teachers)
 1. Go to **Grades & Assessment → ✏️ Mark Entry**
@@ -930,8 +932,12 @@ If you have not yet saved a meeting link in your profile, a yellow banner appear
 2. Set title, date, time, type (school-wide, class, staff only), and description.
 3. Click **Save** — the event appears on the calendar.
 
+Coming events also show on the dashboards of staff and teachers, and of the parents and students they are addressed to.
+
 ### Calendar Views
-Switch between **Month**, **Week**, and **List** views using the view toggle.
+Switch between **Month**, **List** and **Birthdays** using the view toggle.
+
+In the Month view each day shows two events. If there are more, click **+1 more** (or the day) to see everything on that day, then click an event to open it. Closing it brings you back to the list.
 
 ### Event Types
 - **School-wide**: visible to all roles
@@ -945,11 +951,10 @@ When an event's category is **Online Class**, anyone viewing the event detail wi
 - A **Passcode** line (if one was saved) so participants can copy it before joining.
 
 ### Birthday Indicators
-The calendar automatically marks days that have student or staff birthdays with a 🎂 emoji next to the date number.
+The calendar automatically marks days that have student or staff birthdays with a 🎂 and the person's first name, or the number of birthdays when there are several.
 
-- **Click the 🎂** to open a popup showing everyone celebrating on that day — their name, role/class, and the age they are turning.
-- Today's birthdays show a **"Turns N! 🎉"** badge; future birthdays show their age.
-- Multiple people sharing a birthday are all listed together.
+- **Click the 🎂** to open the **Birthdays** view for that month, with each person's name, whether they are a student or staff, and the date.
+- Today's birthdays are shown at the top.
 
 ---
 

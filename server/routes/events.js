@@ -13,7 +13,9 @@ const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const router = express.Router();
 router.use(authMiddleware, tenantMiddleware, moduleGate('events'));
 
-/* GET /api/events — list events for this school */
+/* GET /api/events — list events for this school.
+   ongoing=1 with `from`: also events that began earlier and have not ended.
+   limit: the first N only; `total` is always the full count. */
 router.get('/', rbac('events', 'read'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
@@ -29,8 +31,14 @@ router.get('/', rbac('events', 'read'), async (req, res) => {
       if (to)   filter.startDate.$lte = to;
     }
 
-    const events = await Event.find(filter).sort({ startDate: 1 }).lean();
-    res.json({ events });
+    if (from && !to && req.query.ongoing) {
+      delete filter.startDate;
+      filter.$or = [{ startDate: { $gte: from } }, { endDate: { $gte: from } }];
+    }
+
+    const all = await Event.find(filter).sort({ startDate: 1 }).lean();
+    const limit = parseInt(req.query.limit, 10);
+    res.json({ events: limit > 0 ? all.slice(0, limit) : all, total: all.length });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

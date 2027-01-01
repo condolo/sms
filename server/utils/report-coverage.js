@@ -89,7 +89,7 @@ async function reportCoverage(ctx, schoolId, { termNumber, academicYearId, cycle
     const n = Math.max(1, Number(t.instances) || 1);
     for (let i = 1; i <= n; i++) {
       const w = windows.get(key(t.key, i));
-      const name = n > 1 ? `${t.key} ${i}` : t.key;   // "HW 1", "HW 2"; a single-instance type is just "MT"
+      const name = n > 1 ? `${t.code || t.key} ${i}` : (t.code || t.key);   // "HW 1", "HW 2"; a single-instance type is just "MT"
       const covered = w ? w.dateFrom <= cutoff : isLastReport;
       if (covered) {
         include.add(key(t.key, i));

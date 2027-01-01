@@ -6,6 +6,59 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.348.0] - 2027-01-01 - Calendar events show on every dashboard
+
+Events were saved and showed on the Events page, but the staff dashboard, the teacher view and the parents' notices always said there were none.
+
+### Fixed
+- **Staff dashboard** (`client/src/pages/Dashboard.jsx`) read `data` and `date`; `GET /events` answers `events`, and an event has `startDate`.
+- **Teacher dashboard** (`teacher-portal.js`) and **parents' notices** (`parent-portal.js GET /notices`) searched on a `date` field that events do not have. Notices now also leave out events not addressed to parents.
+- **An event that has started and not ended** stays on the dashboards until its last day.
+- **Parents' School Calendar and the student's School Events** listed only the next four. They now list all coming events (up to 100).
+
+### Added
+- `GET /events`: `ongoing=1` (with `from`), `limit`, and `total` in the answer. The Events page sends neither and gets what it did before.
+- Parent and student dashboards return `calendarEvents` beside `upcomingEvents` (still four).
+
+### Not changed
+- Saved events and who they are addressed to.
+
+---
+
+## [v5.347.0] - 2027-01-01 - An assessment type can be renamed from a chosen term
+
+A school wanted HW to become PR (Presentation) from Term 2, with Term 1 reports still saying HW.
+
+### Added
+- **Exams → Configuration → Assessment Types:** the Type box can be edited. When a type or its name changes, the screen asks which term the new name starts from and what earlier terms keep, filled in from the last published reports. "Every term" is also offered.
+- **`server/utils/assessment-names.js`:** the one place that says what a type is called in a given term. Used by the Markbook, schedule, reminders, exams, mark list, past results, report cards and their PDFs, weekly snapshots, and the parent and student portals.
+- `GET /assessment/types/earlier-names`; `namesForTerm` and `namesForYear` on `GET /assessment/config`; each rename is written to `assessment_audit_log` (`TYPES_RENAMED`).
+
+### How it stays safe
+- The stored key never changes, so marks, schedules, weights and published reports are not touched. Publishing an earlier term again keeps that term's names.
+- A code another type uses, or used, is refused.
+
+### Not changed
+- Schools that do not rename a type.
+
+---
+
+## [v5.346.0] - 2027-01-01 - "+1 more" on the calendar shows everything on that day
+
+A day in the month view has room for two events. A third was hidden behind "+1 more", and clicking that, or the day, opened the day's first event, so the hidden one could not be reached from the month view.
+
+### Fixed
+- **"+N more"** (`client/src/pages/events/EventsPage.jsx`) is now a button that lists every event on that day, and its birthdays. Click one to open it; close it to return to the list.
+- **Clicking a day** with two or more events opens the same list. A day with one event still opens that event.
+
+### Docs
+- The guides described a Week view and a birthday popup that the page does not have. They now describe Month, List and Birthdays.
+
+### Not changed
+- Saved events, who can see them, and the server.
+
+---
+
 ## [v5.345.0] - 2027-01-01 - Nobody sees a module, tab or button their role was not given
 
 Settings saves each ticked row on its own and also a module-wide list, the sum of its rows. Most screens asked the module-wide list, so one ticked row showed the whole module.

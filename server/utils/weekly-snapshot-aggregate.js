@@ -53,6 +53,7 @@
 'use strict';
 
 const { tenantModel } = require('./tenant-model');
+const { assessmentNames } = require('./assessment-names');
 
 const GROWTH_COLLECTIONS = ['growth_leadership', 'growth_activities', 'growth_service', 'growth_awards', 'growth_projects'];
 
@@ -138,7 +139,7 @@ async function buildSnapshotsForSchool(ctx, weekStart, weekEnd, timezone, roster
   ] = await Promise.all([
     tenantModel('assessment_marks', ctx)
       .find({ schoolId: ctx.schoolId, studentId: { $in: studentIds }, createdAt: instantRange, source: { $ne: 'past_import' } }) // v5.278.0: imported past results are not "this week's marks"
-      .select('studentId subjectId assessmentType instance rawScore label createdAt').lean(),
+      .select('studentId subjectId assessmentType instance termNumber academicYearId rawScore label createdAt').lean(),
 
     tenantModel('attendance', ctx)
       .find({ schoolId: ctx.schoolId, studentId: { $in: studentIds }, date: { $gte: weekStart, $lte: weekEnd } })
@@ -178,7 +179,8 @@ async function buildSnapshotsForSchool(ctx, weekStart, weekEnd, timezone, roster
 
   // Instant-field collections need the precise in-memory pass the padded
   // DB query above only loosely bounded.
-  const marksInWeek   = marks.filter(m => _inWeekWindow(m.createdAt, weekStart, weekEnd, timezone));
+  const names         = await assessmentNames(ctx, ctx.schoolId);
+  const marksInWeek   = names.rows(marks.filter(m => _inWeekWindow(m.createdAt, weekStart, weekEnd, timezone)));
   const growthInWeek  = growthByCollection.flat().filter(g => _inWeekWindow(g.createdAt, weekStart, weekEnd, timezone));
   const libraryInWeek = libraryLoans.filter(l =>
     (l.dueDate >= weekStart && l.dueDate <= weekEnd) ||
@@ -222,6 +224,7 @@ async function buildSnapshotsForSchool(ctx, weekStart, weekEnd, timezone, roster
       })),
       assignments: (marksByStudent.get(student.id) ?? []).map(m => ({
         subjectId: m.subjectId, assessmentType: m.assessmentType,
+        ...(m.typeCode ? { typeCode: m.typeCode } : {}),
         instance: m.instance, rawScore: m.rawScore, label: m.label ?? null,
         markedAt: m.createdAt,
       })),

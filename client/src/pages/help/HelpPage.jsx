@@ -786,7 +786,11 @@ const SECTIONS = [
     articles: [
       {
         q: 'What is the CA / HW / MT / ET system?',
-        a: 'CA = Continuous Assessment, HW = Homework, MT = Mid-Term test, ET = End-Term exam. Each component has a configurable percentage weight that adds up to 100% of the final grade.',
+        a: 'CA = Continuous Assessment, HW = Homework, MT = Mid-Term test, ET = End-Term exam. Each component has a configurable percentage weight that adds up to 100% of the final grade. Your school may use other names.',
+      },
+      {
+        q: 'Can we rename an assessment type, e.g. HW to PR?',
+        a: 'Yes. In Exams → Configuration → Assessment Types, change the type and name, then choose the term the new name starts from. Marks stay where they are, and report cards for earlier terms keep the old name. Do not add a new type for this, because it would start with no marks.',
       },
       {
         q: 'How do I enter marks in the markbook?',
@@ -976,11 +980,15 @@ const SECTIONS = [
       },
       {
         q: 'How do birthday indicators work?',
-        a: 'Days with student or staff birthdays show a 🎂 icon. Clicking it lists everyone celebrating that day with their name, class/role, and the age they are turning.',
+        a: 'Days with student or staff birthdays show a 🎂. Clicking it opens the Birthdays view, which lists everyone celebrating that month with their name and date.',
       },
       {
-        q: 'Can I switch between month, week, and list view?',
-        a: 'Yes. Use the Month / Week / List toggle at the top of the Events page. List view is useful for scanning upcoming events chronologically.',
+        q: 'Can I switch between month and list view?',
+        a: 'Yes. Use the Month / List / Birthdays buttons at the top of the Events page. List view is useful for scanning upcoming events in date order.',
+      },
+      {
+        q: 'A day says "+1 more". How do I see the rest?',
+        a: 'Click "+1 more", or the day itself. Everything on that day is listed. Click an event to open it.',
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',

@@ -51,6 +51,9 @@ import SharePreviewModal, { minimiseName } from '@/components/share/SharePreview
 import { messages as messagesApi, parentMessaging, parentPortal, auth as authApi } from '@/api/client.js';
 import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
 
+/* The school's own name for its homework mark, e.g. "Presentation"; null while it is still called homework. */
+const ownName = (label) => (label && !/homework|assignment/i.test(label) ? label : null);
+
 /* ── API helpers ────────────────────────────────────────────────── */
 const API_BASE = import.meta.env.VITE_API_BASE || '';
 async function _fetch(path) {
@@ -1059,7 +1062,7 @@ export default function ParentDashboard() {
           <Card id="section-calendar-teaser">
             <CardHeader
               icon={Calendar} iconClass="text-blue-500" title="School Calendar"
-              right={<span className="text-[11px] font-semibold text-blue-600 bg-blue-50 px-2.5 py-[5px] rounded-full">{d.upcomingEvents.length} upcoming</span>}
+              right={<span className="text-[11px] font-semibold text-blue-600 bg-blue-50 px-2.5 py-[5px] rounded-full">{(d.calendarEvents ?? d.upcomingEvents).length} upcoming</span>}
             />
             <div className="divide-y divide-slate-50">
               {d.upcomingEvents.slice(0, 3).map((ev, i) => {
@@ -1158,15 +1161,15 @@ export default function ParentDashboard() {
         {d.subjectMarks?.some(s => s.assignmentScore != null) && (
           <Card id="section-assignments">
             <CardHeader
-              title="Assignments"
-              right={<span id="assignments-badge" className="text-[11px] font-semibold text-purple-600 bg-purple-50 px-2.5 py-[5px] rounded-full shrink-0">Homework</span>}
+              title={ownName(d.assignmentLabel) ?? 'Assignments'}
+              right={<span id="assignments-badge" className="text-[11px] font-semibold text-purple-600 bg-purple-50 px-2.5 py-[5px] rounded-full shrink-0">{ownName(d.assignmentLabel) ? 'Report card' : 'Homework'}</span>}
             />
             <div id="assignments-list" className="divide-y divide-slate-50">
               {d.subjectMarks.filter(s => s.assignmentScore != null).map((sub, i) => (
                 <div key={`assign-${sub.subjectId ?? i}`} id={`assignment-${sub.subjectId ?? i}`} className="flex items-center gap-3 px-[18px] py-3">
                   <div className="flex-1 min-w-0">
                     <p className="text-[13px] font-medium text-slate-800 truncate">{sub.subjectName}</p>
-                    <p className="text-[11px] text-slate-400">Homework / Assignment</p>
+                    <p className="text-[11px] text-slate-400">{d.assignmentLabel ?? 'Homework / Assignment'}</p>
                   </div>
                   <span className="text-[13px] font-bold text-slate-700">{Math.round(sub.assignmentScore)}%</span>
                 </div>
@@ -1737,11 +1740,11 @@ export default function ParentDashboard() {
   function CalendarPage() {    return (
       <Card id="section-calendar">
         <CardHeader icon={Calendar} iconClass="text-blue-500" title="School Calendar" />
-        {!d.upcomingEvents?.length ? (
+        {!(d.calendarEvents ?? d.upcomingEvents)?.length ? (
           <p className="text-[12px] text-slate-400 text-center py-8">No upcoming events</p>
         ) : (
           <div id="events-list" className="divide-y divide-slate-50">
-            {d.upcomingEvents.map((ev, i) => {
+            {(d.calendarEvents ?? d.upcomingEvents).map((ev, i) => {
               const days = _daysUntil(ev.date);
               return (
                 <div key={`ev-${ev.id ?? i}`} id={`event-item-${ev.id ?? i}`} className="flex items-center gap-3 px-[18px] py-3">

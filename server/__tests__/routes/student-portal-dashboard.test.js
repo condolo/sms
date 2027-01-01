@@ -762,6 +762,7 @@ describe('GET /dashboard — upcoming events', () => {
     const res = await supertest(buildApp()).get('/api/student-portal/dashboard');
     expect(res.body.data.upcomingEvents).toHaveLength(1);
     expect(res.body.data.upcomingEvents[0].title).toBe('Sports Day');
+    expect(res.body.data.calendarEvents).toHaveLength(1);   // the full list (v5.348.0)
   });
 });
 

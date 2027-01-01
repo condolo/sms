@@ -18,6 +18,7 @@ const { planGate }       = require('../middleware/plan');
 const PLAN = planGate('student_portal');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { snapshotNames } = require('../utils/assessment-names');
 const { OWED } = require('../utils/payment-rules');
 const { sortReportsByPeriod } = require('../utils/report-order');
 const { coverageStreamOr } = require('../utils/topic-coverage');
@@ -486,7 +487,7 @@ router.get('/dashboard', authMiddleware, PLAN, async (req, res) => {
           audienceClause('students'),
         ],
       })
-        .sort({ startDate: 1 }).limit(4)
+        .sort({ startDate: 1 }).limit(100)
         .select('title startDate endDate category location')
         .lean()
         .then(rows => rows.map(e => ({ ...e, date: e.startDate })))
@@ -577,6 +578,7 @@ router.get('/dashboard', authMiddleware, PLAN, async (req, res) => {
       }),
       lessonsCoverage,
       subjectMarks,
+      assignmentLabel: (await snapshotNames(tenantContext(req), schoolId, reportCards[0]?.id)).HW?.label ?? null,
       timetableToday,
       timetablePublished,
       reportCards: reportCardsOut,
@@ -585,7 +587,9 @@ router.get('/dashboard', authMiddleware, PLAN, async (req, res) => {
       behaviourSummary: { totalPoints, badgeLevel, latestReward, latestComment },
       upcomingExams:    upcomingExamsDocs.map(_examForStudent),
       announcements:    announcementsDocs,
-      upcomingEvents:   upcomingEventsDocs,
+      // The next few for the home cards; the calendar lists them all (v5.348.0).
+      upcomingEvents:     upcomingEventsDocs.slice(0, 4),
+      calendarEvents:     upcomingEventsDocs,
       /* An active loan whose due date has passed IS overdue — derived here so
          Home's badge agrees with the weekly snapshot's own library section,
          which already derives the same way. The stored status stays 'active'
