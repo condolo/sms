@@ -783,7 +783,23 @@ function MarkbookTab({ years }) {
     queryFn:  () => classesApi.list({ limit: 200, status: 'active', assessmentScope: true }),
     staleTime: 5 * 60_000,
   });
-  const classesList = classesData?.data ?? [];
+  /* Part-time handover (v5.340.0): learners whose subject is taught in a part-time
+     session have their marks and comment entered by the session's teacher. Their
+     classes and subjects join this teacher's pickers even without an assignment. */
+  const { data: myHandoversData } = useQuery({
+    queryKey: ['assessment', 'handovers', 'mine'],
+    queryFn:  () => assessmentApi.myHandovers(),
+    staleTime: 5 * 60_000,
+  });
+  const myHandovers = myHandoversData?.data ?? [];
+  const classesList = useMemo(() => {
+    const list = [...(classesData?.data ?? [])];
+    const have = new Set(list.map(c => c.id ?? c._id));
+    for (const h of myHandovers) {
+      if (h.classId && !have.has(h.classId)) { have.add(h.classId); list.push({ id: h.classId, name: h.className || 'Class' }); }
+    }
+    return list;
+  }, [classesData, myHandovers]);
 
   /* ── Subjects: from assignments for teacher, all for admin ── */
   const { data: allSubjectsData } = useQuery({
@@ -836,6 +852,10 @@ function MarkbookTab({ years }) {
   // back to the whole class, listing students who do not take the subject.
   const subjectRulesReady = !!classSubjectsData?.data;
   const isElectiveSubject = !!subjectId && (classSubjectsData?.data ?? []).some(r => r.subjectId === subjectId && r.isCompulsoryForClass === false);
+  // This teacher has the class+subject only through part-time sessions (v5.340.0).
+  const handoverOnly = isTeacher && !!classId && !!subjectId
+    && !assignments.some(a => a.classId === classId && a.subjectId === subjectId)
+    && myHandovers.some(h => h.classId === classId && h.subjectId === subjectId);
   // The stream the roster is actually for. A teacher with exactly one assigned stream
   // in this class is not asked to pick it, but the roster is already scoped to it, so
   // submissions must carry it too. Without this a submission had no stream and locked
@@ -893,7 +913,7 @@ function MarkbookTab({ years }) {
     if (!resolvedTemplate) return all;
     const inTemplate = new Set((resolvedTemplate.subjects ?? []).map(s => s.subjectId));
     return all.filter(s => inTemplate.has(s.id ?? s._id));
-  }, [isTeacher, assignments, classId, allSubjectsData, classSubjectsData, resolvedTemplate]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isTeacher, assignments, myHandovers, classId, allSubjectsData, classSubjectsData, resolvedTemplate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A subject picked before the class's template loaded, or kept from another class, is cleared.
   useEffect(() => {
@@ -908,10 +928,10 @@ function MarkbookTab({ years }) {
     if (isTeacher) {
       const seen = new Set();
       // Whole-class assignments (electives) are always offered; stream assignments only for the chosen stream.
-      return assignments
-        .filter(a => a.classId === classId)
-        .map(a => ({ id: a.subjectId, name: a.subjectName }))
-        .filter(s => s.id && !seen.has(s.id) && seen.add(s.id));
+      return [
+        ...assignments.filter(a => a.classId === classId).map(a => ({ id: a.subjectId, name: a.subjectName })),
+        ...myHandovers.filter(h => h.classId === classId).map(h => ({ id: h.subjectId, name: h.subjectName })),
+      ].filter(s => s.id && !seen.has(s.id) && seen.add(s.id));
     }
     if (!classId) return [];
     const curriculumIds = new Set((classSubjectsData?.data ?? []).map(r => r.subjectId));
@@ -998,11 +1018,30 @@ function MarkbookTab({ years }) {
       // assessmentScope=true here closes the same school-level-role-with-
       // a-real-stream-assignment gap already fixed for Attendance/Lessons.
       : classesApi.students(classId, { limit: 500, status: 'active', assessmentScope: true }),
-    enabled:  !!classId && !!subjectId && subjectRulesReady && (!needsStreamSelection || !!streamId),
+    enabled:  !!classId && !!subjectId && subjectRulesReady && (!needsStreamSelection || !!streamId) && !handoverOnly,
     // Who takes an optional subject can be changed by someone else at any time.
     staleTime: isElectiveSubject ? 0 : 5 * 60_000,
   });
-  const students = studentsData?.data ?? [];
+  // Only the part-timers handed to this teacher: their own learners, nobody else in the class.
+  const students = handoverOnly
+    ? myHandovers
+        .filter(h => h.classId === classId && h.subjectId === subjectId)
+        .map(h => { const [firstName, ...rest] = (h.name || '').split(' '); return { id: h.studentId, firstName, lastName: rest.join(' '), admissionNumber: h.admissionNumber, streamId: h.streamId }; })
+    : (studentsData?.data ?? []);
+  // Learners of this class handed to a part-time session teacher for this subject:
+  // shown read-only here, with who enters them.
+  const { data: classHandoversData } = useQuery({
+    queryKey: ['assessment', 'handovers', classId, subjectId],
+    queryFn:  () => assessmentApi.handovers({ classId, subjectId }),
+    enabled:  !!classId && !!subjectId && !handoverOnly,
+    staleTime: 60_000,
+  });
+  const handedTo = useMemo(() => {
+    const mine = new Set(myHandovers.filter(h => h.subjectId === subjectId).map(h => h.studentId));
+    const out = {};
+    if (isTeacher) for (const h of classHandoversData?.data ?? []) if (!mine.has(h.studentId)) out[h.studentId] = h.teacherName || 'their session teacher';
+    return out;
+  }, [isTeacher, classHandoversData, myHandovers, subjectId]);
 
   const canQuery = !!(classId && (!needsStreamSelection || streamId) && subjectId && selectedEntry);
 
@@ -1800,6 +1839,7 @@ function MarkbookTab({ years }) {
                       <td className="px-3 py-1.5 sticky left-8 bg-white min-w-[160px]">
                         <div className="text-sm font-medium text-slate-800 leading-tight">{s.firstName} {s.lastName}</div>
                         {s.admissionNumber && <div className="text-[11px] text-slate-400">{s.admissionNumber}</div>}
+                        {handedTo[sid] && <div className="text-[11px] text-amber-700">Part-time: entered by {handedTo[sid]}</div>}
                       </td>
                       {cols.map((col, colIdx) => (
                         <td key={col.colId} className="px-2 py-1.5">
@@ -1807,7 +1847,7 @@ function MarkbookTab({ years }) {
                             value={scores[sid]?.[col.colId]}
                             markState={markStates[sid]?.[col.colId] ?? 'present'}
                             rowIdx={rowIdx} colIdx={colIdx}
-                            isLocked={(selectedEntry?.isLocked ?? false) || isInstanceReadOnly(col.instance)}
+                            isLocked={(selectedEntry?.isLocked ?? false) || isInstanceReadOnly(col.instance) || !!handedTo[sid]}
                             hasConflict={conflictedCellKeys.has(`${sid}|${col.colId}`)}
                             saved={savedKeys.has(`${sid}|${col.colId}`)}
                             onChange={v => setCell(sid, col.colId, v)}
@@ -1822,7 +1862,7 @@ function MarkbookTab({ years }) {
                           <GridComment
                             key={`${sid}|${subjectId}|${selectedEntry?.termNumber}|${selectedEntry?.academicYearId ?? ''}`}
                             value={draftCommentsByStudent?.[sid]?.subjectComments?.[subjectId] ?? ''}
-                            disabled={!canComment}
+                            disabled={!canComment || !!handedTo[sid]}
                             unsaved={sid in pendingComments}
                             error={commentErrors[sid]}
                             saving={sid in savingIds}

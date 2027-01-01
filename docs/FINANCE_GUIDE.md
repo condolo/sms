@@ -98,6 +98,16 @@ Each new term invoice notifies guardians through the school's notification setti
 
 ---
 
+### Part-time learners *(v5.322.0, attendance from sessions v5.341.0)*
+
+Only for schools that turned on **Regular and part-time learners**. In **Finance → Part-time**, choose the dates and click **Show learners**. Each learner is billed at their own rate, as a draft invoice.
+
+- **What they attended** comes from the session marks when the learner had part-time sessions in those dates: **Present** and **Late** are billed (Late in full); **Absent** is not; **Excused** is not billed once you confirm it. Otherwise it comes from the register.
+- **To review** lists sessions nobody marked and Excused marks waiting for you. Tick the Excused ones and click **Confirm Excused**. A session nobody marked is for its teacher to mark; ask them, or someone who manages the timetable.
+- A learner billed per hour, day or week can't be billed for those dates while anything is left to review. A monthly or termly rate doesn't depend on attendance, so it can be billed anyway.
+- A learner added to a session part-way through is only counted from the day they were added. The weeks before that are not theirs, so they never show as to review.
+- If a teacher changes a confirmed Excused mark, it needs confirming again.
+
 ## 5. Early Payment
 
 Early payment is paid **by the first day of the term**. It gives a discount on the term's invoice.

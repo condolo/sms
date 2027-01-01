@@ -3,7 +3,7 @@
 /* Duties a school gives to a person or a role by name, outside Roles & Permissions:
    the Behaviour Officer and the Attendance Conflict Resolver. The routes let that
    person in without a tick; GET /auth/permissions names their duties so the menu
-   shows them the module too (client config/access.js, v5.339.0). */
+   shows them the module too (client config/access.js, v5.345.0). */
 const { getWorkflowConfig, resolveStep } = require('./workflow-config');
 
 const DUTIES = { behaviour: 'behaviour_officer', attendance: 'attendance_conflict_officer' };

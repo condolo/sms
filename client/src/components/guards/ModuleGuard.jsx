@@ -1,5 +1,5 @@
 /* Around every signed-in page: an address whose module this person's role does not
-   include shows a plain notice instead of the page (v5.339.0). */
+   include shows a plain notice instead of the page (v5.345.0). */
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { useAccess } from '@/hooks/useAccess.js';

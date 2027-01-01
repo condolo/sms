@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [v5.339.0] - 2026-12-31 - Nobody sees a module, tab or button their role was not given
+## [v5.345.0] - 2027-01-01 - Nobody sees a module, tab or button their role was not given
 
 Settings saves each ticked row on its own and also a module-wide list, the sum of its rows. Most screens asked the module-wide list, so one ticked row showed the whole module.
 
@@ -27,12 +27,238 @@ Settings saves each ticked row on its own and also a module-wide list, the sum o
 
 ---
 
-## [v5.338.0] - 2026-12-30 - A Super Admin's open tab no longer shows one person while signed in as another
+## [v5.344.0] - 2027-01-01 - A Super Admin's open tab no longer shows one person while signed in as another
 
 ### Fixed
 - **"Your role does not have 'read' permission" for a Super Admin.** A browser holds one sign-in for all its tabs. When a teacher or parent signed in from a second tab, the first tab still showed the Super Admin, but the server saw the other person: it refused the modules, and a save would have been recorded under the wrong name. An open tab now moves to the newer sign-in at once, and asks for a sign-in if it cannot tell who it is (`client/src/utils/sessionOwner.js`; `GET /auth/permissions` now returns `userId`).
 - **Log out in the top bar** cleared the screen only. It now ends the sign-in on the server too, as the sidebar's button already did.
 - Someone who holds Super Admin as a second role has full access on screen too, as the server already allowed.
+
+---
+
+## [v5.343.1] - 2026-12-31 - fix(part-time): a learner added to a session part-way is not held for the weeks before they joined
+
+### Fixed
+- **Adding a learner to a weekly session that was already running** made every earlier week of it show as "not marked" for them. Finance → Part-time then held their invoice (per hour, day or week) until a teacher cleared weeks the learner was never in. Now the session remembers the day each added learner joined:
+  - **Billing:** earlier dates are not counted and not held for review.
+  - **Mark a day** and **Mark my part-time sessions:** a learner isn't listed for dates before they joined.
+  - **Marking:** a learner can't be marked for a date before they joined; the reason is shown.
+  - **Unchanged:** learners who were in the session from the start count every date, as before. Taking a learner out and adding them back starts their date again.
+- `part_time_sessions.learnerSince`: { studentId: 'YYYY-MM-DD' }, Nairobi date, set by `PUT /api/part-time-sessions/:id` only, never from the request body.
+
+### Tests / verified
+- 2 new cases in `part-time-sessions-real-mongo.test.js`:
+  - out and back in;
+  - an edit keeping the date;
+  - the day view;
+  - marking refused before joining;
+  - the billing count;
+  - the pure helpers.
+- All 4 part-time suites pass (86 tests), and the finance, term-billing and invoice suites pass (224 tests).
+- Security scan clean, RBAC coverage 100%, tenant ratchet held at 35.
+
+## [v5.343.0] - 2026-12-31 - feat(students): part-time columns in the student import
+
+The part-time plan's open item: a tuition centre can bring in its part-timers in one file instead of setting each up by hand.
+
+### Added
+- **Five optional columns in the student CSV:**
+  - `learnerType` (regular / part_time)
+  - `learningMode` (centre / virtual / homeschool)
+  - `partTimeDays`, e.g. `Mon 16:00-18:00; Sat 09:00-12:00`
+  - `partTimeRate` with `partTimeRateBasis` (hour / day / week / month / term)
+- **Template:** the downloaded template lists them, with notes and a part-time example row.
+- **Days:** written as `Mon` or `Monday` with 24-hour times. They're checked by the same rules as the profile form: the end must be after the start, and times on the same day can't overlap.
+- **Rates:** saved apart from the student record, as on the profile, and audited. Only someone with Finance Create or Edit can import one; for anyone else, a row with a rate is refused with the reason.
+- **Schools without the switch:** the columns are ignored, the students still come in, and the import says once that they were ignored. Old files without the columns import exactly as before.
+
+### Tests / verified
+- New `import-part-time-learners-real-mongo.test.js` (19). It covers:
+  - a part-timer with type, mode, days and rate;
+  - regular and blank types;
+  - 11 kinds of bad value, each refused with nothing created;
+  - no Finance access versus Finance Edit;
+  - a row that already exists never getting a rate;
+  - the switch off, and old files;
+  - the template;
+  - a second school with the same ids left untouched.
+- The existing import and part-time suites pass (96 tests across 5 suites).
+- Security scan clean, RBAC coverage 100%, tenant ratchet held at 35.
+
+## [v5.342.1] - 2026-12-31 - fix(website): the first-term offer shows at once, and to signed-in visitors too
+
+### Changed
+- **The offer card now shows on the public pages even when you are signed in.** It was hidden for anyone with a session, so staff who browse msingi.io while signed in never saw it. It still never shows on app pages, the login page, the contact page, a school's own pages or the Platform Console.
+- **It appears as soon as the page loads.** There is no 3 second pause and no waiting for the cookie choice. While the cookie banner is showing, the card (or its launcher) sits just above it, so Accept and Decline stay clickable.
+
+## [v5.342.0] - 2026-12-31 - feat(website): floating 3D first-term offer on the public site
+
+### Added
+- **First-term offer card** on the public marketing pages: "100% OFF · YOUR FIRST TERM · You only pay the one-time setup fee · REGISTER TODAY AND BE LIVE IN JANUARY 2027", on a navy card with a turning mint 3D coin and a slight tilt that follows the mouse.
+  - **When it shows:** 3 seconds after the visitor has answered the cookie banner, so the two never sit on top of each other. Main site only: never on a school's own pages, the demo school, the login page, a signed-in user or the Platform Console. It also steps aside while any pop-up window is open.
+  - **Close:** shrinks it to a small round "%" launcher, and that sticks for the rest of the browser session. The launcher reopens it. Escape also closes it.
+  - **REGISTER TODAY** goes to `/contact?offer=first-term-2027`; the form opens with "Explore institutional onboarding" and an offer message filled in. The card does not show on the contact page itself.
+  - **Desktop:** bottom-right, left of the WhatsApp button so that stays usable. **Phones:** a compact sheet across the bottom, respecting the safe area.
+  - **Reduced motion:** no floating, swaying or turning; the coin rests at an angle.
+  - **Ends by itself** on 1 February 2027 (`PROMO_ENDS` in the component), since it promises a January start.
+  - Uses the real logo from Platform Console → Branding.
+
+### Tests / verified
+- `vite build` passes. Checked in the browser at 1440×900 and 375×812: it arrives 3 seconds after the cookie choice; there's no sideways scroll; the card doesn't overlap the WhatsApp button on desktop; the button is tappable on a phone; close, the next page (launcher only), reopen and Escape all work; the button reaches the prefilled form; nothing shows on /login.
+
+## [v5.341.1] - 2026-12-31 - docs(website): dated text on the public site brought up to date
+
+### Changed
+- **Footer, on every public page:** "live at Mascit Lab Academy … for the 2026 academic year" becomes "live in 5 schools across Kenya and onboarding partner schools for the 2027 academic year", with links to the schools directory and the contact page. The count comes from the partner school list, so it stays right.
+- **Homepage and roadmap:** 2027 instead of 2026, and "Enquire about early access" becomes "Talk to us about joining", since Msingi is live.
+- **CMS fallback tagline:** "Now live in 4 schools … 2026" now uses the partner school count and 2027.
+- **Illustrative mockups:** the dashboard shows Term 2 · 2026–27; the events list and handbook use 2027 dates instead of 2025/2026.
+- **`llms.txt`** (read by AI search tools): prices now match the website (KES 250 / 300 / 350 per student per term, setup fee from KES 45,000; it said 150 / 200 / 250 and no setup fee), 27 modules plus portals (it said 24), the support address, the live schools, and the new finance, payroll, part-time and multi-branch features.
+- **`sitemap.xml`:** last-changed dates for the four pages edited today.
+
+### Not changed
+- The legal pages. The Accessibility Statement still says one issue is "being addressed in Q3 2026"; that date has passed, and the wording is for the owner to decide.
+
+## [v5.341.0] - 2026-12-31 - feat(finance): part-time billing follows the teachers' session marks
+
+Step 3 of the part-time plan. **Finance → Part-time** now counts what a part-timer attended from their part-time sessions, with the school's rules: **Present** and **Late** are billed (Late in full), **Absent** is not, **Excused** is not billed once Finance confirms it, and a session **nobody marked** is held, never billed automatically. Agreed with the school: a learner with held sessions waits until they are cleared; only Finance confirms Excused; only the teacher (or a timetable manager) marks a session; a learner with no sessions is still counted from the register.
+
+### Added
+- **What they attended** (was "Days attended in the register"): from session marks when the learner had sessions in the dates, otherwise from the register. Each row says which, with sessions billed, absent and excused.
+- **To review**, under each learner: sessions nobody marked (with the teacher who should mark them, or "Not taken place yet") and Excused marks waiting. Tick and **Confirm Excused**.
+- **Can't bill yet** for a learner billed per hour, day or week while anything is left to review. Create draft invoices skips them on the server too. Monthly and termly rates don't depend on attendance, so they are never held; their list is shown for information.
+- `POST /api/finance/part-time-billing/confirm-excused` (Run Term Billing permission). Only a mark still Excused and not yet confirmed changes. If the teacher changes it afterwards, it needs confirming again (unchanged since v5.339.0).
+
+### Fixed
+- **Deleting a school** (Platform Console) left its part-time sessions and session marks behind (since v5.338.0 / v5.339.0). Both are now removed with the school. Found by the Finance guard test once Finance read them.
+
+### Tests / verified
+- New `part-time-billing-sessions-real-mongo.test.js` (15): the four marks, hours from the mark's own times, register fallback, removed sessions, holds and generate refusing them, confirm then mark clears the hold, a confirmed Excused changed and changed back is held again, monthly rates not held, future sessions flagged, confirm touching only unconfirmed Excused, permission, validation, switch off, and a second school with the same ids untouched. Related part-time suites pass (69 in all). RBAC coverage and tenant ratchet unchanged. Client build compiles.
+- In the browser on the local demo school: Zawadi (per hour) showed 3 to review and Can't bill yet; confirming her Excused left 2; after her two sessions were marked she was billable at 3 hours (3 billed, 1 absent, 1 excused). Patience (monthly) listed 5 to review but stayed billable.
+
+### Not yet
+- Part-time columns in the student import.
+- A learner added to a weekly session part-way through shows the weeks before they joined as not marked; the teacher marks them Absent to clear them.
+
+## [v5.340.1] - 2026-12-31 - docs(website): the public site describes the finance module as it is now
+
+The public pages had not changed since 20 December, so they missed the new Finance work and several other features. Text only; nothing else changes.
+
+### Changed
+- **Homepage → Finance module preview:** fees, other income, expenses with approvals, budgets and requests to buy, bank and M-Pesa statement upload, and reports. The Finance tile now reads "Fees, spending, budgets".
+- **Homepage previews:** Student Records mentions regular and part-time learners; Timetable mentions shared lessons, subject colours and part-time sessions; HR & Payroll mentions recruitment and Kenyan payroll deductions.
+- **Lessons is now Lesson Plan** on the homepage and the platform overview, as in the app since v5.327.0.
+- **For Finance page:** the "Bursary & scholarship tracking" feature is removed, because Msingi has no bursary module. It is replaced by Expenses & approvals, Budgets & requests to buy, and Statement upload & reports.
+- **Platform overview:** the Finance, HR and Timetable descriptions are updated, and the bursary claim is removed.
+- **Roadmap:** STK Push, sign-in codes, multi-branch schools with a group dashboard, and the school calendar move from "Next" and "Future" to "Now", because they are live. School finance, recruitment and part-time learners are added under "Now". Bursaries stay under "Next".
+
+## [v5.340.0] - 2026-12-31 - feat(markbook): a part-timer's session teacher enters their marks and report comment for that subject
+
+Step 2 of the part-time plan, second part. Asked for by the school: a part-timer in Year 11 takes Biology with Ms. Joyce in a part-time session, though Year 11 Biology is Mr. Raila's. Ms. Joyce, not Mr. Raila, then enters that learner's Biology marks and comment. **The session is the handover**; there is nothing else to set up. Rules agreed with the school:
+1. **One session teacher per learner per subject.** A session with a different teacher for the same learner and subject is refused, naming the teacher who has them.
+2. **For the term.** Any session for that learner and subject in the current term counts, so if sessions stop mid-term (an end date, or the session removed), the session teacher keeps the term's marks.
+3. **The class teacher still sees** the learner's marks and comment, read-only.
+
+Management, and anyone with the school-wide mark grant, can still edit everything, as before. Only for schools with Regular and part-time learners switched on.
+
+### Added
+- **Markbook, session teacher:** the learner's class and subject appear in the pickers without a class assignment, with only their handed-over learners in the roster. Marks and the comment save as usual.
+- **Markbook, class teacher:** the learner's row is locked, with "Part-time: entered by <teacher>". The rest of the class is unchanged.
+- **Report cards** name the session teacher on that learner's subject (`utils/subject-teacher-names.js` now takes the learner as well as the stream).
+- `utils/session-handover.js` (`handovers`, `splitByHandover`, `myHandovers`, `myStudentIds`); `GET /api/assessment/handovers/mine` and `GET /api/assessment/handovers?classId&subjectId`.
+
+### Changed
+- Who may write follows the handover in every place that saves marks or subject comments: `POST /assessment/marks`, `/marks/bulk`, `DELETE /assessment/marks/:id`, `POST /indicator-marks/bulk`, `PUT /report-cards/draft-comments/:studentId/subject/:subjectId` and `PUT /report-cards/:id/comments`. A mark for a learner handed to someone else is refused, naming them; one handed to the caller skips the class's teaching checks; every other mark is checked exactly as before. The subject must still be in the class's curriculum.
+- Reading: `GET /assessment/marks` and `GET /report-cards/draft-comments` also return the session teacher's own handed-over learners, and only those.
+
+### Tests / verified
+- New `part-time-marks-handover-real-mongo.test.js` (15 cases): session teacher writes and reads only their learner; class teacher refused for that learner but not the rest; other subjects unaffected; management unaffected; mark deletion; comments both ways; term rule (ended earlier this term counts, last term doesn't; removed this term counts); switched-off schools unchanged; one teacher per learner per subject; report card names. Another school with the same ids is checked unchanged after every test.
+- Mark, report-card, comment and session suites pass; RBAC 100%, tenant ratchet held, client build OK.
+- In the browser on the local demo: Demo Teacher, with no Standard 5A English assignment, saw only Patience in Standard 5A English, saved her mark and comment and read them back. In Form 6A Maths, Zawadi's row was locked "entered by Mr. Peter Kamau" while classmates stayed editable.
+
+### Not yet
+- Confirming Excused and billing from session marks (step 3).
+
+## [v5.339.0] - 2026-12-31 - feat(timetable): teachers mark each part-time session (Present, Late, Absent, Excused)
+
+Step 2 of the part-time plan, first part: the teacher of each session marks its learners, so billing (step 3) can follow what actually happened. The school's rules, as given: **Present** and **Late** are billed; **Absent** is not; **Excused** is not billed once someone confirms it (until then it's held for review); a session **nobody marked** is held for review, never billed automatically.
+
+### Added
+- **Teacher's own timetable → Mark my part-time sessions:** pick a day (today by default), mark each learner Present, Late, Absent or Excused, and **Save marks**. Saved marks show when the day is opened again and can be changed.
+- **Timetable → Part-time sessions → Mark a day:** the same register for every session of a day, for the people who manage the timetable (e.g. when a teacher is away).
+- Only the session's own teacher, or a timetable manager, can mark it. Marks are refused for a date the session doesn't fall on, for a date ahead of time, for a learner who isn't in the session, and for any mark other than the four.
+- `part_time_session_marks`: one row per learner per session per date (unique index), with the session's subject, teacher and times copied in when marked, so later changes to the session don't rewrite what was taught. A confirmed Excused stays confirmed only while it stays Excused; changing it clears the confirmation. Routes: `GET /api/part-time-sessions/my/day`, `GET /day`, `PUT /:id/marks`.
+
+### Fixed
+- `part_time_sessions` (v5.338.0) and `part_time_session_marks` are now placed in the stream-move registry (`utils/stream-move-registry.js`): neither links to a class or stream. The registry's guard test failed on GitHub without this.
+
+### Tests / verified
+- 6 new cases in `part-time-sessions-real-mongo.test.js` (18 in all): the session's teacher marks and the day view shows it, marking again never adds a second row, confirmed Excused handling, another teacher refused and a manager allowed, wrong / early / outsider / bad marks refused, the school-wide day view for managers only. Related suites pass (279). RBAC and tenant scanners unchanged. Client build compiles.
+- In the browser on the local demo school: added a one-off session for this evening, marked Zawadi Present and Patience Excused from **Mark a day** as admin; signed in as the demo teacher, the same marks showed on **Mark my part-time sessions**, and changing Patience to Late saved.
+
+### Not yet
+- The session teacher entering the part-timer's **marks and report comment** for that subject (step 2, second part): needs its own design, because the markbook decides who may enter marks per class and subject in about 26 places.
+- Confirming Excused and billing from these marks (step 3).
+
+## [v5.338.0] - 2026-12-31 - feat(timetable): part-time sessions — part-timers' own sessions at any time, evenings and weekends included
+
+Step 1 of the plan for part-time learners (asked for by a tuition centre): part-timers mostly have their **own** sessions, one learner or a few together, often in the evening or at the weekend, outside the bell schedule. Steps 2 (teachers mark each session) and 3 (billing from those marks) build on this. Only for schools with **Regular and part-time learners** switched on.
+
+### Added
+- **Timetable → Part-time sessions** (people who manage the timetable): a session is a subject, a teacher, one or more part-time learners, a day and a time, **every week** (from a date, optionally until a date) or **once** (a date). Any time on any day, not tied to the bell schedule. Filter by teacher or learner; edit; remove.
+- **Clash checks:** a session is refused when its teacher, any of its learners or its room is already in another session at an overlapping time on a date both can fall on, or when the teacher (or room) has a timetable lesson then (this academic year). Only current part-timers can be added. A session outside a learner's own days and hours is saved, with a warning naming the learner and their hours.
+- **Learner profile → Timetable:** "Their part-time sessions", above the class timetable.
+- **Teacher's own timetable:** "My part-time sessions" with each session's learners. It shows even before the timetable is published, since sessions aren't part of it.
+- `part_time_sessions` collection and `/api/part-time-sessions` (`GET /`, `GET /my?date=`, `GET /student/:id`, `POST`, `PUT /:id`, `DELETE /:id` — soft, so later attendance and billing keep their history). `server/utils/part-time-sessions.js` (pure rules), `server/routes/part-time-sessions.js`.
+
+### Tests / verified
+- New `server/__tests__/routes/part-time-sessions-real-mongo.test.js` (12, real routes on an in-memory database): saving weekly and one-off sessions, only part-timers, bad times and dates, teacher / learner / room clashes, timetable-lesson clashes, sessions that never meet (other weeks, back-to-back, other days), edit without self-clash and remove freeing the slot, a teacher sees only their own (and only a date's with `?date`), a teacher can't list or add school-wide, a learner's sessions need student access, a school with part-time off gets none of it, and another school's records are never touched or shown. Related suites pass (332). RBAC and tenant scanners unchanged. Client build compiles.
+- In the browser on the local demo school (part-time switched on, two learners marked part-time): added Mathematics with Demo Teacher for Zawadi every Tuesday 17:00–18:00; an English session for the same teacher at 17:30 was refused with "The teacher already has a Mathematics session then"; moved to Saturday 13:00–14:00 it saved with "Patience Adhiambo's own hours on Saturday are 09:00–13:00". Zawadi's profile listed her session; signed in as the demo teacher, "My part-time sessions" listed both with the learners, and the school-wide list was refused.
+
+### Not yet
+- Teachers marking each session, and billing from those marks (steps 2 and 3).
+- Part-time columns in the student import.
+
+## [v5.337.4] - 2026-12-31 - feat(students): part-time learners counted apart on the Dashboard
+
+Asked for directly: part-time learners should be counted separately from the total number of students.
+
+### Added
+- **Dashboard → Total Students:** for schools with Regular and part-time learners switched on, the card's second line reads "120 regular · 15 part-time" instead of "… active · current". The big number is still every student on the roll. Schools without it switched on see no change.
+- `GET /api/students/stats` returns `byLearnerType: { regular: { total, active }, partTime: { total, active } }`, with the same on-roll and active meaning as `total` and `active`. A learner with no type counts as regular.
+
+### Not changed
+- Msingi's own per-student subscription count is untouched.
+
+### Tests
+- `students.test.js`: the split, with inactive and withdrawn part-timers left out. `part-time-learners-real-mongo.test.js`: the same on a real in-memory database, with another school's learners not counted.
+
+## [v5.337.3] - 2026-12-31 - fix(auth): the School Switcher now appears after login, and only for enabled multi-branch organizations
+
+### Fixed
+- **School Switcher was unreachable after a fresh sign-in.** The server returned `availableSchools` (`{id,name}[]` of the user's other branches) on every web login, OTP, school-picker completion, password-change and OAuth-exchange response, but `Login.jsx` dropped the field from all six `setSession(...)` calls. `TopBar`'s Switch School menu renders only when the session carries that list, and the only code that wrote it was the switch handler itself — a chicken-and-egg gap that left multi-branch admins with no switcher until an out-of-band session edit. Every login path now forwards `res.availableSchools`; the auth store's stale "never persisted" comment was corrected. No API or response-shape change.
+- **Switcher could linger after multi-school was switched off.** `_availableSchools()` now re-reads the organization's live `multiSchoolEnabled` flag and returns an empty list when it is off or the org is gone, even for a JWT that still carries an `orgId` claim from before the change (tokens live up to their absolute expiry). The org read is non-fatal: a database error degrades to "no switcher" instead of failing a login-family response that may already have created a session, consumed an OTP or changed a password. The switch route already enforced the same flag.
+
+### Verified
+- Real browser flow against a seeded 3-branch organization: group admin login persists both other branches, the Switch School menu lists them, switching Westlands → Kilimani reloads into the target school and re-lists the remaining branches; the Finance → Fee Structure tab shows only the current branch's records before and after a switch (API isolation test: one uniquely-marked fee structure per branch, zero cross-branch reads; a Westlands token stays pinned to Westlands even with a Kilimani slug header); a single-branch Finance login shows no Switch School entry; the ordinary single-school `demo` organization returns no `availableSchools`.
+- Auth suites pass (25 files), including 4 new `_availableSchools` tests (flag off, org missing, flag on, org-read rejection). Adversarial review: client change PASS; server gate's one blocker (bare org read could fail login after side effects) fixed with the non-fatal guard + regression test. DEGRADED — single-model only.
+
+---
+
+## [v5.337.2] - 2026-12-31 - fix(import): CSV imports were refused with "Request could not be verified"
+
+Reported: importing opening-balance invoices from a CSV showed "Request could not be verified. Please refresh and try again."
+
+**Root cause:** every signed-in POST must repeat the `csrf_token` cookie in an `X-CSRF-Token` header (`server/utils/csrf.js`). Requests through the shared client (`_req`) add it, but three places build their own `fetch()` and never did, so the server refused them:
+- `importExport.importCSV` (`client/src/api/client.js`) — **every CSV import**: invoices, students, teachers, classes, timetable, payroll, inventory, library.
+- E-Learning's own `apiFetch` (`ELearningPage.jsx`) — every E-Learning save (linking Google Classroom courses, Zoom sessions, …).
+- The teacher Students page's roster batch (`TeacherStudents.jsx`) — rosters failed to load.
+
+**Fix:** all three now send the header.
+
+### Tests
+- New `server/__tests__/client-csrf-header-guard.test.js` scans `client/src` for direct `fetch()` calls that send POST/PUT/PATCH/DELETE without the CSRF token (public signed-out pages listed). It fails on the old code (import and rosters) and passes now. Import suites pass (101 tests). Client build compiles.
+- Not yet checked on the live site.
 
 ---
 

@@ -302,3 +302,34 @@ Too many, Needs a stream and Teacher away appear only when there is something in
 ---
 
 *Last reviewed: 2026-11-15 (v5.273.0); Move to stream added 2026-11-25 (v5.282.0) — checked directly against `client/src/pages/timetable/` (incl. `components/AllocationView.jsx`, `components/PublishModal.jsx`, `components/CoverTab.jsx`), `server/utils/allocation.js`, `server/utils/timetable-versions.js`, `client/src/pages/teachers/TeacherList.jsx`, `server/routes/timetable.js`, `server/routes/timetable-generate.js`, `server/routes/teaching-assignments.js`, `server/routes/rooms.js`, `server/utils/lesson-audience.js` and `server/utils/elective-groups.js`.*
+
+## Part-time Sessions
+
+For schools with **Regular and part-time learners** switched on (Settings → School). Part-timers often have their own sessions rather than joining a class's lessons, often in the evening or at the weekend.
+
+Go to **Timetable → Part-time sessions → Add session**:
+
+1. Choose the **subject**, the **teacher** and one or more **learners**. Only current part-timers are listed.
+2. Choose **Every week** (a day, and the dates it runs from and until) or **Once** (a date).
+3. Set the **start and end times**. Any time works: these sessions aren't tied to the bell schedule.
+4. Optionally choose a **room** and add a note. Then **Save**.
+
+A session isn't saved if its teacher, one of its learners or its room is already in another session at that time, or if the teacher (or room) has a timetable lesson then. The message says which. If a session is outside a learner's own days and hours, it's saved with a note naming the learner and their hours.
+
+Each learner's sessions show on their profile's **Timetable** tab. Each teacher's sessions show on their own timetable under **My part-time sessions**.
+
+### Who enters the learner's marks
+
+A session's teacher also enters the learner's marks and report comment for that subject, for the term, even when the class has another teacher for it. So a learner can have only one session teacher per subject: a session with another teacher for the same learner and subject is refused. If sessions stop during the term, the session teacher keeps that term's marks.
+
+### Marking sessions
+
+Each session's teacher marks it from their own timetable, under **Mark my part-time sessions**: pick the day, mark each learner **Present, Late, Absent or Excused**, then **Save marks**. To mark for someone else (e.g. a teacher who is away), use **Part-time sessions → Mark a day**.
+
+What the marks mean for billing:
+- **Present** and **Late** are billed.
+- **Absent** is not billed.
+- **Excused** is not billed once the office confirms it. Until then, it's held for review.
+- A session nobody marked is held for review, never billed automatically.
+
+A session can't be marked ahead of its date, or for a day it doesn't run.

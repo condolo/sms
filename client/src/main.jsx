@@ -9,6 +9,7 @@ import { router } from './App.jsx';
 import ErrorBoundary from '@/components/guards/ErrorBoundary.jsx';
 import FloatingWidgets from '@/components/FloatingWidgets.jsx';
 import CookieConsentBanner from '@/components/CookieConsentBanner.jsx';
+import FirstTermPromo from '@/components/landing/FirstTermPromo.jsx';
 import { initAnalyticsIfConsented } from '@/utils/analytics.js';
 import { detectSchool } from '@/utils/schoolDetect.js';
 import useAuthStore from '@/store/auth.js';
@@ -128,6 +129,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <RouterProvider router={router} />
           <FloatingWidgets />
           {!isSchool && <CookieConsentBanner />}
+          {!isSchool && <FirstTermPromo router={router} />}
           {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
         </QueryClientProvider>
       </ErrorBoundary>

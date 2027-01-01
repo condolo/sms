@@ -1,4 +1,4 @@
-/* A link to another page, only for people whose role may open that page (v5.339.0).
+/* A link to another page, only for people whose role may open that page (v5.345.0).
    Otherwise nothing, or with `keep` its content without the link. */
 import { Link } from 'react-router-dom';
 import { useAccess } from '@/hooks/useAccess.js';

@@ -1,5 +1,5 @@
 /* ============================================================
-   What a signed-in person may see (v5.339.0): the menu, page addresses,
+   What a signed-in person may see (v5.345.0): the menu, page addresses,
    dashboard, tabs and buttons all ask here, so they always agree.
 
    Settings saves each ticked row on its own (`students__delete`) and a

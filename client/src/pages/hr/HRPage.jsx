@@ -758,7 +758,7 @@ export default function HRPage() {
   const isHR   = isAdminLevel || user?.role === 'hr' || can('hr__staff_overview', 'read');
   // Mark as paid: Admin, or "Release Payroll" ticked (hr.js _canReleasePayroll).
   const canReleasePayroll = isAdminLevel || can('hr__payroll_release', 'update');
-  // v5.339.0: each of these follows its own row, as on the server. The Staff tab alone no longer shows payroll or documents.
+  // v5.345.0: each of these follows its own row, as on the server. The Staff tab alone no longer shows payroll or documents.
   const access  = useAccess();
   const hrFloor = isAdminLevel || user?.role === 'hr';
   const canStaff = isHR && access.module('teachers');

@@ -1,7 +1,7 @@
 /* The sign-in cookie and the saved session belong to the whole browser, not to one
    tab. When someone signs in as another person in a second tab, a tab that is
    already open would keep showing the first person while the server sees the second:
-   refusals on every module, and saves recorded under the wrong name (v5.338.0).
+   refusals on every module, and saves recorded under the wrong name (v5.344.0).
 
    shownId   the person this tab shows
    storedId  the person in the browser's saved session

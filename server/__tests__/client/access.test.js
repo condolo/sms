@@ -1,4 +1,4 @@
-/* What each role may see (v5.339.0): client/src/config/access.js and the Finance
+/* What each role may see (v5.345.0): client/src/config/access.js and the Finance
    sections, run for real. Nothing a role was not given may appear. */
 'use strict';
 

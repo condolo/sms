@@ -17,10 +17,12 @@ const HORIZONS = [
       'Attendance (daily & per-period)',
       'Grades & examinations',
       'Report card generation (CBC, CAIE, IB, custom)',
-      'Fee management & M-Pesa Paybill integration',
+      'Fee management, M-Pesa STK Push & Paybill',
+      'School finance: income, expenses & approvals, budgets, bank matching, reports',
       'Admissions pipeline (Kanban)',
       'Timetable builder',
-      'HR & staff management',
+      'HR, recruitment & payroll with Kenyan deductions',
+      'Part-time learners, sessions & billing',
       'Parent & student portals',
       'Behaviour & discipline management',
       'E-learning module',
@@ -29,6 +31,9 @@ const HORIZONS = [
       'Growth profile (digital student portfolio)',
       'Report card signing with SHA-256 & QR verification',
       'RBAC — per-role and per-user permissions',
+      'Sign-in codes (multi-factor authentication)',
+      'Multi-branch schools with a group dashboard',
+      'School calendar & events',
       'Full audit trail',
     ],
   },
@@ -37,14 +42,10 @@ const HORIZONS = [
     Icon: Clock,
     color: 'bg-indigo-500',
     items: [
-      'Multi-factor authentication',
       'Parent mobile app (iOS & Android)',
       'AI-assisted report card comments (teacher review required)',
-      'Fee collection via M-Pesa STK Push (prompt-to-pay)',
       'Bursary & scholarship management module',
-      'Cross-school analytics (for school networks)',
       'SMS notification gateway',
-      'Calendar & events integration',
     ],
   },
   {
@@ -54,7 +55,6 @@ const HORIZONS = [
     items: [
       'Predictive attendance & early-warning system',
       'National assessment data integration (KNEC)',
-      'Multi-school / group school management',
       'Curriculum planning & lesson banking',
       'Alumni & progression tracking',
       'Community & alumni giving portal',
@@ -162,7 +162,7 @@ export default function RoadmapPage() {
               <motion.p variants={fadeUp} className="text-slate-400 mb-8">Schools that onboard early have direct input into what gets built next.</motion.p>
               <motion.div variants={fadeUp}>
                 <Link to="/contact" className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-all">
-                  Enquire about early access <ArrowRight size={14} />
+                  Talk to us about joining <ArrowRight size={14} />
                 </Link>
               </motion.div>
             </motion.div>

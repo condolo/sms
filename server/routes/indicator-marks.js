@@ -62,6 +62,7 @@ const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, E, fail }     = require('../utils/response');
 const { canWriteSubject, unassignedPairs, isManagement } = require('../utils/subject-scope');
 const { classSubjectRow, isElective, isInCurriculum, electiveMarkProblem, pairsNotInCurriculum, canTeachElective } = require('../utils/elective-scope');
+const handover = require('../utils/session-handover');
 const { isYearArchived } = require('../utils/archival');
 const ScopeEngine         = require('../utils/scopeEngine');
 const { includeUnstamped } = require('../utils/unstamped-records');
@@ -205,9 +206,13 @@ router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), as
     for (const p of distinctPairs) {
       if (await isElective(req, p.classId, p.subjectId)) electiveKeys.add(`${p.classId}::${p.subjectId}`);
     }
-    const electiveProblem = await electiveMarkProblem(req, marks);
+    // Part-time handover (v5.340.0, utils/session-handover.js) — same rule as /assessment/marks/bulk.
+    const ho = await handover.splitByHandover(req, marks);
+    if (ho.others.length) return E.forbidden(res, handover.othersMessage(ho.others));
+    const checkedPairs = distinctPairs.filter(p => ho.rest.some(m => m.classId === p.classId && m.subjectId === p.subjectId && (streamByStudent[m.studentId] ?? null) === p.streamId));
+    const electiveProblem = await electiveMarkProblem(req, ho.rest);
     if (electiveProblem) return E.forbidden(res, electiveProblem);
-    const denied = await unassignedPairs(req, distinctPairs.filter(p => !electiveKeys.has(`${p.classId}::${p.subjectId}`)));
+    const denied = await unassignedPairs(req, checkedPairs.filter(p => !electiveKeys.has(`${p.classId}::${p.subjectId}`)));
     if (denied.length > 0) {
       return E.forbidden(res, `You are not assigned to teach: ${denied.map(p => p.subjectId).join(', ')}`);
     }

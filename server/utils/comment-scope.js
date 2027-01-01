@@ -115,6 +115,14 @@ async function scopeDraftCommentsForCaller(req, docs) {
     : [];
   const electiveKeys = new Set(electiveRows.map(r => `${r.classId}::${r.subjectId}`));
 
+  // Part-time handover (v5.340.0): the session teacher reads (and writes) the comments of the
+  // learners handed to them, for that subject, without a class assignment.
+  const forms = new Set((await teacherIdForms(userId, schoolId)).map(String));
+  const handed = studentIds.length
+    ? await require('./session-handover').handovers(tenantContext(req), schoolId, { studentIds })
+    : new Map();
+  const mine = new Set([...handed.values()].filter(h => forms.has(String(h.teacherId))).map(h => `${h.studentId}|${h.subjectId}`));
+
   const out = [];
   for (const doc of docs) {
     const streamId = streamByStudent[doc.studentId] ?? null;
@@ -127,7 +135,7 @@ async function scopeDraftCommentsForCaller(req, docs) {
       const taught = assignments.some(a =>
         a.classId === doc.classId && a.subjectId === subjectId &&
         (elective || !a.streamId || (streamId && a.streamId === streamId)));
-      if (taught) subjectComments[subjectId] = text;
+      if (taught || mine.has(`${doc.studentId}|${subjectId}`)) subjectComments[subjectId] = text;
     }
     if (Object.keys(subjectComments).length === 0) continue;
     out.push({

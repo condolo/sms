@@ -1,4 +1,4 @@
-/* client/src/utils/sessionOwner.js (v5.338.0): a tab must not go on showing one person
+/* client/src/utils/sessionOwner.js (v5.344.0): a tab must not go on showing one person
    while the browser is signed in as another. Runs the real file. */
 'use strict';
 

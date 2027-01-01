@@ -131,6 +131,16 @@ describe('the student record', () => {
     expect(JSON.stringify(row)).not.toMatch(/rate/i);
   });
 
+  test('student stats count part-timers apart (Dashboard: "regular · part-time")', async () => {
+    await col('students').insertOne({ id: 'pt_left', schoolId: S, firstName: 'Gone', lastName: 'T', classId: 'c12', status: 'withdrawn', learnerType: 'part_time' });
+    const stats = await body(api.get('/api/students/stats'));
+    expect(stats.total).toBe(2);
+    expect(stats.byLearnerType).toEqual({
+      regular:  { total: 1, active: 1 },
+      partTime: { total: 1, active: 1 },   // the withdrawn part-timer isn't on the roll; the other school's aren't counted
+    });
+  });
+
   test('removing a student for good removes their rate', async () => {
     await setRate('hour', 10);
     await body(api.delete('/api/students/purge').send({ ids: ['pt'] }));

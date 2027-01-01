@@ -1,0 +1,289 @@
+/* First-term offer card (FirstTermPromo.jsx). Every class is prefixed
+   ftp- so nothing here touches the rest of the site.
+   Brand: navy #101A36, mint #00D99A, white, soft grey #F4F6F8. */
+
+.ftp-root {
+  --ftp-navy: #101A36;
+  --ftp-mint: #00D99A;
+  --ftp-grey: #F4F6F8;
+  position: fixed;
+  right: 92px;              /* clear of the WhatsApp / back-to-top column */
+  bottom: 24px;
+  width: min(470px, calc(100vw - 116px));
+  z-index: 40;              /* below the modal layer (z-50) */
+  font-family: Inter, system-ui, sans-serif;
+  opacity: 0;
+  transform: translateY(48px) scale(0.94);
+  transition: opacity 0.55s ease, transform 0.7s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+.ftp-root[data-entered='true'] { opacity: 1; transform: none; }
+
+.ftp-stage {
+  perspective: 1400px;
+  animation: ftp-float 7s ease-in-out infinite;
+}
+
+.ftp-card {
+  --ftp-rx: 3deg;
+  --ftp-ry: -5deg;
+  position: relative;
+  overflow: hidden;
+  padding: 24px 26px 20px;
+  border-radius: 22px;
+  color: #fff;
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(0, 217, 154, 0.10), transparent 55%),
+    var(--ftp-navy);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(5, 10, 25, 0.25),
+    0 14px 28px -12px rgba(5, 10, 25, 0.45),
+    0 36px 70px -24px rgba(5, 10, 25, 0.55),
+    0 0 0 1px rgba(0, 217, 154, 0.05);
+  transform: rotateX(var(--ftp-rx)) rotateY(var(--ftp-ry));
+  transition: transform 0.35s ease-out;
+  will-change: transform;
+}
+
+/* Glass highlight across the top-left corner */
+.ftp-glass {
+  position: absolute; inset: 0;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.03) 22%, transparent 42%);
+}
+
+/* Mint accent shapes */
+.ftp-ring {
+  position: absolute; pointer-events: none;
+  width: 220px; height: 220px; right: -86px; top: -96px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 217, 154, 0.22);
+  box-shadow: inset 0 0 0 14px rgba(0, 217, 154, 0.04);
+}
+.ftp-prism {
+  position: absolute; pointer-events: none;
+  width: 120px; height: 22px; left: -34px; bottom: 74px;
+  border-radius: 6px;
+  transform: rotate(-32deg);
+  background: linear-gradient(180deg, #2df0b6 0%, #00D99A 45%, #00a877 100%);
+  box-shadow: 0 6px 0 #007f5b, 0 14px 24px rgba(0, 0, 0, 0.35);
+  opacity: 0.85;
+}
+
+.ftp-close {
+  position: absolute; top: 14px; right: 14px; z-index: 2;
+  width: 36px; height: 36px;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 50%;
+  color: #fff; cursor: pointer;
+  background: rgba(255, 255, 255, 0.08);
+  transition: background 0.2s ease;
+}
+.ftp-close:hover { background: rgba(255, 255, 255, 0.16); }
+.ftp-close:focus-visible, .ftp-cta:focus-visible, .ftp-launcher:focus-visible {
+  outline: 2px solid #fff; outline-offset: 3px;
+}
+
+.ftp-brand { position: relative; height: 40px; display: flex; align-items: center; margin-right: 44px; }
+/* The uploaded logo is a wide PNG with transparent margins; scale keeps it
+   to its own proportions, never stretched. */
+.ftp-logo { height: 76px; width: auto; max-width: 200px; object-fit: contain; margin-left: -26px; }
+.ftp-brand-text { font-weight: 800; font-size: 17px; letter-spacing: -0.01em; }
+
+.ftp-hero {
+  position: relative;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 10px 0 4px;
+}
+
+.ftp-off {
+  margin: 0;
+  display: flex; align-items: baseline; gap: 10px;
+  line-height: 0.9;
+  transform-style: preserve-3d;
+  animation: ftp-sway 8s ease-in-out infinite;
+}
+.ftp-off-num {
+  font-size: 78px; font-weight: 900; letter-spacing: -0.05em;
+  color: var(--ftp-mint);
+  text-shadow:
+    0 1px 0 #00c88d, 0 2px 0 #00b680, 0 3px 0 #00a474, 0 4px 0 #009267,
+    0 5px 0 #007f5b, 0 6px 0 #006d4e,
+    0 12px 22px rgba(0, 0, 0, 0.45);
+}
+.ftp-off-word {
+  font-size: 40px; font-weight: 900; letter-spacing: -0.02em;
+  color: #fff;
+  text-shadow: 0 1px 0 #d9dee6, 0 2px 0 #c3cad5, 0 3px 0 #aab3c1, 0 8px 16px rgba(0, 0, 0, 0.4);
+}
+
+/* The turning 3D coin: stacked discs make the edge, two faces carry the %. */
+.ftp-coin-wrap {
+  --ftp-coin: 86px;
+  position: relative; flex-shrink: 0;
+  width: var(--ftp-coin); height: var(--ftp-coin);
+  perspective: 700px;
+}
+.ftp-coin {
+  position: absolute; inset: 0;
+  transform-style: preserve-3d;
+  animation: ftp-turn 9s linear infinite;
+}
+.ftp-coin-edge, .ftp-coin-face {
+  position: absolute; inset: 0;
+  border-radius: 50%;
+  backface-visibility: visible;
+}
+.ftp-coin-edge { background: #00906a; box-shadow: inset 0 0 0 2px #00a877; }
+.ftp-coin-face {
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 900; font-size: calc(var(--ftp-coin) * 0.52); line-height: 1;
+  color: var(--ftp-navy);
+  background: radial-gradient(circle at 32% 28%, #7dffd6 0%, #00D99A 42%, #00b07d 100%);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.35), inset 0 -6px 12px rgba(0, 80, 58, 0.35);
+}
+.ftp-coin-front { transform: translateZ(6.5px); }
+.ftp-coin-back  { transform: rotateY(180deg) translateZ(6.5px); }
+.ftp-coin-shadow {
+  position: absolute; left: 14%; right: 14%; bottom: -12px; height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.45), transparent);
+  animation: ftp-shadow 9s linear infinite;
+}
+
+.ftp-term {
+  position: relative; margin: 6px 0 0;
+  font-size: 22px; font-weight: 900; letter-spacing: 0.06em;
+  color: #fff;
+}
+.ftp-fee {
+  position: relative; margin: 6px 0 0;
+  font-size: 15px; font-weight: 600; color: var(--ftp-grey);
+}
+.ftp-live {
+  position: relative; margin: 10px 0 0;
+  font-size: 12px; font-weight: 800; letter-spacing: 0.08em;
+  color: var(--ftp-mint);
+}
+
+.ftp-cta {
+  position: relative;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin-top: 16px; padding: 14px 18px;
+  border-radius: 12px;
+  font-size: 15px; font-weight: 800; letter-spacing: 0.06em;
+  color: var(--ftp-navy); background: var(--ftp-mint);
+  text-decoration: none;
+  box-shadow: 0 4px 0 #00a877, 0 10px 20px -10px rgba(0, 217, 154, 0.6);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.ftp-cta:hover {
+  transform: translateY(-2px);
+  background: #1fe6ab;
+  box-shadow: 0 6px 0 #00a877, 0 16px 28px -10px rgba(0, 217, 154, 0.75);
+}
+.ftp-cta:active { transform: translateY(2px); box-shadow: 0 2px 0 #00a877; }
+
+.ftp-tagline {
+  position: relative; margin: 12px 0 0;
+  text-align: center;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.02em;
+  color: rgba(244, 246, 248, 0.6);
+}
+
+/* Minimised launcher */
+.ftp-launcher {
+  position: fixed; right: 92px; bottom: 24px; z-index: 40;
+  width: 56px; height: 56px;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid #00D99A; border-radius: 50%;
+  cursor: pointer;
+  background: #101A36;
+  box-shadow: 0 10px 24px -8px rgba(5, 10, 25, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: transform 0.2s ease;
+  animation: ftp-pop 0.4s ease-out;
+}
+.ftp-launcher:hover { transform: translateY(-2px) scale(1.04); }
+.ftp-launcher-pct {
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 26px; font-weight: 900; line-height: 1;
+  color: #00D99A;
+  text-shadow: 0 1px 0 #00a877, 0 2px 0 #007f5b;
+  animation: ftp-launcher-turn 6s ease-in-out infinite;
+}
+.ftp-launcher-ring {
+  position: absolute; inset: -2px;
+  border-radius: 50%;
+  border: 2px solid #00D99A;
+  animation: ftp-ping 4.5s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes ftp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes ftp-sway  { 0%, 100% { transform: rotateY(-6deg) rotateX(2deg); } 50% { transform: rotateY(6deg) rotateX(-2deg); } }
+@keyframes ftp-turn  { from { transform: rotateX(-12deg) rotateY(0deg); } to { transform: rotateX(-12deg) rotateY(360deg); } }
+@keyframes ftp-shadow {
+  0%, 50%, 100% { transform: scaleX(1); opacity: 1; }
+  25%, 75%      { transform: scaleX(0.45); opacity: 0.6; }
+}
+@keyframes ftp-ping {
+  0%       { transform: scale(1); opacity: 0.7; }
+  40%, 100% { transform: scale(1.55); opacity: 0; }
+}
+@keyframes ftp-launcher-turn { 0%, 70%, 100% { transform: rotateY(0); } 85% { transform: rotateY(180deg); } }
+@keyframes ftp-pop { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Short desktop windows: a little more compact */
+@media (min-width: 640px) and (max-height: 640px) {
+  .ftp-card { padding: 18px 22px 16px; }
+  .ftp-off-num { font-size: 62px; }
+  .ftp-off-word { font-size: 32px; }
+  .ftp-coin-wrap { --ftp-coin: 68px; }
+  .ftp-cta { margin-top: 12px; padding: 11px 16px; }
+}
+
+/* Phones: a compact bottom sheet across the full width */
+@media (max-width: 639px) {
+  .ftp-root {
+    left: 0; right: 0; bottom: 0; width: auto;
+    z-index: 51;            /* above the WhatsApp button, which would cover the CTA */
+    transform: translateY(100%);
+  }
+  .ftp-stage { perspective: none; animation: none; }
+  .ftp-card {
+    transform: none;
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    padding: 16px 18px calc(14px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -10px 30px -8px rgba(5, 10, 25, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+  .ftp-brand { height: 32px; }
+  .ftp-logo { height: 62px; max-width: 170px; margin-left: -21px; }
+  .ftp-close { top: 10px; right: 10px; width: 40px; height: 40px; }
+  .ftp-hero { margin: 4px 0 0; }
+  .ftp-off-num { font-size: 54px; }
+  .ftp-off-word { font-size: 28px; }
+  .ftp-coin-wrap { --ftp-coin: 58px; }
+  .ftp-term { font-size: 17px; margin-top: 4px; }
+  .ftp-fee { font-size: 14px; margin-top: 2px; }
+  .ftp-live { font-size: 11px; margin-top: 6px; }
+  .ftp-cta { margin-top: 10px; padding: 13px 16px; }
+  .ftp-tagline { margin-top: 8px; font-size: 11px; }
+  .ftp-ring { width: 160px; height: 160px; right: -60px; top: -70px; }
+  .ftp-prism { display: none; }
+  .ftp-launcher {
+    right: auto; left: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Reduced motion: no float, sway, turn or ping; the coin rests at an angle
+   so it still reads as 3D. */
+@media (prefers-reduced-motion: reduce) {
+  .ftp-root { transition: opacity 0.2s linear; transform: none; }
+  .ftp-stage, .ftp-off, .ftp-coin-shadow, .ftp-launcher, .ftp-launcher-pct { animation: none; }
+  .ftp-launcher-ring { display: none; }
+  .ftp-coin { animation: none; transform: rotateX(-12deg) rotateY(-28deg); }
+  .ftp-card, .ftp-cta, .ftp-launcher { transition: none; }
+}

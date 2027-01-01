@@ -17,6 +17,7 @@ import {
   classes as classesApi,
   students as studentsApi,
   profile as profileApi,
+  _csrfToken,
 } from '@/api/client.js';
 import { useAccess } from '@/hooks/useAccess.js';
 
@@ -24,11 +25,16 @@ import { useAccess } from '@/hooks/useAccess.js';
 const BASE = '/api/elearning';
 
 async function apiFetch(path, opts = {}) {
+  // Every non-GET request must echo the CSRF cookie (server/utils/csrf.js);
+  // without it the server refuses with "Request could not be verified".
+  const method = (opts.method || 'GET').toUpperCase();
+  const csrf = method !== 'GET' ? _csrfToken() : null;
   const res   = await fetch(`${BASE}${path}`, {
     ...opts,
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
+      ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
       ...(opts.headers || {}),
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined,

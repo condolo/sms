@@ -69,7 +69,7 @@ const INFRA_PILLARS = [
 const STAKEHOLDERS = [
   { role: 'Principals',      href: '/solutions/principal',  line: 'One dashboard. Every department. Real time.' },
   { role: 'Teachers',        href: '/solutions/teacher',    line: 'Mark attendance in 90 seconds. Grade faster.' },
-  { role: 'Finance officers',href: '/solutions/finance',    line: 'M-Pesa reconciliation in minutes, not mornings.' },
+  { role: 'Finance officers',href: '/solutions/finance',    line: 'Fees, expenses, budgets and bank matching in one module.' },
   { role: 'Parents',         href: '/solutions/parent',     line: 'Know how your child is doing before report day.' },
   { role: 'Admissions',      href: '/solutions/admissions', line: 'From enquiry to enrolled in one workflow.' },
 ];
@@ -81,7 +81,7 @@ const SOFTWARE_SCHEMA = {
   applicationCategory: 'EducationalApplication',
   operatingSystem: 'All',
   url: 'https://msingi.io',
-  description: 'School management platform for African schools — attendance, grades, M-Pesa fees, admissions, report cards, and parent portals in one connected system.',
+  description: 'School management platform for African schools — attendance, grades, M-Pesa fees, school finance and budgets, admissions, report cards, and parent portals in one connected system.',
   offers: [
     { '@type': 'Offer', name: 'Base',           price: '250.00', priceCurrency: 'KES', description: 'KES 250 per student per term — full admin & teacher access' },
     { '@type': 'Offer', name: 'Student Portal', price: '300.00', priceCurrency: 'KES', description: 'KES 300 per student per term — adds student portal' },
@@ -480,7 +480,7 @@ export default function Landing() {
                   Live in {PARTNER_SCHOOLS.length} schools across Kenya.
                 </p>
                 <p className="text-slate-500 text-base leading-relaxed">
-                  We are actively onboarding partner schools for the 2026 academic year. Early schools have direct input into the product roadmap.
+                  We are onboarding partner schools for the 2027 academic year. Partner schools have direct input into the product roadmap.
                 </p>
                 <Link
                   to="/schools"
@@ -496,7 +496,7 @@ export default function Landing() {
               <motion.div variants={fadeUp} className="flex-shrink-0">
                 <Link to="/contact"
                   className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-6 py-3 text-sm font-semibold text-white hover:bg-amber-500 transition-all">
-                  Enquire about early access <ArrowRight size={14} />
+                  Talk to us about joining <ArrowRight size={14} />
                 </Link>
               </motion.div>
             </motion.div>

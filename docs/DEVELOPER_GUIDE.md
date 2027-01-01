@@ -8399,7 +8399,7 @@ A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until 
 
 `routes/finance-permission-rows-real-mongo.test.js` runs the screen's own defaults through the real save, then tries every box against every Finance route.
 
-### What each role sees on screen (v5.339.0)
+### What each role sees on screen (v5.345.0)
 
 `client/src/config/access.js` is the only place that decides what is shown. Pages use the hook `useAccess()`:
 
@@ -8416,3 +8416,74 @@ A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until 
 - `ModuleGuard` in `AppShell` covers page addresses. A new module needs an entry in `PAGES`, and in `OPENING_ROWS` when some of its rows show nothing by themselves.
 - `server/utils/duties.js` names the people the workflow settings let in without a tick.
 - This is display only. Routes keep their own checks.
+
+## Part-time Sessions (v5.338.0, 2026-12-31)
+
+Part-timers' own sessions, outside the bell schedule. Gated on `learnerTypesEnabled(school.admissionConfig)` (403 otherwise).
+
+- **Collection `part_time_sessions`:** `{ id, schoolId, subjectId, subjectName, teacherId, teacherName, studentIds[], repeat: 'weekly'|'once', day, date, startDate, endDate, startTime, endTime, roomId, room, notes, isActive, createdBy/At, updatedBy/At, removedBy/At }`. `teacherId` is the staff record's own id (`teachers.id`, else `String(_id)`); the route accepts any id form and matches `/my` across `id`/`userId`/`_id`. A one-off's `day` is derived from its date. Delete is soft (`isActive: false`): step 2's marks and step 3's invoices will reference sessions.
+- **Rules (`server/utils/part-time-sessions.js`, pure):** `sessionsMeet(a, b)` = same weekday, overlapping times, and date ranges that intersect (weekly: `startDate`–`endDate` or open; once: its date). `clashes()` checks teacher (by every id form), learners and room against other active sessions, and teacher/room against this academic year's `timetable` lessons on that weekday (`teacherLessonClause`, co-teachers included). `outsideHours()` gives warnings from each learner's `partTimeSchedule`. `onDate(sessions, iso)` lists one day's sessions.
+- **Who:** manage = `TIMETABLE_FLOOR_ROLES` or the strict `timetable__manage` grant; `/my` = self-scoped; `/student/:id` = `rbac('students','read')`. Only current part-timers (`learnerType: 'part_time'`, status not in `HAS_LEFT`) can be in a session.
+- **UI:** `client/src/pages/timetable/components/SessionsView.jsx` (tab `sessions`, `partTimeOnly`), `client/src/components/learners/PartTimeSessionsList.jsx` (profile Timetable tab, teacher's `TimetablePortal`). API: `partTimeSessions` in `client/src/api/client.js`.
+- Tests: `server/__tests__/routes/part-time-sessions-real-mongo.test.js`.
+
+## Part-time Subject Handover (v5.340.0, 2026-12-31)
+
+- **Rule:** a part-time session for (learner, subject) whose dates touch the current term hands that learner's marks and subject comment to the session's teacher. Term from `resolveAcademicPeriod` (falls back to the year; no year → active sessions only). A removed session counts up to its `removedAt`. Only when `learnerTypesEnabled`.
+- **`utils/session-handover.js`:** `handovers(ctx, schoolId, {studentIds, subjectIds})` → Map `studentId|subjectId` → {teacherId, teacherName, sessionId}; looks up sessions first and returns empty when none or on error (normal rules then apply). `splitByHandover(req, items)` → {mine, others, rest}; management / school-wide mark grant get all `rest`. Teacher match uses `teacherIdForms`.
+- **Write sites:** assessment.js (single, bulk, delete), indicator-marks.js bulk, report-cards.js draft subject comment and `PUT /:id/comments`. `others` → 403 naming the teacher; `mine` skip canWriteSubject/elective checks; `rest` unchanged. Curriculum check still applies to all.
+- **Reads:** `GET /assessment/marks` ORs in the caller's handed learners for the requested subject; `comment-scope.js` keeps subject comments for the caller's handed (learner, subject) pairs.
+- **One teacher per learner per subject:** enforced in `routes/part-time-sessions.js` `prepare()` (409).
+- **Names:** `subjectTeacherResolver(...)` returns `(streamId, studentId?)`; with a learner, a handover's teacher overrides the class assignment.
+- **Client:** `ExamsPage.jsx` MarkbookTab — `assessment.myHandovers` adds classes/subjects and builds the roster when `handoverOnly`; `assessment.handovers` locks handed rows for the class teacher (`handedTo`).
+- **Tests:** `server/__tests__/routes/part-time-marks-handover-real-mongo.test.js`.
+
+## Marking Part-time Sessions (v5.339.0, 2026-12-31)
+
+- **Collection `part_time_session_marks`:** `{ id, schoolId, sessionId, date, studentId, status: present|late|absent|excused, subjectId, subjectName, teacherId, startTime, endTime, excusedConfirmedBy, excusedConfirmedAt, markedBy, markedAt }`. Unique `(schoolId, sessionId, date, studentId)` (`utils/indexes.js`); upserted. Subject, teacher and times are copied from the session at marking time, so billing reflects what was taught even if the session is edited later.
+- **Rules:** `PTS.fallsOn(session, date)` (the date is one the active session occurs on), `PTS.tooEarly(date)` (refuses dates more than one day past UTC today, for time zones), `PTS.MARK_STATUSES`. A confirmed Excused (`excusedConfirmedAt`) is kept only when the new mark is also Excused.
+- **Who:** `PUT /:id/marks` — the session's teacher (any id form of the signed-in login's staff record) or a timetable manager. `GET /my/day` self-scoped; `GET /day` managers.
+- **Billing contract for step 3:** present/late billed; absent not; excused not once confirmed, held until then; no mark = held.
+- **UI:** `client/src/components/learners/SessionRegister.jsx` (`mode` 'mine' | 'all'), on the teacher's `TimetablePortal` and the Sessions tab's **Mark a day**.
+
+## Part-time Billing from Session Marks (v5.341.0, 2026-12-31)
+
+- **Count:** `utils/part-time-billing.js` `sessionCountFor(studentId, sessions, marks, from, to, today)`. Occurrences are each session's dates in the period (`onDate`; a removed session up to the day before `removedAt`) plus every mark in the period, so an edited or removed session still counts what was marked. present/late → billed (hours from the mark's copied `startTime`/`endTime`, else the session's); absent and confirmed excused → not billed; unconfirmed excused and no mark → `review[]` (`reason` 'excused' with `markId`, or 'unmarked' with `upcoming` when after today). Returns null when the learner had no session in the period; `_partTimeRows` then uses the register count (`source: 'register'`).
+- **Hold:** `holdsBilling(basis, count)` — any review item stops billing for hour/day/week rates. Rows carry `held`; `/generate` re-reads the rows and skips held learners ("N sessions to review first"). Month/term rates are never held.
+- **Confirm:** `POST /finance/part-time-billing/confirm-excused { markIds }` (explicit `finance__term_billing` create). `updateMany` on `{ schoolId, id ∈ markIds, status: 'excused', excusedConfirmedAt: null }`; returns `{ confirmed, unchanged }`; audit `finance.part_time_excused_confirmed`. Finance never marks a session.
+- **UI:** `client/src/pages/finance/components/PartTimeBillingTab.jsx` (review list per learner, Confirm Excused).
+- **Tests:** `server/__tests__/routes/part-time-billing-sessions-real-mongo.test.js` (a second school with the same ids must be untouched).
+
+## First-term Offer Card (v5.342.0, 2026-12-31)
+
+`client/src/components/landing/FirstTermPromo.jsx` with its own `FirstTermPromo.css` (every class starts `ftp-`). It is mounted in `main.jsx` beside `FloatingWidgets`, outside `RouterProvider`, so it takes `router` as a prop: it follows route changes with `router.subscribe` and navigates with `router.navigate`.
+
+- **Pages:** `isPromoPath()` is an allow-list of public marketing paths plus `/solutions/*` and `/legal/*`. `/contact` (where the button goes), `/login`, school pages and app routes are left out. It renders nothing for `isSchool` or after `PROMO_ENDS`. Being signed in does not hide it (v5.342.1); the allow-list keeps it off every app page.
+- **Timing:** shows on load (v5.342.1). While the cookie banner is in the page, the card and launcher get an inline `bottom` that clears it; the same MutationObserver and a resize listener keep that current.
+- **State:** `sessionStorage.msingi_promo_first_term_2027` is `min` or `open`.
+- **Modals:** steps aside while a modal is open, using the same selector as `CookieConsentBanner`.
+- **Z-index:** 40 on desktop, below the z-50 modal layer. 51 on phones, so the WhatsApp button cannot cover the button.
+- **Contact form:** `Contact.jsx` reads `?offer=first-term-2027` to prefill the enquiry type and message.
+- **Next campaign:** change the copy, `PROMO_CTA`, `PROMO_ENDS` and `STATE_KEY` (a new key shows the card again to people who closed the old one).
+
+## Part-time Columns in the Student Import (v5.343.0, 2026-12-31)
+
+The `students` template in `server/routes/import-export.js` has five more columns: `learnerType`, `learningMode`, `partTimeDays`, `partTimeRate` and `partTimeRateBasis`. They're read only when `learnerTypesEnabled(admissionConfig)`. Otherwise they're ignored, with one note in `errors` (the row isn't skipped).
+
+- **`_parsePartTimeDays`:** turns `"Mon 16:00-18:00; Sat 09:00-12:00"` into `partTimeSchedule`. Days are full names or three letters; `H:MM` is padded. It uses the same `scheduleProblem` and `sortSchedule` as the profile form.
+- **Rates:** `canSetRates(req)` is resolved once per batch, and only if some row has a rate or basis. A rate row without it is skipped with a reason. After `insertMany`, each created student's rate goes through `saveRate` (learner_rates, audited `finance.learner_rate_changed`). It never goes on the student. The reply carries `ratesSaved`.
+- **Tests:** `import-part-time-learners-real-mongo.test.js` (19), with a second school holding the same ids.
+
+## Learners Added to a Part-time Session Part-way (v5.343.1, 2026-12-31)
+
+`part_time_sessions.learnerSince` is `{ [studentId]: 'YYYY-MM-DD' }`. `PUT /api/part-time-sessions/:id` sets it via `PTS.learnerSinceFor(existing, studentIds, nairobiToday())`:
+- a learner new to an existing session gets today's date;
+- learners already there keep their date;
+- a learner who is removed loses their entry.
+
+`SessionSchema` strips the field from the request, so a client can't set it. `PTS.inSessionOn(session, studentId, date)` is used in three places:
+- `sessionCountFor` (billing): earlier dates aren't counted or held;
+- `_withMarks` (the day views): the learner isn't listed;
+- `PUT /:id/marks`: marking before joining is refused.
+
+A learner with no entry counts on every date, which keeps sessions saved before v5.343.1 working as they did.

@@ -455,6 +455,7 @@ export const finance = {
   partTimeBilling: {
     preview:  (data) => _post('/finance/part-time-billing/preview', data),
     generate: (data) => _post('/finance/part-time-billing/generate', data),
+    confirmExcused: (markIds) => _post('/finance/part-time-billing/confirm-excused', { markIds }),
   },
   invoices: {
     ..._resource('finance/invoices'),
@@ -721,6 +722,9 @@ export const assessment = {
   enterMark:    (data)       => _post('/assessment/marks', data),
   bulkMarks:    (data)       => _post('/assessment/marks/bulk', data),
   deleteMark:   (id)         => _delete(`/assessment/marks/${id}`),
+  // Part-time handover (v5.340.0): learners whose subject a session teacher owns.
+  myHandovers:  ()           => _get('/assessment/handovers/mine'),
+  handovers:    (params)     => _get('/assessment/handovers', params),
 
   // MarkList (2026-10-18) — every subject for a class/sitting as columns
   // in one table, so a missing mark doesn't need checking subject by subject.
@@ -752,6 +756,20 @@ export const admissions = {
   changeStage: (id, data) => _patch(`/admissions/${id}/stage`, data),
   stats:       (params)   => _get('/admissions/stats', params),
   enroll:      (id)       => _post(`/admissions/${id}/enroll`, {}), // 2026-09 — creates the real Student record
+};
+
+// Part-timers' own sessions (v5.338.0) — any time on any day, outside the bell schedule.
+export const partTimeSessions = {
+  list:       (params)   => _get('/part-time-sessions', params),
+  my:         (date)     => _get('/part-time-sessions/my', date ? { date } : undefined),
+  forStudent: (id)       => _get(`/part-time-sessions/student/${encodeURIComponent(id)}`),
+  create:     (data)     => _post('/part-time-sessions', data),
+  update:     (id, data) => _put(`/part-time-sessions/${encodeURIComponent(id)}`, data),
+  remove:     (id)       => _delete(`/part-time-sessions/${encodeURIComponent(id)}`),
+  // Marking (v5.339.0): one day's sessions with each learner's mark; save a session's marks.
+  myDay:      (date)     => _get('/part-time-sessions/my/day', { date }),
+  day:        (date)     => _get('/part-time-sessions/day', { date }),
+  saveMarks:  (id, date, marks) => _put(`/part-time-sessions/${encodeURIComponent(id)}/marks`, { date, marks }),
 };
 
 export const timetable = {
@@ -846,6 +864,11 @@ export const importExport = {
     const { slug } = detectSchool();
     const headers = { 'Content-Type': 'text/csv' };
     if (slug) headers['X-School-Slug'] = slug;
+    // Every POST must echo the CSRF cookie (server/utils/csrf.js). This call
+    // builds its own fetch, so it must add it itself — without it every CSV
+    // import was refused with "Request could not be verified".
+    const csrf = _csrfToken();
+    if (csrf) headers['X-CSRF-Token'] = csrf;
 
     const res = await fetch(`${BASE}/import-export/${type}`, {
       method: 'POST',
@@ -1837,6 +1860,7 @@ const api = {
   admissions,
   council,
   timetable,
+  partTimeSessions,
   announcements,
   settings,
   bellSchedule,

@@ -1,10 +1,10 @@
 # Msingi
 
-> School management platform built for African schools. 24 connected modules covering attendance, grades, finance, admissions, report cards, timetabling, HR, medical centre, inventory, parent portals, and student portals.
+> School management platform built for African schools. 27 connected modules, plus student and parent portals, covering attendance, grades, finance, admissions, report cards, timetabling, HR and payroll, medical centre, inventory, and more.
 
 ## What Msingi is
 
-Msingi is a school operating system — not a collection of tools. It is built specifically for East African schools managing CBC, CAIE, IB, British, American, or WASSCE curricula. M-Pesa Paybill integration is native. Every module connects to the same institutional record. Data entered once flows everywhere it needs to be.
+Msingi is a school operating system — not a collection of tools. It is built specifically for East African schools managing CBC, CAIE, IB, British, American, or WASSCE curricula. M-Pesa STK Push and Paybill integration is native. Every module connects to the same institutional record. Data entered once flows everywhere it needs to be.
 
 ## Who built it
 
@@ -12,11 +12,11 @@ Collins Ndolo — Physics teacher, academic coordinator, STEM educator, AI in Ed
 
 ## Pricing
 
-- Base: KES 150 per student per term (full admin + teacher access, all 24 modules)
-- Student Portal: KES 200 per student per term (adds student-facing portal)
-- Family Portal: KES 250 per student per term (adds parent-facing portal)
+- Base: KES 250 per student per term (full admin + teacher access, all modules)
+- Student Portal: KES 300 per student per term (adds student-facing portal)
+- Family Portal: KES 350 per student per term (adds parent-facing portal)
 
-No setup fee. No lock-in. No module-by-module pricing.
+One-time setup fee from KES 45,000, by school size (see /pricing). No lock-in. No module-by-module pricing.
 
 ## Where Msingi operates
 
@@ -27,10 +27,12 @@ Kenya, Uganda, Tanzania, Rwanda. Expansion to Nigeria, Ghana, and South Africa o
 - Attendance (daily and per-period)
 - Grades and examinations
 - Report card generation (CBC, CAIE, IB, British, American, WASSCE, custom)
-- Fee management with M-Pesa Paybill reconciliation
+- Fee management with M-Pesa STK Push and Paybill reconciliation
+- School finance: other income, expenses with approvals, budgets, bank and M-Pesa statement matching, finance reports
 - Admissions pipeline (Kanban)
 - Timetable builder
-- HR and staff management
+- HR, recruitment and payroll with Kenyan statutory deductions
+- Part-time learners: their own sessions, session attendance, and billing at each learner's rate
 - Parent portal (live attendance, grades, fee statements)
 - Student portal (timetable, grades, e-learning, growth profile)
 - Behaviour and discipline management
@@ -41,6 +43,7 @@ Kenya, Uganda, Tanzania, Rwanda. Expansion to Nigeria, Ghana, and South Africa o
 - Growth profile (digital student portfolio)
 - Report card signing with SHA-256 and QR verification
 - RBAC — role-based access control, per-user permission overrides
+- Multi-branch schools with a group dashboard
 - Full audit trail
 
 ## Security and compliance
@@ -54,18 +57,18 @@ Kenya, Uganda, Tanzania, Rwanda. Expansion to Nigeria, Ghana, and South Africa o
 
 ## Current status
 
-Live at Mascit Lab Academy. Actively onboarding partner schools for 2026.
+Live in 5 schools across Kenya, including Mascit Lab Academy and Trinitas International School. Onboarding partner schools for the 2027 academic year. Directory: https://msingi.io/schools
 
 ## Contact
 
-hello@msingi.io
+support@msingi.io
 https://msingi.io/contact
 
 ## Pages
 
 - /why — Philosophy and manifesto
 - /about — Founder story (Collins Ndolo)
-- /platform-overview — 28-module platform overview
+- /platform-overview — full platform overview (every module and portal)
 - /pricing — Transparent per-student pricing
 - /security — Trust Centre, compliance, responsible AI
 - /difference — The Msingi Difference (vs generic ERPs and point solutions)
@@ -77,5 +80,6 @@ https://msingi.io/contact
 - /solutions/finance — For finance officers
 - /solutions/parent — For parents
 - /solutions/admissions — For admissions officers
-- /faq — Frequently asked questions
+- /knowledge — Knowledge Centre and frequently asked questions
+- /schools — Directory of schools on Msingi
 - /contact — Book a discovery session
