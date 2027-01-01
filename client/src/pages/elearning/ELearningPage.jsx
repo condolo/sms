@@ -19,6 +19,7 @@ import {
   profile as profileApi,
   _csrfToken,
 } from '@/api/client.js';
+import { useAccess } from '@/hooks/useAccess.js';
 
 /* ── API helpers ─────────────────────────────────────────────── */
 const BASE = '/api/elearning';
@@ -438,6 +439,9 @@ function CreateCourseworkModal({ courseId, onCreated, onClose }) {
    CLASSWORK TAB
    ══════════════════════════════════════════════════════════════ */
 function ClassworkTab({ course }) {
+  const access    = useAccess();
+  const canCreate = access.row('elearning', 'create', 'create');
+  const canDelete = access.row('elearning', 'delete', 'delete');
   const qc = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [toast, setToast] = useState(null);
@@ -478,10 +482,10 @@ function ClassworkTab({ course }) {
           <button onClick={() => refetch()} className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
             <RefreshCcw size={14} />
           </button>
-          <button onClick={() => setShowCreate(true)}
+          {canCreate && <button onClick={() => setShowCreate(true)}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition shadow-sm">
             <Plus size={14} /> Create
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -529,10 +533,10 @@ function ClassworkTab({ course }) {
                   className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
                   <ExternalLink size={14} />
                 </a>
-                <button onClick={() => handleDelete(cw.id)}
+                {canDelete && <button onClick={() => handleDelete(cw.id)}
                   className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition">
                   <Trash2 size={14} />
-                </button>
+                </button>}
               </div>
             </div>
           ))}
@@ -839,6 +843,9 @@ function ScheduleSessionModal({ courseId, onCreated, onClose }) {
    LIVE SESSIONS TAB
    ══════════════════════════════════════════════════════════════ */
 function LiveTab({ course }) {
+  const access    = useAccess();
+  const canCreate = access.row('elearning', 'create', 'create');
+  const canDelete = access.row('elearning', 'delete', 'delete');
   const qc = useQueryClient();
   const [showSchedule, setShowSchedule] = useState(false);
   const [toast, setToast] = useState(null);
@@ -983,7 +990,7 @@ function LiveTab({ course }) {
               </a>
             )
           )}
-          {isUpcoming && (
+          {isUpcoming && canDelete && (
             <button onClick={() => handleCancel(session.id)}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition">
               <Trash2 size={11} /> Cancel
@@ -1017,10 +1024,10 @@ function LiveTab({ course }) {
           <button onClick={() => refetch()} className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
             <RefreshCcw size={14} />
           </button>
-          <button onClick={() => setShowSchedule(true)}
+          {canCreate && <button onClick={() => setShowSchedule(true)}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition shadow-sm">
             <Plus size={14} /> Schedule Session
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -1068,6 +1075,9 @@ function LiveTab({ course }) {
    GOOGLE CLASSROOM VIEW
    ══════════════════════════════════════════════════════════════ */
 function ClassroomView({ statusData, connected }) {
+  const access    = useAccess();
+  const canCreate = access.row('elearning', 'create', 'create');
+  const canDelete = access.row('elearning', 'delete', 'delete');
   const navigate = useNavigate();
   const qc       = useQueryClient();
 
@@ -1165,27 +1175,27 @@ function ClassroomView({ statusData, connected }) {
                       <p className="text-xs font-semibold truncate">{c.gcCourseName}</p>
                       <p className="text-[10px] text-slate-400 truncate">{c.subjectName} · {c.className}</p>
                     </div>
-                    <button onClick={e => { e.stopPropagation(); handleUnlink(c._id); }}
+                    {canDelete && <button onClick={e => { e.stopPropagation(); handleUnlink(c._id); }}
                       className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded transition shrink-0">
                       <Trash2 size={11} />
-                    </button>
+                    </button>}
                   </div>
                 ))
           }
         </div>
 
         <div className="px-3 py-3 border-t border-slate-100 space-y-2">
-          <button
+          {access.row('elearning', 'edit', 'update') && <button
             onClick={handleSync}
             disabled={syncing}
             className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-green-600 text-white text-xs font-semibold hover:bg-green-700 disabled:opacity-50 transition"
           >
             <RefreshCcw size={12} className={syncing ? 'animate-spin' : ''} /> {syncing ? 'Syncing…' : 'Sync now'}
-          </button>
-          <button onClick={() => setShowLink(true)}
+          </button>}
+          {canCreate && <button onClick={() => setShowLink(true)}
             className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl border border-dashed border-green-400 text-green-700 text-xs font-semibold hover:bg-green-50 transition">
             <Link2 size={12} /> Link a course
-          </button>
+          </button>}
         </div>
       </aside>
 
@@ -1202,7 +1212,7 @@ function ClassroomView({ statusData, connected }) {
             <p className="text-sm text-slate-400 mt-1">
               {linkedCourses.length === 0 ? 'Link a Google Classroom course to get started.' : 'Pick a course to manage classwork, people, and grades.'}
             </p>
-            {linkedCourses.length === 0 && (
+            {linkedCourses.length === 0 && canCreate && (
               <button onClick={() => setShowLink(true)}
                 className="mt-4 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-green-600 text-white text-sm font-semibold hover:bg-green-700 transition">
                 <Link2 size={14} /> Link your first course
@@ -1255,6 +1265,9 @@ function ClassroomView({ statusData, connected }) {
    Shows all sessions of one platform across all linked courses.
    ══════════════════════════════════════════════════════════════ */
 function SessionsView({ platform }) {
+  const access    = useAccess();
+  const canCreate = access.row('elearning', 'create', 'create');
+  const canDelete = access.row('elearning', 'delete', 'delete');
   const qc      = useQueryClient();
   const [showSchedule, setShowSchedule] = useState(false);
   const [toast,        setToast]        = useState(null);
@@ -1397,7 +1410,7 @@ function SessionsView({ platform }) {
               </a>
             )
           )}
-          {isUpcoming && (
+          {isUpcoming && canDelete && (
             <button onClick={() => handleCancel(session.id)}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition">
               <Trash2 size={11} /> Cancel
@@ -1436,10 +1449,10 @@ function SessionsView({ platform }) {
           <button onClick={() => refetch()} className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
             <RefreshCcw size={14} />
           </button>
-          <button onClick={() => setShowSchedule(true)}
+          {canCreate && <button onClick={() => setShowSchedule(true)}
             className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-sm font-semibold transition shadow-sm ${accentCls}`}>
             <Plus size={14} /> Schedule Session
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -1825,6 +1838,9 @@ function NewScheduleModal({ links, linksKnown, onClose, onScheduled }) {
    Lists all PMI-based sessions. No external OAuth required.
    ══════════════════════════════════════════════════════════════ */
 function OnlineSessionsTab() {
+  const access    = useAccess();
+  const canCreate = access.row('elearning', 'create', 'create');
+  const canDelete = access.row('elearning', 'delete', 'delete');
   const navigate = useNavigate();
   const qc       = useQueryClient();
   const [showModal, setShowModal] = useState(false);
@@ -1925,7 +1941,7 @@ function OnlineSessionsTab() {
               <Play size={11} /> Join
             </a>
           )}
-          {upcoming && (
+          {upcoming && canDelete && (
             <button onClick={() => handleCancel(session.id)}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 transition">
               <Trash2 size={11} /> Cancel
@@ -1948,10 +1964,10 @@ function OnlineSessionsTab() {
           <button onClick={() => refetch()} className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
             <RefreshCcw size={14} />
           </button>
-          <button onClick={() => setShowModal(true)}
+          {canCreate && <button onClick={() => setShowModal(true)}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-sm font-semibold transition shadow-sm bg-sky-600 hover:bg-sky-700">
             <Plus size={14} /> Schedule Meeting
-          </button>
+          </button>}
         </div>
       </div>
 

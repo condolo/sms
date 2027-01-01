@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { classes as classesApi, importExport } from '@/api/client.js';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
-import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useSections } from '@/hooks/useSections.js';
 import { useSafeEdit } from '@/hooks/useSafeEdit.js';
 import EditClash from '@/components/ui/EditClash.jsx';
@@ -31,10 +31,12 @@ function classColor(name='') { return CLASS_COLORS[(name.charCodeAt(0)||0) % CLA
 export default function ClassList() {
   const qc      = useQueryClient();
   const navigate = useNavigate();
-  const can     = useAuthStore(s => s.can.bind(s));
-  const role    = useAuthStore(s => s.session?.user?.role ?? '');
-  const canCreate = can('classes') || role === 'admin' || role === 'superadmin';
-  const canDelete = can('classes') || role === 'admin' || role === 'superadmin';
+  const access    = useAccess();
+  const canCreate = access.row('classes', 'create', 'create');
+  const canEdit   = access.row('classes', 'edit', 'update');
+  const canDelete = access.row('classes', 'delete', 'delete');
+  const canImport = access.row('classes', 'import', 'create');
+  const canExport = access.row('classes', 'export');
 
   const { sectionMap, sectionTabs } = useSections();
   const [showAdd,       setShowAdd]       = useState(false);
@@ -87,20 +89,20 @@ export default function ClassList() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button
+            {canImport && <button
               onClick={() => setShowImport(true)}
               className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-slate-200 text-slate-600 hover:border-slate-400 hover:text-slate-800 transition-colors"
             >
               <Upload size={14} /> Import
-            </button>
-            <button
+            </button>}
+            {canExport && <button
               onClick={handleExport}
               disabled={exporting}
               className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-slate-200 text-slate-600 hover:border-slate-400 hover:text-slate-800 disabled:opacity-50 transition-colors"
             >
               {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
               Export
-            </button>
+            </button>}
             {canCreate && (
               <button
                 onClick={() => setShowAdd(true)}
@@ -200,22 +202,22 @@ export default function ClassList() {
                             <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${col} flex items-center justify-center shrink-0`}>
                               <BookOpen size={16} className="text-white" />
                             </div>
-                            {canDelete && (
+                            {(canEdit || canDelete) && (
                               <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5">
-                                <button
+                                {canEdit && <button
                                   onClick={e => { e.stopPropagation(); setEditTarget(c); }}
                                   className="p-1.5 text-slate-400 hover:text-violet-600 hover:bg-violet-50 rounded-lg transition"
                                   title="Edit class"
                                 >
                                   <Pencil size={13} />
-                                </button>
-                                <button
+                                </button>}
+                                {canDelete && <button
                                   onClick={e => { e.stopPropagation(); setDeleteTarget(c); }}
                                   className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition"
                                   title="Delete class"
                                 >
                                   <Trash2 size={13} />
-                                </button>
+                                </button>}
                               </div>
                             )}
                           </div>

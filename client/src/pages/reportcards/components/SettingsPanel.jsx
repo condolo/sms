@@ -50,6 +50,7 @@ import {
 import { Skeleton, Toast } from '../../grades/components/GradesPrimitives.jsx';
 import { AssetUploader } from '../../settings/SettingsPage.jsx';
 import { useSections } from '@/hooks/useSections.js';
+import { useAccess } from '@/hooks/useAccess.js';
 
 const SUB_TABS = [
   { id: 'general',   label: 'General',            icon: SlidersHorizontal },
@@ -60,10 +61,13 @@ const SUB_TABS = [
 ];
 
 export default function SettingsPanel({ canWorkflow = true, canPolicy = true }) {
-  const [subTab, setSubTab] = useState('general');
+  const [chosen, setSubTab] = useState('general');
+  // General, Comments and Templates are school settings: the server asks for "Academic Settings".
+  const canGeneral = useAccess().row('settings', 'academics');
   // v5.279.3: Workflow and Publication Policy show only to those allowed to
   // change them (the server checks the same rows).
-  const tabs = SUB_TABS.filter(t => (t.id !== 'workflow' || canWorkflow) && (t.id !== 'policy' || canPolicy));
+  const tabs = SUB_TABS.filter(t => (t.id !== 'workflow' || canWorkflow) && (t.id !== 'policy' || canPolicy) && (['workflow', 'policy'].includes(t.id) || canGeneral));
+  const subTab = tabs.some(t => t.id === chosen) ? chosen : tabs[0]?.id;
   return (
     <div className="space-y-4">
       <div className="flex gap-1 border-b border-slate-200 overflow-x-auto">

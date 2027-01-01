@@ -9,9 +9,9 @@
 import { useEffect, useState } from 'react';
 import { Settings } from 'lucide-react';
 import useAuthStore from '@/store/auth.js';
-import { isFinanceAdmin } from '@/config/financeSections.js';
+import { feeTabs, isFinanceAdmin } from '@/config/financeSections.js';
 import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
-import { TABS } from '../constants.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { SectionFrame, useSubTab } from '../components/SubTabs.jsx';
 import SummaryTab         from '../components/SummaryTab.jsx';
 import OverdueTab         from '../components/OverdueTab.jsx';
@@ -28,14 +28,14 @@ import TurnOnCard from '../components/TurnOnCard.jsx';
 
 export default function FeesSection({ full, fmtCurrency, school }) {
   const user = useAuthStore(s => s.session?.user);
-  const can  = useAuthStore(s => s.can);
+  const access = useAccess();
   const admin = isFinanceAdmin(user);
   // The same rows the server checks, so nobody is shown a button that will be refused.
-  const may = (action, row) => admin || can('finance', action, row);
-  const canCreate = admin || can('finance');
+  const may = (action, row) => access.row('finance', row, action);
+  const mayStrict = (action, row) => access.strict('finance', row, action);
   const learnerTypes = useLearnerTypes();   // the Part-time tab only exists for schools that use it
 
-  const tabs = TABS.filter(t => (!t.learnerTypes || learnerTypes) && (!t.row || may('read', t.row)));
+  const tabs = feeTabs(user).filter(t => !t.learnerTypes || learnerTypes);
   const [tab, pick] = useSubTab(tabs);
   const [page, setPage] = useState(1);
   const [showFeeSettings, setShowFeeSettings] = useState(false);
@@ -57,13 +57,13 @@ export default function FeesSection({ full, fmtCurrency, school }) {
       {tab === 'summary' && full === false && admin && <TurnOnCard />}
       {tab === 'summary'  && <SummaryTab      fmtCurrency={fmtCurrency} />}
       {tab === 'invoices' && <InvoicesTab     fmtCurrency={fmtCurrency} page={page} onPage={setPage} school={school}
-        canImport={canCreate} canIssue={may('update', 'create_invoice')} canVoid={may('delete', 'void_invoice')} />}
+        canImport={may('create', 'import')} canPrint={may('read', 'print')} canIssue={may('update', 'create_invoice')} canVoid={may('delete', 'void_invoice')} />}
       {tab === 'overdue'  && <OverdueTab      fmtCurrency={fmtCurrency} />}
-      {tab === 'payments' && <PaymentsTab     fmtCurrency={fmtCurrency} page={page} onPage={setPage} school={school} full={full} canRecord={may('create', 'record_payment')} />}
+      {tab === 'payments' && <PaymentsTab     fmtCurrency={fmtCurrency} page={page} onPage={setPage} school={school} full={full} canRecord={may('create', 'record_payment')} canPrint={may('read', 'print')} />}
       {tab === 'feestr'   && <FeeStructureTab fmtCurrency={fmtCurrency} canCreate={may('create', 'fee_structure')} />}
-      {tab === 'activities' && <ActivitiesTab fmtCurrency={fmtCurrency} canCreate={canCreate} />}
-      {tab === 'termbill'   && <TermBillingTab fmtCurrency={fmtCurrency} canCreate={canCreate} />}
-      {tab === 'parttime'   && <PartTimeBillingTab fmtCurrency={fmtCurrency} canCreate={canCreate} />}
+      {tab === 'activities' && <ActivitiesTab fmtCurrency={fmtCurrency} canCreate={mayStrict('create', 'activities')} />}
+      {tab === 'termbill'   && <TermBillingTab fmtCurrency={fmtCurrency} canCreate={mayStrict('create', 'term_billing')} canConfirm={mayStrict('create', 'early_payment')} />}
+      {tab === 'parttime'   && <PartTimeBillingTab fmtCurrency={fmtCurrency} canCreate={mayStrict('create', 'term_billing')} />}
       {showFeeSettings && <FeeSettingsModal onClose={() => setShowFeeSettings(false)} />}
     </SectionFrame>
   );

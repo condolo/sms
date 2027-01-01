@@ -3,7 +3,7 @@
    /platform-audit: RBAC-gated, correct API shapes, no raw emojis
    ============================================================ */
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
@@ -20,6 +20,8 @@ import {
 import { useSections } from '@/hooks/useSections.js';
 import { Pagination } from '@/components/ui/Pagination.jsx';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
+import GoLink from '@/components/access/GoLink.jsx';
 import { useToast } from '@/hooks/useToast.jsx';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
 import LearnerFields, { LearnerBadges, learnerErrors } from '@/components/learners/LearnerFields.jsx';
@@ -103,7 +105,9 @@ export default function StudentList() {
   const isFloor       = role === 'admin' || role === 'superadmin';
   const isPortalFloor = isFloor || role === 'principal' || role === 'deputy_principal';
 
-  const canDeactivate    = isFloor || can('students', 'delete');
+  const access           = useAccess();
+  const canExport        = access.row('students', 'export');
+  const canDeactivate    = access.row('students', 'delete', 'delete');
   const canPromote       = isFloor || can('students__promote', 'update');
   const canManagePortals = isPortalFloor || can('students__portal_accounts', 'update');
   const canDuplicates    = isFloor || can('students__duplicates', 'delete');
@@ -554,7 +558,7 @@ export default function StudentList() {
               Filters
               {hasFilters && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />}
             </button>
-            <button
+            {canExport && <button
               onClick={handleExport}
               disabled={exporting}
               className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-slate-200 text-slate-600 hover:border-slate-400 hover:text-slate-800 disabled:opacity-50 transition-colors"
@@ -562,7 +566,7 @@ export default function StudentList() {
             >
               {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
               Export
-            </button>
+            </button>}
             {canDuplicates && duplicateGroups.length > 0 && (
               <button
                 onClick={() => setShowDuplicates(true)}
@@ -1162,7 +1166,7 @@ export default function StudentList() {
                         />
                       </td>
                       <td className="py-3.5 px-5">
-                        <Link to={`/students/${id}`} state={{ studentListCtx }} className="flex items-center gap-3">
+                        <GoLink keep to={`/students/${id}`} state={{ studentListCtx }} className="flex items-center gap-3">
                           <div className={`w-9 h-9 rounded-full bg-gradient-to-br ${av} flex items-center justify-center text-white text-xs font-bold shrink-0`}>
                             {initials(s.firstName, s.lastName)}
                           </div>
@@ -1178,7 +1182,7 @@ export default function StudentList() {
                             </div>
                             {s.parentEmail && <p className="text-xs text-slate-400 truncate hidden sm:block">{s.parentEmail}</p>}
                           </div>
-                        </Link>
+                        </GoLink>
                       </td>
                       <td className="py-3.5 px-4 hidden sm:table-cell">
                         <span className="font-mono text-xs text-slate-500">{s.admissionNumber ?? '—'}</span>
@@ -1195,9 +1199,9 @@ export default function StudentList() {
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition">
-                          <Link to={`/students/${id}`} state={{ studentListCtx }} className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition" title="View profile">
+                          <GoLink to={`/students/${id}`} state={{ studentListCtx }} className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition" title="View profile">
                             <Eye size={14} />
-                          </Link>
+                          </GoLink>
                           {canDeactivate && (
                             <button onClick={() => confirmRemove(s)} className="p-1.5 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition" title="Deactivate student">
                               <UserMinus size={14} />

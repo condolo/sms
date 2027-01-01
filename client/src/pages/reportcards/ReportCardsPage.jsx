@@ -25,9 +25,11 @@ import { FileBarChart2, Settings as SettingsIcon, GraduationCap } from 'lucide-r
 import ReportCardsTab from '../grades/components/ReportCardsTab.jsx';
 import SettingsPanel from './components/SettingsPanel.jsx';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 
 export default function ReportCardsPage() {
-  const [tab, setTab] = useState('generate');
+  const [chosen, setTab] = useState('generate');
+  const access = useAccess();
   const role = useAuthStore(s => s.session?.user?.role ?? '');
   // v5.279.0: role floor, or its own Settings row ticked (the row itself, never the general module grant, so roles never re-saved in Settings look exactly as before). Report card settings
   // save through rbac('report_cards','update') (report-cards.js).
@@ -41,7 +43,8 @@ export default function ReportCardsPage() {
   const TABS = [
     { id: 'generate', label: 'Generate & Publish', icon: FileBarChart2, adminOnly: false },
     { id: 'settings', label: 'Settings',            icon: SettingsIcon, adminOnly: true  },
-  ].filter(t => !t.adminOnly || canConfigure);
+  ].filter(t => (t.adminOnly ? canConfigure : access.module('grades')));   // cards are built from marks
+  const tab = TABS.some(t => t.id === chosen) ? chosen : TABS[0]?.id;
 
   return (
     <div className="min-h-screen bg-slate-50">

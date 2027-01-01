@@ -346,6 +346,16 @@ Each role has a permission matrix — you can customise what each role can **Vie
 2. Toggle permissions per module
 3. Save — takes effect immediately (no logout required)
 
+### What people see *(2026-12)*
+
+A person sees only what their role is ticked for: the menu, tabs, buttons, links and Dashboard cards. Every row counts by itself.
+
+- A module appears when its main **View** row (or another row with a page of its own) is ticked. Ticking only Export or Delete does not show the module.
+- **Reports** tabs also need the module their figures come from. The Finance report needs Finance.
+- **Staff Tab & HR Overview** does not include payroll. Tick **View Payroll** for that.
+- The Behaviour Officer and the Attendance Conflict Resolver see their module without a tick.
+- If someone says a button has gone, open their role and tick the row for it.
+
 ### Renaming a role *(2026-09)*
 
 Hover a role in the list and click the pencil icon — this works for both custom roles and Msingi's own built-in roles (Teacher, Finance, Deputy Principal, etc.). Renaming only changes the **name shown throughout the app**; it never changes what that role can access, and staff already assigned to it keep their access unaffected. A built-in role's rename can be reset back to its default name from the same dialog. A custom role can also be deleted entirely (trash icon); a built-in role can only be **hidden** from the invite form (eye icon) — existing staff already on it keep their access, and it can be restored at any time.

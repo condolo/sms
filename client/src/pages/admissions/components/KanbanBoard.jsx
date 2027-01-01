@@ -71,12 +71,12 @@ function ApplicantCard({ applicant, col, onClick, onStageClick }) {
             <Calendar size={10} />
             {formatDate(a.createdAt)}
           </span>
-          <button
+          {onStageClick && <button
             onClick={e => { e.stopPropagation(); onStageClick(); }}
             className="opacity-0 group-hover:opacity-100 transition-opacity text-[11px] font-medium text-slate-500 hover:text-slate-800 flex items-center gap-0.5"
           >
             Move <ArrowRight size={10} />
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -113,7 +113,7 @@ function KanbanColumn({ col, onCardClick, onStageClick }) {
                   applicant={item}
                   col={col}
                   onClick={() => onCardClick(item)}
-                  onStageClick={() => onStageClick(item)}
+                  onStageClick={onStageClick ? () => onStageClick(item) : null}
                 />
               ))
         }

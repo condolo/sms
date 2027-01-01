@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { inventory as inventoryApi, settings as settingsApi, departments as departmentsApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { Link } from 'react-router-dom';
 import { hasFinanceRow } from '@/config/financeSections.js';
 import { makeFmtCurrency } from '@/pages/finance/constants.js';
@@ -37,13 +38,13 @@ function emptyStep() { return { assigneeType: 'role', assigneeValue: '' }; }
 
 export default function RequisitionsTab() {
   const qc = useQueryClient();
-  const can = useAuthStore(s => s.can);
+  const access = useAccess();
   const userId = useAuthStore(s => s.session?.user?.userId ?? s.session?.user?.id);
-  const canConfigureWorkflow = can('inventory', 'update');
-  const canFulfill = can('inventory', 'create'); // same permission as recording any stock transaction
+  const canConfigureWorkflow = access.row('inventory', 'workflow', 'update');
+  const canFulfill = access.row('inventory', 'transact', 'create'); // same permission as recording any stock transaction
 
   // Cost and budget are asked for only while the school has full finance on.
-  const { data: financeData } = useQuery({ queryKey: ['inventory', 'requisitions', 'finance-options'], queryFn: () => inventoryApi.requisitions.financeOptions(), staleTime: 60_000, retry: false });
+  const { data: financeData } = useQuery({ queryKey: ['inventory', 'requisitions', 'finance-options'], queryFn: () => inventoryApi.requisitions.financeOptions(), staleTime: 60_000, retry: false, enabled: access.row('inventory', 'requisition', 'create') });
   const finance = financeData?.data ?? { on: false, budgets: [] };
   const user = useAuthStore(s => s.session?.user);
   const canRecord = finance.on && hasFinanceRow(user, 'expenses', 'create');
@@ -75,12 +76,14 @@ export default function RequisitionsTab() {
   const { data: catData } = useQuery({
     queryKey: ['inventory', 'categories'],
     queryFn:  () => inventoryApi.categories.list(),
+    enabled:  access.row('inventory', 'view'),
     staleTime: 60_000,
   });
 
   const { data: itemsData } = useQuery({
     queryKey: ['inventory', 'items', 'all-for-req'],
     queryFn:  () => inventoryApi.items.list({ limit: 500 }),
+    enabled:  access.row('inventory', 'view'),
     staleTime: 30_000,
   });
   const items = itemsData?.data ?? [];
@@ -119,9 +122,9 @@ export default function RequisitionsTab() {
               <Settings size={13} /> Approval Chain
             </button>
           )}
-          <button onClick={() => setShowForm(true)} className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium px-3 py-2 rounded-lg transition">
+          {access.row('inventory', 'requisition', 'create') && <button onClick={() => setShowForm(true)} className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium px-3 py-2 rounded-lg transition">
             <Plus size={13} /> Raise Requisition
-          </button>
+          </button>}
         </div>
       </div>
 

@@ -25,10 +25,11 @@ const { notifyGuardiansForStudents } = require('../utils/notify-students');
 const email = require('../utils/email');
 const { resolvePrimaryContact } = require('../utils/guardian-contact');
 const { getWorkflowConfig, saveWorkflowConfig, resolveStep } = require('../utils/workflow-config');
+const { DUTIES, holdsDuty } = require('../utils/duties');
 const { dispatchNotification } = require('../utils/notify-dispatch');
 const { attendanceRate, COUNTING_STATUSES } = require('../services/student-insights');
 
-const CONFLICT_OFFICER_WORKFLOW_KEY  = 'attendance_conflict_officer';
+const CONFLICT_OFFICER_WORKFLOW_KEY  = DUTIES.attendance;
 const ABSENTEE_OFFICER_WORKFLOW_KEY  = 'attendance_absentee_officer';
 
 /* First route migrated to tenantModel() (C4 · ADR-0001). attendance is
@@ -75,16 +76,7 @@ function _classNameMap(classDocs) {
    — a school picks who resolves a present/absent mismatch (most naturally
    Admissions, since they're the ones who actually call parents) without it
    being hardcoded to any one role key. */
-async function _isAttendanceConflictOfficer(schoolId, ctx, userId) {
-  if (!userId) return false;
-  const cfg = await getWorkflowConfig(ctx, schoolId, CONFLICT_OFFICER_WORKFLOW_KEY);
-  const steps = cfg?.steps ?? [];
-  for (const step of steps) {
-    const candidates = await resolveStep(ctx, schoolId, step);
-    if (candidates.some(u => u.id === userId)) return true;
-  }
-  return false;
-}
+const _isAttendanceConflictOfficer = (schoolId, ctx, userId) => holdsDuty(ctx, schoolId, userId, CONFLICT_OFFICER_WORKFLOW_KEY);
 
 /* Gate for the conflicts queue and its resolution: the usual Attendance
    floor roles (admin/superadmin/principal/deputy_principal/deputy) always

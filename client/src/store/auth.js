@@ -34,6 +34,7 @@ function _slimUser(user) {
     studentIds:  user.studentIds  ?? undefined,
     photoUrl:    user.photoUrl    ?? undefined,
     permissions: user.permissions ?? undefined,
+    duties:      user.duties      ?? undefined,
     // Staff responsibility tags (e.g. 'hod', 'acting_deputy') from the
     // linked teachers record — not PII, same broad-access role checks
     // this drives server-side (see server/routes/auth.js's
@@ -189,7 +190,7 @@ const useAuthStore = create((set, get) => ({
     const { session } = get();
     if (!session) return false;
     const { role, permissions = {} } = session.user ?? {};
-    if (role === 'superadmin') return true;
+    if (role === 'superadmin' || session.user?.roles?.includes?.('superadmin')) return true;
     // null permissions means full access (superadmin path above handles this,
     // but guard here too in case permissions arrives as null from the server)
     if (permissions === null) return true;

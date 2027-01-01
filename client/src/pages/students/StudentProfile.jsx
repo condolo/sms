@@ -29,6 +29,8 @@ import {
   _csrfToken,
 } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
+import GoLink from '@/components/access/GoLink.jsx';
 import { useToast } from '@/hooks/useToast.jsx';
 import { useCurrentAcademicPeriod } from '@/hooks/useCurrentAcademicPeriod.js';
 import { studentStage, studentMilestone, demeritTotal, meritTotal, STAGES, MILESTONES } from '@/pages/behaviour/bpsConstants.js';
@@ -43,16 +45,16 @@ import { TYPE_LABEL, MODE_LABEL, BASIS_LABEL, scheduleLines, lessonInHours } fro
 import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
 import { subjectColors, colorStyle } from '@/utils/lessonColors.js';
 
-/* ── Tab config ─────────────────────────────────────────────── */
+/* ── Tab config — may: which permission rows open the tab ───── */
 const TABS = [
   { id: 'overview',   label: 'Overview',   Icon: User           },
-  { id: 'attendance', label: 'Attendance',  Icon: CalendarCheck  },
-  { id: 'finance',    label: 'Finance',     Icon: Receipt        },
-  { id: 'behaviour',  label: 'Behaviour',   Icon: Scale          },
-  { id: 'grades',     label: 'Grades',      Icon: GraduationCap  },
-  { id: 'timetable',  label: 'Timetable',   Icon: Calendar       },
-  { id: 'medical',    label: 'Medical',     Icon: Heart          },
-  { id: 'portal',     label: 'Portal',      Icon: KeyRound       },
+  { id: 'attendance', label: 'Attendance',  Icon: CalendarCheck, may: a => a.row('attendance', 'view') },
+  { id: 'finance',    label: 'Finance',     Icon: Receipt,       may: a => a.row('finance', 'invoices') },
+  { id: 'behaviour',  label: 'Behaviour',   Icon: Scale,         may: a => a.row('behaviour', 'view') || a.duty('behaviour') },
+  { id: 'grades',     label: 'Grades',      Icon: GraduationCap, may: a => a.row('grades', 'view_grades') },
+  { id: 'timetable',  label: 'Timetable',   Icon: Calendar,      may: a => a.row('timetable', 'view') },
+  { id: 'medical',    label: 'Medical',     Icon: Heart,         may: (a, student) => student?.medicalAccess?.view !== false },
+  { id: 'portal',     label: 'Portal',      Icon: KeyRound,      may: a => a.row('students', 'edit', 'update') || a.row('students', 'delete', 'delete') || a.portalAccounts },
 ];
 
 /* ── Gradient avatar ─────────────────────────────────────────── */
@@ -111,7 +113,8 @@ export default function StudentProfile() {
   const navigate       = useNavigate();
   const location       = useLocation();
   const qc            = useQueryClient();
-  const can           = useAuthStore(s => s.can.bind(s));
+  const access        = useAccess();
+  const canEditStudent = access.row('students', 'edit', 'update');
   const currency      = useAuthStore(s => s.session?.school?.currency ?? 'KES');
   const { toast }     = useToast();
   const [tab, setTab] = useState('overview');
@@ -145,6 +148,8 @@ export default function StudentProfile() {
     enabled:  !!studentId,
   });
   const student = studentRes?.data ?? null;
+  const portalAccounts = ['principal', 'deputy_principal'].includes(access.user?.role) || access.strict('students', 'portal_accounts', 'update');
+  const tabs = TABS.filter(t => !t.may || t.may({ ...access, portalAccounts }, student));
 
   /* Houses — for resolving/editing a student's house (id) to a display name.
      Always fetched (not tab/edit-gated) since the header and print view need
@@ -440,7 +445,7 @@ td:last-child{font-weight:500}
                 </div>
               )}
               {/* Upload overlay — visible on hover for users with edit rights */}
-              {can('students') && (
+              {canEditStudent && (
                 <button
                   type="button"
                   onClick={() => photoInputRef.current?.click()}
@@ -486,7 +491,7 @@ td:last-child{font-weight:500}
                 )}
               </div>
               {/* Remove photo link — only when a photo exists */}
-              {student.photo && can('students') && (
+              {student.photo && canEditStudent && (
                 <button
                   type="button"
                   onClick={handleRemovePhoto}
@@ -506,14 +511,14 @@ td:last-child{font-weight:500}
               >
                 <Printer size={13} />
               </button>
-              <Link
+              <GoLink
                 to={`/growth-profile/${studentId}`}
                 className="flex items-center gap-1.5 text-sm font-medium text-violet-600 hover:text-violet-800 border border-violet-200 hover:border-violet-300 bg-violet-50 hover:bg-violet-100 rounded-lg px-3 py-1.5 transition"
               >
                 <TrendingUp size={13} />
                 Growth Profile
-              </Link>
-              {can('students') && !editing && (
+              </GoLink>
+              {canEditStudent && !editing && (
                 <button
                   onClick={() => setEditing(true)}
                   className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 border border-slate-200 hover:border-slate-300 rounded-lg px-3 py-1.5 transition"
@@ -526,7 +531,7 @@ td:last-child{font-weight:500}
 
           {/* Tabs */}
           <nav className="flex gap-1 mt-5 -mb-px overflow-x-auto">
-            {TABS.map(({ id, label, Icon }) => (
+            {tabs.map(({ id, label, Icon }) => (
               <button
                 key={id}
                 onClick={() => setTab(id)}
@@ -589,10 +594,10 @@ td:last-child{font-weight:500}
               </div>
             )}
             {tab === 'medical' && (
-              <MedicalTab key={studentId} student={student} saving={saving} onSave={updateStudent} canEdit={can('students', 'update') && student.medicalAccess?.edit !== false} />
+              <MedicalTab key={studentId} student={student} saving={saving} onSave={updateStudent} canEdit={canEditStudent && student.medicalAccess?.edit !== false} />
             )}
             {tab === 'portal' && (
-              <PortalTab student={student} canEdit={can('students')} />
+              <PortalTab student={student} canEdit={canEditStudent} />
             )}
           </motion.div>
         </AnimatePresence>
@@ -1962,8 +1967,9 @@ function PortalTab({ student, canEdit }) {
      keep their pre-existing, unconditional access unchanged). */
   const isFloor        = role === 'admin' || role === 'superadmin';
   const isPortalFloor  = isFloor || role === 'principal' || role === 'deputy_principal';
-  const canDeactivate   = isFloor || can('students', 'delete');
-  const canReactivate   = isFloor || can('students', 'update');
+  const access          = useAccess();
+  const canDeactivate   = access.row('students', 'delete', 'delete');
+  const canReactivate   = access.row('students', 'edit', 'update');
   const canManagePortals = isPortalFloor || can('students__portal_accounts', 'update');
 
   async function _call(method, path, setResult, body, workingKey) {

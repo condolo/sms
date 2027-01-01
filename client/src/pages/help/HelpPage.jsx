@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useSchoolTheme, withOpacity } from '@/hooks/useSchoolTheme.js';
 import useAuthStore from '@/store/auth.js';
+import { canOpen } from '@/config/access.js';
 import { buildModuleConfigMap } from '@/config/moduleNav.js';
 
 /* ── Section → module permission key mapping ──────────────────────
@@ -57,7 +58,7 @@ const SECTIONS = [
       },
       {
         q: 'How is my data stored and who can see it?',
-        a: "Each school's records are kept separate from other schools' records, and each user sees only what their school and role allow. Who can see which records is set by the Roles & Permissions for your school.",
+        a: "Each school's records are kept separate from other schools' records, and each user sees only what their school and role allow. Who can see which records is set by the Roles & Permissions for your school. Menus, tabs and buttons your role was not given are not shown; ask your Admin if you need one.",
       },
       {
         q: 'What is the academic year context?',
@@ -1585,8 +1586,7 @@ export default function HelpPage() {
   // role/permission check (which DOES have an admin/superadmin bypass).
   // moduleKey: null sections (Getting Started, Settings, Roles, Data)
   // skip both — they're not tied to one toggleable module.
-  const can          = useAuthStore(s => s.can.bind(s));
-  const role         = useAuthStore(s => s.session?.user?.role);
+  const user         = useAuthStore(s => s.session?.user);
   const moduleConfig = useAuthStore(s => s.session?.school?.moduleConfig);
 
   const visibleSections = useMemo(() => {
@@ -1599,9 +1599,9 @@ export default function HelpPage() {
       // own payslip) regardless of what's granted in Settings, so the help
       // section for it must stay visible even when can('hr') is false.
       if (sec.moduleKey === 'hr') return true;
-      return role === 'superadmin' || role === 'admin' || can(sec.moduleKey); // RBAC gate
+      return canOpen(user, sec.moduleKey); // the same rule as the menu
     });
-  }, [role, moduleConfig]); // `can` is a stable bound method — role/moduleConfig change are the only triggers
+  }, [user, moduleConfig]);
 
   const filtered = useMemo(() => {
     if (!query.trim()) return visibleSections;

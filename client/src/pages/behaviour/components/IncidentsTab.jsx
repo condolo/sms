@@ -13,6 +13,7 @@ import { Scale, Search, Download, MessageCircle } from 'lucide-react';
 import ReplyThreadPanel from './ReplyThreadPanel.jsx';
 import { behaviour as behaviourApi, classes as classesApi, streams as streamsApi, settings as settingsApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { LIMIT, TypeBadge, PaginationBar, EmptyMsg, ErrState } from './BehaviourPrimitives.jsx';
 
 // Same management set server-side isManagement() treats as school
@@ -37,7 +38,8 @@ export default function IncidentsTab() {
   const [repliesFor, setRepliesFor] = useState(null); // incident id whose parent replies are open
 
   const role = useAuthStore(s => s.session?.user?.role ?? '');
-  const canExport = MANAGEMENT_ROLES.includes(role);
+  const access    = useAccess();
+  const canExport = MANAGEMENT_ROLES.includes(role) || access.strict('behaviour', 'export');
 
   const { data: classesData } = useQuery({
     queryKey: ['classes', 'list', 'active'],

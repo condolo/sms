@@ -19,11 +19,13 @@ import {
   students       as studentsApi,
   studentSubjects as enrollApi,
 } from '@/api/client.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useSections } from '@/hooks/useSections.js';
 import { refreshEnrolmentViews } from './refreshCurriculumViews.js';
 import UnenrollDialog from './UnenrollDialog.jsx';
 
 export default function EnrollmentTab({ flash }) {
+  const canEdit = useAccess().row('subjects', 'edit', 'update');
   const qc = useQueryClient();
   // sectionMap gives the school's own real section name + color per key —
   // used instead of a hardcoded kg/primary/secondary/alevel-only label/
@@ -252,11 +254,11 @@ export default function EnrollmentTab({ flash }) {
                 <p className="text-xs text-slate-500">{selectedClass?.name} · {enrollments.length} enrolled</p>
               </div>
               {/* Bulk enroll button */}
-              <button onClick={handleBulkEnroll} disabled={bulking}
+              {canEdit && <button onClick={handleBulkEnroll} disabled={bulking}
                 className="ml-auto shrink-0 flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs text-white hover:bg-violet-700 disabled:opacity-50 transition font-medium">
                 {bulking ? <Loader2 size={12} className="animate-spin" /> : <UserPlus size={12} />}
                 {bulking ? 'Enrolling…' : 'Enroll class'}
-              </button>
+              </button>}
             </div>
 
             {/* Search & add individual */}
@@ -280,10 +282,10 @@ export default function EnrollmentTab({ flash }) {
                             <p className="text-sm font-medium text-slate-800 truncate">{s.firstName} {s.lastName}</p>
                             {s.admissionNumber && <p className="text-[11px] text-slate-400">{s.admissionNumber}</p>}
                           </div>
-                          <button onClick={() => handleEnroll(s.id)} disabled={enrolling === s.id}
+                          {canEdit && <button onClick={() => handleEnroll(s.id)} disabled={enrolling === s.id}
                             className="shrink-0 flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1.5 text-xs text-white hover:bg-violet-700 disabled:opacity-50 transition">
                             {enrolling === s.id ? <Loader2 size={11} className="animate-spin" /> : <><Plus size={11} />Enroll</>}
-                          </button>
+                          </button>}
                         </div>
                       ))
                   }
@@ -320,10 +322,10 @@ export default function EnrollmentTab({ flash }) {
                       </p>
                       {e.student?.admissionNumber && <p className="text-[11px] text-slate-400">{e.student.admissionNumber}</p>}
                     </div>
-                    <button onClick={() => handleUnenroll(e.id, e.student ? `${e.student.firstName} ${e.student.lastName}` : 'this student')} disabled={unenrolling === e.id}
+                    {canEdit && <button onClick={() => handleUnenroll(e.id, e.student ? `${e.student.firstName} ${e.student.lastName}` : 'this student')} disabled={unenrolling === e.id}
                       className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 disabled:opacity-50 transition" title="Unenroll">
                       {unenrolling === e.id ? <Loader2 size={13} className="animate-spin" /> : <UserMinus size={13} />}
-                    </button>
+                    </button>}
                   </div>
                 ))}
               </div>

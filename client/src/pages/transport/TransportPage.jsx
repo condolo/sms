@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { transport as transportApi, students as studentsApi, classes as classesApi } from '@/api/client.js';
 import { KpiCard } from '@/components/ui/KpiCard.jsx';
-import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useToast } from '@/hooks/useToast.jsx';
 import { EmptyState } from '@/components/ui/EmptyState.jsx';
 
@@ -716,13 +716,14 @@ function DriverModal({ driver, onClose, onSave }) {
 export default function TransportPage() {
   const qc      = useQueryClient();
   const { toast } = useToast();
-  const role = useAuthStore(s => s.session?.user?.role ?? 'student');
-  const can  = useAuthStore(s => s.can.bind(s));
   // transport:read is granted broadly by default (everyone can browse
   // routes) — check 'create' specifically so read-only roles don't see
   // manage controls they'd just get a 403 clicking. The real enforcement
   // boundary is the server's rbac('transport', action, subKey) checks.
-  const canEdit = can('transport', 'create') || role === 'admin' || role === 'superadmin';
+  const access    = useAccess();
+  const canManage = access.row('transport', 'manage', 'create');
+  const canAssign = access.row('transport', 'assign', 'create');
+  const canDelete = access.row('transport', 'delete', 'delete');
 
   const [tab,         setTab]         = useState('routes');
   const [search,      setSearch]      = useState('');
@@ -981,7 +982,7 @@ export default function TransportPage() {
       </div>
 
       {/* Primary actions move with the tab, so "New Fleet" is not offered over a list of drivers. */}
-      {tab === 'routes' && canEdit && (
+      {tab === 'routes' && canManage && (
         <div className="flex gap-2">
           <button onClick={() => setRouteModal('new')}
             className="flex items-center gap-2 px-3 py-2 text-sm rounded-xl bg-amber-500 text-white hover:bg-amber-600">
@@ -989,7 +990,7 @@ export default function TransportPage() {
           </button>
         </div>
       )}
-      {tab === 'fleet' && canEdit && (
+      {tab === 'fleet' && canManage && (
         <div className="flex gap-2">
           <button onClick={() => setVehicleModal('new')}
             className="flex items-center gap-2 px-3 py-2 text-sm rounded-xl bg-amber-500 text-white hover:bg-amber-600">
@@ -997,7 +998,7 @@ export default function TransportPage() {
           </button>
         </div>
       )}
-      {tab === 'drivers' && canEdit && (
+      {tab === 'drivers' && canManage && (
         <div className="flex gap-2">
           <button onClick={() => setDriverModal('new')}
             className="flex items-center gap-2 px-3 py-2 text-sm rounded-xl bg-amber-500 text-white hover:bg-amber-600">
@@ -1005,7 +1006,7 @@ export default function TransportPage() {
           </button>
         </div>
       )}
-      {tab === 'assignments' && canEdit && (
+      {tab === 'assignments' && canAssign && (
         <div className="flex gap-2">
           <button onClick={() => { setTab('assignments'); setAssignModal(true); }}
             className="flex items-center gap-2 px-3 py-2 text-sm rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700">
@@ -1040,7 +1041,7 @@ export default function TransportPage() {
                     <th className="px-4 py-3 text-left hidden md:table-cell">Inspection</th>
                     <th className="px-4 py-3 text-left hidden lg:table-cell">On routes</th>
                     <th className="px-4 py-3 text-center">Status</th>
-                    {canEdit && <th className="px-4 py-3" />}
+                    {(canManage || canDelete) && <th className="px-4 py-3" />}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1076,17 +1077,17 @@ export default function TransportPage() {
                             {v.status === 'active' ? 'In service' : v.status === 'maintenance' ? 'In maintenance' : 'Retired'}
                           </span>
                         </td>
-                        {canEdit && (
+                        {(canManage || canDelete) && (
                           <td className="px-4 py-3">
                             <div className="flex gap-1 justify-end">
-                              <button onClick={() => setVehicleModal(v)}
+                              {canManage && <button onClick={() => setVehicleModal(v)}
                                 className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-700">
                                 <Edit2 size={14} />
-                              </button>
-                              <button onClick={() => setDeletingVehicle(v)}
+                              </button>}
+                              {canDelete && <button onClick={() => setDeletingVehicle(v)}
                                 className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500">
                                 <Trash2 size={14} />
-                              </button>
+                              </button>}
                             </div>
                           </td>
                         )}
@@ -1124,7 +1125,7 @@ export default function TransportPage() {
                     <th className="px-4 py-3 text-left hidden md:table-cell">Licence</th>
                     <th className="px-4 py-3 text-left hidden lg:table-cell">On routes</th>
                     <th className="px-4 py-3 text-center">Status</th>
-                    {canEdit && <th className="px-4 py-3" />}
+                    {(canManage || canDelete) && <th className="px-4 py-3" />}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1158,17 +1159,17 @@ export default function TransportPage() {
                             {d.status === 'active' ? 'Active' : d.status === 'suspended' ? 'Suspended' : 'Left'}
                           </span>
                         </td>
-                        {canEdit && (
+                        {(canManage || canDelete) && (
                           <td className="px-4 py-3">
                             <div className="flex gap-1 justify-end">
-                              <button onClick={() => setDriverModal(d)}
+                              {canManage && <button onClick={() => setDriverModal(d)}
                                 className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-700">
                                 <Edit2 size={14} />
-                              </button>
-                              <button onClick={() => setDeletingDriver(d)}
+                              </button>}
+                              {canDelete && <button onClick={() => setDeletingDriver(d)}
                                 className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500">
                                 <Trash2 size={14} />
-                              </button>
+                              </button>}
                             </div>
                           </td>
                         )}
@@ -1206,7 +1207,7 @@ export default function TransportPage() {
                     <th className="px-4 py-3 text-left hidden md:table-cell">Driver</th>
                     <th className="px-4 py-3 text-center hidden sm:table-cell">Capacity</th>
                     <th className="px-4 py-3 text-right hidden md:table-cell">Fee/Term</th>
-                    {canEdit && <th className="px-4 py-3" />}
+                    {(canManage || canDelete) && <th className="px-4 py-3" />}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1256,17 +1257,17 @@ export default function TransportPage() {
                           </div>
                         ))}
                       </td>
-                      {canEdit && (
+                      {(canManage || canDelete) && (
                         <td className="px-4 py-3">
                           <div className="flex gap-1 justify-end">
-                            <button onClick={() => setRouteModal(route)}
+                            {canManage && <button onClick={() => setRouteModal(route)}
                               className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-700">
                               <Edit2 size={14} />
-                            </button>
-                            <button onClick={() => setDeletingRoute(route)}
+                            </button>}
+                            {canDelete && <button onClick={() => setDeletingRoute(route)}
                               className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500">
                               <Trash2 size={14} />
-                            </button>
+                            </button>}
                           </div>
                         </td>
                       )}
@@ -1330,7 +1331,7 @@ export default function TransportPage() {
                     <th className="px-4 py-3 text-left hidden lg:table-cell">Fare</th>
                     <th className="px-4 py-3 text-left hidden lg:table-cell">Dates</th>
                     <th className="px-4 py-3 text-center">Status</th>
-                    {canEdit && <th className="px-4 py-3" />}
+                    {canAssign && <th className="px-4 py-3" />}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1362,7 +1363,7 @@ export default function TransportPage() {
                           {a.status}
                         </span>
                       </td>
-                      {canEdit && (
+                      {canAssign && (
                         <td className="px-4 py-3">
                           <div className="flex gap-1 justify-end">
                             <button onClick={() => setEditAssignment(a)}
@@ -1381,12 +1382,12 @@ export default function TransportPage() {
                             >
                               {a.status === 'active' ? <UserMinus size={14} /> : <UserCheck size={14} />}
                             </button>
-                            <button onClick={() => removeAssignment.mutate(a.id ?? a._id)}
+                            {access.row('transport', 'assign', 'delete') && <button onClick={() => removeAssignment.mutate(a.id ?? a._id)}
                               title="Delete this assignment"
                               disabled={removeAssignment.isPending}
                               className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500 disabled:opacity-50">
                               <Trash2 size={14} />
-                            </button>
+                            </button>}
                           </div>
                         </td>
                       )}

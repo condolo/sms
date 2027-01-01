@@ -7,16 +7,17 @@ import {
 
 export const LIMIT = 20;
 
-// The tabs under Fees. row: the permission row the server checks for that tab.
+// The tabs under Fees. rows: any one of these permission rows opens the tab. strict: the
+// server only accepts the row itself ticked, not a general Finance right.
 export const TABS = [
-  { id: 'summary',  label: 'Overview',      Icon: TrendingUp    },
-  { id: 'invoices', label: 'Invoices',      Icon: FileText,      row: 'invoices' },
-  { id: 'overdue',  label: 'Overdue',       Icon: AlertTriangle, row: 'invoices' },
-  { id: 'payments', label: 'Payments',      Icon: CreditCard,    row: 'payments' },
-  { id: 'feestr',   label: 'Fee Structure', Icon: ListChecks,    row: 'fee_structure' },
-  { id: 'activities', label: 'Extra-Curricular', Icon: Star    },
-  { id: 'termbill',   label: 'Term Billing',     Icon: Receipt },
-  { id: 'parttime',   label: 'Part-time',        Icon: Clock, learnerTypes: true },
+  { id: 'summary',  label: 'Overview',      Icon: TrendingUp,    rows: ['invoices', 'payments'] },
+  { id: 'invoices', label: 'Invoices',      Icon: FileText,      rows: ['invoices'] },
+  { id: 'overdue',  label: 'Overdue',       Icon: AlertTriangle, rows: ['invoices'] },
+  { id: 'payments', label: 'Payments',      Icon: CreditCard,    rows: ['payments'] },
+  { id: 'feestr',   label: 'Fee Structure', Icon: ListChecks,    rows: ['fee_structure'] },
+  { id: 'activities', label: 'Extra-Curricular', Icon: Star, strict: 'activities' },
+  { id: 'termbill',   label: 'Term Billing',     Icon: Receipt, strict: 'term_billing' },
+  { id: 'parttime',   label: 'Part-time',        Icon: Clock, strict: 'term_billing', learnerTypes: true },
 ];
 
 export const INV_STATUS_BADGE = {

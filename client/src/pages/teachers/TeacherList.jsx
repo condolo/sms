@@ -22,6 +22,7 @@ import {
 } from '@/api/client.js';
 import { Pagination } from '@/components/ui/Pagination.jsx';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useToast } from '@/hooks/useToast.jsx';
 import { useSafeEdit } from '@/hooks/useSafeEdit.js';
 import EditClash from '@/components/ui/EditClash.jsx';
@@ -54,7 +55,6 @@ export default function TeacherList() {
   const { toast } = useToast();
   const role  = useAuthStore(s => s.session?.user?.role ?? '');
   const can   = useAuthStore(s => s.can.bind(s));
-  const isAdminLevel = role === 'admin' || role === 'superadmin';
   /* Was: ['admin','superadmin','principal','hr'].includes(role) for all three —
      a hardcoded role allowlist with no Settings equivalent, same bug class as
      HRPage.jsx's old isHR (v5.115.0/v5.115.1, and this session's §93-96 fixes).
@@ -69,9 +69,11 @@ export default function TeacherList() {
      array never consulted Settings at all. The server's own PUT/POST/DELETE
      /api/teachers routes already correctly check rbac('teachers', action) —
      this brings the client in line with what the server already enforces. */
-  const canCreate      = isAdminLevel || can('teachers', 'create');
-  const canEditTeacher = isAdminLevel || can('teachers', 'update');
-  const canDelete      = isAdminLevel || can('teachers', 'delete');
+  const access         = useAccess();
+  const canCreate      = access.row('teachers', 'create', 'create');
+  const canEditTeacher = access.row('teachers', 'edit', 'update');
+  const canDelete      = access.row('teachers', 'delete', 'delete');
+  const canDetail      = access.row('teachers', 'detail');
   // canViewFull must track the server's own privacy boundary exactly —
   // GET /api/teachers' _canViewFullData (teachers.js) is `hasPermission(req,
   // 'teachers', 'update')`, the identical check canEditTeacher above already
@@ -183,7 +185,7 @@ export default function TeacherList() {
               Filters
               {hasFilters && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />}
             </button>
-            {canViewFull && (
+            {canViewFull && access.row('teachers', 'export') && (
               <button
                 onClick={handleExport}
                 disabled={exporting}
@@ -339,7 +341,7 @@ export default function TeacherList() {
                   const sts = STATUS_BADGE[t.status] ?? STATUS_BADGE.inactive;
                   const removing = removingId === id;
                   return (
-                    <tr key={id} onClick={() => setSelected(t)} className={`hover:bg-slate-50 transition group cursor-pointer ${removing ? 'opacity-40 pointer-events-none' : ''}`}>
+                    <tr key={id} onClick={canDetail ? () => setSelected(t) : undefined} className={`hover:bg-slate-50 transition group ${canDetail ? 'cursor-pointer' : ''} ${removing ? 'opacity-40 pointer-events-none' : ''}`}>
                       <td className="py-3.5 px-5">
                         <div className="flex items-center gap-3">
                           <div className={`w-10 h-10 rounded-full bg-gradient-to-br ${av} flex items-center justify-center text-white text-xs font-bold shrink-0`}>
@@ -378,9 +380,9 @@ export default function TeacherList() {
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition">
-                          <button onClick={e => { e.stopPropagation(); setSelected(t); }} className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition" title="View details">
+                          {canDetail && <button onClick={e => { e.stopPropagation(); setSelected(t); }} className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition" title="View details">
                             <Eye size={14} />
-                          </button>
+                          </button>}
                           {canDelete && (
                             <button onClick={e => { e.stopPropagation(); confirmRemove(t); }} className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition" title="Remove">
                               <Trash2 size={14} />

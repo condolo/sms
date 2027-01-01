@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { growthProfile as gpApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 
 import AcademicSection         from './sections/AcademicSection.jsx';
 import BehaviourSection        from './sections/BehaviourSection.jsx';
@@ -134,7 +135,12 @@ export default function GrowthProfilePage() {
   // v5.279.0: role floor, or its own Settings row ticked (the row itself, never the general module grant, so roles never re-saved in Settings look exactly as before).
   const can       = useAuthStore(s => s.can);
   const isStaff   = ['admin', 'superadmin', 'teacher', 'section_head', 'deputy_principal'].includes(role);
-  const canEdit   = isStaff || can('growth_profile__add_records', 'create');
+  const access    = useAccess();
+  // Each records section: who may add, change and remove, as ticked in Settings.
+  const rights = (add, edit = add, remove = edit) => ({
+    create: access.row('growth_profile', add, 'create'), edit: access.row('growth_profile', edit, 'update'), remove: access.row('growth_profile', remove, 'delete'),
+  });
+  const records = rights('add_records', 'edit_records', 'delete_records');
   const isAdmin   = ['admin', 'superadmin', 'deputy_principal'].includes(role) || can('growth_profile__delete_records', 'delete');
   const canVerify = isStaff || can('growth_profile__verify', 'update');            // growth-records.js verify
 
@@ -212,13 +218,13 @@ export default function GrowthProfilePage() {
     switch (activeSection) {
       case 'academic':        return <AcademicSection studentId={studentId} />;
       case 'behaviour':       return <BehaviourSection studentId={studentId} />;
-      case 'leadership':      return <LeadershipSection studentId={studentId} canEdit={canEdit} canVerify={canVerify} isAdmin={isAdmin} />;
-      case 'activities':      return <ActivitiesSection studentId={studentId} canEdit={canEdit} canVerify={canVerify} isAdmin={isAdmin} />;
-      case 'projects':        return <ProjectsSection studentId={studentId} canEdit={canEdit} canVerify={canVerify} isAdmin={isAdmin} />;
-      case 'service':         return <ServiceSection studentId={studentId} canEdit={canEdit} canVerify={canVerify} isAdmin={isAdmin} />;
-      case 'awards':          return <AwardsSection studentId={studentId} canEdit={canEdit} canVerify={canVerify} isAdmin={isAdmin} />;
-      case 'recommendations': return <RecommendationsSection studentId={studentId} canEdit={canEdit} isAdmin={isAdmin} />;
-      case 'aspirations':     return <AspirationsSection studentId={studentId} canEdit={canEdit || role === 'student'} />;
+      case 'leadership':      return <LeadershipSection studentId={studentId} canEdit={records} canVerify={canVerify} isAdmin={isAdmin} />;
+      case 'activities':      return <ActivitiesSection studentId={studentId} canEdit={records} canVerify={canVerify} isAdmin={isAdmin} />;
+      case 'projects':        return <ProjectsSection studentId={studentId} canEdit={rights('projects')} canVerify={canVerify} isAdmin={isAdmin} />;
+      case 'service':         return <ServiceSection studentId={studentId} canEdit={records} canVerify={canVerify} isAdmin={isAdmin} />;
+      case 'awards':          return <AwardsSection studentId={studentId} canEdit={records} canVerify={canVerify} isAdmin={isAdmin} />;
+      case 'recommendations': return <RecommendationsSection studentId={studentId} canEdit={records.create} isAdmin={isAdmin} />;
+      case 'aspirations':     return <AspirationsSection studentId={studentId} canEdit={access.row('growth_profile', 'aspirations', 'update') || role === 'student'} />;
       default:                return null;
     }
   }

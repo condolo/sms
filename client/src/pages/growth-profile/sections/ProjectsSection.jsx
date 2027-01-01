@@ -57,8 +57,8 @@ function ProjectCard({ project, canEdit, canVerify, isAdmin, onEdit, onDelete, o
           <VerificationBadge status={project.verificationStatus} canVerify={canVerify} onVerify={(status, notes) => onVerify(project, status, notes)} isPending={isVerifying} isAdmin={isAdmin} />
           {canEdit && (
             <>
-              <button onClick={() => onEdit(project)} className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition" title="Edit"><Edit2 size={13} /></button>
-              <button onClick={() => onDelete(project)} className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition" title="Delete"><Trash2 size={13} /></button>
+              {canEdit.edit && <button onClick={() => onEdit(project)} className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition" title="Edit"><Edit2 size={13} /></button>}
+              {canEdit.remove && <button onClick={() => onDelete(project)} className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition" title="Delete"><Trash2 size={13} /></button>}
             </>
           )}
           {expanded ? <ChevronUp size={14} className="text-slate-400" /> : <ChevronDown size={14} className="text-slate-400" />}
@@ -259,7 +259,7 @@ export default function ProjectsSection({ studentId, canEdit, canVerify, isAdmin
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-xs text-slate-400">{projects.length} project{projects.length !== 1 ? 's' : ''}</p>
-        {canEdit && !showForm && !editProject && (
+        {canEdit?.create && !showForm && !editProject && (
           <button onClick={() => setShowForm(true)} className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 border border-slate-200 hover:border-slate-300 rounded-lg px-3 py-1.5 transition">
             <Plus size={13} /> Add project
           </button>

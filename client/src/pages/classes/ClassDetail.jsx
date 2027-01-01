@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { classes as classesApi, streams as streamsApi, teachers as teachersApi, students as studentsApi } from '@/api/client.js';
 import { teacherPortalApi } from '@/api/client.js';
-import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { useSections } from '@/hooks/useSections.js';
 import { useSafeEdit } from '@/hooks/useSafeEdit.js';
 import EditClash from '@/components/ui/EditClash.jsx';
@@ -35,10 +35,12 @@ export default function ClassDetail() {
   const { classId } = useParams();
   const qc          = useQueryClient();
   const navigate    = useNavigate();
-  const can         = useAuthStore(s => s.can.bind(s));
-  const role        = useAuthStore(s => s.session?.user?.role ?? '');
-  const canManage   = can('classes') || role === 'admin' || role === 'superadmin';
-  const canMove     = role === 'admin' || role === 'superadmin' || can('classes__move_stream', 'update');
+  const access      = useAccess();
+  // Streams are the Sections row; the server also needs the matching Classes right.
+  const canManage   = access.row('classes', 'section', 'create') && access.module('classes', 'create');
+  const canEdit     = access.row('classes', 'section', 'update') && access.module('classes', 'update');
+  const canDelete   = access.row('classes', 'section', 'delete') && access.module('classes', 'delete');
+  const canMove     = access.row('classes', 'move_stream', 'update');
 
   const { sectionMap } = useSections();
   const [showAdd,              setShowAdd]              = useState(false);
@@ -438,22 +440,22 @@ export default function ClassDetail() {
                       <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${col} flex items-center justify-center shrink-0`}>
                         <span className="text-white text-sm font-bold">{s.name.charAt(0).toUpperCase()}</span>
                       </div>
-                      {canManage && (
+                      {(canEdit || canDelete) && (
                         <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5">
-                          <button
+                          {canEdit && <button
                             onClick={() => setEditTarget(s)}
                             className="p-1.5 text-slate-400 hover:text-violet-600 hover:bg-violet-50 rounded-lg transition"
                             title="Edit stream"
                           >
                             <Pencil size={13} />
-                          </button>
-                          <button
+                          </button>}
+                          {canDelete && <button
                             onClick={() => setDeleteTarget(s)}
                             className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition"
                             title="Delete stream"
                           >
                             <Trash2 size={13} />
-                          </button>
+                          </button>}
                         </div>
                       )}
                     </div>

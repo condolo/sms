@@ -19,6 +19,7 @@ const AuditService         = require('../services/audit');
 const { provisionIdentityForUser } = require('../utils/provision-identities');
 const { isIdentityCutoverEnabled } = require('../utils/identity-cutover');
 const { MODULE_REGISTRY } = require('../config/moduleRegistry');
+const { dutiesOf } = require('../utils/duties');
 const { _mergeUserOverrides } = require('../middleware/rbac');
 const { roleFinance, accountFinance } = require('../utils/family-finance');
 const { issueCsrfCookie, clearCsrfCookie } = require('../utils/csrf');
@@ -1801,13 +1802,18 @@ async function _loadMergedPermissions(schoolId, roles, userId = null) {
 router.get('/permissions', authMiddleware, async (req, res) => {
   try {
     const { userId, schoolId, role, roles } = req.jwtUser;
-    if (role === 'superadmin') {
-      return res.json({ permissions: null }); // null = full access, no sidebar filtering
+    // userId: who this browser is signed in as, so a tab still showing someone
+    // else can notice (client utils/sessionOwner.js, v5.344.0).
+    if (role === 'superadmin' || (Array.isArray(roles) && roles.includes('superadmin'))) {
+      return res.json({ permissions: null, userId }); // null = full access, no sidebar filtering
     }
     // Use all roles the user holds so secondary roles are honoured
     const allRoles = Array.isArray(roles) && roles.length ? roles : [role];
-    const permissions = await _loadMergedPermissions(schoolId, allRoles, userId);
-    res.json({ permissions: permissions ?? {} });
+    const [permissions, duties] = await Promise.all([
+      _loadMergedPermissions(schoolId, allRoles, userId),
+      dutiesOf(tenantContext(req), schoolId, userId),
+    ]);
+    res.json({ permissions: permissions ?? {}, duties, userId });
   } catch (err) {
     console.error('[auth/permissions]', err);
     res.status(500).json({ error: 'Failed to load permissions' });

@@ -16,7 +16,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, ShieldCheck, Users, X } from 'lucide-react';
 import clsx from 'clsx';
-import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import UsersTab from '@/pages/settings/components/UsersTab.jsx';
 
 /* Lazy: the settings page is a big module and the dashboard should not carry
@@ -33,12 +33,10 @@ function PanelFallback() {
 }
 
 export default function UsersPermissionsSlideOver({ open, onClose }) {
-  const can      = useAuthStore(s => s.can.bind(s));
-  const userRole = useAuthStore(s => s.session?.user?.role ?? '');
-  const isAdmin  = ['admin', 'superadmin'].includes(userRole);
+  const access   = useAccess();
 
-  const canUsers = isAdmin || can('settings', 'users');
-  const canPerms = isAdmin || can('settings', 'permissions');
+  const canUsers = access.row('settings', 'users');
+  const canPerms = access.strict('settings', 'permissions');
 
   const tabs = [
     canUsers && { id: 'users', label: 'Users', Icon: Users },

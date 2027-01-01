@@ -27,53 +27,22 @@ import useAuthStore from '@/store/auth.js';
 import { auth as authApi } from '@/api/client.js';
 import { financeSections } from '@/config/financeSections.js';
 import { useApprovals, useFullFinance } from '@/hooks/useFullFinance.js';
+import { canOpen } from '@/config/access.js';
 import { deriveNavModules, buildModuleConfigMap } from '@/config/moduleNav.js';
 
 const SECTION_ORDER = ['Academic Management', 'Student Services', 'Operations', 'Communication', 'Analytics'];
 
 /* Build nav sections from saved moduleConfig (or defaults if unset).
- * userRole and userPermissions come from the auth session.
- * Rules:
- *   admin / superadmin  → see all enabled modules (no permission check)
- *   all other staff     → see enabled modules where their role has ≥ 1 permission
- *                         (if a module has no entry in permissions, it defaults to visible)
- *   student / parent    → never reach Sidebar (ProtectedRoute redirects them first)
+ * Which modules a person sees is decided in config/access.js, the same rule the
+ * page addresses, the dashboard and every link follow. HR always shows: every
+ * staff member has "My HR" there. Students and parents never reach the Sidebar.
  */
-function computeNav(configurableModules, moduleConfig, userRole, userPermissions) {
-  const isAdminLevel = userRole === 'admin' || userRole === 'superadmin';
-
+function computeNav(configurableModules, moduleConfig, user) {
   const cfgMap = buildModuleConfigMap(moduleConfig);
 
   const visible = configurableModules
     .filter(m => (cfgMap[m.key]?.enabled ?? true))
-    .filter(m => {
-      if (isAdminLevel) return true;
-      // 'hr' is a special case: EVERY staff member gets a self-service view
-      // (submit leave, view own payslip) regardless of what's granted in
-      // Settings → Roles & Permissions → HR & Payroll — HRPage.jsx itself
-      // already branches into "HR & Staff" (admin view) vs "My HR"
-      // (self-service) internally, and always offers the self-service tabs.
-      // Filtering the nav entry by the SAME permission matrix defeated that
-      // design: a role with nothing ticked under HR & Payroll (or one never
-      // re-saved since sub-permissions existed, leaving the key absent
-      // entirely) got the coarse 'hr' grant as an empty/missing array and
-      // lost the nav link — found 2026-09-29 checking the real role
-      // documents in production: 102 of 135 real role docs across live
-      // schools were in exactly this state, meaning most staff at most
-      // schools could reach "My HR" only by typing /hr directly, never via
-      // navigation. The route itself was never permission-gated — only
-      // discoverability was broken.
-      if (m.key === 'hr') return true;
-      // No permissions loaded yet (e.g. cached session from before this fix) → show all
-      if (!userPermissions) return true;
-      // Module explicitly listed in permissions — must have at least one allowed action
-      if (m.key in userPermissions) {
-        const perms = userPermissions[m.key];
-        return Array.isArray(perms) && perms.length > 0;
-      }
-      // Module not in permissions map → hidden by default (fail-closed)
-      return false;
-    })
+    .filter(m => canOpen(user, m.key))
     .sort((a, b) => (cfgMap[a.key]?.order ?? 999) - (cfgMap[b.key]?.order ?? 999));
 
   const grouped = {};
@@ -103,12 +72,7 @@ function computeNav(configurableModules, moduleConfig, userRole, userPermissions
         { to: '/settings',  Icon: Settings,   label: 'Settings'    },
         { to: '/changelog', Icon: Tag,        label: 'Changelog'   },
         { to: '/help',      Icon: HelpCircle, label: 'Help Centre' },
-      ].filter(item => {
-        if (item.to === '/settings') {
-          return isAdminLevel || (userPermissions && Array.isArray(userPermissions.settings) && userPermissions.settings.length > 0);
-        }
-        return true;
-      }),
+      ].filter(item => item.to !== '/settings' || canOpen(user, 'settings')),
     },
   ];
 }
@@ -169,17 +133,18 @@ export default function Sidebar({ collapsed = false, onToggle, onClose }) {
   /* Dynamic nav — reacts to patchSchool({ moduleConfig }) and permission changes instantly */
   const moduleConfig   = useAuthStore(s => s.session?.school?.moduleConfig);
   const moduleRegistry = useAuthStore(s => s.session?.moduleRegistry);
-  const userRole       = user?.role;
-  const userPermissions = user?.permissions;
   const configurableModules = deriveNavModules(moduleRegistry);
-  const navSections    = computeNav(configurableModules, moduleConfig, userRole, userPermissions);
+  const openSectionsNav = computeNav(configurableModules, moduleConfig, user);
 
   // Finance drop-down — only once the school switched full finance on,
   // and only for someone who can open more than Fees. Otherwise one plain link.
-  const seesFinance = navSections.some(s => s.items.some(i => i.key === 'finance'));
+  const seesFinance = openSectionsNav.some(s => s.items.some(i => i.key === 'finance'));
   const full        = useFullFinance(seesFinance);
-  const { approver, waiting } = useApprovals(full);
+  const { approver, waiting } = useApprovals(seesFinance && full);
   const financeSubs = financeSections(user, full, approver);
+  // Finance with nothing in it for this person is not shown either.
+  const navSections = full === undefined || financeSubs.length > 0 ? openSectionsNav
+    : openSectionsNav.map(s => ({ ...s, items: s.items.filter(i => i.key !== 'finance') })).filter(s => s.items.length);
   const [financeOpen, setFinanceOpen] = useState(() => location.pathname.startsWith('/finance'));
 
   // Section accordion — collapsed by default, except whichever section

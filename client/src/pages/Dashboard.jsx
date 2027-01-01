@@ -4,7 +4,7 @@
    Upcoming Events · Attendance KPI · Quick Actions
    ============================================================ */
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
@@ -38,6 +38,8 @@ import {
   teacherPortalApi,
 } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
+import GoLink from '@/components/access/GoLink.jsx';
 import { KpiCard }  from '@/components/ui/KpiCard.jsx';
 import MobileAppWishlistPromo from '@/components/MobileAppWishlistPromo.jsx';
 import DateRangeFilter, { computeDateRange, DEFAULT_RANGE, RANGE_PRESETS } from '@/components/ui/DateRangeFilter.jsx';
@@ -106,12 +108,15 @@ function ChartTip({ active, payload }) {
 /* ══════════════════════════════════════════════════════════
    MAIN DASHBOARD
    ══════════════════════════════════════════════════════════ */
+/* The fee figures belong to people who may see invoices or payments. */
+const seesFees = access => access.module('finance') && (access.row('finance', 'invoices') || access.row('finance', 'payments'));
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const qc     = useQueryClient();
   const user   = useAuthStore(s => s.session?.user);
   const school = useAuthStore(s => s.session?.school);
-  const can    = useAuthStore(s => s.can.bind(s));
+  const access = useAccess();
   const { primary, accent } = useSchoolTheme();
 
   const currency       = school?.currency       ?? 'KES';
@@ -130,9 +135,9 @@ export default function Dashboard() {
   const role              = user?.role ?? '';
   const isTeacher         = role === 'teacher' || role === 'staff';
   const isAdminLevel      = role === 'admin'   || role === 'superadmin';
-  const canViewFinance    = can('finance')    || isAdminLevel;
-  const canViewAdm        = can('admissions') || isAdminLevel;
-  const canViewStudents   = can('students')   || isAdminLevel;
+  const canViewFinance    = seesFees(access);
+  const canViewAdm        = access.open('admissions');
+  const canViewStudents   = access.open('students');
   /* Was: LEADER_ROLES.has(role) — a hardcoded ['superadmin','admin',
      'deputy_principal','section_head'] set with no Settings equivalent,
      even though analytics.js's own GET /leadership route already enforces
@@ -140,22 +145,22 @@ export default function Dashboard() {
      same 4 roles by default (see moduleRegistry.js's 'analytics' module),
      but now any role can be granted it explicitly, and the client no
      longer fires a query the server will just 403. */
-  const canViewLeadership = can('analytics') || isAdminLevel;
+  const canViewLeadership = access.row('analytics', 'view');
   /* Each widget below now asks about ITS OWN module rather than borrowing a
      neighbour's. Before this, the attendance summary query had no gate at all
      (every role — teachers included — fetched a school-wide summary the route
      would 403) and the attendance panel was gated on the FINANCE grant, so an
      attendance-only role could never see it and a finance-only role fired a
      query it had no business making. */
-  const canViewAttendance = can('attendance') || isAdminLevel;
-  const canViewMessages   = can('messages')   || isAdminLevel;
-  const canViewEvents     = can('events')     || isAdminLevel;
+  const canViewAttendance = access.open('attendance') && access.module('attendance');
+  const canViewMessages   = access.open('messages');
+  const canViewEvents     = access.open('events');
   /* Users & Permissions is the one Quick Action that opens a panel instead of
      navigating — and it is only offered to a role the server will actually let
      write permissions for (settings:users / settings:permissions, or the
      admin floor settings.js itself applies). */
-  const canManageUsers    = can('settings', 'users')       || isAdminLevel;
-  const canManagePerms    = can('settings', 'permissions') || isAdminLevel;
+  const canManageUsers    = access.row('settings', 'users');
+  const canManagePerms    = access.strict('settings', 'permissions');
 
   /* ── Global date-range filter — drives every genuinely time-scoped
      widget below (Fees Collected, Admissions funnel, Attendance,
@@ -217,6 +222,7 @@ export default function Dashboard() {
 
   /* Birthday data — role-filtered by the API */
   const { data: bdayData } = useQuery({
+    enabled:  canViewStudents,
     queryKey: ['birthdays', 'today'],
     queryFn:  () => birthdaysApi.today(),
     staleTime: 10 * 60_000,
@@ -364,10 +370,10 @@ export default function Dashboard() {
                   ? `🎂 Happy Birthday to ${todayBirths.map(s => s.firstName).join(', ')}! ${todayBirths.length} students celebrating today.`
                   : `🎂 Happy Birthday to ${todayBirths.slice(0, 2).map(s => s.firstName).join(', ')} & ${todayBirths.length - 2} others — ${todayBirths.length} students celebrating today!`}
             </p>
-            <Link
+            <GoLink
               to={todayBirths.length === 1 ? `/students/${todayBirths[0].id}` : '/students'}
               className="text-white/80 hover:text-white text-xs font-medium underline shrink-0"
-            >View</Link>
+            >View</GoLink>
           </motion.div>
         )}
       </AnimatePresence>
@@ -388,21 +394,21 @@ export default function Dashboard() {
           {!isTeacher && (
             <DateRangeFilter value={range} onChange={setRange} />
           )}
-          <button
+          {access.open('reports') && <button
             id="btn-dashboard-reports"
             onClick={() => navigate('/reports')}
             className="px-3.5 py-[7px] rounded-[7px] bg-slate-100 text-slate-600 text-[12px] font-semibold hover:bg-slate-200 transition"
           >
             Reports
-          </button>
-          <button
+          </button>}
+          {(canViewStudents || access.open('attendance')) && <button
             id="btn-dashboard-quick-action"
             onClick={() => navigate(canViewStudents ? '/students' : '/attendance')}
             className="px-3.5 py-[7px] rounded-[7px] text-white text-[12px] font-semibold transition hover:opacity-90"
             style={{ background: primary }}
           >
             + Quick Action
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -429,7 +435,7 @@ export default function Dashboard() {
             KpiCard.jsx's truncate/title fallback for whatever still doesn't
             fit even at full card width) */}
         <div id="dashboard-kpi-row" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {canViewStudents ? (
+          {canViewStudents && (
             <KpiCard
               variant="filled" colorIndex={0}
               icon={<Users size={18} />}
@@ -441,17 +447,8 @@ export default function Dashboard() {
               to="/students"
               loading={stuLoading} error={stuError}
             />
-          ) : (
-            <KpiCard
-              variant="filled" colorIndex={0}
-              icon={<CalendarDays size={18} />}
-              label="Upcoming Events"
-              value={fmt(upcomingEvents.length)}
-              sub="In the next 30 days"
-              to="/events"
-            />
           )}
-          {canViewStudents ? (
+          {canViewStudents && (
             <KpiCard
               variant="filled" colorIndex={1}
               icon={<GraduationCap size={18} />}
@@ -461,17 +458,8 @@ export default function Dashboard() {
               to="/students"
               loading={stuLoading} error={stuError}
             />
-          ) : (
-            <KpiCard
-              variant="filled" colorIndex={1}
-              icon={<CheckCircle size={18} />}
-              label="Attendance Rate"
-              value={attRate != null ? `${attRate}%` : '—'}
-              sub={attPresent != null ? `${fmt(attPresent)} present · ${rangeLabel === 'Lifetime' ? 'all time' : `last ${rangeLabel.toLowerCase()}`}` : 'No records yet'}
-              to="/attendance"
-            />
           )}
-          {canViewFinance ? (
+          {canViewFinance && (
             <KpiCard
               variant="filled" colorIndex={2}
               icon={<BadgeDollarSign size={18} />}
@@ -481,17 +469,8 @@ export default function Dashboard() {
               to="/finance"
               loading={finLoading} error={finError}
             />
-          ) : (
-            <KpiCard
-              variant="filled" colorIndex={2}
-              icon={<CalendarDays size={18} />}
-              label="Upcoming Events"
-              value={fmt(upcomingEvents.length)}
-              sub="In the next 30 days"
-              to="/events"
-            />
           )}
-          {canViewFinance ? (
+          {canViewFinance && (
             <KpiCard
               variant="filled" colorIndex={3}
               icon={<Wallet size={18} />}
@@ -501,7 +480,18 @@ export default function Dashboard() {
               to="/finance"
               loading={finLoading} error={finError}
             />
-          ) : (
+          )}
+          {canViewEvents && !(canViewStudents && canViewFinance) && (
+            <KpiCard
+              variant="filled" colorIndex={2}
+              icon={<CalendarDays size={18} />}
+              label="Upcoming Events"
+              value={fmt(upcomingEvents.length)}
+              sub="In the next 30 days"
+              to="/events"
+            />
+          )}
+          {canViewAttendance && !(canViewStudents && canViewFinance) && (
             <KpiCard
               variant="filled" colorIndex={3}
               icon={<CheckCircle size={18} />}
@@ -556,21 +546,22 @@ export default function Dashboard() {
           </div>
           )}
 
-          {/* Term overview */}
+          {/* Term overview — each bar needs its own module */}
+          {(canViewFinance || canViewAdm || canViewAttendance) && (
           <div id="term-strip-overview" className="bg-white rounded-[10px] border border-slate-200 shadow-sm p-4">
             <div className="flex items-center gap-2 mb-3 pb-3 border-b border-slate-100">
               <div className="w-6 h-6 rounded-lg flex items-center justify-center" style={{ background: withOpacity(primary, 0.1) }}>
                 <TrendingUp size={13} style={{ color: primary }} />
               </div>
               <h2 className="text-[13px] font-bold text-slate-800 flex-1">Term Overview</h2>
-              <Link to="/reports" className="text-[11px] font-medium flex items-center gap-0.5" style={{ color: primary }}>
+              <GoLink to="/reports" className="text-[11px] font-medium flex items-center gap-0.5" style={{ color: primary }}>
                 Details <ArrowRight size={10} />
-              </Link>
+              </GoLink>
             </div>
             <div className="space-y-2.5">
               {[
                 {
-                  id:    'term-bar-fees',
+                  id:    'term-bar-fees', show: canViewFinance,
                   // Lifetime, not period-filtered — same all-time totalPaid/
                   // totalInvoiced as Outstanding Fees, deliberately distinct
                   // from the period-scoped "Fees Collected" KPI card above.
@@ -579,7 +570,7 @@ export default function Dashboard() {
                   color: '#4f46e5',
                 },
                 {
-                  id:    'term-bar-adm',
+                  id:    'term-bar-adm', show: canViewAdm,
                   label: `Enrolled (${rangeLabel === 'Lifetime' ? 'lifetime' : `last ${rangeLabel.toLowerCase()}`})`,
                   pct:   (() => {
                     const total = admData?.data?.byStage?.reduce((s, x) => s + (x.count ?? 0), 0) ?? 0;
@@ -589,12 +580,12 @@ export default function Dashboard() {
                   color: '#22c55e',
                 },
                 {
-                  id:    'term-bar-att',
+                  id:    'term-bar-att', show: canViewAttendance,
                   label: `Avg. Attendance (${rangeLabel === 'Lifetime' ? 'lifetime' : `last ${rangeLabel.toLowerCase()}`})`,
                   pct:   attRate,
                   color: '#f59e0b',
                 },
-              ].map(({ id, label, pct, color }) => (
+              ].filter(b => b.show).map(({ id, label, pct, color }) => (
                 <div key={id} id={id}>
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[11px] text-slate-500">{label}</span>
@@ -610,6 +601,7 @@ export default function Dashboard() {
               ))}
             </div>
           </div>
+          )}
         </div>
 
         {/* ── Recent Activity timeline ───────────────────── */}
@@ -810,9 +802,9 @@ export default function Dashboard() {
                 <h2 className="text-sm font-semibold text-slate-700">Admissions Pipeline</h2>
                 <span className="text-xs text-slate-400">({activeApps} active)</span>
               </div>
-              <Link to="/admissions" className="text-xs font-medium flex items-center gap-1 transition" style={{ color: primary }}>
+              <GoLink to="/admissions" className="text-xs font-medium flex items-center gap-1 transition" style={{ color: primary }}>
                 Open board <ArrowRight size={12} />
-              </Link>
+              </GoLink>
             </div>
             <div className="px-5 py-4">
               <ResponsiveContainer width="100%" height={140}>
@@ -849,15 +841,15 @@ export default function Dashboard() {
                 </div>
                 <h2 className="text-sm font-semibold text-slate-700">Upcoming Events</h2>
               </div>
-              <Link to="/events" className="text-xs font-medium flex items-center gap-1 transition" style={{ color: primary }}>
+              <GoLink to="/events" className="text-xs font-medium flex items-center gap-1 transition" style={{ color: primary }}>
                 View calendar <ArrowRight size={12} />
-              </Link>
+              </GoLink>
             </div>
             {upcomingEvents.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-slate-400">
                 <CalendarDays size={28} className="mb-2 opacity-40" />
                 <p className="text-sm">No upcoming events</p>
-                <Link to="/events" className="text-xs mt-1 font-medium" style={{ color: primary }}>Add events →</Link>
+                <GoLink to="/events" className="text-xs mt-1 font-medium" style={{ color: primary }}>Add events →</GoLink>
               </div>
             ) : (
               <div className="divide-y divide-slate-50">
@@ -912,9 +904,9 @@ export default function Dashboard() {
                   </div>
                   <h2 className="text-sm font-semibold text-slate-700">Recently Enrolled</h2>
                 </div>
-                <Link to="/students" className="text-xs font-medium flex items-center gap-1 transition" style={{ color: primary }}>
+                <GoLink to="/students" className="text-xs font-medium flex items-center gap-1 transition" style={{ color: primary }}>
                   View all <ArrowRight size={12} />
-                </Link>
+                </GoLink>
               </div>
 
               {recentLoading ? (
@@ -941,7 +933,7 @@ export default function Dashboard() {
                     const av = avatarColor(`${s.firstName}${s.lastName}`);
                     return (
                       <li key={s.id ?? s._id}>
-                        <Link to={`/students/${s.id ?? s._id}`} className="flex items-center gap-3 px-5 py-3.5 hover:bg-slate-50 transition group">
+                        <GoLink keep to={`/students/${s.id ?? s._id}`} className="flex items-center gap-3 px-5 py-3.5 hover:bg-slate-50 transition group">
                           <div className={`w-9 h-9 rounded-full bg-gradient-to-br ${av} flex items-center justify-center text-white text-xs font-bold shrink-0`}>
                             {initials(s.firstName, s.lastName)}
                           </div>
@@ -953,7 +945,7 @@ export default function Dashboard() {
                           </div>
                           <span className="text-xs text-slate-400 shrink-0">{formatDate(s.createdAt)}</span>
                           <ChevronRight size={14} className="text-slate-300 group-hover:text-slate-500 transition shrink-0" />
-                        </Link>
+                        </GoLink>
                       </li>
                     );
                   })}
@@ -972,7 +964,7 @@ export default function Dashboard() {
             </div>
             <div className="px-3 py-3 space-y-1">
               {QUICK_ACTIONS
-                .filter(qa => (qa.panel ? (canManageUsers || canManagePerms) : can(qa.module)))
+                .filter(qa => (qa.panel ? (canManageUsers || canManagePerms) : qa.may ? qa.may(access) : access.open(qa.module === 'exams' ? 'grades' : qa.module)))
                 .map(qa => {
                   const inner = (
                     <>
@@ -996,9 +988,9 @@ export default function Dashboard() {
                       {inner}
                     </button>
                   ) : (
-                    <Link key={qa.to} to={qa.to} className="flex items-center gap-3 px-3 py-2.5 rounded-lg transition group hover:bg-slate-50">
+                    <GoLink key={qa.to} to={qa.to} className="flex items-center gap-3 px-3 py-2.5 rounded-lg transition group hover:bg-slate-50">
                       {inner}
-                    </Link>
+                    </GoLink>
                   );
                 })}
             </div>
@@ -1023,9 +1015,9 @@ export default function Dashboard() {
               <p className="text-sm font-semibold text-slate-700">{attendanceLabel}</p>
               <p className="text-xs text-slate-400 mt-0.5">{fmt(attPresent)} present · {fmt(attTotal)} students</p>
             </div>
-            <Link to="/attendance" className="shrink-0 flex items-center gap-1 text-xs font-medium transition" style={{ color: primary }}>
+            <GoLink to="/attendance" className="shrink-0 flex items-center gap-1 text-xs font-medium transition" style={{ color: primary }}>
               Mark attendance <ArrowRight size={12} />
-            </Link>
+            </GoLink>
           </div>
         )}
 
@@ -1073,7 +1065,7 @@ function BirthdayWidget({ todayBirths, upcomingBirths }) {
       ) : (
         <div className="divide-y divide-slate-50">
           {todayBirths.slice(0, 5).map(s => (
-            <Link key={s.id ?? s._id} to={`/students/${s.id ?? s._id}`}
+            <GoLink keep key={s.id ?? s._id} to={`/students/${s.id ?? s._id}`}
               className="flex items-center gap-3 px-4 py-3 transition group"
               style={{ '--hover-bg': withOpacity(primary, 0.06) }}
               onMouseEnter={e => e.currentTarget.style.background = withOpacity(primary, 0.06)}
@@ -1086,15 +1078,15 @@ function BirthdayWidget({ todayBirths, upcomingBirths }) {
                 <p className="text-sm font-medium text-slate-800 truncate">{s.firstName} {s.lastName}</p>
                 <p className="text-xs font-medium" style={{ color: primary }}>🎂 Turning {s.age} today!</p>
               </div>
-            </Link>
+            </GoLink>
           ))}
           {todayBirths.length > 5 && (
-            <Link to="/students" className="flex items-center justify-center gap-1.5 px-4 py-2.5 hover:bg-slate-50 transition">
+            <GoLink to="/students" className="flex items-center justify-center gap-1.5 px-4 py-2.5 hover:bg-slate-50 transition">
               <span className="text-xs font-semibold" style={{ color: primary }}>+{todayBirths.length - 5} more celebrating today</span>
-            </Link>
+            </GoLink>
           )}
           {upcomingBirths.slice(0, 5).map(s => (
-            <Link key={s.id ?? s._id} to={`/students/${s.id ?? s._id}`}
+            <GoLink keep key={s.id ?? s._id} to={`/students/${s.id ?? s._id}`}
               className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition group">
               <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
                 style={{ background: withOpacity(primary, 0.08), color: primary }}>
@@ -1104,7 +1096,7 @@ function BirthdayWidget({ todayBirths, upcomingBirths }) {
                 <p className="text-sm font-medium text-slate-800 truncate">{s.firstName} {s.lastName}</p>
                 <p className="text-xs text-slate-400">in {s.daysUntil} day{s.daysUntil !== 1 ? 's' : ''}</p>
               </div>
-            </Link>
+            </GoLink>
           ))}
         </div>
       )}
@@ -1357,7 +1349,7 @@ function SetupChecklist({ school, role, stuTotal }) {
           );
           return step.done
             ? <div key={step.id}>{inner}</div>
-            : <Link key={step.id} to={step.to}>{inner}</Link>;
+            : <GoLink key={step.id} to={step.to}>{inner}</GoLink>;
         })}
       </div>
     </motion.div>
@@ -1387,6 +1379,10 @@ function riskColor(pct) {
 }
 
 function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
+  const access = useAccess();
+  const show = {
+    attendance: access.open('attendance'), fees: seesFees(access), behaviour: access.open('behaviour'), academic: access.module('grades'),
+  };
   const { primary } = useSchoolTheme();
 
   // Was its own local 7/30/90-day selector — now driven by the Dashboard's
@@ -1431,6 +1427,8 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
   const academicSorted = [...academic].sort((a, b) => (a.avgScore ?? 0) - (b.avgScore ?? 0));
   const aMax = Math.max(...academicSorted.map(a => a.avgScore ?? 0), 1);
 
+  if (!Object.values(show).some(Boolean)) return null;   // each card needs its own module
+
   if (isError) {
     return (
       <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex items-center gap-3">
@@ -1470,6 +1468,7 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
       <div className="grid lg:grid-cols-2 gap-5">
 
         {/* ── 1. Attendance Risk ─────────────────────────── */}
+        {show.attendance && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
             <div className="flex items-center gap-2">
@@ -1478,9 +1477,9 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
               </div>
               <span className="text-sm font-semibold text-slate-700">Attendance Risk</span>
             </div>
-            <Link to="/attendance" className="text-xs transition flex items-center gap-1 font-medium" style={{ color: primary }}>
+            <GoLink to="/attendance" className="text-xs transition flex items-center gap-1 font-medium" style={{ color: primary }}>
               View <ArrowRight size={11} />
-            </Link>
+            </GoLink>
           </div>
           {isLoading ? (
             <div className="p-5 space-y-2 animate-pulse">
@@ -1533,8 +1532,10 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
             </div>
           )}
         </div>
+        )}
 
         {/* ── 2. Fee Exposure ────────────────────────────── */}
+        {show.fees && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
             <div className="flex items-center gap-2">
@@ -1543,9 +1544,9 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
               </div>
               <span className="text-sm font-semibold text-slate-700">Fee Exposure</span>
             </div>
-            <Link to="/finance" className="text-xs transition flex items-center gap-1 font-medium" style={{ color: primary }}>
+            <GoLink to="/finance" className="text-xs transition flex items-center gap-1 font-medium" style={{ color: primary }}>
               View <ArrowRight size={11} />
-            </Link>
+            </GoLink>
           </div>
           {isLoading ? (
             <div className="p-5 space-y-2 animate-pulse">
@@ -1595,8 +1596,10 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
             </div>
           )}
         </div>
+        )}
 
         {/* ── 3. Behaviour Heatmap ───────────────────────── */}
+        {show.behaviour && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
             <div className="flex items-center gap-2">
@@ -1608,9 +1611,9 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
                 · {rangeLabel === 'Lifetime' ? 'lifetime' : `last ${rangeLabel.toLowerCase()}`}
               </span>
             </div>
-            <Link to="/behaviour" className="text-xs transition flex items-center gap-1 font-medium" style={{ color: primary }}>
+            <GoLink to="/behaviour" className="text-xs transition flex items-center gap-1 font-medium" style={{ color: primary }}>
               View <ArrowRight size={11} />
-            </Link>
+            </GoLink>
           </div>
           {isLoading ? (
             <div className="p-5 space-y-2 animate-pulse">
@@ -1669,8 +1672,10 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
             </div>
           )}
         </div>
+        )}
 
         {/* ── 4. Academic Health ─────────────────────────── */}
+        {show.academic && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
             <div className="flex items-center gap-2">
@@ -1685,9 +1690,9 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
                 with nowhere closer to "this exact breakdown" to send
                 someone to. Now goes straight to the real thing: the same
                 live, class-level average this card previews. */}
-            <Link to="/reports/academic" className="text-xs transition flex items-center gap-1 font-medium" style={{ color: primary }}>
+            <GoLink to="/reports/academic" className="text-xs transition flex items-center gap-1 font-medium" style={{ color: primary }}>
               View <ArrowRight size={11} />
-            </Link>
+            </GoLink>
           </div>
           {isLoading ? (
             <div className="p-5 space-y-2 animate-pulse">
@@ -1747,6 +1752,7 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );
@@ -1756,8 +1762,8 @@ function LeadershipPanel({ school, dateFrom, dateTo, rangeLabel }) {
    Each action is shown only when the current user's permissions include that module.
    Admin / superadmin always see all of them (can() returns true for those roles). */
 const QUICK_ACTIONS = [
-  { label: 'Enrol Student',   to: '/students',   desc: 'Add a new student record',    Icon: Users,            iconBg: 'bg-violet-50',  iconColor: 'text-violet-600',  module: 'students'   },
-  { label: 'Mark Attendance', to: '/attendance', desc: "Take today's register",        Icon: UserCheck,        iconBg: 'bg-emerald-50', iconColor: 'text-emerald-600', module: 'attendance' },
+  { label: 'Enrol Student',   may: a => a.row('students', 'create', 'create') && a.path('/admissions'), to: '/students',   desc: 'Add a new student record',    Icon: Users,            iconBg: 'bg-violet-50',  iconColor: 'text-violet-600',  module: 'students'   },
+  { label: 'Mark Attendance', may: a => a.open('attendance') && a.row('attendance', 'mark', 'create'), to: '/attendance', desc: "Take today's register",        Icon: UserCheck,        iconBg: 'bg-emerald-50', iconColor: 'text-emerald-600', module: 'attendance' },
   { label: 'Admissions',      to: '/admissions', desc: 'Review the pipeline',          Icon: ClipboardList,    iconBg: 'bg-amber-50',   iconColor: 'text-amber-600',   module: 'admissions' },
   { label: 'Finance',         to: '/finance',    desc: 'Invoices and fee collection',  Icon: BadgeDollarSign,  iconBg: 'bg-blue-50',    iconColor: 'text-blue-600',    module: 'finance'    },
   { label: 'Timetable',       to: '/timetable',  desc: 'View class schedules',         Icon: Calendar,         iconBg: 'bg-cyan-50',    iconColor: 'text-cyan-600',    module: 'timetable'  },
@@ -1824,7 +1830,27 @@ function TBar({ pct=0 }) {
   );
 }
 
-function TeacherView({ data, loading, primary }) {
+/* The teacher's summary arrives in one piece: leave out what belongs to a
+   module this role may not use, so its card, count and link all go together. */
+function forRole(d, a) {
+  const keep = (mod, v, none) => (a.open(mod) ? v : none);
+  return {
+    ...d,
+    timetableToday:     keep('timetable', d.timetableToday, []),
+    attendanceWidget:   keep('attendance', d.attendanceWidget, []),
+    pendingAttendanceCount: keep('attendance', d.pendingAttendanceCount, 0),
+    atRiskStudents:     (d.atRiskStudents ?? []).filter(s => a.open(s.reason === 'behaviour' ? 'behaviour' : 'attendance')),
+    curriculumCoverage: keep('lessons', d.curriculumCoverage, []),
+    lessonPlans:        keep('lessons', d.lessonPlans, []),
+    upcomingExams:      keep('grades', d.upcomingExams, []),
+    events:             keep('events', d.events, []),
+    announcements:      keep('messages', d.announcements, []),
+  };
+}
+
+function TeacherView({ data: sent, loading, primary }) {
+  const access = useAccess();
+  const data   = sent ? forRole(sent, access) : null;
   /* Hooks first: the early loading return below must not sit between two
      hook calls. */
   const [attendanceStudent, setAttendanceStudent] = useState(null);
@@ -1867,12 +1893,13 @@ function TeacherView({ data, loading, primary }) {
   const nextSlot   = timetableToday.find(s => _tmins(s.startTime) > nowMins) ?? null;
   const unplanned  = timetableToday.filter(s => !lessonPlans.some(p => p.classId===s.classId && p.subjectId===s.subjectId && p.date===todayISO));
 
+  const can = { timetable: access.open('timetable'), attendance: access.open('attendance'), lessons: access.open('lessons'), exams: access.open('grades'), messages: access.open('messages') };
   const checklist = [
-    { done: pendingAttendanceCount===0, label: pendingAttendanceCount===0 ? 'All attendance submitted' : `${pendingAttendanceCount} class${pendingAttendanceCount>1?'es':''} pending attendance`, urgent: pendingAttendanceCount>0 },
-    { done: unplanned.length===0, label: unplanned.length>0 ? `${unplanned.length} lesson${unplanned.length>1?'s':''} without a plan` : 'All lessons planned', urgent: unplanned.length>0 },
-    { done: false, label: `${todayLessonsCount} lesson${todayLessonsCount!==1?'s':''} today`, urgent: false },
-    { done: upcomingExams.length===0, label: upcomingExams.length>0 ? `${upcomingExams.length} upcoming exam${upcomingExams.length>1?'s':''}` : 'No upcoming exams', urgent: false },
-    { done: unreadMessages===0, label: unreadMessages>0 ? `${unreadMessages} unread message${unreadMessages>1?'s':''}` : 'No unread messages', urgent: unreadMessages>0 },
+    ...(can.attendance ? [{ done: pendingAttendanceCount===0, label: pendingAttendanceCount===0 ? 'All attendance submitted' : `${pendingAttendanceCount} class${pendingAttendanceCount>1?'es':''} pending attendance`, urgent: pendingAttendanceCount>0 }] : []),
+    ...(can.timetable && can.lessons ? [{ done: unplanned.length===0, label: unplanned.length>0 ? `${unplanned.length} lesson${unplanned.length>1?'s':''} without a plan` : 'All lessons planned', urgent: unplanned.length>0 }] : []),
+    ...(can.timetable ? [{ done: false, label: `${todayLessonsCount} lesson${todayLessonsCount!==1?'s':''} today`, urgent: false }] : []),
+    ...(can.exams ? [{ done: upcomingExams.length===0, label: upcomingExams.length>0 ? `${upcomingExams.length} upcoming exam${upcomingExams.length>1?'s':''}` : 'No upcoming exams', urgent: false }] : []),
+    ...(can.messages ? [{ done: unreadMessages===0, label: unreadMessages>0 ? `${unreadMessages} unread message${unreadMessages>1?'s':''}` : 'No unread messages', urgent: unreadMessages>0 }] : []),
     ...(atRiskStudents.length>0 ? [{ done:false, label:`${atRiskStudents.length} student${atRiskStudents.length>1?'s':''} need attention`, urgent:true }] : []),
     ...((hr.pendingLeaveCount??0)>0 ? [{ done:false, label:`${hr.pendingLeaveCount} leave request${hr.pendingLeaveCount>1?'s':''} pending`, urgent:false }] : []),
   ];
@@ -1932,6 +1959,7 @@ function TeacherView({ data, loading, primary }) {
         <div className="lg:col-span-3 space-y-5">
 
           {/* TODAY'S TIMETABLE */}
+          {can.timetable && (
           <TCard title="Today's Timetable" icon={Calendar} iconColor="text-teal-600"
             badge={<span className="text-[11px] text-slate-400">{new Date().toLocaleDateString('en-GB',{weekday:'long'})}</span>}>
             {!timetableToday.length ? (
@@ -1969,14 +1997,14 @@ function TeacherView({ data, loading, primary }) {
                         </div>
                         {!isPast && (
                           <div className="flex items-center gap-1 shrink-0">
-                            <Link to={attendanceHref}
+                            <GoLink to={attendanceHref}
                               className={`text-[10px] font-semibold px-2 py-1 rounded-lg border transition ${attSubmitted?'text-emerald-600 bg-emerald-50 border-emerald-200':'text-amber-600 bg-amber-50 border-amber-200 hover:bg-amber-100'}`}>
                               {attSubmitted?'✓ Att.':'Take Att.'}
-                            </Link>
-                            <Link to={`/lessons${slot.classId?`?classId=${slot.classId}`:''}`}
+                            </GoLink>
+                            <GoLink to={`/lessons${slot.classId?`?classId=${slot.classId}`:''}`}
                               className="text-[10px] font-semibold px-2 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
                               Lesson
-                            </Link>
+                            </GoLink>
                           </div>
                         )}
                       </div>
@@ -1986,6 +2014,7 @@ function TeacherView({ data, loading, primary }) {
               </div>
             )}
           </TCard>
+          )}
 
           {/* AT-RISK STUDENTS */}
           {atRiskStudents.length>0 && (
@@ -2007,7 +2036,7 @@ function TeacherView({ data, loading, primary }) {
                     </div>
                     {/* The number above is a prompt, not an explanation — open
                         the month behind it, with who to tell. */}
-                    {s.reason==='attendance' && (
+                    {s.reason==='attendance' && can.messages && (
                       <button
                         type="button"
                         onClick={() => setAttendanceStudent(s)}
@@ -2017,7 +2046,7 @@ function TeacherView({ data, loading, primary }) {
                         <MessageSquare size={14}/>
                       </button>
                     )}
-                    <Link to={`/students?search=${encodeURIComponent(s.name)}`} className="shrink-0 text-teal-600 hover:text-teal-800"><ChevronRight size={14}/></Link>
+                    <GoLink to={`/students?search=${encodeURIComponent(s.name)}`} className="shrink-0 text-teal-600 hover:text-teal-800"><ChevronRight size={14}/></GoLink>
                   </div>
                 ))}
               </div>
@@ -2027,7 +2056,7 @@ function TeacherView({ data, loading, primary }) {
           {/* CURRICULUM COVERAGE */}
           {curriculumCoverage.length>0 && (
             <TCard title="Curriculum Coverage" icon={BookCheck} iconColor="text-teal-600"
-              action={<Link to="/lessons" className="text-[10px] font-semibold text-teal-600 hover:text-teal-800 flex items-center gap-0.5">Syllabus<ChevronRight size={10}/></Link>}>
+              action={<GoLink to="/lessons" className="text-[10px] font-semibold text-teal-600 hover:text-teal-800 flex items-center gap-0.5">Syllabus<ChevronRight size={10}/></GoLink>}>
               <div className="px-5 py-4 space-y-4">
                 {curriculumCoverage.map((c,i) => {
                   const plan=lessonPlans.find(p=>p.classId===c.classId&&p.subjectId===c.subjectId);
@@ -2111,7 +2140,7 @@ function TeacherView({ data, loading, primary }) {
                         <p className={`text-[9px] font-bold ${!knownPct(cls.attendancePct)?'text-slate-400':cls.attendancePct>=80?'text-emerald-600':cls.attendancePct>=60?'text-amber-600':'text-red-500'}`}>{knownPct(cls.attendancePct)?`${cls.attendancePct}%`:'—'}</p>
                       </div>
                     </div>
-                    <Link to={`/classes/${cls.id}`} className="shrink-0 text-teal-600 hover:text-teal-800"><ChevronRight size={14}/></Link>
+                    <GoLink to={`/classes/${cls.id}`} className="shrink-0 text-teal-600 hover:text-teal-800"><ChevronRight size={14}/></GoLink>
                   </div>
                 ))}
               </div>
@@ -2123,6 +2152,7 @@ function TeacherView({ data, loading, primary }) {
         <div className="lg:col-span-2 space-y-5">
 
           {/* TODAY'S ATTENDANCE */}
+          {can.attendance && (
           <TCard title="Today's Attendance" icon={CheckCircle} iconColor="text-teal-600">
             {!attendanceWidget.length ? (
               <p className="text-xs text-slate-400 text-center py-6">No classes in today's timetable</p>
@@ -2134,13 +2164,14 @@ function TeacherView({ data, loading, primary }) {
                     <p className="text-sm font-medium text-slate-700 flex-1 truncate">{a.className}</p>
                     {a.submitted
                       ? <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">Submitted</span>
-                      : <Link to={`/attendance?classId=${a.classId}`} className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full hover:bg-amber-100 transition">Take Now →</Link>
+                      : <GoLink to={`/attendance?classId=${a.classId}`} className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full hover:bg-amber-100 transition">Take Now →</GoLink>
                     }
                   </div>
                 ))}
               </div>
             )}
           </TCard>
+          )}
 
           {/* CLASS TEACHER PANEL */}
           {formClassData && (
@@ -2149,9 +2180,9 @@ function TeacherView({ data, loading, primary }) {
                 <div className="grid grid-cols-2 gap-2 mb-3">
                   {[
                     { label:'Students', value:formClassData.totalStudents, bg:'bg-slate-50', vc:'text-slate-700' },
-                    { label:'Present',  value:formClassData.presentToday,  bg:'bg-emerald-50', vc:'text-emerald-700' },
-                    { label:'Absent',   value:formClassData.absentToday,   bg:formClassData.absentToday>0?'bg-red-50':'bg-slate-50', vc:formClassData.absentToday>0?'text-red-600':'text-slate-400' },
-                    { label:'Fee Alerts',value:formClassData.feeAlerts,    bg:formClassData.feeAlerts>0?'bg-amber-50':'bg-slate-50', vc:formClassData.feeAlerts>0?'text-amber-600':'text-slate-400' },
+                    ...(can.attendance ? [{ label:'Present',  value:formClassData.presentToday,  bg:'bg-emerald-50', vc:'text-emerald-700' },
+                    { label:'Absent',   value:formClassData.absentToday,   bg:formClassData.absentToday>0?'bg-red-50':'bg-slate-50', vc:formClassData.absentToday>0?'text-red-600':'text-slate-400' }] : []),
+                    ...(seesFees(access) ? [{ label:'Fee Alerts',value:formClassData.feeAlerts,    bg:formClassData.feeAlerts>0?'bg-amber-50':'bg-slate-50', vc:formClassData.feeAlerts>0?'text-amber-600':'text-slate-400' }] : []),
                   ].map(({label,value,bg,vc}) => (
                     <div key={label} className={`rounded-xl px-3 py-2.5 ${bg}`}>
                       <p className={`text-base font-bold ${vc}`}>{value}</p>
@@ -2159,16 +2190,16 @@ function TeacherView({ data, loading, primary }) {
                     </div>
                   ))}
                 </div>
-                {formClassData.behaviourAlerts>0 && (
+                {formClassData.behaviourAlerts>0 && access.open('behaviour') && (
                   <div className="flex items-center gap-2 px-3 py-2 bg-red-50 border border-red-100 rounded-xl">
                     <AlertTriangle size={12} className="text-red-400 shrink-0"/>
                     <p className="text-xs text-red-700 font-medium">{formClassData.behaviourAlerts} behaviour alert{formClassData.behaviourAlerts>1?'s':''}</p>
-                    <Link to="/behaviour" className="ml-auto text-[10px] font-semibold text-red-600 hover:underline">View →</Link>
+                    <GoLink to="/behaviour" className="ml-auto text-[10px] font-semibold text-red-600 hover:underline">View →</GoLink>
                   </div>
                 )}
-                <Link to={`/classes/${formClassData.id}`} className="mt-3 flex items-center justify-center gap-1 text-xs font-semibold text-teal-600 hover:text-teal-800 py-2 rounded-lg hover:bg-teal-50 transition">
+                <GoLink to={`/classes/${formClassData.id}`} className="mt-3 flex items-center justify-center gap-1 text-xs font-semibold text-teal-600 hover:text-teal-800 py-2 rounded-lg hover:bg-teal-50 transition">
                   View class detail <ChevronRight size={12}/>
-                </Link>
+                </GoLink>
               </div>
             </TCard>
           )}
@@ -2194,7 +2225,7 @@ function TeacherView({ data, loading, primary }) {
                 })}
               </div>
               <div className="px-5 pb-3">
-                <Link to="/exams" className="text-xs font-semibold text-teal-600 hover:text-teal-800 flex items-center gap-1">All exams<ChevronRight size={12}/></Link>
+                <GoLink to="/exams" className="text-xs font-semibold text-teal-600 hover:text-teal-800 flex items-center gap-1">All exams<ChevronRight size={12}/></GoLink>
               </div>
             </TCard>
           )}
@@ -2215,7 +2246,7 @@ function TeacherView({ data, loading, primary }) {
                       </div>
                       {dept.hodName&&<p className="text-[11px] text-slate-400">HOD: {dept.hodName}</p>}
                     </div>
-                    <Link to="/subjects" className="shrink-0 text-slate-400 hover:text-teal-600"><ChevronRight size={14}/></Link>
+                    <GoLink to="/subjects" className="shrink-0 text-slate-400 hover:text-teal-600"><ChevronRight size={14}/></GoLink>
                   </div>
                 ))}
               </div>
@@ -2228,7 +2259,7 @@ function TeacherView({ data, loading, primary }) {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-xs font-semibold text-slate-600">Leave Requests</p>
-                  <Link to="/hr" className="text-[10px] font-semibold text-teal-600 hover:text-teal-800 flex items-center gap-0.5">Apply<Plus size={9}/></Link>
+                  <GoLink to="/hr" className="text-[10px] font-semibold text-teal-600 hover:text-teal-800 flex items-center gap-0.5">Apply<Plus size={9}/></GoLink>
                 </div>
                 {(hr.recentLeave?.length??0)>0 ? (
                   <div className="space-y-1.5">
@@ -2320,13 +2351,13 @@ function TeacherView({ data, loading, primary }) {
             { icon:CalendarDays,  label:'Events',      to:'/events'     },
             { icon:FileText,      label:'Reports',     to:'/reports'    },
           ].map(({icon:Icon,label,to}) => (
-            <Link key={label} to={to}
+            <GoLink key={label} to={to}
               className="flex flex-col items-center gap-1.5 p-3 rounded-xl border border-slate-100 hover:border-teal-200 hover:bg-teal-50 transition group">
               <div className="w-8 h-8 rounded-lg bg-slate-100 group-hover:bg-teal-100 flex items-center justify-center transition">
                 <Icon size={14} className="text-slate-600 group-hover:text-teal-700 transition"/>
               </div>
               <p className="text-[10px] font-medium text-slate-500 group-hover:text-teal-700 transition text-center leading-tight">{label}</p>
-            </Link>
+            </GoLink>
           ))}
         </div>
       </div>

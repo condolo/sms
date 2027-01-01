@@ -134,12 +134,14 @@ describe('GET /api/hr/summary — only its own row, never another HR row', () =>
     mockHasExplicitSubGrant.mockImplementation(async (_req, mod, sub, action) => mod === 'hr' && sub === 'staff_overview' && action === 'read');
     const res = await supertest(buildApp()).get('/api/hr/summary');
     expect(res.status).toBe(200);
+    expect(res.body.data).not.toHaveProperty('totalNetPayroll');   // v5.345.0: pay needs View Payroll
   });
 
   test('the HR_ROLES floor still works with no sub-grant at all', async () => {
     mockCurrentUser = { userId: 'u_hr', schoolId: SCHOOL, role: 'hr', roles: [] };
     const res = await supertest(buildApp()).get('/api/hr/summary');
     expect(res.status).toBe(200);
+    expect(res.body.data).toHaveProperty('totalNetPayroll', 0);
   });
 });
 
