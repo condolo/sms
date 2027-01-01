@@ -24,7 +24,7 @@ A review of msingi.io found wrong contact details, a missing picture and pages t
 
 ### Added
 - **Social links in the footer**, from Platform Console → Branding & Settings, and in the structured data.
-- **"What schools value in Msingi"** on the home page: Mascit Lab Academy and Trinitas International School, in our words. Not quotations.
+- **"What schools value in Msingi"** on the home page: short quotes from Mascit Lab Academy and Trinitas International School, confirmed by the owner.
 
 ---
 

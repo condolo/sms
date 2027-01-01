@@ -8433,7 +8433,7 @@ A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until 
 - **Adding a page:** add the first part of its path to `FIRST_PARTS` in `server/utils/known-pages.js`, or it is served with a 404 status. The page still works, but search engines drop it. `known-pages.test.js` compares the list with `App.jsx`, the sitemap and the pre-render list.
 - **Unknown addresses** use `components/guards/NotFoundFrame.jsx`: inside the app when signed in, a public page otherwise.
 - **Phone and social links** come from platform settings through `useWaUrl`, `useTelUrl` and `SocialLinks`. Do not type a number into a page. `sameAs` in `Landing.jsx` is fixed text: change it when a social address changes.
-- **`SCHOOL_VALUES`** in `landingData.js` is our summary of what each school told us. Never show it as a quotation or with a person's name.
+- **`SCHOOL_VALUES`** in `landingData.js` holds quotes confirmed with each school. Do not reword one or add a person's name without asking the school.
 - **Share picture:** 1200 × 630, `client/public/images/og-landing.png`.
 
 ### Events on dashboards (v5.348.0)

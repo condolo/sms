@@ -516,15 +516,14 @@ export default function Landing() {
                 What schools value in Msingi
               </motion.h2>
               <div className="grid sm:grid-cols-2 gap-5">
-                {SCHOOL_VALUES.map(({ school, title, text }) => (
-                  <motion.div key={school.name} variants={fadeUp} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <div className="flex items-center gap-3 mb-4">
+                {SCHOOL_VALUES.map(({ school, quote }) => (
+                  <motion.figure key={school.name} variants={fadeUp} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm flex flex-col justify-between gap-5">
+                    <blockquote className="text-lg text-slate-800 leading-relaxed">“{quote}”</blockquote>
+                    <figcaption className="flex items-center gap-3">
                       <img src={school.logo} alt="" className="h-10 w-10 object-contain rounded-md" loading="lazy" />
-                      <p className="text-sm font-semibold text-slate-600">{school.name}</p>
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-900 mb-1">{title}</h3>
-                    <p className="text-base text-slate-500 leading-relaxed">{text}</p>
-                  </motion.div>
+                      <span className="text-sm font-semibold text-slate-600">{school.name}</span>
+                    </figcaption>
+                  </motion.figure>
                 ))}
               </div>
             </motion.div>

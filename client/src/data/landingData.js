@@ -893,11 +893,11 @@ export const PARTNER_SCHOOLS = [
   { name: 'Green Hills International School', logo: '/logos/green-hills-international-school.jpg' },
 ];
 
-// ── What schools value (Landing.jsx). Our summary of what each school told us,
-// not their exact words: never show it in quotation marks or with a person's name.
+// ── What schools value (Landing.jsx). Quotes from the schools, confirmed by the
+// owner on 2027-01-01. Do not reword or add a person's name without asking the school.
 export const SCHOOL_VALUES = [
-  { school: PARTNER_SCHOOLS[0], title: 'It adapts to how they work', text: 'Mascit is happy with how well the system adapts to their needs.' },
-  { school: PARTNER_SCHOOLS[1], title: 'Everything in one system',   text: 'Trinitas values how connected the system is, without needing a third-party app.' },
+  { school: PARTNER_SCHOOLS[0], quote: 'We are happy with how the system adapts to our needs.' },
+  { school: PARTNER_SCHOOLS[1], quote: 'We value how connected the system is. We do not need a third-party app.' },
 ];
 
 // ── CMS defaults (shown when DB has no override) ───────────────
