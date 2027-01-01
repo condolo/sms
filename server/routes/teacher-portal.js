@@ -1533,9 +1533,11 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
         $or: [{ expiresAt: { $gte: new Date() } }, { expiresAt: { $exists: false } }, { expiresAt: null }],
       }).sort({ createdAt: -1 }).limit(3)
         .select('title body createdAt priority').lean().catch(() => []),
-      Events.find({ schoolId, date: { $gte: todayISO } })
-        .sort({ date: 1 }).limit(5)
-        .select('title date category').lean().catch(() => []),
+      // Events carry startDate/endDate; the cards read `date` (v5.348.0).
+      Events.find({ schoolId, $or: [{ startDate: { $gte: todayISO } }, { endDate: { $gte: todayISO } }] })
+        .sort({ startDate: 1 }).limit(5)
+        .select('title startDate endDate category').lean()
+        .then(rows => rows.map(e => ({ ...e, date: e.startDate }))).catch(() => []),
     ]);
 
     return ok(res, {

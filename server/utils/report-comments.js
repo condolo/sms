@@ -50,6 +50,7 @@
 
 const { tenantModel } = require('./tenant-model');
 const { yearIdOf } = require('./class-history');
+const { assessmentNames } = require('./assessment-names');
 
 const COLLECTION = 'report_card_draft_comments';
 
@@ -195,7 +196,8 @@ async function boxLock(ctx, schoolId, { studentId, termNumber, snaps }, scope, t
     const stages = unreportedStages(windows, snap);
     if (stages.some(w => today >= String(w.dateFrom).slice(0, 10))) continue;
     if (stages.length && await _hasOpenMark(ctx, schoolId, { studentId, termNumber, stages }, scope)) continue;
-    const next = stages[0] ? { date: String(stages[0].dateFrom).slice(0, 10), label: stages[0].label || stages[0].assessmentType } : null;
+    const named = stages[0] && (await assessmentNames(ctx, schoolId)).rows([{ ...stages[0], termNumber: Number(termNumber), academicYearId: stages[0].academicYearId || scope.yearId }])[0];
+    const next = named ? { date: String(named.dateFrom).slice(0, 10), label: named.label || named.typeCode || named.assessmentType } : null;
     return { locked: true, opensOn: next };
   }
   return { locked: false, opensOn: null };

@@ -3540,6 +3540,16 @@ buildSubjectReport({ marks, weights })
 // → { terms: { 1: {...}, 2: {...}, 3: {...} }, summaryAverage }
 ```
 
+### 29.2a What a type is called (v5.347.0)
+
+`customTypes[].key` is the stored link (`assessmentType`) and never changes. What people see comes from `server/utils/assessment-names.js`:
+
+- `code` (saved only when it differs from `key`) and `label` are the newest name. `formerNames: [{ code, label, before: { academicYearId, termNumber, yearStart } }]` holds the name for every term before `before`. Terms are ordered by year start date, then number; a record with no year counts as the current year.
+- `assessmentNames(ctx, schoolId)` returns `types(list, { academicYearId, termNumber })`, `code(row)`, `label(row)` and `rows(list)` (adds `typeCode`). Never print `assessmentType` to a user; on the client use `typeCode ?? assessmentType` or `typeCode(t)`.
+- Names are read from the school-wide config (`academicYearId: null`).
+- `PUT /types` takes `rename: { academicYearId, termNumber, earlier: { code, label } }` or `{ allTerms: true }` on a type. `formerNames` sent by a client is ignored.
+- A published report freezes `code` and `label` in `assessmentWeights`.
+
 ### 29.3 API Endpoints
 
 | Method | Endpoint | Auth | Purpose |
@@ -3547,6 +3557,7 @@ buildSubjectReport({ marks, weights })
 | GET | `/api/assessment/config` | settings:read | Get weights, template, instances, default grade scale |
 | PATCH | `/api/assessment/config` | settings:update | Update config (validates sum=100%) |
 | GET | `/api/assessment/types` | settings:read | List custom assessment types |
+| GET | `/api/assessment/types/earlier-names` | assessment:update | Names earlier terms were published with |
 | POST | `/api/assessment/types` | settings:update | Add a type |
 | PUT | `/api/assessment/types` | settings:update | Bulk-replace all types |
 | DELETE | `/api/assessment/types/:key` | settings:update | Delete a type (409 if marks exist) |
@@ -8416,6 +8427,10 @@ A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until 
 - `ModuleGuard` in `AppShell` covers page addresses. A new module needs an entry in `PAGES`, and in `OPENING_ROWS` when some of its rows show nothing by themselves.
 - `server/utils/duties.js` names the people the workflow settings let in without a tick.
 - This is display only. Routes keep their own checks.
+
+### Events on dashboards (v5.348.0)
+
+An event has `startDate` and `endDate`, never `date`. Portal and teacher reads add a `date` alias (= `startDate`) because the cards use it. `GET /events` answers `{ events, total }`; `ongoing=1` with `from` also returns events that began earlier and have not ended. Parent and student reads must include `audienceClause()`. `upcomingEvents` is the next four; `calendarEvents` is the full list (100 at most).
 
 ### Calendar day list (v5.346.0)
 

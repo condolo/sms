@@ -261,7 +261,7 @@ function _buildSnapshotPDF(doc, snapshot, student, sections) {
   section('Assignments & Scores', () => {
     if (!sections.assignments.length) return doc.text('No assessments recorded this week.');
     for (const a of sections.assignments) {
-      doc.text(`• ${a.assessmentType} #${a.instance}: ${a.rawScore}/100${a.label ? ' (' + a.label + ')' : ''}`);
+      doc.text(`• ${a.typeCode || a.assessmentType} #${a.instance}: ${a.rawScore}/100${a.label ? ' (' + a.label + ')' : ''}`);
     }
   });
 

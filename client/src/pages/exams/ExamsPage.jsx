@@ -975,7 +975,7 @@ function MarkbookTab({ years }) {
       // colId ("TYPE_1") disagree with what a reload writes for instance 1 (bare "TYPE"), so a mark
       // saved correctly in the database rendered as empty the moment the grid reloaded it.
       colId:    (i + 1) > 1 ? `${selectedEntry.assessmentType}_${i + 1}` : selectedEntry.assessmentType,
-      colLabel: instances > 1 ? `${selectedEntry.assessmentType} ${i + 1}` : selectedEntry.assessmentType,
+      colLabel: instances > 1 ? `${selectedEntry.typeCode ?? selectedEntry.assessmentType} ${i + 1}` : (selectedEntry.typeCode ?? selectedEntry.assessmentType),
       color:    type?.color ?? 'sky',
       weight:   type?.weight,
     }));
@@ -1982,7 +1982,7 @@ function SubmissionDetail({ submission, subjectName }) {
           <tr className="bg-slate-50 border-b border-slate-200">
             <th className="text-left font-medium text-slate-500 px-3 py-1.5">Student</th>
             <th className="text-left font-medium text-slate-500 px-3 py-1.5">
-              {subjectName} — {submission.assessmentType}{submission.instance > 1 ? ` ${submission.instance}` : ''}
+              {subjectName} — {submission.typeCode ?? submission.assessmentType}{submission.instance > 1 ? ` ${submission.instance}` : ''}
             </th>
             <th className="text-left font-medium text-slate-500 px-3 py-1.5">Teacher's comment</th>
           </tr>
@@ -2175,7 +2175,7 @@ function ReviewTab({ years }) {
                       </button>
                     </td>
                     <td className="px-3 py-2.5 text-slate-600">
-                      {s.assessmentType}{s.instance > 1 ? ` ${s.instance}` : ''} · Term {s.termNumber}
+                      {s.typeCode ?? s.assessmentType}{s.instance > 1 ? ` ${s.instance}` : ''} · Term {s.termNumber}
                     </td>
                     <td className="px-3 py-2.5">
                       {meta && (

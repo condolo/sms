@@ -398,6 +398,10 @@ Income, Expenses, Budget, Accounts and Reports are off until an Admin switches t
 
 A person with Finance Reports sees the totals of all finance, including total salaries, but not one person's pay. The [Finance guide](FINANCE_GUIDE.md) covers the daily work.
 
+### Renaming an assessment type *(2027-01)*
+
+In **Exams → Configuration → Assessment Types** you can change a type's code and name, for example HW to PR (Presentation). You choose the term it starts from. Earlier terms, and their report cards, keep the old name. No marks move. If the school already typed a new name over the old one, check the "Earlier terms keep" boxes before saving: they are filled in from your published reports.
+
 ### Who can review submitted marks *(2026-10)*
 
 Teachers enter marks directly in **Exams → Markbook**; the current workflow does not require a submit-for-review step. Report-card publication locks the relevant marks. The **Review** tab remains for reviewing submission records and handling locked-mark correction/unlock workflows. The **Review / Approve Mark Submissions** Grades permission controls applicable review actions; check the Review screen's displayed status and action before making a correction. Do not tell teachers they must submit marks for approval before they can continue entering them (see changelog v5.177.0).

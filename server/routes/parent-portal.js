@@ -27,6 +27,7 @@ const { attendanceRate } = require('../services/student-insights');
 const PLAN = planGate('parent_portal');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
+const { snapshotNames } = require('../utils/assessment-names');
 const { OWED, STANDING } = require('../utils/payment-rules');
 const { sortReportsByPeriod } = require('../utils/report-order');
 const { coverageStreamOr: ticksFor } = require('../utils/topic-coverage');
@@ -614,7 +615,7 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
           audienceClause('parents'),
         ],
       })
-        .sort({ startDate: 1 }).limit(4)
+        .sort({ startDate: 1 }).limit(100)
         .select('title startDate endDate category location')
         .lean()
         .then(rows => rows.map(e => ({ ...e, date: e.startDate })))
@@ -695,6 +696,7 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
       recentPayments,
       lessonsCoverage,
       subjectMarks,
+      assignmentLabel: (await snapshotNames(tenantContext(req), schoolId, reportCards[0]?.id)).HW?.label ?? null,
       subjectDeltas,
       reportCards: reportCardsOut,
       academicTrend,
@@ -704,7 +706,9 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
       behaviourSummary:   { totalPoints, badgeLevel, latestReward, latestComment },
       upcomingExams:      upcomingExamsDocs,
       announcements:      announcementsDocs,
-      upcomingEvents:     upcomingEventsDocs,
+      // The next few for the home cards; the calendar lists them all (v5.348.0).
+      upcomingEvents:     upcomingEventsDocs.slice(0, 4),
+      calendarEvents:     upcomingEventsDocs,
       borrowedBooks:      borrowedBooksDocs,
     });
   } catch (err) {
@@ -1455,10 +1459,18 @@ router.get('/notices', authMiddleware, PLAN, async (req, res) => {
       }).sort({ priority: -1, createdAt: -1 }).limit(limit)
         .select('id title body createdAt priority expiresAt category type audience')
         .lean().catch(() => []),
-      Events.find({ schoolId, date: { $gte: new Date().toISOString().slice(0, 10) } })
-        .sort({ date: 1 }).limit(10)
-        .select('id title date category')
-        .lean().catch(() => []),
+      // startDate/endDate, and only events addressed to parents (v5.348.0).
+      Events.find({
+        schoolId,
+        $and: [
+          { $or: [{ startDate: { $gte: new Date().toISOString().slice(0, 10) } }, { endDate: { $gte: new Date().toISOString().slice(0, 10) } }] },
+          audienceClause('parents'),
+        ],
+      })
+        .sort({ startDate: 1 }).limit(10)
+        .select('id title startDate endDate category')
+        .lean()
+        .then(rows => rows.map(e => ({ ...e, date: e.startDate }))).catch(() => []),
     ]);
 
     // "Money" notices are the board's amber card that jumps to Fees. Derived

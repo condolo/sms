@@ -58,6 +58,7 @@ async function _kgClassIds(schoolId, classIds) {
 
 const { studentClassProblems } = require('../utils/mark-students');
 const { movedAway } = require('../utils/stream-class-move');
+const { assessmentNames, nameIn, codeOf, codeClash, withFormerName, yearId } = require('../utils/assessment-names');
 
 const router = express.Router();
 const PLAN   = planGate('grades');
@@ -124,6 +125,12 @@ async function _getConfig(schoolId, academicYearId) {
   return doc;
 }
 
+/** A schedule entry's name as that term's readers know it. */
+async function _entryName(req, entry) {
+  const names = await assessmentNames(tenantContext(req), req.jwtUser.schoolId);
+  return names.label(entry) || names.code(entry);
+}
+
 /** Build label from type + instance. Single-instance types use key only. */
 function _label(type, instance) {
   return (!instance || instance <= 1) ? type : `${type} ${instance}`;
@@ -182,6 +189,8 @@ function _syncLegacyFields(customTypes) {
  * GET /api/assessment/config
  * Returns the school's assessment configuration (weights, template, instances).
  * Falls back to defaults if not yet configured.
+ * namesForTerm (+ namesForYear): each type's code and label as used in that
+ * term (utils/assessment-names.js). Without it the types come as saved.
  */
 router.get('/config', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read'), async (req, res) => {
   try {
@@ -191,8 +200,13 @@ router.get('/config', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read'),
       _getConfig(schoolId, academicYearId || null),
       tenantModel('grade_boundaries', tenantContext(req)).findOne({ schoolId, isDefault: true }).lean(),
     ]);
+    const term = Number(req.query.namesForTerm);
+    const customTypes = term
+      ? (await assessmentNames(tenantContext(req), schoolId)).types(doc.customTypes, { academicYearId: req.query.namesForYear || null, termNumber: term })
+      : doc.customTypes;
     return _ok(res, {
       ...doc,
+      customTypes,
       gradeScale: defaultScale ? { id: defaultScale.id, name: defaultScale.name, bands: defaultScale.bands } : null,
     });
   } catch (err) {
@@ -309,7 +323,7 @@ router.get('/schedule', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read'
 
     const docs = await tenantModel('assessment_schedule', tenantContext(req)).find(filter)
       .sort({ termNumber: 1, assessmentType: 1, instance: 1 }).limit(200).lean();
-    return _ok(res, docs);
+    return _ok(res, (await assessmentNames(tenantContext(req), schoolId)).rows(docs));
   } catch (err) {
     console.error('[assessment/schedule GET]', err);
     return E.serverError(res);
@@ -334,7 +348,7 @@ router.put('/schedule', authMiddleware, PLAN, MODGATE, rbac('assessment', 'updat
     const schedCfg  = await _getConfig(schoolId, null);
     const validSched = new Set(schedCfg.customTypes.map(t => t.key));
     if (!validSched.has(d.assessmentType)) {
-      return _err(res, `Invalid assessment type "${d.assessmentType}". Configured types: ${[...validSched].join(', ')}`);
+      return _err(res, `Invalid assessment type "${d.assessmentType}". Configured types: ${schedCfg.customTypes.map(codeOf).join(', ')}`);
     }
 
     if (d.dateFrom > d.dateTo) {
@@ -522,11 +536,24 @@ router.post('/schedule/:id/unlock', authMiddleware, PLAN, MODGATE, rbac('assessm
 
 const TypeSchema = z.object({
   key:       z.string().min(1).max(10).regex(/^[A-Z0-9_]+$/, 'Key must be uppercase letters, digits, or underscores'),
+  // What people see instead of the key (v5.347.0). Saved only when it differs.
+  code:      z.string().min(1).max(10).regex(/^[A-Z0-9_]+$/, 'Type must be uppercase letters, digits, or underscores').optional(),
   label:     z.string().min(1).max(100).trim(),
   weight:    z.number().min(0).max(100),
   instances: z.number().int().min(1).max(10).default(1),
   color:     z.string().refine(v => VALID_COLORS.includes(v), { message: `Color must be one of: ${VALID_COLORS.join(', ')}` }),
 });
+
+/* How a changed code or label applies (PUT /types, per type): to every term,
+   or from one term on, earlier terms keeping the name given in `earlier`. */
+const RenameSchema = z.union([
+  z.object({ allTerms: z.literal(true) }),
+  z.object({
+    academicYearId: z.string().min(1),
+    termNumber:     z.number().int().min(1).max(3),
+    earlier:        TypeSchema.pick({ label: true }).extend({ code: TypeSchema.shape.key }),
+  }),
+]);
 
 /**
  * GET /api/assessment/types
@@ -568,7 +595,10 @@ router.post('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'
       return _err(res, 'Maximum of 20 assessment types allowed');
     }
 
+    delete newType.code;   // a new type is called by its key
     const updated              = [...cfg.customTypes, newType];
+    const clash = codeClash(updated);
+    if (clash) return _err(res, clash);
     const { weights, instances } = _syncLegacyFields(updated);
 
     const doc = await Config.findOneAndUpdate(
@@ -587,8 +617,10 @@ router.post('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'
 /**
  * PUT /api/assessment/types
  * Replace the entire customTypes array (bulk save for edits).
- * Body: { customTypes: [{ key, label, weight, instances, color }, ...] }
- * Weights must sum to exactly 100.
+ * Body: { customTypes: [{ key, code?, label, weight, instances, color, rename? }, ...] }
+ * Weights must sum to exactly 100. `key` is the stored link to marks; `code`
+ * is what people see. Former names are worked out here from `rename`, never
+ * taken from the client; a caller that sends no `code` keeps the saved one.
  */
 router.put('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
   try {
@@ -602,7 +634,12 @@ router.put('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update')
     }
 
     const validated = [];
+    const renamed   = [];
     const keys      = new Set();
+    const saved     = new Map((await _getConfig(schoolId, null)).customTypes.map(t => [t.key, t]));
+    const years     = raw.some(i => i?.rename && !i.rename.allTerms)
+      ? await tenantModel('academic_years', tenantContext(req)).find({ schoolId }).lean()
+      : [];
     for (const item of raw) {
       const input  = { ...item, key: (item.key || '').toUpperCase().trim() };
       const parsed = TypeSchema.safeParse(input);
@@ -613,8 +650,28 @@ router.put('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update')
         return _err(res, `Duplicate key: "${parsed.data.key}"`);
       }
       keys.add(parsed.data.key);
-      validated.push(parsed.data);
+
+      const prev = saved.get(parsed.data.key);
+      const { code = codeOf(prev) ?? parsed.data.key, ...type } = parsed.data;
+      if (code !== type.key) type.code = code;
+      let former = prev?.formerNames || [];
+      if (item.rename) {
+        const r = RenameSchema.safeParse(item.rename);
+        if (!r.success) return _err(res, `Type "${code}": choose the term the new name starts from, and the name earlier terms keep.`);
+        if (r.data.allTerms) former = [];
+        else {
+          if (!years.some(y => yearId(y) === r.data.academicYearId && y.startDate)) {
+            return _err(res, `Type "${code}": that academic year was not found, or has no start date.`);
+          }
+          former = withFormerName(prev || type, years, r.data, r.data.earlier);
+        }
+        renamed.push({ key: type.key, from: prev ? { code: codeOf(prev), label: prev.label } : null, to: { code, label: type.label }, ...r.data });
+      }
+      if (former.length) type.formerNames = former;
+      validated.push(type);
     }
+    const clash = codeClash(validated);
+    if (clash) return _err(res, clash);
 
     const { valid, total } = validateWeights(Object.fromEntries(validated.map(t => [t.key, t.weight])));
     if (!valid) {
@@ -628,10 +685,56 @@ router.put('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update')
       { $set: { customTypes: validated, weights, instances } },
       { new: true, upsert: true }
     ).lean();
+    if (renamed.length) {
+      await tenantModel('assessment_audit_log', tenantContext(req)).create({
+        id: uuidv4(), schoolId, action: 'TYPES_RENAMED', performedBy: req.jwtUser.userId,
+        performedAt: new Date().toISOString(), renamed,
+      }).catch(() => {});
+    }
 
     return _ok(res, doc.customTypes);
   } catch (err) {
     console.error('[assessment/types PUT]', err);
+    return E.serverError(res);
+  }
+});
+
+/**
+ * GET /api/assessment/types/earlier-names?academicYearId&termNumber
+ * What each type was called before that term: the name on the latest published
+ * report card of an earlier term, or the saved name if none was published.
+ */
+router.get('/types/earlier-names', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+  try {
+    const { schoolId } = req.jwtUser;
+    const termNumber = Number(req.query.termNumber);
+    const [cfg, years] = await Promise.all([
+      _getConfig(schoolId, null),
+      tenantModel('academic_years', tenantContext(req)).find({ schoolId }).lean(),
+    ]);
+    const year = years.find(y => yearId(y) === req.query.academicYearId);
+    if (!year || ![1, 2, 3].includes(termNumber)) return _err(res, 'Choose an academic year and term.');
+    const start = y => String(y.startDate || '');
+    const earlierYears = years.filter(y => start(y) < start(year)).map(yearId);
+    const snaps = await tenantModel('report_card_snapshots', tenantContext(req))
+      .find({
+        schoolId, superseded: { $ne: true }, status: 'published',
+        $or: [{ academicYearId: yearId(year), termNumber: { $lt: termNumber } }, { academicYearId: { $in: earlierYears } }],
+      })
+      .select('assessmentWeights publishedAt').sort({ publishedAt: -1 }).limit(50).lean();
+    const out = {};
+    for (const t of cfg.customTypes) {
+      const w = snaps.flatMap(s => s.assessmentWeights || []).find(x => x.assessmentType === t.key);
+      const before = termNumber > 1
+        ? { academicYearId: yearId(year), termNumber: termNumber - 1 }
+        : { academicYearId: [...years].filter(y => start(y) < start(year)).sort((a, b) => start(b).localeCompare(start(a))).map(yearId)[0], termNumber: 3 };
+      const now = before.academicYearId ? nameIn(t, years, before) : { code: codeOf(t), label: t.label };
+      // A name the school already set for those terms wins over the published one.
+      out[t.key] = w && !t.formerNames?.length ? { code: w.code || w.assessmentType, label: w.label || now.label, published: true } : { ...now, published: false };
+    }
+    return _ok(res, out);
+  } catch (err) {
+    console.error('[assessment/types/earlier-names GET]', err);
     return E.serverError(res);
   }
 });
@@ -659,7 +762,7 @@ router.delete('/types/:key', authMiddleware, PLAN, MODGATE, rbac('assessment', '
     if (markCount > 0) {
       return _err(
         res,
-        `Cannot delete "${key}" — ${markCount} mark${markCount === 1 ? '' : 's'} exist for this type. Remove all marks first or reassign them.`,
+        `Cannot delete "${codeOf(cfg.customTypes.find(t => t.key === key))}" — ${markCount} mark${markCount === 1 ? '' : 's'} exist for this type. Remove all marks first or reassign them.`,
         409
       );
     }
@@ -1291,7 +1394,7 @@ router.post('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), a
     // Validate assessmentType against school's configured types
     const validMarkKeys = new Set(markConfig.customTypes.map(t => t.key));
     if (!validMarkKeys.has(d.assessmentType)) {
-      return _err(res, `Invalid assessment type "${d.assessmentType}". Configured types: ${[...validMarkKeys].join(', ')}`);
+      return _err(res, `Invalid assessment type "${d.assessmentType}". Configured types: ${markConfig.customTypes.map(codeOf).join(', ')}`);
     }
 
     // MT and ET marks are entered the same way CA and HW are: by the subject teacher this
@@ -1330,7 +1433,7 @@ router.post('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), a
       ..._yearFilterPart(d.academicYearId || null),
     }).lean();
     if (lockedScheduleEntry) {
-      return _err(res, `"${lockedScheduleEntry.label || lockedScheduleEntry.assessmentType}" for Term ${lockedScheduleEntry.termNumber} has been locked by admin. Mark entry is not allowed until it is unlocked.`, 403);
+      return _err(res, `"${await _entryName(req, lockedScheduleEntry)}" for Term ${lockedScheduleEntry.termNumber} has been locked by admin. Mark entry is not allowed until it is unlocked.`, 403);
     }
 
     const label = d.label || _label(d.assessmentType, d.instance);
@@ -1508,7 +1611,7 @@ router.post('/marks/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
     // Validate all assessment types against school's configured types
     const invalidMark = marks.find(d => !validBulkKeys.has(d.assessmentType));
     if (invalidMark) {
-      return _err(res, `Invalid assessment type "${invalidMark.assessmentType}". Configured types: ${[...validBulkKeys].join(', ')}`);
+      return _err(res, `Invalid assessment type "${invalidMark.assessmentType}". Configured types: ${bulkConfig.customTypes.map(codeOf).join(', ')}`);
     }
 
     // MT and ET marks are entered the same way CA and HW are: by the subject teacher
@@ -1532,7 +1635,7 @@ router.post('/marks/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
     if (lockedScheduleEntry) {
       return _err(
         res,
-        `"${lockedScheduleEntry.label || lockedScheduleEntry.assessmentType}" for Term ${lockedScheduleEntry.termNumber} has been locked by admin. Mark entry is not allowed until it is unlocked.`,
+        `"${await _entryName(req, lockedScheduleEntry)}" for Term ${lockedScheduleEntry.termNumber} has been locked by admin. Mark entry is not allowed until it is unlocked.`,
         403
       );
     }
@@ -1792,9 +1895,10 @@ router.get('/report', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), sco
       tenantModel('academic_config', tenantContext(req)).findOne({ schoolId }).lean(),
     ]);
 
-    const customTypes = (config.customTypes && config.customTypes.length > 0)
-      ? config.customTypes
-      : DEFAULT_CUSTOM_TYPES;
+    const customTypes = (await assessmentNames(tenantContext(req), schoolId)).types(
+      (config.customTypes && config.customTypes.length > 0) ? config.customTypes : DEFAULT_CUSTOM_TYPES,
+      { academicYearId, termNumber },
+    );
     const assessmentWeights = customTypes.map(t => ({
       assessmentType: t.key,
       label:          t.label || t.key,
@@ -3041,8 +3145,8 @@ router.get('/reminders', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
     const classNameById  = Object.fromEntries(classDocs.map((c) => [c.id, c.name]));
     const subjectNameById = Object.fromEntries(subjectDocs.map((s) => [s.id, s.name]));
 
-    const schedules = await tenantModel('assessment_schedule', tenantContext(req))
-      .find({ schoolId, ..._yearFilterPart(academicYearId) }).lean();
+    const schedules = (await assessmentNames(tenantContext(req), schoolId)).rows(await tenantModel('assessment_schedule', tenantContext(req))
+      .find({ schoolId, ..._yearFilterPart(academicYearId) }).lean());
 
     const reminders = [];
     for (const sched of schedules) {
@@ -3074,6 +3178,7 @@ router.get('/reminders', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
             scheduleId:     sched.id,
             termNumber:     sched.termNumber,
             assessmentType: sched.assessmentType,
+            typeCode:       sched.typeCode,
             instance:       sched.instance,
             label:          sched.label,
             dateFrom:       sched.dateFrom,
@@ -3104,6 +3209,7 @@ router.get('/reminders', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
         scheduleId:     sched.id,
         termNumber:     sched.termNumber,
         assessmentType: sched.assessmentType,
+        typeCode:       sched.typeCode,
         instance:       sched.instance,
         label:          sched.label,
         dateFrom:       sched.dateFrom,
@@ -3156,11 +3262,11 @@ router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment
     const upcomingStr = upcoming.toISOString().slice(0, 10);
 
     // Schedules that are open, overdue, or opening within 3 days
-    const schedules = await tenantModel('assessment_schedule', tenantContext(req)).find({
+    const schedules = (await assessmentNames(tenantContext(req), schoolId)).rows(await tenantModel('assessment_schedule', tenantContext(req)).find({
       schoolId,
       ..._yearFilterPart(academicYearId),
       dateFrom: { $lte: upcomingStr },
-    }).lean();
+    }).lean());
 
     if (!schedules.length) return _ok(res, { sent: 0, message: 'No assessments in reminder window' });
 

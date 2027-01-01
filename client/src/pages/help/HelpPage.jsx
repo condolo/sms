@@ -786,7 +786,11 @@ const SECTIONS = [
     articles: [
       {
         q: 'What is the CA / HW / MT / ET system?',
-        a: 'CA = Continuous Assessment, HW = Homework, MT = Mid-Term test, ET = End-Term exam. Each component has a configurable percentage weight that adds up to 100% of the final grade.',
+        a: 'CA = Continuous Assessment, HW = Homework, MT = Mid-Term test, ET = End-Term exam. Each component has a configurable percentage weight that adds up to 100% of the final grade. Your school may use other names.',
+      },
+      {
+        q: 'Can we rename an assessment type, e.g. HW to PR?',
+        a: 'Yes. In Exams → Configuration → Assessment Types, change the type and name, then choose the term the new name starts from. Marks stay where they are, and report cards for earlier terms keep the old name. Do not add a new type for this, because it would start with no marks.',
       },
       {
         q: 'How do I enter marks in the markbook?',

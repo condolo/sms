@@ -42,7 +42,8 @@ function mockMatches(doc, filter) {
 }
 function mockMakeStore(seed = []) {
   const findMock = jest.fn((filter) => mockChain(seed.filter(d => mockMatches(d, filter))));
-  return { find: findMock, seed };
+  const findOne = jest.fn((filter) => mockChain(seed.find(d => mockMatches(d, filter)) ?? null));
+  return { find: findMock, findOne, seed };
 }
 
 let mockStores;
@@ -175,6 +176,15 @@ describe('batched-query shape (N+1 avoidance)', () => {
     expect(result.size).toBe(0);
     expect(mockStores.attendance.find).not.toHaveBeenCalled();
   });
+});
+
+test('a renamed assessment type is shown by the name its term used; the stored key stays (v5.347.0)', async () => {
+  const mark = (id, termNumber) => ({ id, schoolId: SCHOOL_A, studentId: 'stu_1', subjectId: 'sub_1', assessmentType: 'HW', instance: 1, rawScore: 70, termNumber, academicYearId: 'y1', createdAt: '2026-08-05T09:00:00.000Z' });
+  mockStores.assessment_marks = mockMakeStore([mark('m1', 1), mark('m2', 2)]);
+  mockStores.academic_years = mockMakeStore([{ schoolId: SCHOOL_A, id: 'y1', startDate: '2026-01-05' }]);
+  mockStores.assessment_config = mockMakeStore([{ schoolId: SCHOOL_A, academicYearId: null, customTypes: [{ key: 'HW', code: 'PR', label: 'Presentation', formerNames: [{ code: 'HW', label: 'Homework', before: { academicYearId: 'y1', termNumber: 2, yearStart: '2026-01-05' } }] }] }]);
+  const result = await buildSnapshotsForSchool({ schoolId: SCHOOL_A }, '2026-08-03', '2026-08-09', 'Africa/Nairobi', ROSTER);
+  expect(result.get('stu_1').assignments.map(a => [a.assessmentType, a.typeCode])).toEqual([['HW', 'HW'], ['HW', 'PR']]);
 });
 
 describe('every roster student gets a result, even with zero activity', () => {

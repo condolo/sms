@@ -705,6 +705,7 @@ export const assessment = {
 
   // Assessment Types (full CRUD — deep DB)
   getTypes:    ()            => _get('/assessment/types'),
+  earlierNames: (params)     => _get('/assessment/types/earlier-names', params),
   addType:     (data)        => _post('/assessment/types', data),
   saveTypes:   (data)        => _put('/assessment/types', data),          // bulk replace
   deleteType:  (key)         => _delete(`/assessment/types/${encodeURIComponent(key)}`),

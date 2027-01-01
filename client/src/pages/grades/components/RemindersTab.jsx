@@ -96,9 +96,9 @@ export default function RemindersTab() {
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className={`text-xs font-semibold ${cfg.text}`}>{cfg.label}</span>
-                        <TypePill type={r.assessmentType ?? r.label?.split(' ')[0]} />
+                        <TypePill type={r.typeCode ?? r.assessmentType ?? r.label?.split(' ')[0]} />
                         <span className="text-sm font-semibold text-slate-800">
-                          {r.label ?? `${r.assessmentType} ${r.instance}`} — Term {r.termNumber}
+                          {r.label ?? `${r.typeCode ?? r.assessmentType} ${r.instance}`} — Term {r.termNumber}
                         </span>
                       </div>
                       <p className="text-xs text-slate-500 mt-0.5 font-mono">{r.dateFrom} → {r.dateTo}</p>

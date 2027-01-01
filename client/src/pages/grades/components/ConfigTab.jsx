@@ -10,10 +10,10 @@ import {
   Info, Star, ChevronDown, ChevronUp, XCircle, Send,
   GraduationCap, Lock, LockOpen,
 } from 'lucide-react';
-import { assessment as api, sections as sectionsApi } from '@/api/client.js';
+import { assessment as api, academicConfig as academicConfigApi, sections as sectionsApi } from '@/api/client.js';
 import {
   DEFAULT_CUSTOM_TYPES, VALID_TYPE_COLORS, COLOR_PILL,
-  DEFAULT_GRADE_SCALE, TERM_NUMBERS, _round,
+  DEFAULT_GRADE_SCALE, TERM_NUMBERS, _round, typeCode,
 } from '../constants.js';
 import { Skeleton, Toast, SelField, iCls, TypePill } from './GradesPrimitives.jsx';
 
@@ -32,18 +32,93 @@ function ColorDot({ color, selected, onClick }) {
   );
 }
 
-/* ── Single editable type row ───────────────────────────────── */
-function TypeRow({ type, onChange, onDelete, deleting }) {
+const yid = (y) => y?.id ?? y?._id;
+const cleanCode = (v) => v.toUpperCase().replace(/[^A-Z0-9_]/g, '');
+const isRenamed = (type, saved) => !!saved && ((type.code ?? type.key) !== typeCode(saved) || type.label.trim() !== saved.label);
+/* A rename is ready to save once it says which terms it covers. */
+const renameReady = (r) => !!r && (r.allTerms || !!(r.academicYearId && r.termNumber && r.earlier?.code && r.earlier?.label?.trim()));
+
+/* ── Which terms a new name covers (v5.347.0) ───────────────── */
+function RenamePanel({ type, years, onChange }) {
+  const r = type.rename;
+  const [loading, setLoading] = useState(false);
+  const value = !r ? '' : r.allTerms ? 'all' : `${r.academicYearId}|${r.termNumber}`;
+  const set = (rename) => onChange({ ...type, rename });
+
+  async function pick(v) {
+    if (!v) return set(undefined);
+    if (v === 'all') return set({ allTerms: true });
+    const [academicYearId, term] = v.split('|');
+    const termNumber = Number(term);
+    set({ academicYearId, termNumber });
+    setLoading(true);
+    try {
+      const res = await api.earlierNames({ academicYearId, termNumber });
+      const n = res?.data?.[type.key];
+      set({ academicYearId, termNumber, earlier: { code: n?.code ?? type.key, label: n?.label ?? '' }, published: !!n?.published });
+    } catch {
+      set({ academicYearId, termNumber, earlier: { code: type.key, label: '' } });
+    } finally { setLoading(false); }
+  }
+
   return (
-    <div className="grid grid-cols-[auto_1fr_80px_68px_auto_32px] gap-2 items-center py-2 px-3 rounded-xl bg-slate-50 border border-slate-100">
-      {/* Key chip (immutable — it's the DB identifier) */}
-      <TypePill type={type.key} color={type.color} />
+    <div className="mt-1 ml-3 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-slate-700 space-y-2" data-rename={type.key}>
+      <label className="flex flex-wrap items-center gap-2">
+        <span>Use <strong>{typeCode(type)} – {type.label}</strong> from</span>
+        <select value={value} onChange={e => pick(e.target.value)} aria-label="New name starts from" className={`${iCls()} !w-auto text-xs py-1.5`}>
+          <option value="">Choose a term…</option>
+          {years.map(y => (
+            <optgroup key={yid(y)} label={y.name ?? yid(y)}>
+              {(y.terms?.length ? y.terms : TERM_NUMBERS).slice(0, 3).map((t, i) => (
+                <option key={i} value={`${yid(y)}|${i + 1}`}>{t?.name || `Term ${i + 1}`}, {y.name}</option>
+              ))}
+            </optgroup>
+          ))}
+          <option value="all">Every term (past and future)</option>
+        </select>
+        {loading && <Loader2 size={12} className="animate-spin" />}
+      </label>
+      {r?.allTerms && <p>Drafts and any report you publish again will use the new name. Report cards already published keep theirs.</p>}
+      {r?.earlier && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>Earlier terms keep</span>
+          <input aria-label="Earlier type" value={r.earlier.code} maxLength={10}
+            onChange={e => set({ ...r, earlier: { ...r.earlier, code: cleanCode(e.target.value) } })}
+            className={`${iCls()} !w-20 text-xs py-1.5 font-mono`} />
+          <input aria-label="Earlier label" value={r.earlier.label} maxLength={100}
+            onChange={e => set({ ...r, earlier: { ...r.earlier, label: e.target.value } })}
+            className={`${iCls()} !w-56 text-xs py-1.5`} />
+          {r.published && <span className="text-slate-500">as on your published report cards</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Single editable type row ───────────────────────────────── */
+function TypeRow({ type, saved, years, onChange, onDelete, deleting }) {
+  const renaming = isRenamed(type, saved) || !!type.rename;
+  // Typing the saved name back cancels the rename.
+  const edit = (next) => onChange(isRenamed(next, saved) ? next : { ...next, rename: undefined });
+  const yearName = (id) => years.find(y => yid(y) === id)?.name ?? '';
+  return (
+    <div>
+    <div className="grid grid-cols-[72px_1fr_80px_68px_auto_32px] gap-2 items-center py-2 px-3 rounded-xl bg-slate-50 border border-slate-100">
+      {/* What people see. The stored key behind it never changes. */}
+      <input
+        type="text"
+        aria-label="Type"
+        value={type.code ?? type.key}
+        onChange={e => edit({ ...type, code: cleanCode(e.target.value) })}
+        maxLength={10}
+        className={`${iCls()} text-xs py-1.5 px-2 font-semibold ${COLOR_PILL[type.color] ?? ''}`}
+      />
 
       {/* Label */}
       <input
         type="text"
         value={type.label}
-        onChange={e => onChange({ ...type, label: e.target.value })}
+        onChange={e => edit({ ...type, label: e.target.value })}
         placeholder="Label"
         maxLength={100}
         className={`${iCls()} text-xs py-1.5`}
@@ -84,10 +159,19 @@ function TypeRow({ type, onChange, onDelete, deleting }) {
         onClick={onDelete}
         disabled={deleting}
         className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition disabled:opacity-50"
-        title={`Delete ${type.key}`}
+        title={`Delete ${typeCode(type)}`}
       >
         {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
       </button>
+    </div>
+    {renaming
+      ? <RenamePanel type={type} years={years} onChange={onChange} />
+      : (saved?.formerNames ?? []).map((f, i) => (
+        <p key={i} className="ml-3 mt-1 text-[11px] text-slate-500">
+          Before Term {f.before?.termNumber}, {yearName(f.before?.academicYearId)}: <strong>{f.code}</strong> – {f.label}{' '}
+          <button type="button" className="underline" onClick={() => onChange({ ...type, rename: { academicYearId: f.before.academicYearId, termNumber: f.before.termNumber, earlier: { code: f.code, label: f.label } } })}>Change</button>
+        </p>
+      ))}
     </div>
   );
 }
@@ -605,6 +689,16 @@ export default function ConfigTab() {
 
   const activeTypes = draftTypes ?? cfg.customTypes ?? DEFAULT_CUSTOM_TYPES;
 
+  const savedByKey  = Object.fromEntries((cfg.customTypes ?? []).map(t => [t.key, t]));
+  const { data: yearsRaw } = useQuery({
+    queryKey: ['academic-config', 'years'],
+    queryFn:  academicConfigApi.years.list,
+    staleTime: 10 * 60_000,
+  });
+  const years = yearsRaw?.data ?? yearsRaw ?? [];
+  const unnamed = activeTypes.filter(t => t.code === '' || !t.label.trim());
+  const undecided = activeTypes.filter(t => (isRenamed(t, savedByKey[t.key]) || t.rename) && !renameReady(t.rename));
+
   const totalWeight = activeTypes.reduce((s, t) => s + Number(t.weight || 0), 0);
   const weightOk    = Math.abs(totalWeight - 100) < 0.01;
 
@@ -612,9 +706,17 @@ export default function ConfigTab() {
 
   /** Save all edits (labels, weights, instances, colors) */
   const { mutate: saveAll, isPending: saving } = useMutation({
-    mutationFn: () => api.saveTypes({ customTypes: activeTypes }),
+    mutationFn: () => api.saveTypes({
+      customTypes: activeTypes.map(({ formerNames, rename, ...t }) => ({ // eslint-disable-line no-unused-vars
+        ...t,
+        code: typeCode(t),
+        label: t.label.trim(),
+        ...(rename ? { rename: rename.allTerms ? { allTerms: true } : { academicYearId: rename.academicYearId, termNumber: rename.termNumber, earlier: { code: rename.earlier.code, label: rename.earlier.label.trim() } } } : {}),
+      })),
+    }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['assessment', 'config'] });
+      // Names show on schedules, reminders, reviews and report cards too.
+      for (const k of ['assessment', 'reportCards', 'markSubmissions']) qc.invalidateQueries({ queryKey: [k] });
       setDraftTypes(null);
       setToast({ msg: 'Configuration saved.', type: 'success' });
     },
@@ -741,12 +843,12 @@ export default function ConfigTab() {
         <h3 className="text-sm font-semibold text-slate-800 mb-0.5">Assessment Types</h3>
         <p className="text-xs text-slate-400 mb-4">
           Add, rename, reweight, or delete assessment components. Weights must total 100%.
-          Use <strong>Save configuration</strong> to apply label/weight/color edits.
+          Use <strong>Save configuration</strong> to apply type/label/weight/color edits.
           Adding and deleting are immediate.
         </p>
 
         {/* Column headers */}
-        <div className="grid grid-cols-[auto_1fr_80px_68px_auto_32px] gap-2 items-center px-3 mb-1">
+        <div className="grid grid-cols-[72px_1fr_80px_68px_auto_32px] gap-2 items-center px-3 mb-1">
           <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">Type</span>
           <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">Label</span>
           <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide text-right pr-2">Weight</span>
@@ -761,6 +863,8 @@ export default function ConfigTab() {
             <TypeRow
               key={type.key}
               type={type}
+              saved={savedByKey[type.key]}
+              years={years}
               onChange={updated => updateRow(type.key, updated)}
               onDelete={() => handleDeleteType(type.key)}
               deleting={deletingKey === type.key}
@@ -783,7 +887,7 @@ export default function ConfigTab() {
         <div className="mt-3 flex items-start gap-2 p-3 bg-slate-50 border border-slate-100 rounded-lg text-xs text-slate-500">
           <Info size={13} className="mt-0.5 shrink-0 text-slate-400" />
           <span>
-            <strong className="text-slate-700">Key</strong> is a permanent short code (e.g. "CA", "QZ") — the DB identifier, cannot be changed after creation.
+            <strong className="text-slate-700">Type</strong> is the short code on mark sheets and report cards (e.g. "CA", "QZ"). You can change it, and the label, and choose the term the new name starts from. Marks stay where they are, and published report cards keep the name they were published with.
             Types with existing marks <strong className="text-slate-700">cannot be deleted</strong> until all their marks are removed.
             <strong className="text-slate-700"> /Term</strong> controls how many instances appear per term (e.g. CA×2 creates "CA 1" and "CA 2").
           </span>
@@ -794,10 +898,13 @@ export default function ConfigTab() {
       </div>
 
       {/* ══ Save button ══════════════════════════════════════ */}
-      <div className="flex justify-end">
+      <div className="flex justify-end items-center gap-3">
+        {unnamed.length > 0
+          ? <p className="text-xs text-red-600">Every type needs a code and a label.</p>
+          : undecided.length > 0 && <p className="text-xs text-amber-700">Choose when the new name starts for {undecided.map(typeCode).join(', ')}.</p>}
         <button
           onClick={() => saveAll()}
-          disabled={saving || !weightOk}
+          disabled={saving || !weightOk || unnamed.length > 0 || undecided.length > 0}
           className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-5 py-2 rounded-lg transition"
         >
           {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
@@ -823,7 +930,7 @@ export default function ConfigTab() {
             options={TERM_NUMBERS.map(n => ({ value: String(n), label: `Term ${n}` }))} />
           <SelField label="Type" value={newSched.assessmentType} placeholder=""
             onChange={v => setNewSched(p => ({ ...p, assessmentType: v, instance: 1 }))}
-            options={activeTypes.map(t => ({ value: t.key, label: `${t.key} — ${t.label}` }))} />
+            options={activeTypes.map(t => ({ value: t.key, label: `${typeCode(t)} — ${t.label}` }))} />
           <SelField label="Instance" value={String(newSched.instance)} placeholder=""
             onChange={v => setNewSched(p => ({ ...p, instance: Number(v) }))}
             options={[1, 2, 3, 4].map(n => ({ value: String(n), label: String(n) }))} />
@@ -872,9 +979,9 @@ export default function ConfigTab() {
                   return (
                     <tr key={sid} className={`hover:bg-slate-50 transition ${s.isLocked ? 'bg-red-50/30' : ''}`}>
                       <td className="px-3 py-2.5">
-                        <TypePill type={s.assessmentType} color={typeInfo?.color} />
+                        <TypePill type={s.typeCode ?? s.assessmentType} color={typeInfo?.color} />
                         {s.instance > 1 && (
-                          <span className="ml-1.5 text-xs text-slate-600">{s.assessmentType} {s.instance}</span>
+                          <span className="ml-1.5 text-xs text-slate-600">{s.typeCode ?? s.assessmentType} {s.instance}</span>
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-slate-600">Term {s.termNumber}</td>

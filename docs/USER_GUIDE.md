@@ -186,7 +186,7 @@ The dashboard only shows cards, charts, and Quick Actions for modules your role 
 - **Quick Actions grid**: all modules your role can access — Enrol Student, Mark Attendance, Admissions, Finance, HR, Lessons, Reports, and more; each tile shows only when you have permission
 - **Recently Enrolled**: latest student enrolments
 - **Students by Gender** chart and monthly enrolment trend
-- **Upcoming Events**, **Announcements**, and **Birthdays** widgets
+- **Upcoming Events** (the next six, including any still running), **Announcements**, and **Birthdays** widgets
 
 ### Teacher / Staff
 Teachers and staff land on the main `/dashboard` (inside the sidebar shell) — not a separate portal. The teacher view includes:
@@ -483,6 +483,8 @@ Navigate to **Grades & Assessment** in the sidebar for the structured term-based
 | **ET** | End-Term Exam | 40% |
 
 Weights are fully configurable by the school admin. The system enforces that they always total **100%** — it will block saving if they don't.
+
+**Renaming a type (v5.347.0).** In **Exams → Configuration → Assessment Types**, type a new code or name, for example PR and Presentation in place of HW. Choose the term the **new name starts from**, and check what **earlier terms keep**. Then save. Marks stay where they are, and reports for earlier terms keep the old name, even if you publish them again. Do not add a second type for this: it would start with no marks.
 
 ### Mark Entry (Teachers)
 1. Go to **Grades & Assessment → ✏️ Mark Entry**
@@ -929,6 +931,8 @@ If you have not yet saved a meeting link in your profile, a yellow banner appear
 1. Navigate to **Events → + New Event**.
 2. Set title, date, time, type (school-wide, class, staff only), and description.
 3. Click **Save** — the event appears on the calendar.
+
+Coming events also show on the dashboards of staff and teachers, and of the parents and students they are addressed to.
 
 ### Calendar Views
 Switch between **Month**, **List** and **Birthdays** using the view toggle.

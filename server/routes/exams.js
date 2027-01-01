@@ -21,6 +21,7 @@ const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { ok, created, paginate, parsePagination, E, strParam } = require('../utils/response');
 const { getConfig: _getAssessmentConfig } = require('./assessment');
 const { resolveCurrentPeriod } = require('./academic-config');
+const { assessmentNames } = require('../utils/assessment-names');
 
 const router = express.Router();
 const PLAN   = planGate('exams');
@@ -162,15 +163,20 @@ function _validate(schema, data) {
  * (possibly stale) client sends. Returns an error string if assessmentType is set but
  * doesn't match any configured type; returns null (no-op) if assessmentType is absent.
  */
-async function _resolveAssessmentType(schoolId, data) {
+async function _resolveAssessmentType(schoolId, ctx, data, saved = null) {
   if (!data.assessmentType) return null;
   const cfg   = await _getAssessmentConfig(schoolId, null);
   const match = (cfg.customTypes || []).find(t => t.key === data.assessmentType);
   if (!match) {
-    const valid = (cfg.customTypes || []).map(t => t.key).join(', ');
+    const valid = (cfg.customTypes || []).map(t => t.code || t.key).join(', ');
     return `Unknown assessment type "${data.assessmentType}" — must be one of: ${valid}`;
   }
-  data.assessmentLabel = match.label || match.key;
+  // Named as in the exam's own term.
+  const exam = { ...saved, ...data };
+  const years = exam.termId ? await tenantModel('academic_years', ctx).find({ schoolId }).lean() : [];
+  const year = years.find(y => (y.terms || []).some(t => t.id === exam.termId));
+  const when = { academicYearId: year?.id || exam.academicYearId, termNumber: year ? year.terms.findIndex(t => t.id === exam.termId) + 1 : null };
+  data.assessmentLabel = (await assessmentNames(ctx, schoolId)).types([match], when)[0].label || match.key;
   data.weightPercent   = match.weight ?? 0;
   return null;
 }
@@ -235,9 +241,9 @@ router.post('/announce', authMiddleware, PLAN, MODGATE, async (req, res) => { //
     }
 
     // Validate schedule entry exists and is not locked
-    const schedEntry = await tenantModel('assessment_schedule', tenantContext(req)).findOne({
+    const [schedEntry] = (await assessmentNames(tenantContext(req), schoolId)).rows([await tenantModel('assessment_schedule', tenantContext(req)).findOne({
       id: d.scheduleEntryId, schoolId,
-    }).lean();
+    }).lean()].filter(Boolean));
     if (!schedEntry) return E.notFound(res, 'Schedule entry not found');
     if (schedEntry.isLocked) {
       return E.forbidden(res, 'This assessment window has been locked by admin. New sittings cannot be announced.');
@@ -473,7 +479,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('exams', 'create'), async (
     const fkError = await _checkExamFKs(schoolId, ctx, data);
     if (fkError) return E.badRequest(res, fkError);
 
-    const typeError = await _resolveAssessmentType(schoolId, data);
+    const typeError = await _resolveAssessmentType(schoolId, ctx, data);
     if (typeError) return E.badRequest(res, typeError);
 
     data.scheduleEntryId = await _resolveScheduleLink(schoolId, ctx, data);
@@ -493,11 +499,11 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'update'), async
     const fkError = await _checkExamFKs(schoolId, tenantContext(req), data);
     if (fkError) return E.badRequest(res, fkError);
 
-    const typeError = await _resolveAssessmentType(schoolId, data);
-    if (typeError) return E.badRequest(res, typeError);
-
     const existing = await tenantModel('exams', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();
     if (!existing) return E.notFound(res, 'Exam not found');
+
+    const typeError = await _resolveAssessmentType(schoolId, tenantContext(req), data, existing);
+    if (typeError) return E.badRequest(res, typeError);
 
     // Validate status transition if status is being changed
     if (data.status && data.status !== existing.status) {

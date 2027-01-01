@@ -21,6 +21,9 @@ export const TYPE_PILL = {
   ET: 'bg-red-50 text-red-700 border-red-200',
 };
 
+/** What people see for a type; `key` is only the stored link to its marks (v5.347.0). */
+export const typeCode = (t) => t?.code || t?.key;
+
 /** Default assessment types — mirrors server DEFAULT_CUSTOM_TYPES */
 export const DEFAULT_CUSTOM_TYPES = [
   { key: 'CA', label: 'Continuous Assessment', weight: 20, instances: 2, color: 'violet' },

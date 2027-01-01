@@ -312,6 +312,7 @@ async function _nextReportId(schoolId, termNumber, academicYear) {
    identical to before this branch was added — changing it would
    silently invalidate every already-published numeric report's hash. */
 const { hashSnapshot: _hashSnapshot } = require('../utils/report-hash');
+const { assessmentNames } = require('../utils/assessment-names');
 
 /* ── School-timezone-aware timestamp for the report footer's "Generated:"
    line. Reported directly: "is there somewhere in the system to
@@ -360,9 +361,11 @@ function _formatDateInSchoolTz(date, timezone) {
  * and persists DEFAULT_CUSTOM_TYPES on first call, so this always
  * returns a populated, weight-complete array (never empty/null).
  */
-async function _loadCaConfig(schoolId) {
-  const assessmentCfg = await _getAssessmentConfig(schoolId, null);
-  return { customTypes: assessmentCfg.customTypes };
+async function _loadCaConfig(schoolId, ctx, when) {
+  const [assessmentCfg, names] = await Promise.all([_getAssessmentConfig(schoolId, null), assessmentNames(ctx, schoolId)]);
+  // Each type under the name it has in the report's own term (v5.347.0), so
+  // publishing an earlier term again keeps that term's names.
+  return { customTypes: names.types(assessmentCfg.customTypes, when) };
 }
 
 /* Report cycle label — "just a label" per direct instruction (2026-10-18):
@@ -407,6 +410,7 @@ function _noScaleMessage(classId) {
 function _convertCustomTypesToWeights(customTypes) {
   return customTypes.map(t => ({
     assessmentType: t.key,
+    ...(t.code && t.code !== t.key ? { code: t.code } : {}),
     label:          t.label || t.key,
     weight:         t.weight ?? 0,
   }));
@@ -829,7 +833,7 @@ router.post('/generate', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
 
     const [config, caConfig, cycleLabel] = await Promise.all([
       _loadConfig(schoolId),
-      _loadCaConfig(schoolId),
+      _loadCaConfig(schoolId, tenantContext(req), { academicYearId: scope.academicYearId, termNumber: termNum }),
       _loadCycleLabel(schoolId, classId, termNum, scope.academicYearId, cycle),
     ]);
 
@@ -1103,7 +1107,7 @@ router.post('/publish', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
 
     const [config, caConfig, policy, cycleLabel] = await Promise.all([
       _loadConfig(schoolId),
-      _loadCaConfig(schoolId),
+      _loadCaConfig(schoolId, tenantContext(req), { academicYearId: scope.academicYearId, termNumber: termNum }),
       _loadPublicationPolicy(schoolId),
       _loadCycleLabel(schoolId, classId, termNum, scope.academicYearId, cycle),
     ]);
@@ -3056,7 +3060,7 @@ function _computeReportSections(snap, config, attendance, extra = {}) {
     : null;
   const weights     = (snap.assessmentWeights || []).filter(w => !coveredTypes || coveredTypes.has(w.assessmentType));
   const typeEntries = weights.map(w => ({
-    key:   w.assessmentType,
+    key:   w.code || w.assessmentType,   // what the column is called
     label: (w.label || w.assessmentType).split(/[\s/]+/)[0],
     // Untruncated, e.g. "Continuous Assessment" rather than the column-
     // header's first-word-only "label" above — for the assessment-key
@@ -3079,8 +3083,8 @@ function _computeReportSections(snap, config, attendance, extra = {}) {
       failed,
       // Reported directly: a missing mark should leave the cell blank,
       // not show a dash — the dash read as "0" or "failed" at a glance.
-      typeValues:  typeEntries.map(te => {
-        const val = sub.breakdown?.[te.key];
+      typeValues:  weights.map(w => {
+        const val = sub.breakdown?.[w.assessmentType];
         return val != null ? val.toFixed(1) : '';
       }),
       scoreText:   sub.finalScore?.toFixed(1) ?? '—',

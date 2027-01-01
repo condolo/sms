@@ -231,7 +231,7 @@ export default function Dashboard() {
   /* Upcoming events */
   const { data: eventsData } = useQuery({
     queryKey: ['events', 'dashboard-upcoming'],
-    queryFn:  () => eventsApi.list({ from: todayStr(), limit: 6 }),
+    queryFn:  () => eventsApi.list({ from: todayStr(), ongoing: 1, limit: 6 }),
     enabled:  canViewEvents,
     staleTime: 5 * 60_000,
   });
@@ -311,7 +311,8 @@ export default function Dashboard() {
 
   const recentStudents = recentData?.data ?? [];
   const announcs       = annData?.data    ?? [];
-  const upcomingEvents = eventsData?.data ?? [];
+  // Events answer as { events, total } and carry startDate, not date (v5.348.0).
+  const upcomingEvents = (eventsData?.events ?? []).map(e => ({ ...e, date: e.startDate }));
 
   // Birthday data from the role-filtered API
   const todayBirths    = bdayData?.data?.students ?? [];
@@ -486,7 +487,7 @@ export default function Dashboard() {
               variant="filled" colorIndex={2}
               icon={<CalendarDays size={18} />}
               label="Upcoming Events"
-              value={fmt(upcomingEvents.length)}
+              value={fmt(eventsData?.total ?? 0)}
               sub="In the next 30 days"
               to="/events"
             />
