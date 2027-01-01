@@ -6,6 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.343.1] - 2026-12-31 - fix(part-time): a learner added to a session part-way is not held for the weeks before they joined
+
+### Fixed
+- **Adding a learner to a weekly session that was already running** made every earlier week of it show as "not marked" for them. Finance → Part-time then held their invoice (per hour, day or week) until a teacher cleared weeks the learner was never in. Now the session remembers the day each added learner joined:
+  - **Billing:** earlier dates are not counted and not held for review.
+  - **Mark a day** and **Mark my part-time sessions:** a learner isn't listed for dates before they joined.
+  - **Marking:** a learner can't be marked for a date before they joined; the reason is shown.
+  - **Unchanged:** learners who were in the session from the start count every date, as before. Taking a learner out and adding them back starts their date again.
+- `part_time_sessions.learnerSince`: { studentId: 'YYYY-MM-DD' }, Nairobi date, set by `PUT /api/part-time-sessions/:id` only, never from the request body.
+
+### Tests / verified
+- 2 new cases in `part-time-sessions-real-mongo.test.js`:
+  - out and back in;
+  - an edit keeping the date;
+  - the day view;
+  - marking refused before joining;
+  - the billing count;
+  - the pure helpers.
+- All 4 part-time suites pass (86 tests), and the finance, term-billing and invoice suites pass (224 tests).
+- Security scan clean, RBAC coverage 100%, tenant ratchet held at 35.
+
 ## [v5.343.0] - 2026-12-31 - feat(students): part-time columns in the student import
 
 The part-time plan's open item: a tuition centre can bring in its part-timers in one file instead of setting each up by hand.

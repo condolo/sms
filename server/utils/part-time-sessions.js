@@ -144,6 +144,26 @@ function onDate(sessions, isoDate) {
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
 }
 
+/* ── Learners added part-way (v5.343.1) ───────────────────────
+   learnerSince: { [studentId]: 'YYYY-MM-DD' } on a session, set only for a
+   learner added to a session that already existed, to the day they were
+   added (Nairobi). Learners who were in it from the start have no entry, so
+   every date counts for them. Dates before a learner joined are not theirs:
+   billing does not hold them for review, and "Mark a day" does not list them.
+   Removing a learner drops their entry; adding them back starts again. */
+const joinedOn = (session, studentId) => session?.learnerSince?.[studentId] || null;
+const inSessionOn = (session, studentId, isoDate) => { const j = joinedOn(session, studentId); return !j || isoDate >= j; };
+function learnerSinceFor(existing, studentIds, today) {
+  const before = new Set(existing?.studentIds || []);
+  const prev = existing?.learnerSince || {};
+  const out = {};
+  for (const id of studentIds || []) {
+    if (before.has(id)) { if (prev[id]) out[id] = prev[id]; }
+    else if (existing) out[id] = today;
+  }
+  return out;
+}
+
 /* ── Marking a session (step 2, v5.339.0) ──────────────────────
    The session's teacher (or someone who manages the timetable) marks
    each learner for one date the session falls on. Stored one row per
@@ -169,5 +189,6 @@ function tooEarly(isoDate, now = new Date()) {
 
 module.exports = {
   DAYS, MAX_LEARNERS, SessionSchema, sessionProblem, sessionsMeet, meetsLesson, whenText, clashes, outsideHours, onDate, weekdayOf,
+  joinedOn, inSessionOn, learnerSinceFor,
   MARK_STATUSES, fallsOn, tooEarly,
 };

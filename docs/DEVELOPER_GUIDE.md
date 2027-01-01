@@ -8455,3 +8455,17 @@ The `students` template in `server/routes/import-export.js` has five more column
 - **`_parsePartTimeDays`:** turns `"Mon 16:00-18:00; Sat 09:00-12:00"` into `partTimeSchedule`. Days are full names or three letters; `H:MM` is padded. It uses the same `scheduleProblem` and `sortSchedule` as the profile form.
 - **Rates:** `canSetRates(req)` is resolved once per batch, and only if some row has a rate or basis. A rate row without it is skipped with a reason. After `insertMany`, each created student's rate goes through `saveRate` (learner_rates, audited `finance.learner_rate_changed`). It never goes on the student. The reply carries `ratesSaved`.
 - **Tests:** `import-part-time-learners-real-mongo.test.js` (19), with a second school holding the same ids.
+
+## Learners Added to a Part-time Session Part-way (v5.343.1, 2026-12-31)
+
+`part_time_sessions.learnerSince` is `{ [studentId]: 'YYYY-MM-DD' }`. `PUT /api/part-time-sessions/:id` sets it via `PTS.learnerSinceFor(existing, studentIds, nairobiToday())`:
+- a learner new to an existing session gets today's date;
+- learners already there keep their date;
+- a learner who is removed loses their entry.
+
+`SessionSchema` strips the field from the request, so a client can't set it. `PTS.inSessionOn(session, studentId, date)` is used in three places:
+- `sessionCountFor` (billing): earlier dates aren't counted or held;
+- `_withMarks` (the day views): the learner isn't listed;
+- `PUT /:id/marks`: marking before joining is refused.
+
+A learner with no entry counts on every date, which keeps sessions saved before v5.343.1 working as they did.
