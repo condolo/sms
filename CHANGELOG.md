@@ -6,6 +6,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.346.0] - 2027-01-01 - "+1 more" on the calendar shows everything on that day
+
+A day in the month view has room for two events. A third was hidden behind "+1 more", and clicking that, or the day, opened the day's first event, so the hidden one could not be reached from the month view.
+
+### Fixed
+- **"+N more"** (`client/src/pages/events/EventsPage.jsx`) is now a button that lists every event on that day, and its birthdays. Click one to open it; close it to return to the list.
+- **Clicking a day** with two or more events opens the same list. A day with one event still opens that event.
+
+### Docs
+- The guides described a Week view and a birthday popup that the page does not have. They now describe Month, List and Birthdays.
+
+### Not changed
+- Saved events, who can see them, and the server.
+
+---
+
 ## [v5.345.0] - 2027-01-01 - Nobody sees a module, tab or button their role was not given
 
 Settings saves each ticked row on its own and also a module-wide list, the sum of its rows. Most screens asked the module-wide list, so one ticked row showed the whole module.

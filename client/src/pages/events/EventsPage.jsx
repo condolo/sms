@@ -309,6 +309,51 @@ function EventModal({ event, onClose, onSave, onDelete, canEdit, canDelete, savi
   );
 }
 
+/* ── Day list ───────────────────────────────────────────────
+   Everything on one day. A month cell has room for two events, so a busier
+   day opens this instead of its first event (v5.346.0). */
+function DayModal({ date, events, birthdays, onPick, onBirthdays, onClose }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
+      onClick={e => e.target === e.currentTarget && onClose()}>
+      <motion.div role="dialog" aria-label={`Events on ${fmtDate(date)}`}
+        initial={{ opacity:0, scale:0.96 }} animate={{ opacity:1, scale:1 }} exit={{ opacity:0, scale:0.96 }}
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto"
+      >
+        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-slate-100">
+          <h2 className="font-bold text-slate-900">{fmtDate(date)}</h2>
+          <button onClick={onClose} aria-label="Close"
+            className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition">
+            <X size={14} />
+          </button>
+        </div>
+        <div className="p-4 space-y-2">
+          {events.map(e => (
+            <button key={e.id} type="button" onClick={() => onPick(e)}
+              className="w-full text-left flex items-stretch gap-3 rounded-xl border border-slate-200 p-3 hover:bg-slate-50 transition">
+              <span className="w-1 shrink-0 rounded-full" style={{ background: eventDotColor(e) }} />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-slate-900 break-words">{e.title}</span>
+                <span className="block text-xs text-slate-500 mt-0.5">
+                  {CATEGORIES[e.category]?.label ?? e.category}
+                  {e.endDate && e.endDate !== e.startDate && ` · ${fmtDate(e.startDate)} → ${fmtDate(e.endDate)}`}
+                  {e.location && ` · ${e.location}`}
+                </span>
+              </span>
+            </button>
+          ))}
+          {birthdays.length > 0 && (
+            <button type="button" onClick={onBirthdays}
+              className="w-full text-left rounded-xl bg-rose-50 px-3 py-2.5 text-sm text-rose-700 hover:bg-rose-100 transition">
+              🎂 {birthdays.map(b => b.name).join(', ')}
+            </button>
+          )}
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
 /* ══════════════════════════════════════════════════════════
    MAIN COMPONENT
    ══════════════════════════════════════════════════════════ */
@@ -322,6 +367,7 @@ export default function EventsPage() {
   const [view, setView]         = useState('month'); // 'month' | 'list' | 'birthdays'
   const [current, setCurrent]   = useState(() => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() }; });
   const [selected, setSelected] = useState(null);
+  const [openDay, setOpenDay]   = useState(null);    // day number whose full list is open
   const [showNew, setShowNew]   = useState(false);
   const [saving, setSaving]     = useState(false);
   const [toast, setToast]       = useState(null);
@@ -415,6 +461,7 @@ export default function EventsPage() {
       onSuccess: () => {
         setSaving(false);
         setSelected(null);
+        setOpenDay(null);
         setShowNew(false);
         setToast({ msg: 'Event saved.', type: 'success' });
         // Deferred so the modal actually closes (and resets) before the
@@ -439,7 +486,7 @@ export default function EventsPage() {
   function handleDelete(id) {
     if (!confirm('Delete this event?')) return;
     deleteMut.mutate(id, {
-      onSuccess: () => { setSelected(null); setToast({ msg: 'Event deleted.', type: 'success' }); },
+      onSuccess: () => { setSelected(null); setOpenDay(null); setToast({ msg: 'Event deleted.', type: 'success' }); },
       onError:   (err) => setToast({ msg: err?.message ?? 'Failed to delete event.', type: 'error' }),
     });
   }
@@ -454,14 +501,22 @@ export default function EventsPage() {
     return cells;
   }, [current]);
 
+  const dayToDate = (day) => `${current.year}-${String(current.month + 1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+
   function eventsOnDay(day) {
     if (!day) return [];
-    const dateStr = `${current.year}-${String(current.month + 1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const dateStr = dayToDate(day);
     return monthEvents.filter(e => {
       const s  = e.startDate?.slice(0,10);
       const en = (e.endDate || e.startDate)?.slice(0,10);
       return dateStr >= s && dateStr <= en;
     });
+  }
+
+  // One event opens straight away; more than one opens the day's list.
+  function openCell(day, evts) {
+    if (evts.length === 1) setSelected({ event: evts[0] });
+    else if (evts.length > 1) setOpenDay(day);
   }
 
   const isToday = (day) =>
@@ -590,7 +645,7 @@ export default function EventsPage() {
                     : isToday(day) ? 'bg-violet-50/50 hover:bg-violet-50 cursor-pointer'
                     :                'hover:bg-slate-50 cursor-pointer'
                   }`}
-                  onClick={() => day && dayEvts.length && setSelected({ event: dayEvts[0] })}>
+                  onClick={() => openCell(day, dayEvts)}>
                   {day && (
                     <>
                       <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium ${
@@ -608,7 +663,12 @@ export default function EventsPage() {
                           </div>
                         ))}
                         {dayEvts.length > 2 && (
-                          <div className="text-[9px] text-slate-400 pl-1">+{dayEvts.length - 2} more</div>
+                          <button type="button"
+                            onClick={ev => { ev.stopPropagation(); setOpenDay(day); }}
+                            title="Show everything on this day"
+                            className="block w-full text-left rounded px-1 py-0.5 text-[10px] font-semibold text-violet-700 hover:bg-violet-50 hover:underline">
+                            +{dayEvts.length - 2} more
+                          </button>
                         )}
                         {/* Birthday overlay */}
                         {dayBdays.length > 0 && (
@@ -757,6 +817,20 @@ export default function EventsPage() {
           ))}
         </div>
       )}
+
+      {/* ── Day list — stays open behind an event picked from it, so closing the event returns here ── */}
+      <AnimatePresence>
+        {openDay && !selected && !showNew && (
+          <DayModal
+            date={dayToDate(openDay)}
+            events={eventsOnDay(openDay)}
+            birthdays={bdayByDay[openDay] ?? []}
+            onPick={e => setSelected({ event: e })}
+            onBirthdays={() => { setOpenDay(null); setView('birthdays'); }}
+            onClose={() => setOpenDay(null)}
+          />
+        )}
+      </AnimatePresence>
 
       {/* ── Event Modal ── */}
       <AnimatePresence>

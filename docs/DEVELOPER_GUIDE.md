@@ -8417,6 +8417,10 @@ A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until 
 - `server/utils/duties.js` names the people the workflow settings let in without a tick.
 - This is display only. Routes keep their own checks.
 
+### Calendar day list (v5.346.0)
+
+In `EventsPage.jsx` a month cell shows two events. `openCell(day, evts)` opens the event when there is one, and `DayModal` (all events and birthdays of `openDay`) when there are more; "+N more" always opens `DayModal`. `openDay` stays set while an event picked from the list is open, and is cleared after a save or delete. No server change.
+
 ## Part-time Sessions (v5.338.0, 2026-12-31)
 
 Part-timers' own sessions, outside the bell schedule. Gated on `learnerTypesEnabled(school.admissionConfig)` (403 otherwise).

@@ -976,11 +976,15 @@ const SECTIONS = [
       },
       {
         q: 'How do birthday indicators work?',
-        a: 'Days with student or staff birthdays show a 🎂 icon. Clicking it lists everyone celebrating that day with their name, class/role, and the age they are turning.',
+        a: 'Days with student or staff birthdays show a 🎂. Clicking it opens the Birthdays view, which lists everyone celebrating that month with their name and date.',
       },
       {
-        q: 'Can I switch between month, week, and list view?',
-        a: 'Yes. Use the Month / Week / List toggle at the top of the Events page. List view is useful for scanning upcoming events chronologically.',
+        q: 'Can I switch between month and list view?',
+        a: 'Yes. Use the Month / List / Birthdays buttons at the top of the Events page. List view is useful for scanning upcoming events in date order.',
+      },
+      {
+        q: 'A day says "+1 more". How do I see the rest?',
+        a: 'Click "+1 more", or the day itself. Everything on that day is listed. Click an event to open it.',
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',

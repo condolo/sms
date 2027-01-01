@@ -931,7 +931,9 @@ If you have not yet saved a meeting link in your profile, a yellow banner appear
 3. Click **Save** — the event appears on the calendar.
 
 ### Calendar Views
-Switch between **Month**, **Week**, and **List** views using the view toggle.
+Switch between **Month**, **List** and **Birthdays** using the view toggle.
+
+In the Month view each day shows two events. If there are more, click **+1 more** (or the day) to see everything on that day, then click an event to open it. Closing it brings you back to the list.
 
 ### Event Types
 - **School-wide**: visible to all roles
@@ -945,11 +947,10 @@ When an event's category is **Online Class**, anyone viewing the event detail wi
 - A **Passcode** line (if one was saved) so participants can copy it before joining.
 
 ### Birthday Indicators
-The calendar automatically marks days that have student or staff birthdays with a 🎂 emoji next to the date number.
+The calendar automatically marks days that have student or staff birthdays with a 🎂 and the person's first name, or the number of birthdays when there are several.
 
-- **Click the 🎂** to open a popup showing everyone celebrating on that day — their name, role/class, and the age they are turning.
-- Today's birthdays show a **"Turns N! 🎉"** badge; future birthdays show their age.
-- Multiple people sharing a birthday are all listed together.
+- **Click the 🎂** to open the **Birthdays** view for that month, with each person's name, whether they are a student or staff, and the date.
+- Today's birthdays are shown at the top.
 
 ---
 
