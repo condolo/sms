@@ -624,6 +624,8 @@ app.use('/s', require('./routes/shares').publicRouter);
    the console and /ops land on that view. */
 app.get(['/platform/console', '/ops'], (_req, res) => res.redirect(302, '/platform#analytics'));
 
+const { isKnownPage, isFile } = require('./utils/known-pages');
+
 // SPA fallback — serve the appropriate index.html for all non-API routes.
 // Universal wildcard: any new React route works without editing this file.
 app.get('*', (req, res) => {
@@ -698,6 +700,8 @@ app.get('*', (req, res) => {
       }
     }
 
+    if (isFile(req.path)) return res.status(404).type('txt').send('Not found');
+    if (!isKnownPage(req.path)) res.status(404);   // the shell still loads and shows "Page not found"
     return res.sendFile(APP_SHELL_PATH);
   }
   // No build available (dev mode without running `npm run build`)

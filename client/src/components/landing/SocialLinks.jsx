@@ -29,8 +29,8 @@ export default function SocialLinks({ links = {} }) {
     <div className="flex items-center gap-4">
       {active.map(({ key, Icon, label }) => (
         <a key={key} href={links[key]} target="_blank" rel="noopener noreferrer" aria-label={label}
-          className="text-slate-400 hover:text-slate-600 transition-colors">
-          <Icon size={16} />
+          className="text-slate-300 hover:text-white transition-colors rounded p-1 -m-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+          <Icon size={18} />
         </a>
       ))}
     </div>

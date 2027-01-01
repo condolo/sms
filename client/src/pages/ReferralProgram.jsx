@@ -37,7 +37,7 @@ const inputCls =
   'w-full rounded-xl border border-[#D8D5E6] bg-white px-4 py-3 text-[15px] text-[#17123B] placeholder:text-[#6F6A82] focus:outline-none focus:ring-2 focus:ring-[#4338CA] focus:border-[#4338CA] transition';
 
 function money(amount, currency = 'KES') {
-  return `${currency} ${Number(amount || 0).toLocaleString()}`;
+  return `${currency === 'KES' ? 'KSh' : currency} ${Number(amount || 0).toLocaleString()}`;
 }
 
 function incentiveCopy(program) {

@@ -4,6 +4,7 @@ import { ArrowRight, MessageCircle, ShieldCheck } from 'lucide-react';
 import { useWaUrl } from '@/hooks/useWaUrl';
 import { getPlatformSettings } from '@/utils/landingCMS';
 import { PARTNER_SCHOOLS } from '@/data/landingData';
+import SocialLinks from '@/components/landing/SocialLinks';
 import { reopenCookiePreferences } from '@/utils/analytics.js';
 
 const COLS = [
@@ -104,6 +105,9 @@ export default function PublicFooter() {
                 WhatsApp us
               </a>
             </div>
+
+            {/* Addresses come from Platform Console → Branding & Settings. */}
+            <div className="mb-6 empty:hidden"><SocialLinks links={branding?.socialLinks} /></div>
 
             <Link to="/contact"
               className={`inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white transition-all shadow-lg shadow-indigo-900/40 ${focusOnDark}`}>

@@ -187,7 +187,6 @@ export default function FirstTermPromo({ router }) {
         <div ref={cardRef} className="ftp-card" onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
           <span className="ftp-glass" aria-hidden="true" />
           <span className="ftp-ring" aria-hidden="true" />
-          <span className="ftp-prism" aria-hidden="true" />
 
           <button ref={closeRef} type="button" className="ftp-close" onClick={minimise} aria-label="Minimise the offer">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
@@ -228,7 +227,6 @@ export default function FirstTermPromo({ router }) {
             REGISTER TODAY <span aria-hidden="true">→</span>
           </a>
 
-          <p className="ftp-tagline">Your School. One Connected System.</p>
         </div>
       </div>
     </aside>

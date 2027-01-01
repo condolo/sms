@@ -3,6 +3,7 @@ import { lazy, Suspense } from 'react';
 
 import AppShell from '@/components/layout/AppShell.jsx';
 import ProtectedRoute from '@/components/guards/ProtectedRoute.jsx';
+import NotFoundFrame from '@/components/guards/NotFoundFrame.jsx';
 import { Spinner } from '@/components/ui/Spinner.jsx';
 import { detectSchool } from '@/utils/schoolDetect.js';
 
@@ -366,7 +367,12 @@ export const router = createBrowserRouter([
       { path: 'wrapped/teacher',      element: <SuspenseWrapper><TeacherWrappedPage /></SuspenseWrapper> },
 
       // Fallback
-      { path: '*',                     element: <SuspenseWrapper><NotFound /></SuspenseWrapper> },
     ],
+  },
+
+  // Unknown address: inside the app for signed-in staff, a public page for everyone else
+  {
+    element: <NotFoundFrame />,
+    children: [{ path: '*', element: <SuspenseWrapper><NotFound /></SuspenseWrapper> }],
   },
 ]);

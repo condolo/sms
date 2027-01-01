@@ -72,7 +72,7 @@ router.get('/settings', async (req, res) => {
       faviconUrl:     settings.faviconUrl     || null,
       primaryColor:   settings.primaryColor   || '#4f46e5',
       contactEmail:   settings.contactEmail   || 'support@msingi.io',
-      contactPhone:   settings.contactPhone   || '+254 769 024 153',
+      contactPhone:   settings.contactPhone   || '+254 739 375 706',
       socialLinks:    settings.socialLinks    || {},
       firebaseConfigured: Boolean(settings.firebaseServiceAccountEnc),
       firebaseProjectId: settings.firebaseProjectId || null,

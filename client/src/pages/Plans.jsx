@@ -6,8 +6,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import FloatingActions from '@/components/landing/FloatingActions';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useTelUrl } from '@/hooks/useWaUrl';
+import { motion } from 'framer-motion';
 import {
   Check, ArrowRight, Zap, Users, GraduationCap,
   BookCheck, BarChart3, Wallet, Clock, Shield, Star,
@@ -141,24 +141,21 @@ function FaqItem({ q, a }) {
     <div className="border-b border-zinc-100 last:border-0">
       <button
         onClick={() => setOpen(!open)}
+        aria-expanded={open}
         className="w-full flex items-center justify-between gap-4 py-5 text-left"
       >
         <span className="text-sm font-semibold text-zinc-800">{q}</span>
         <ChevronDown size={16} className={`text-zinc-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.25, ease: EASE }}
-            className="overflow-hidden"
-          >
-            <p className="text-sm text-zinc-500 leading-relaxed pb-5">{a}</p>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Always in the page, so search engines can read the answer. */}
+      <motion.div
+        initial={false}
+        animate={open ? { height: 'auto', opacity: 1, visibility: 'visible' } : { height: 0, opacity: 0, transitionEnd: { visibility: 'hidden' } }}
+        transition={{ duration: 0.25, ease: EASE }}
+        className="overflow-hidden"
+      >
+        <p className="text-sm text-zinc-500 leading-relaxed pb-5">{a}</p>
+      </motion.div>
     </div>
   );
 }
@@ -238,6 +235,7 @@ function PriceEstimator() {
 
 /* ── Main page ───────────────────────────────────────────────── */
 export default function Plans() {
+  const telUrl = useTelUrl();
   const navigate = useNavigate();
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }); }, []);
 
@@ -247,9 +245,9 @@ export default function Plans() {
     name: 'Msingi',
     applicationCategory: 'EducationalApplication',
     offers: [
-      { '@type': 'Offer', name: 'Base', price: '250.00', priceCurrency: 'KES', description: 'KES 250 per student per term — admin & teacher portals, full ERP' },
-      { '@type': 'Offer', name: 'Student', price: '300.00', priceCurrency: 'KES', description: 'KES 300 per student per term — adds dedicated student portal' },
-      { '@type': 'Offer', name: 'Family', price: '350.00', priceCurrency: 'KES', description: 'KES 350 per student per term — adds parent portal with M-Pesa payments' },
+      { '@type': 'Offer', name: 'Base', price: '250.00', priceCurrency: 'KES', description: 'KSh 250 per student per term — admin & teacher portals, full ERP' },
+      { '@type': 'Offer', name: 'Student', price: '300.00', priceCurrency: 'KES', description: 'KSh 300 per student per term — adds dedicated student portal' },
+      { '@type': 'Offer', name: 'Family', price: '350.00', priceCurrency: 'KES', description: 'KSh 350 per student per term — adds parent portal with M-Pesa payments' },
     ],
   };
 
@@ -258,16 +256,16 @@ export default function Plans() {
 
       <Helmet>
         <title>Pricing — Msingi School Management Platform</title>
-        <meta name="description" content="Simple per-student, per-term pricing for Msingi. Base at KES 250, Student portal at KES 300, Family portal at KES 350. One-time setup fee from KES 45,000. No hidden costs." />
+        <meta name="description" content="Simple per-student, per-term pricing for Msingi. Base at KSh 250, Student portal at KSh 300, Family portal at KSh 350. One-time setup fee from KSh 45,000. No hidden costs." />
         <link rel="canonical" href="https://msingi.io/plans" />
         <meta property="og:type" content="website" />
         <meta property="og:url" content="https://msingi.io/plans" />
         <meta property="og:title" content="Pricing — Msingi School Management Platform" />
-        <meta property="og:description" content="Simple per-student, per-term pricing starting at KES 250. Base, Student, and Family portal tiers. No hidden costs." />
+        <meta property="og:description" content="Simple per-student, per-term pricing starting at KSh 250. Base, Student, and Family portal tiers. No hidden costs." />
         <meta property="og:image" content="https://msingi.io/images/og-plans.png" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="Pricing — Msingi School Management Platform" />
-        <meta name="twitter:description" content="Simple per-student, per-term pricing starting at KES 250. Base, Student, and Family portal tiers." />
+        <meta name="twitter:description" content="Simple per-student, per-term pricing starting at KSh 250. Base, Student, and Family portal tiers." />
         <meta name="twitter:image" content="https://msingi.io/images/og-plans.png" />
         <script type="application/ld+json">{JSON.stringify(PRICING_SCHEMA)}</script>
       </Helmet>
@@ -502,7 +500,7 @@ export default function Plans() {
               <ArrowRight size={14} className="group-hover:translate-x-0.5 transition-transform" />
             </Link>
             <a
-              href="tel:+254700000000"
+              href={telUrl}
               className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 px-7 py-3.5 text-sm font-semibold text-zinc-600 hover:bg-zinc-50 transition-all"
             >
               <Phone size={14} />
@@ -532,7 +530,6 @@ export default function Plans() {
         </div>
       </footer>
 
-      <FloatingActions />
     </div>
   );
 }

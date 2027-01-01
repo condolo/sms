@@ -16,7 +16,7 @@ const INK = '#17123B';
 const LIME = '#DFF45A';
 
 function money(amount, currency) {
-  return `${currency} ${Number(amount || 0).toLocaleString('en-KE')}`;
+  return `${currency === 'KES' ? 'KSh' : currency} ${Number(amount || 0).toLocaleString('en-KE')}`;
 }
 
 function perkLine(program) {

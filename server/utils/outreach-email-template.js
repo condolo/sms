@@ -11,7 +11,7 @@
 const DEFAULT_DEMO_URL = 'https://msingi.io/contact';
 const DEFAULT_PLATFORM_URL = 'https://msingi.io/platform-overview';
 const DEFAULT_LOGO_URL = 'https://msingi.io/api/public/platform-asset/logo';
-const DEFAULT_PHONE = '+254 769 024 153';
+const DEFAULT_PHONE = '+254 739 375 706';
 const SUPPORTED_PLACEHOLDERS = new Set([
   'greeting', 'first_name', 'school_name', 'city', 'country', 'curriculum', 'role',
   'sender_name', 'sender_role', 'reply_to', 'phone', 'trust_line',

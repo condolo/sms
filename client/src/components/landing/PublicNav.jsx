@@ -100,7 +100,11 @@ export default function PublicNav() {
             icon-plus-text lockup (h-7 -> h-11). */}
         <Link to="/" className="flex items-center group flex-shrink-0" aria-label={branding?.platformName || 'Msingi — home'}>
           {branding?.logoUrl ? (
-            <img src={branding.logoUrl} alt={branding?.platformName || 'Msingi'} className="h-11 w-auto max-w-[180px] object-contain" />
+            /* The uploaded logo has white lettering and wide clear margins, so it
+               needs a dark ground and a small zoom to be readable. */
+            <span className="h-11 overflow-hidden rounded-xl bg-[#101A36] flex items-center">
+              <img src={branding.logoUrl} alt={branding?.platformName || 'Msingi'} className="h-11 w-auto max-w-[180px] object-contain scale-[1.45]" />
+            </span>
           ) : (
             <div
               className={`w-10 h-10 rounded-lg flex items-center justify-center text-white text-sm font-bold transition-colors ${branding?.primaryColor ? '' : 'bg-slate-900 group-hover:bg-indigo-600'}`}

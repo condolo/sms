@@ -62,7 +62,7 @@ const TIERS = [
 ];
 
 const FAQS = [
-  { q: 'Is pricing per student or per school?', a: 'Per student, per term. A school with 400 students on the Base plan pays KES 100,000 per term.' },
+  { q: 'Is pricing per student or per school?', a: 'Per student, per term. A school with 400 students on the Base plan pays KSh 100,000 per term.' },
   { q: 'What does "per term" mean if our school runs four terms?', a: 'You are billed at the start of each active term. If your school runs four terms, you pay four times per year.' },
   { q: 'Are there setup or onboarding fees?', a: 'Yes. A one-time setup fee applies, starting from KSh 45,000 and scaling with student count. It covers account configuration, data migration, and staff training.' },
   { q: 'Can we start on Base and upgrade later?', a: 'Yes. You can upgrade at the start of any term. Your data carries forward — nothing is lost.' },
@@ -86,8 +86,8 @@ export default function PricingPage() {
   return (
     <div className="min-h-screen bg-white text-slate-900 antialiased">
       <Helmet>
-        <title>Pricing | Msingi — KES 250 per student per term</title>
-        <meta name="description" content="Transparent, per-student pricing. KES 250 (Base) / KES 300 (Student Portal) / KES 350 (Family Portal) per student per term. One-time setup fee from KSh 45,000. No lock-in." />
+        <title>Pricing | Msingi — KSh 250 per student per term</title>
+        <meta name="description" content="Transparent, per-student pricing. KSh 250 (Base) / KSh 300 (Student Portal) / KSh 350 (Family Portal) per student per term. One-time setup fee from KSh 45,000. No lock-in." />
         <link rel="canonical" href="https://msingi.io/pricing" />
         <meta property="og:title" content="Msingi Pricing — Transparent, No Surprises" />
         <meta property="og:url" content="https://msingi.io/pricing" />
@@ -111,7 +111,7 @@ export default function PricingPage() {
                 Transparent pricing. No surprises. No lock-in.
               </motion.h1>
               <motion.p variants={fadeUp} className="text-lg text-slate-500 leading-relaxed">
-                KES 250 per student per term. That is the base price. Everything included in it is listed below.
+                KSh 250 per student per term. That is the base price. Everything included in it is listed below.
               </motion.p>
             </motion.div>
           </div>
@@ -136,7 +136,7 @@ export default function PricingPage() {
                   <h2 className="text-xl font-bold text-slate-900 mb-1">{tier.name}</h2>
                   <p className="text-sm text-slate-500 mb-5">{tier.desc}</p>
                   <div className="mb-6">
-                    <span className="text-4xl font-bold text-slate-900">KES {tier.price}</span>
+                    <span className="text-4xl font-bold text-slate-900">KSh {tier.price}</span>
                     <span className="text-slate-400 text-sm ml-2">/ student / term</span>
                   </div>
                   <ul className="space-y-3 mb-8 flex-1">
@@ -188,7 +188,7 @@ export default function PricingPage() {
                   {TIERS.map(tier => (
                     <div key={tier.name} className={`rounded-xl p-4 text-center ${tier.highlight ? 'bg-amber-50 border border-amber-200' : 'bg-slate-50'}`}>
                       <p className="text-xs font-semibold text-slate-500 mb-1">{tier.name}</p>
-                      <p className="text-xl font-bold text-slate-900">KES {(students * tier.price).toLocaleString()}</p>
+                      <p className="text-xl font-bold text-slate-900">KSh {(students * tier.price).toLocaleString()}</p>
                       <p className="text-xs text-slate-400 mt-0.5">per term</p>
                     </div>
                   ))}

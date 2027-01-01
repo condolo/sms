@@ -8428,6 +8428,14 @@ A row in `moduleRegistry.js` with `strict: true` is off for all but Admin until 
 - `server/utils/duties.js` names the people the workflow settings let in without a tick.
 - This is display only. Routes keep their own checks.
 
+### Public website: 404s, contact details and school statements (v5.349.0)
+
+- **Adding a page:** add the first part of its path to `FIRST_PARTS` in `server/utils/known-pages.js`, or it is served with a 404 status. The page still works, but search engines drop it. `known-pages.test.js` compares the list with `App.jsx`, the sitemap and the pre-render list.
+- **Unknown addresses** use `components/guards/NotFoundFrame.jsx`: inside the app when signed in, a public page otherwise.
+- **Phone and social links** come from platform settings through `useWaUrl`, `useTelUrl` and `SocialLinks`. Do not type a number into a page. `sameAs` in `Landing.jsx` is fixed text: change it when a social address changes.
+- **`SCHOOL_VALUES`** in `landingData.js` is our summary of what each school told us. Never show it as a quotation or with a person's name.
+- **Share picture:** 1200 × 630, `client/public/images/og-landing.png`.
+
 ### Events on dashboards (v5.348.0)
 
 An event has `startDate` and `endDate`, never `date`. Portal and teacher reads add a `date` alias (= `startDate`) because the cards use it. `GET /events` answers `{ events, total }`; `ongoing=1` with `from` also returns events that began earlier and have not ended. Parent and student reads must include `audienceClause()`. `upcomingEvents` is the next four; `calendarEvents` is the full list (100 at most).
