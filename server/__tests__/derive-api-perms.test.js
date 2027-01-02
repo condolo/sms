@@ -69,7 +69,7 @@ describe('_deriveApiPerms — sub-level grants (the actual fix)', () => {
   test('sub-level keys from a different module are not cross-contaminated', () => {
     const derived = _deriveApiPerms({
       'hr__payroll_view':      { v: true, e: false, d: false },
-      'finance__void_invoice': { v: true, e: true,  d: false },
+      'finance__fee_structure': { v: true, e: true,  d: false },
     });
     expect(derived['hr__payroll_view']).toEqual(['read']);
     expect(derived.finance).toEqual(['read', 'create', 'update']);
@@ -150,8 +150,8 @@ describe('_deriveApiPerms — explicit finance sub-permissions clamped to their 
   });
 
   test('a sibling finance sub-key not in FINANCE_SUB_GRANTS is completely unaffected', () => {
-    const derived = _deriveApiPerms({ 'finance__void_invoice': { v: true, e: true, d: true } });
-    expect(derived['finance__void_invoice'].sort()).toEqual(['create', 'delete', 'read', 'update']);
+    const derived = _deriveApiPerms({ 'finance__fee_structure': { v: true, e: true, d: true } });
+    expect(derived['finance__fee_structure'].sort()).toEqual(['create', 'delete', 'read', 'update']);
   });
 });
 
@@ -204,5 +204,10 @@ describe('_deriveApiPerms — Reports & Analytics tab split (2026-10-25)', () =>
     expect(derived['reports__behaviour_analytics']).toEqual([]);
     expect(derived['reports__enrollment_analytics']).toEqual([]);
     expect(derived.reports).toEqual([]);
+  });
+
+  test('a box Settings does not show gives nothing (v5.355.0)', () => {
+    const derived = _deriveApiPerms({ 'finance__void_invoice': { v: true, e: true, d: true } });
+    expect(derived['finance__void_invoice'].sort()).toEqual(['delete', 'read']);
   });
 });
