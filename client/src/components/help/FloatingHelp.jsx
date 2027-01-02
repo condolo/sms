@@ -19,7 +19,7 @@ const MODAL_SELECTOR = [
  * Staff go to the full Help Centre (214 answers); parents and students get
  * the portal FAQ page. Everyone can raise a support ticket from here.
  */
-export default function FloatingHelp() {
+export default function FloatingHelp({ raised = false }) {
   const role = useAuthStore(s => s.session?.user?.role);
   const [open, setOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -58,7 +58,12 @@ export default function FloatingHelp() {
   if (modalOpen) return null;
 
   return (
-    <div ref={boxRef} className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2 print:hidden">
+    <div
+      ref={boxRef}
+      className={`fixed z-50 flex flex-col items-end gap-2 print:hidden ${
+        raised ? 'floating-help-raised' : 'bottom-5 right-5'
+      }`}
+    >
       {open && (
         <div className="w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">

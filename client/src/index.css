@@ -78,6 +78,7 @@
 
 @layer utilities {
   .text-balance { text-wrap: balance; }
+  .text-pretty { text-wrap: pretty; }
   .font-creator {
     font-family: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
     font-optical-sizing: auto;
@@ -85,6 +86,39 @@
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: #cbd5e1 transparent;
+  }
+}
+
+/* Position the Help launcher clear of Settings' sticky Save bar on the
+   widths where the bar's right edge runs under the launcher (<=1365px).
+   At 1366px+ the centred Save bar clears it on its own. */
+.floating-help-raised {
+  bottom: 6rem;
+  right: 0.25rem;
+}
+@media (min-width: 768px) {
+  .floating-help-raised { right: 1.25rem; }
+}
+@media (min-width: 1366px) {
+  .floating-help-raised { bottom: 1.25rem; right: 1.25rem; }
+}
+
+/* ── Public school hero photo mask ──────────────────────────────
+   Single-column layouts (phones AND tablets below the lg two-column
+   hero) are taller/narrower: crop toward the subject (right of centre)
+   and fade the photo up from the bottom so the title sits mostly over
+   the gradient. Desktop (>=1024px) dissolves the photo into the
+   gradient on the left where the title column sits. */
+.school-banner-photo {
+  object-position: 62% 50%;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.35) 32%, rgba(0, 0, 0, 0.9) 68%, rgba(0, 0, 0, 1) 100%);
+          mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.35) 32%, rgba(0, 0, 0, 0.9) 68%, rgba(0, 0, 0, 1) 100%);
+}
+@media (min-width: 1024px) {
+  .school-banner-photo {
+    object-position: 50% 50%;
+    -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.18) 20%, rgba(0, 0, 0, 0.58) 55%, rgba(0, 0, 0, 0.95) 84%);
+            mask-image: linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.18) 20%, rgba(0, 0, 0, 0.58) 55%, rgba(0, 0, 0, 0.95) 84%);
   }
 }
 
