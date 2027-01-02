@@ -1029,6 +1029,10 @@ const SECTIONS = [
         a: 'In HR → Staff, tick the staff and choose Delete Selected (or Remove on the Teachers page, which keeps the record as inactive). Their login is switched off straight away and they are signed out everywhere; it moves to Settings → Users → Removed users, where it can be reactivated. Someone who is also a parent at the school keeps parent access only.\n\nA staff member who still teaches a subject, has timetable lessons or is a form teacher is not deleted: the message says what they still have. Give those to another teacher first (Timetable → Allocation → Change, which can move their lessons too), then delete. You also can\'t delete your own record, and only an administrator can delete an administrator. Every deletion is recorded in the audit log.',
       },
       {
+        q: 'How do I record who someone reports to?',
+        a: 'An Admin first switches on Staff Performance & Development in Settings → Modules. Then go to HR → Line managers, tick one or more people, choose their line manager and save. Click a name to see or write their job description and to see the history of their role, department, contract and line manager.\n\nThe history starts on the day it is switched on. Only an Admin sees this until its row is ticked for another role in Settings → Roles & Permissions. Someone with a history is kept as inactive when deleted, and a line manager cannot be deleted until the people who report to them have another one.',
+      },
+      {
         q: 'Does teacher import create login accounts automatically?',
         a: 'Yes. When importing teachers via CSV, Msingi automatically creates a user account and sends a welcome email for each imported teacher who does not already have one.',
       },

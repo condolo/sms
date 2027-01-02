@@ -1107,6 +1107,15 @@ export const teacherPortalApi = {
   classOverview: (classId) => _get(`/teacher-portal/classes/${classId}/overview`),
 };
 
+/* Staff Performance & Development (v5.357.0). */
+export const staffPerformance = {
+  setEnabled:         (enabled)  => _put('/staff-performance/switch', { enabled }),
+  structure:          ()         => _get('/staff-performance/structure'),
+  setLineManager:     (data)     => _put('/staff-performance/line-manager', data),
+  staff:              (id)       => _get(`/staff-performance/staff/${id}`),
+  saveJobDescription: (id, data) => _put(`/staff-performance/staff/${id}/job-description`, data),
+};
+
 export const hr = {
   summary: ()          => _get('/hr/summary'),
   leave: {

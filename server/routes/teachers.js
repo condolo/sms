@@ -21,6 +21,7 @@ const { TeacherCreateSchema, GENDERS, validateExtraRoles, createStaffRecord } = 
 const AuditService = require('../services/audit');
 const { teacherName, findStaffLogin, removalProblem, endStaffLogin } = require('../utils/staff-removal');
 const { loadTeachingCheck } = require('../utils/teaching-staff');
+const { noteStaffChange, hasPerformanceRecords } = require('../utils/staff-performance');
 
 const router = express.Router();
 const PLAN   = planGate('teachers');
@@ -444,6 +445,8 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'update', 'ed
     if (clashes) return clashReply(res, clashes, 'staff member');
     if (!doc) return E.notFound(res, 'Teacher not found');
 
+    await noteStaffChange(tenantContext(req), existingDoc, doc, { by: userId, source: 'staff_form' });
+
     // staffType/role separation audit (2026-08): this route used to sync
     // `data.staffType` straight onto the linked user's `role` on every
     // save that included it — which, since the HR edit form resubmits
@@ -495,7 +498,9 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'update', 'ed
    Deletes each staff record and ends its login (v5.289.0, see
    utils/staff-removal.js). A record that still teaches something, the
    actor's own record, or an administrator's record (for a non-admin) is
-   skipped with the reason; the rest go ahead. */
+   skipped with the reason; the rest go ahead. Someone with role history or a
+   line manager is kept as inactive, like DELETE /:id, so that history keeps
+   its owner (v5.357.0). */
 router.delete('/bulk', authMiddleware, PLAN, MODGATE, rbac('teachers', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
@@ -524,7 +529,7 @@ router.delete('/bulk', authMiddleware, PLAN, MODGATE, rbac('teachers', 'delete',
     const found = await Teachers.find(findFilter).lean();
     if (found.length === 0) return E.notFound(res, 'No matching teachers found');
 
-    let deleted = 0;
+    let deleted = 0, archived = 0;
     const logins = { deactivated: 0, parent_kept: 0, already_inactive: 0, none: 0 };
     const skipped = [];
     for (const teacher of found) {
@@ -535,13 +540,20 @@ router.delete('/bulk', authMiddleware, PLAN, MODGATE, rbac('teachers', 'delete',
         : await removalProblem(req, ctx, teacher, login);
       if (problem) { skipped.push({ id: teacher.id || String(teacher._id), name, reason: `${name} ${problem}` }); continue; }
 
+      const keep = await hasPerformanceRecords(ctx, teacher);
       const loginOutcome = await endStaffLogin(ctx, schoolId, login);
-      const r = await Teachers.deleteOne({ schoolId, _id: teacher._id });
-      if (!r.deletedCount) continue;
-      deleted += 1;
+      if (keep) {
+        await Teachers.updateOne({ schoolId, _id: teacher._id },
+          { $set: { status: 'inactive', deletedAt: new Date().toISOString(), deletedBy: req.jwtUser.userId } });
+        archived += 1;
+      } else {
+        const r = await Teachers.deleteOne({ schoolId, _id: teacher._id });
+        if (!r.deletedCount) continue;
+        deleted += 1;
+      }
       logins[loginOutcome] += 1;
       AuditService.log({
-        action: 'staff.deleted', actor: req.jwtUser, schoolId,
+        action: keep ? 'staff.deactivated' : 'staff.deleted', actor: req.jwtUser, schoolId,
         target: { type: 'teacher', id: teacher.id || String(teacher._id), label: name },
         details: { email: teacher.email || null, staffId: teacher.staffId || null, loginId: login?.id || null, login: loginOutcome },
         req,
@@ -551,6 +563,7 @@ router.delete('/bulk', authMiddleware, PLAN, MODGATE, rbac('teachers', 'delete',
     console.log(`[teachers] Bulk delete: ${deleted} deleted, ${skipped.length} skipped — school ${schoolId}`);
     return ok(res, {
       deleted,
+      archived,
       // Logins whose staff access ended (kept for the existing banner).
       usersDeleted: logins.deactivated + logins.parent_kept,
       logins,

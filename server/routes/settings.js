@@ -24,6 +24,7 @@ const { safeUser, USER_SECRET_FIELDS } = require('../utils/safe-user');
 const { parsePagination, strParam } = require('../utils/response');
 const { escapeRegex } = require('../utils/escape-regex');
 const { fullFinanceEnabled } = require('../utils/full-finance');
+const { staffPerformanceEnabled, isStaffPerformance, noteStaffChange } = require('../utils/staff-performance');
 const { learnerTypesEnabled } = require('../utils/learner-type');
 const { normalizePublicEnquiryConfig } = require('../utils/admission-requirements');
 const { revokeUserTokens, revokeIdentityTokens } = require('../utils/token-version');
@@ -317,10 +318,13 @@ const PUBLIC_SCHOOL_CACHE_FIELDS = [
 /* ── GET /api/settings/modules — return the full module registry ─
    Returns the same structure as MODULE_REGISTRY (key, label, section, subs).
    Used by the R&P UI so the module list is always in sync with the server. */
-router.get('/modules', authMiddleware, (req, res) => { // rbac: public reference data (the registry itself), no per-school sensitivity
+router.get('/modules', authMiddleware, async (req, res) => { // rbac: public reference data (the registry itself), no per-school sensitivity
+  // Its rows mean nothing until the school switches Staff Performance & Development on.
+  const on = await isStaffPerformance(req.jwtUser.schoolId).catch(() => false);
+  const shown = MODULE_REGISTRY.filter(m => m.key !== 'staff_performance' || (on && req.query.strict === '1'));
   // An app loaded before v5.336.0 ticks rows it does not know for some roles, so
   // it is not told about the strict ones; it keeps what is saved for them.
-  const data = req.query.strict === '1' ? MODULE_REGISTRY : MODULE_REGISTRY.map(m => ({ ...m, subs: m.subs?.filter(s => !s.strict) }));
+  const data = req.query.strict === '1' ? shown : shown.map(m => ({ ...m, subs: m.subs?.filter(s => !s.strict) }));
   return res.json({ success: true, data });
 });
 
@@ -484,6 +488,7 @@ router.get('/school', authMiddleware, async (req, res) => { // rbac: inline admi
         roleLabels: school.roleLabels || {},
         learnerTypesEnabled: learnerTypesEnabled(school.admissionConfig),
         fullFinanceEnabled: fullFinanceEnabled(school),
+        staffPerformanceEnabled: staffPerformanceEnabled(school),
       };
       return res.json({ success: true, data: safe });
     }
@@ -496,6 +501,7 @@ router.get('/school', authMiddleware, async (req, res) => { // rbac: inline admi
     safe.smtpPassSaved = !!smtpPassEnc;
     safe.learnerTypesEnabled = learnerTypesEnabled(school.admissionConfig);
     safe.fullFinanceEnabled = fullFinanceEnabled(school);
+    safe.staffPerformanceEnabled = staffPerformanceEnabled(school);
     /* How much of the platform sender's daily allowance this school has
        left (v5.297.3). A school without its own SMTP sends through the
        platform account, capped per day — the admin needs to see the
@@ -1472,10 +1478,11 @@ router.put('/users/:id', authMiddleware, rbac('settings', 'update', 'users'), as
     if (role) {
       try {
         if (priorUser) {
-          await tenantModel('teachers', tenantContext(req)).updateOne(
-            { schoolId: req.jwtUser.schoolId, $or: [{ userId: priorUser.id }, { email: priorUser.email }] },
-            { $set: { staffType: role, updatedAt: new Date().toISOString() } }
-          );
+          const Teachers = tenantModel('teachers', tenantContext(req));
+          const linked = { schoolId: req.jwtUser.schoolId, $or: [{ userId: priorUser.id }, { email: priorUser.email }] };
+          const staffBefore = await Teachers.findOne(linked).lean();
+          await Teachers.updateOne(linked, { $set: { staffType: role, updatedAt: new Date().toISOString() } });
+          await noteStaffChange(tenantContext(req), staffBefore, { staffType: role }, { by: req.jwtUser.userId, source: 'login_role' });
         }
       } catch (cascErr) {
         console.warn('[settings] teacher staffType cascade (non-fatal):', cascErr.message);

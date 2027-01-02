@@ -53,6 +53,7 @@ import AuditLogTab from './components/AuditLogTab.jsx';
 import MessageTemplatesTab from './components/MessageTemplatesTab.jsx';
 import AppLockPinCard from './components/AppLockPinCard.jsx';
 import SmartRemindersTab from './components/SmartRemindersTab.jsx';
+import StaffPerformanceSwitch from './components/StaffPerformanceSwitch.jsx';
 
 /* ── Tab config ─────────────────────────────────────────────── */
 // `sub`: the Settings → Roles & Permissions row that opens the tab (v5.275.0).
@@ -4899,7 +4900,7 @@ export function RolesTab() {
   const { data: modulesData } = useQuery({
     queryKey: ['settings','modules'],
     queryFn:  () => settingsApi.modules(),
-    staleTime: Infinity,  // registry only changes on deploy
+    staleTime: Infinity,  // changes on deploy, or when Staff Performance is switched (which refreshes it)
   });
   const permModules = modulesData?.data ?? PERM_MODULES;
 
@@ -6414,6 +6415,7 @@ function ModulesTab() {
   const patchSchool = useAuthStore(s => s.patchSchool);
   const savedConfig = useAuthStore(s => s.session?.school?.moduleConfig);
   const moduleRegistry = useAuthStore(s => s.session?.moduleRegistry);
+  const isAdmin = useAuthStore(s => [s.session?.user?.role, ...(s.session?.user?.roles ?? [])].some(r => r === 'admin' || r === 'superadmin'));
   const toggleableKeys = useMemo(
     () => new Set(deriveNavModules(moduleRegistry).map(m => m.key)),
     [moduleRegistry]
@@ -6497,6 +6499,8 @@ function ModulesTab() {
           are always visible and cannot be hidden or reordered.
         </span>
       </div>
+
+      {isAdmin && <StaffPerformanceSwitch />}
 
       {/* Module list */}
       <div className="rounded-xl border border-slate-200 overflow-hidden divide-y divide-slate-100">

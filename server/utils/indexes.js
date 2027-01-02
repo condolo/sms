@@ -1517,6 +1517,14 @@ const INDEXES = [
       { key: { schoolId: 1, staffId: 1 },  name: 'sdoc_school_staff' },
     ],
   },
+  /* Staff Performance & Development (v5.357.0): role, department, contract and manager changes. */
+  {
+    col: 'staff_role_history',
+    indexes: [
+      { key: { id: 1 },                                   name: 'srh_id', unique: true, sparse: true },
+      { key: { schoolId: 1, staffId: 1, changedAt: -1 },  name: 'srh_school_staff_changed' },
+    ],
+  },
   {
     col: 'leave_requests',
     indexes: [

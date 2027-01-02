@@ -73,6 +73,7 @@ const FEATURE_PLAN = {
   reports:            'core',
   custom_roles:       'core',
   hr:                 'core',
+  staff_performance:  'core',   // part of HR; off until a school's Admin switches it on
 
   /* ── Portal access — gated by tier ── */
   student_portal:     'standard',   // student login accounts and dashboard

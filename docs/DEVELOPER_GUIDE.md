@@ -8624,3 +8624,21 @@ A learner with no entry counts on every date, which keeps sessions saved before 
 - Dashboard: `loadMyHr()` in `server/utils/my-hr.js`, used with and without a staff record. It returns `enabled: false` and no figures when the HR module is off.
 - "Is this mine?" for `GET /hr/payroll/mine` and `GET /hr/payroll/:id/pdf`: `teacherIdForms()`. It skips a staff record linked to another login, so a shared email cannot open someone else's pay.
 - Tests: `server/__tests__/routes/my-hr-dashboard-real-mongo.test.js`.
+
+## Staff Performance & Development: foundations (v5.357.0, 2027-01-02)
+
+Off unless `schools.staffPerformance.enabled === true`. Rules in `server/utils/staff-performance.js`, routes in `server/routes/staff-performance.js` (`/api/staff-performance`).
+
+| Route | Who |
+|---|---|
+| `PUT /switch` | Admin |
+| `GET /structure`, `GET /staff/:id` | `staff_performance__structure` read |
+| `PUT /line-manager`, `PUT /staff/:id/job-description` | `staff_performance__structure` update |
+
+- **Data:** `teachers.lineManagerId` and `teachers.jobDescription` (optional; written only by these routes, the staff form strips them) and `staff_role_history` (one row per changed field: from, to, their names at the time, `effectiveDate`, `changedAt`, `changedBy`, `source`).
+- **Who a record is about:** always `staffKey(teacher)`: `teachers.id`, or `String(_id)` on old records. Turn any stored id into a staff record with `findStaff`, and a login into one with `staffRecordFor`. Never key a performance record by login id: some staff have none.
+- **Permissions:** the registry module is `strict`. `moduleActions` returns nothing for its rows, so the coarse `staff_performance` key is always empty and opens nothing. It is not in `STRICT_KEYS`, which belongs to Finance. `GET /settings/modules` lists it only with `?strict=1` and while the school has it on. Each later part adds its own row here, in `ROLE_FLOOR_SUB_KEYS`.
+- **History:** a manager change and its history are one transaction. Edits elsewhere (`PUT /teachers/:id`, a login's role in Settings) call `noteStaffChange`, which never fails the edit. A new place that changes `staffType`, `extraRoles`, `departmentId` or `contractType` must call it too.
+- **Deletion:** `hasPerformanceRecords` decides between deleting and keeping as inactive, whether or not the switch is on. Later parts must add their collections to it. `activeReports` blocks removing a line manager, only while on, so nobody is stuck when it is off.
+- **Never** add these collections to `routes/collections.js`.
+- Tests: `server/__tests__/routes/staff-performance-foundations-real-mongo.test.js`.
