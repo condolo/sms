@@ -17,6 +17,11 @@
        - each has at least one student of that class enrolled, and
        - no student of that class is enrolled in both.
 
+   Options taught per stream (v5.352.0): a lesson that names streams is for
+   the enrolled students of those streams only, so the last two checks look
+   at those students. Two lessons for different streams never share a
+   student, whatever the subjects.
+
    Anything unknown (no subjectId, no enrolment recorded, a subject not in
    the class's curriculum) is NOT shareable: the lessons clash, exactly as
    they did before electives were understood. Never guess in the
@@ -95,17 +100,23 @@ function isElectiveFor(info, classId, subjectId) {
   return !!subjectId && !!info?.classes.get(String(classId))?.electives.has(String(subjectId));
 }
 
-/** Enrolled students of this class in this elective (empty set if none recorded). */
-function enrolledIn(info, classId, subjectId) {
-  return info?.classes.get(String(classId))?.enrolled.get(String(subjectId)) || new Set();
+/** Enrolled students of this class (or only of these streams) in this elective (empty set if none recorded). */
+function enrolledIn(info, classId, subjectId, streams = null) {
+  const cls = info?.classes.get(String(classId));
+  const all = cls?.enrolled.get(String(subjectId)) || new Set();
+  if (!streams || !streams.length) return all;
+  const want = new Set(streams.map(String));
+  return new Set([...all].filter(s => want.has(String(cls.streamOf.get(s)))));
 }
 
-/** See header: may two lessons of these subjects run at once in this class? */
-function canShareSlot(info, classId, subjectA, subjectB) {
-  if (!subjectA || !subjectB || String(subjectA) === String(subjectB)) return false;
+/** See header: may two lessons of these subjects run at once in this class? streamsA/B: the streams each is for, or null for the whole class. */
+function canShareSlot(info, classId, subjectA, subjectB, streamsA = null, streamsB = null) {
+  if (!subjectA || !subjectB) return false;
   if (!isElectiveFor(info, classId, subjectA) || !isElectiveFor(info, classId, subjectB)) return false;
-  const a = enrolledIn(info, classId, subjectA);
-  const b = enrolledIn(info, classId, subjectB);
+  if (streamsA?.length && streamsB?.length && !streamsA.some(s => streamsB.map(String).includes(String(s)))) return true;
+  if (String(subjectA) === String(subjectB)) return false;
+  const a = enrolledIn(info, classId, subjectA, streamsA);
+  const b = enrolledIn(info, classId, subjectB, streamsB);
   if (!a.size || !b.size) return false;
   for (const s of a) if (b.has(s)) return false;
   return true;

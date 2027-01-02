@@ -11,8 +11,12 @@
    assignment is created. Each row carries its teaching assignments,
    lessons per week, and how many lessons the draft timetable has.
 
+   An optional subject of a class with streams (v5.352.0) is taught either to the
+   whole class (one row) or per stream: once any stream has a teacher for it, it has
+   a row per stream that has a teacher or has students taking it.
+
    Nothing is hidden: an assignment that matches no curriculum row (a
-   stream row for an elective, a whole-class row for a streamed
+   whole-class row for a streamed
    compulsory subject saved before the stream rule, a subject removed
    from the curriculum) still gets a row, flagged — except one for a subject
    the class doesn't take (v5.326.0): that is not something to timetable, so it
@@ -33,7 +37,7 @@ const { computePlacement } = require('./timetable-placement');
 const nameOf = (t) => [t.title, t.firstName, t.lastName].filter(Boolean).join(' ') || t.name || t.email || 'Teacher';
 const byText = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { numeric: true });
 
-function computeAllocation({ classes = [], streams = [], classSubjects = [], subjects = [], teachers = [], assignments = [], slots = [] }) {
+function computeAllocation({ classes = [], streams = [], classSubjects = [], subjects = [], teachers = [], assignments = [], slots = [], electives = null }) {
   // ── Id forms → one key ─────────────────────────────────────
   const classKey = new Map();
   const classInfo = new Map();
@@ -89,6 +93,13 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
     return rows.get(key);
   };
   const curriculum = new Map();     // class|subject → link
+  const given = new Map();          // class|subject → what its assignments are for: '' (whole class) or a stream
+  for (const a of assignments) {
+    const k = `${ck(a.classId)}|${a.subjectId}`;
+    if (!given.has(k)) given.set(k, new Set());
+    given.get(k).add(a.streamId || '');
+  }
+  const takenIn = (c, sub) => new Set([...(electives?.classes.get(c)?.enrolled.get(String(sub)) || [])].map(s => electives.classes.get(c).streamOf.get(s)).filter(Boolean));
   for (const link of classSubjects) {
     if (link.isActive === false || !link.classId || !link.subjectId) continue;
     const c = ck(link.classId);
@@ -97,7 +108,14 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
     if (link.isCompulsoryForClass && st.length) {
       for (const s of st) makeRow(c, s.id, link.subjectId, { compulsory: true });
     } else {
-      makeRow(c, null, link.subjectId, { compulsory: !!link.isCompulsoryForClass });
+      const has = given.get(`${c}|${link.subjectId}`) || new Set();
+      const own = st.filter(s => has.has(s.id));
+      const choice = st.length > 1 ? { canSplit: true } : {};
+      if (!own.length || has.has('')) makeRow(c, null, link.subjectId, { compulsory: !!link.isCompulsoryForClass, ...choice });
+      if (own.length) {
+        const taken = has.has('') ? new Set() : takenIn(c, link.subjectId);
+        for (const s of st) if (has.has(s.id) || taken.has(s.id)) makeRow(c, s.id, link.subjectId, { compulsory: false });
+      }
     }
   }
 
@@ -169,7 +187,7 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
     return {
       ...r, needed, doubles, placed, status, taughtTogether: linkedOnce.size > 0,
       // Streams this leftover row can be moved to (PUT /teaching-assignments/:id/streams), and who has each.
-      ...(r.note === LEFTOVER ? {
+      ...(r.note === LEFTOVER || r.canSplit ? {
         moveTo: (streamsByClass.get(r.classId) || []).map(s => ({
           ...s, teachers: (rows.get(rowKey(r.classId, s.id, r.subjectId))?.assignments || []).map(a => ({ key: a.teacherKey, name: a.teacherName })),
         })),

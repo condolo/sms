@@ -32,7 +32,7 @@ function Option({ o }) {
         <div>
           <p className="text-xs font-medium text-slate-700 mb-1">Can run at the same time as</p>
           <ul className="flex flex-wrap gap-1.5">
-            {o.together.map(x => <li key={x.subjectId} className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs text-emerald-800">{x.subjectName}</li>)}
+            {o.together.map(x => <li key={x.subjectName} className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs text-emerald-800">{x.subjectName}</li>)}
           </ul>
         </div>
       ) : <p className="text-xs text-slate-600">Needs its own period: nothing else can run beside it.</p>}
@@ -43,7 +43,7 @@ function Option({ o }) {
         <details className="text-xs text-slate-600">
           <summary className="cursor-pointer text-slate-700 hover:text-slate-900">Why not the other {o.apart.length}</summary>
           <ul className="mt-1.5 space-y-1">
-            {o.apart.map(x => <li key={x.subjectId}><span className="font-medium text-slate-800">{x.subjectName}:</span> {why(x)}</li>)}
+            {o.apart.map(x => <li key={x.subjectName}><span className="font-medium text-slate-800">{x.subjectName}:</span> {why(x)}</li>)}
           </ul>
         </details>
       )}
@@ -95,7 +95,7 @@ export default function OptionPairsModal({ initialClass = '', onClose }) {
                   </p>
                 </div>
               )}
-              <ul className="space-y-2.5">{c.options.map(o => <Option key={o.subjectId} o={o} />)}</ul>
+              <ul className="space-y-2.5">{c.options.map(o => <Option key={o.subjectName} o={o} />)}</ul>
             </>
           )}
         </div>

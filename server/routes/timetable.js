@@ -1047,7 +1047,7 @@ router.get('/option-pairs', authMiddleware, PLAN, MODGATE, timetableManageAccess
       loadElectiveInfo(ctx, schoolId, forms),
       loadCurriculum(ctx, schoolId, classes.map(c => c.id || String(c._id))),
       tenantModel('subjects', ctx).find({ schoolId, isActive: { $ne: false } }).select('id name').lean(),
-      tenantModel('teaching_assignments', ctx).find({ schoolId, classId: { $in: forms } }).select('classId subjectId teacherId teacherName periodsPerWeek lessonGroupId').limit(20000).lean(),
+      tenantModel('teaching_assignments', ctx).find({ schoolId, classId: { $in: forms } }).select('classId streamId streamName subjectId teacherId teacherName periodsPerWeek lessonGroupId').limit(20000).lean(),
       loadTeacherKeyOf(ctx, schoolId),
       hasPermission(req, 'students', 'read'),
     ]);
@@ -1091,7 +1091,8 @@ router.get('/allocation', authMiddleware, PLAN, MODGATE, timetableManageAccess('
         .select('classId streamId streamIds subject subjectId teacherId teacherName coTeacherIds coTeacherNames type isActive sharedLessonId day startTime endTime period').limit(20000).lean(),
       tenantModel('departments', ctx).find({ schoolId }).select('id name').lean(),
     ]);
-    const result = computeAllocation({ classes, streams, classSubjects, subjects, teachers, assignments, slots });
+    const electives = mergeElectiveForms(await loadElectiveInfo(ctx, schoolId, classes.flatMap(c => [c.id, c._id && String(c._id)])), classes);
+    const result = computeAllocation({ classes, streams, classSubjects, subjects, teachers, assignments, slots, electives });
     // A stream teacher sees only that stream's students, so say how many of the class
     // are in no active stream before its whole-class teachers are moved (v5.282.0).
     const leftovers = result.rows.filter(r => r.moveTo);

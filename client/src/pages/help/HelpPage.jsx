@@ -465,6 +465,10 @@ const SECTIONS = [
         a: 'Yes. When you add or edit the lesson, choose the other classes under "Also for other classes". It is one lesson for the teacher and the room, it shows on every class\'s timetable, and each class keeps its own register and marks. Every class needs the subject in its curriculum and a lesson period at exactly that time in its bell schedule. For the automatic timetable, link the classes in Timetable → Subject allocation with Together.',
       },
       {
+        q: "Each stream has its own teacher for an optional subject. How do I set that?",
+        a: "Go to Timetable → Subject allocation and find the subject. When you add a teacher, choose the stream instead of Whole class. If a teacher is already there for the whole class, click Move to stream. Each stream then gets its own lessons, and the two streams can have the subject at the same time. The teacher sees only their stream's register and marks for it. Check first that each student is in the right stream on their profile.",
+      },
+      {
         q: "Can two optional subjects be taught at the same time?",
         a: "Yes, when no student in the class takes both. Generate does this automatically from who is enrolled in each option, so there is no rule to set. To see which ones, go to Timetable → Subject allocation → Options that can run together and choose the class. An option with nobody enrolled is kept apart from every other lesson, so enrol its students first. Two options with the same teacher cannot run together.",
       },

@@ -76,7 +76,9 @@ describe('rows: one per curriculum entry', () => {
       { id: 's7a', name: '7A', teachers: [{ key: 't1', name: 'Agnes K' }] },
       { id: 's7b', name: '7B', teachers: [] },
     ]);
-    expect(r.rows.filter(x => x !== left).every(x => x.moveTo === undefined)).toBe(true);
+    // Art is optional: it may be split by stream too, but is not waiting for one (v5.352.0).
+    expect(r.rows.filter(x => x !== left && !x.canSplit).every(x => x.moveTo === undefined)).toBe(true);
+    expect(r.rows[0]).toMatchObject({ subjectName: 'Art', canSplit: true, moveTo: [{ id: 's7a' }, { id: 's7b' }] });
     expect(r.summary.needsStream).toBe(1);
   });
 

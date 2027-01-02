@@ -26,6 +26,20 @@ function teachingSets(rows, teacherKeyOf) {
   return [...sets.values()];
 }
 
+/** An option's lessons: one entry for the whole class, or one per stream when it is taught per stream (v5.352.0). */
+function entriesOf(rows) {
+  if (!rows.length || rows.some(r => !r.streamId)) return [{ streams: null, rows, label: '' }];
+  const by = new Map();
+  for (const r of rows) {
+    const mates = r.lessonGroupId ? rows.filter(x => x.lessonGroupId === r.lessonGroupId) : [r];
+    const streams = [...new Set(mates.map(x => String(x.streamId)))].sort();
+    const key = streams.join('+');
+    if (!by.has(key)) by.set(key, { streams, rows: [], label: ` ${[...new Set(mates.map(x => x.streamName).filter(Boolean))].sort().join(' + ')}`.trimEnd() });
+    by.get(key).rows.push(r);
+  }
+  return [...by.values()];
+}
+
 /** True when every way of pairing the two options needs the same person. */
 function needSameTeacher(setsA, setsB) {
   if (!setsA.length || !setsB.length) return false;
@@ -54,12 +68,12 @@ function optionPairs({ classes, info, subjects, offered, assignments, teacherKey
   for (const c of classes) {
     const all = [...(info.classes.get(c.key)?.electives || [])]
       .filter(id => subjects.has(id) && offered(c.key, id))
-      .map(id => {
-        const rows = rowsOf.get(`${c.key}|${id}`) || [];
+      .flatMap(id => entriesOf(rowsOf.get(`${c.key}|${id}`) || []).map(e => ({ id, ...e })))
+      .map(({ id, streams, rows, label }) => {
         const sets = teachingSets(rows, teacherKeyOf);
         return {
-          subjectId: id, subjectName: subjects.get(id).name, sets,
-          students: enrolledIn(info, c.key, id).size,
+          subjectId: id, subjectName: `${subjects.get(id).name}${label}`, sets, streams,
+          students: enrolledIn(info, c.key, id, streams).size,
           lessons: sets.reduce((n, s) => n + s.lessons, 0),
           teachers: [...new Set(rows.map(r => r.teacherName).filter(Boolean))],
         };
@@ -72,17 +86,17 @@ function optionPairs({ classes, info, subjects, offered, assignments, teacherKey
       taken.forEach((x, j) => {
         if (i === j) return;
         const ref = { subjectId: x.subjectId, subjectName: x.subjectName };
-        if (canShareSlot(info, c.key, o.subjectId, x.subjectId)) {
+        if (canShareSlot(info, c.key, o.subjectId, x.subjectId, o.streams, x.streams)) {
           if (needSameTeacher(o.sets, x.sets)) { sameTeacher.push(ref); return; }
           together.push(ref);
           if (i < j) pairs += 1;
           return;
         }
-        const mine = enrolledIn(info, c.key, o.subjectId);
-        const both = [...enrolledIn(info, c.key, x.subjectId)].filter(s => mine.has(s));
+        const mine = enrolledIn(info, c.key, o.subjectId, o.streams);
+        const both = [...enrolledIn(info, c.key, x.subjectId, x.streams)].filter(s => mine.has(s));
         apart.push({ ...ref, count: both.length, ...(studentName ? { students: both.map(s => studentName.get(s)).filter(Boolean).sort() } : {}) });
       });
-      const { sets, ...rest } = o;
+      const { sets, streams, ...rest } = o;
       return { ...rest, together, sameTeacher, apart };
     });
     // Nobody enrolled: kept apart from every lesson. Worth saying only if it has lessons to place.

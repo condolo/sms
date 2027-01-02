@@ -14,7 +14,7 @@
          and each is independently scoped — assigning Agnes to 7i's
          Maths does not give her visibility into 7ii.
      - Subject is ELECTIVE for this class, OR the class has no streams
-       at all → streamId is OPTIONAL. Omitted = whole-class grant
+       at all → streamId is OPTIONAL. Given = that stream's own lessons. Omitted = whole-class grant
        (electives commonly pool students from every stream into one
        group, so class-wide is the correct default, not a narrowing).
    See scopeEngine.js / scopeMiddleware.js for how streamId then flows
@@ -710,7 +710,8 @@ router.put('/:id/teacher', authMiddleware, async (req, res) => { // rbac: canMan
    stream (or before the subject was compulsory there) is left on a row no teacher can
    be added to, beside a new stream row with no teacher. This turns that row into the
    stream row(s) the school chooses, keeping the teacher, lessons per week, doubles and
-   room. The first stream keeps the row (and its id); each other stream gets a copy.
+   room. Since v5.352.0 also how an optional subject is changed from whole class to
+   per stream. The first stream keeps the row (and its id); each other stream gets a copy.
    together: several streams are one set of lessons (lessonGroupId).
    Draft lessons are not touched: a whole-class lesson already counts for every stream
    (utils/timetable-placement.js). Records already taken don't reference this row. */
@@ -737,9 +738,7 @@ router.put('/:id/streams', authMiddleware, async (req, res) => { // rbac: canMan
 
     const link = await tenantModel('class_subjects', tenantContext(req))
       .findOne({ schoolId, classId: { $in: classForms }, subjectId: existing.subjectId, isActive: { $ne: false } }).lean();
-    if (!link?.isCompulsoryForClass) {
-      return E.badRequest(res, 'This subject is not compulsory in this class, so its teacher covers the whole class. There is nothing to move.');
-    }
+    if (!link) return E.badRequest(res, 'This class does not take this subject any more. Remove this row instead.');
 
     const active = await tenantModel('streams', tenantContext(req))
       .find({ schoolId, classId: { $in: classForms }, status: 'active' }).select('id name').lean();

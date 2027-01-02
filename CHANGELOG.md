@@ -6,6 +6,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.352.0] - 2027-01-02 - Optional subjects taught per stream, and one timetable per stream
+
+Reported from Mascit: a subject has two teachers because there are two streams, but allocation only offered optional subjects for the entire class. Generate then gave the same students both teachers' lessons. The preview also split a class into "(stream)" and option tables, so full weeks looked half empty.
+
+### Added
+- **Subject allocation**: an optional subject can be given to one stream. Choose the stream when adding a teacher, or use **Move to stream** on a whole-class row. Once one stream has a teacher, each other stream with students taking the subject gets its own row.
+- **Generate** treats each stream's option lessons as that stream's own, so 11A and 11B can have Mathematics at the same time with different teachers. Adding lessons by hand follows the same rule.
+- **Check** says when enrolled students are in a stream nobody teaches the subject to.
+
+### Changed
+- The Generate preview shows one timetable per stream, with its own lessons and the whole class's together.
+- **Check** now adds up options that can't share a period, so it says "needs 45 lessons a week but has only 30 periods" before you generate. It used to count only the largest option.
+- One teacher with the same option in two streams teaches each stream separately, as for compulsory subjects. Link the rows with **Together** for one set of lessons.
+
+Applies to every school. Nothing saved is changed: options stay whole class until a school moves them.
+
+---
+
 ## [v5.351.0] - 2027-01-02 - See which options can run at the same time
 
 Asked from Mascit: can Msingi know which options may share a period? The generator has done this since v5.269.1, but nothing on screen showed it.
