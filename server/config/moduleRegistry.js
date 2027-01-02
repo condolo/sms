@@ -210,19 +210,28 @@ const MODULE_REGISTRY = [
     { key: 'plans_all', label: 'Manage All Lesson Plans (any teacher)' },
   ]},
   { key: 'grades', label: 'Grades & Marks', section: 'Academic Management', icon: 'FileText', navRoute: '/exams', navLabel: 'Exams', navOrder: 5, subs: [
-    { key: 'view_grades',      label: 'View Grades & Marks' },
-    { key: 'enter_marks',      label: 'Enter / Edit Marks' },
-    { key: 'mark_submissions', label: 'Review / Approve Mark Submissions' },
-    { key: 'comment_banks',    label: 'Manage Comment Banks' },
-    { key: 'export',           label: 'Export Grades (CSV)' },
+    /* `card` and `order` (v5.354.0): Settings shows every row of the Exams page in
+       one "Exams" card, in the order of its tabs, whichever module the key belongs to.
+       `boxes`: the only boxes that do something; the others are neither shown nor saved.
+       Keys are unchanged, so what schools have ticked still applies. */
+    { key: 'view_grades',      label: 'Markbook: see marks',                                  card: 'exams', order: 4,  boxes: 'V' },
+    { key: 'enter_marks',      label: 'Markbook: enter and edit marks (D = delete marks)',    card: 'exams', order: 5,  boxes: 'ED' },
+    { key: 'mark_list',        label: 'Mark List: their own classes and subjects',            card: 'exams', order: 6,  boxes: 'V' },
+    { key: 'export',           label: 'Mark List: download (CSV)',                            card: 'exams', order: 8,  boxes: 'V' },
+    { key: 'mark_submissions', label: 'Review: approve, return, lock and unlock marks',       card: 'exams', order: 9,  boxes: 'E' },
+    { key: 'reminders',        label: 'Reminders: see deadlines (E = send reminders to teachers)', card: 'exams', order: 10, boxes: 'VE' },
+    { key: 'past_results',     label: 'Past Results: import earlier results',                 card: 'exams', order: 12, boxes: 'E' },
+    // Used on the Report Cards settings page.
+    { key: 'comment_banks',    label: 'Manage Comment Banks (also needs Settings: Academic setup)', card: 'report_cards', order: 99, boxes: 'ED' },
   ]},
   { key: 'exams', label: 'Exams', section: 'Academic Management', navGroupKey: 'grades', subs: [
-    { key: 'view',    label: 'View Exams' },
-    { key: 'create',  label: 'Create / Edit Exam' },
-    { key: 'delete',  label: 'Delete Exam' },
+    { key: 'view',    label: 'Exams: see the exam list',      card: 'exams', order: 1, boxes: 'V' },
+    { key: 'create',  label: 'Exams: create and edit exams',  card: 'exams', order: 2, boxes: 'E' },
+    { key: 'delete',  label: 'Exams: cancel or delete exams', card: 'exams', order: 3, boxes: 'D' },
   ]},
   { key: 'assessment', label: 'Assessment Scheduling', section: 'Academic Management', navGroupKey: 'grades', subs: [
-    { key: 'lock', label: 'Lock / Unlock Assessment Schedule' },
+    { key: 'kg_templates', label: 'Kindergarten Templates: create, edit and delete', card: 'exams', order: 11, boxes: 'E' },
+    { key: 'lock', label: 'Configuration: assessment types, weights, grade scales, schedule and locking', card: 'exams', order: 13, boxes: 'E' },
   ]},
   { key: 'report_cards', label: 'Report Card Settings', section: 'Academic Management', icon: 'FileBarChart2', navRoute: '/report-cards', navLabel: 'Report Cards', navOrder: 6, subs: [
     // Moved here from 'grades' (2026-10-26) — reported directly: a
@@ -471,7 +480,7 @@ const MODULE_REGISTRY = [
     // Same posture as academic_analytics_school_wide right above —
     // hasExplicitSubGrant-gated, no coarse-grant fallback, widens only.
     // See GET /api/assessment/mark-list.
-    { key: 'mark_list_school_wide', label: 'View Whole-School Mark List (all subjects/classes)' },
+    { key: 'mark_list_school_wide', label: 'Mark List: whole school (with the row above)', card: 'exams', order: 7, boxes: 'V' },
   ]},
   { key: 'analytics', label: 'Analytics Dashboard', section: 'Analytics', subs: [
     { key: 'view', label: 'View Leadership Analytics' },
@@ -516,4 +525,13 @@ const STRICT_KEYS = new Set(_financeKeys(true));
 const ORDINARY_FINANCE_KEYS = _financeKeys(false);
 const moduleActions = (key, actions) => (STRICT_KEYS.has(key) ? actions.filter(a => a === 'read') : actions);
 
-module.exports = { MODULE_REGISTRY, MODULE_KEYS, STRICT_KEYS, ORDINARY_FINANCE_KEYS, moduleActions };
+/* mod__sub -> its boxes, for the ordinary (not strict) rows that show only some. */
+const ROW_BOXES = Object.fromEntries(MODULE_REGISTRY.flatMap(m => m.subs.filter(s => s.boxes && !s.strict).map(s => [`${m.key}__${s.key}`, s.boxes])));
+
+/* Rows of the Exams card that were retired (exams__lock, grades__report_generate...). Saved roles
+   still hold their ticks; nobody can see or untick them, so they count for nothing. */
+const EXAM_MODULES = ['exams', 'grades', 'assessment'];
+const _examKeys = new Set(MODULE_REGISTRY.filter(m => EXAM_MODULES.includes(m.key)).flatMap(m => m.subs.map(s => `${m.key}__${s.key}`)));
+const isRetiredRow = key => EXAM_MODULES.includes(key.split('__')[0]) && !_examKeys.has(key);
+
+module.exports = { ROW_BOXES, isRetiredRow, MODULE_REGISTRY, MODULE_KEYS, STRICT_KEYS, ORDINARY_FINANCE_KEYS, moduleActions };

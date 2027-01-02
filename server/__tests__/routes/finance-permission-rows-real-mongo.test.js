@@ -46,7 +46,9 @@ function needs(method, p) {
 const page = fs.readFileSync(path.join(__dirname, '../../../client/src/pages/settings/SettingsPage.jsx'), 'utf8').replace(/\r\n/g, '\n');
 const cut = (from, to) => { const i = page.indexOf(from), e = page.indexOf(to, i); if (i < 0 || e < 0) throw new Error(`not found: ${from}`); return page.slice(i, e); };
 const ROLES = [...new Set([...cut('function _makeDefaultPerms', '\nfunction _mergePerms').matchAll(/^ {4}([a-z_]+): *\(/gm)].map(m => m[1]))];
-const screen = new Function('SYSTEM_ROLES', `const PERM_MODULES = [];\n${cut('function _makeDefaultPerms', '\nfunction PChk')}\nreturn { defaults: _makeDefaultPerms, merge: _mergePerms };`)(ROLES);
+const cards = fs.readFileSync(path.join(__dirname, '../../../client/src/config/permissionCards.js'), 'utf8').replace(/^export /gm, '');
+const screen = new Function('SYSTEM_ROLES', `${cards}
+const PERM_MODULES = [];\n${cut('function _makeDefaultPerms', '\nfunction PChk')}\nreturn { defaults: _makeDefaultPerms, merge: _mergePerms };`)(ROLES);
 const fallback = new Function(`${cut('const PERM_MODULES = [', '\nfunction _makeDefaultPerms')}\nreturn PERM_MODULES;`)();
 
 let mongo, api;

@@ -42,7 +42,7 @@ const express  = require('express');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
-const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
+const { rbac, hasPermission } = require('../middleware/rbac');
 const { planGate }   = require('../middleware/plan');
 const { moduleGate } = require('../middleware/module-gate');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
@@ -94,13 +94,11 @@ const IGNORED_COLS   = new Set([
 ]);
 
 async function _canImport(req) {
-  const roles = [req.jwtUser?.role, ...(req.jwtUser?.roles || [])];
-  if (roles.some(r => r === 'admin' || r === 'superadmin')) return true;
-  return hasExplicitSubGrant(req, 'grades', 'enter_marks', 'delete');
+  return hasPermission(req, 'grades', 'create', 'past_results');
 }
 async function _guard(req, res) {
   if (await _canImport(req)) return true;
-  E.forbidden(res, 'Importing past results needs an admin, or a role with full exam rights (Enter / Edit Marks with Delete).');
+  E.forbidden(res, 'Importing past results needs an admin, or a role with the Past Results row ticked under Exams in Roles & Permissions.');
   return false;
 }
 
@@ -339,7 +337,7 @@ function _public(plan) {
 }
 
 /* ── GET /template?classId=&academicYearId= ─────────────────── */
-router.get('/template', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.get('/template', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'past_results'), async (req, res) => {
   try {
     if (!(await _guard(req, res))) return;
     const { schoolId } = req.jwtUser;
@@ -380,7 +378,7 @@ router.get('/template', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
 });
 
 /* ── POST /preview ──────────────────────────────────────────── */
-router.post('/preview', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.post('/preview', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'past_results'), async (req, res) => {
   try {
     if (!(await _guard(req, res))) return;
     const plan = await _plan(req, req.body || {});
@@ -393,7 +391,7 @@ router.post('/preview', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'),
 });
 
 /* ── POST /commit ───────────────────────────────────────────── */
-router.post('/commit', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.post('/commit', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'past_results'), async (req, res) => {
   try {
     if (!(await _guard(req, res))) return;
     const { schoolId, userId } = req.jwtUser;
@@ -484,7 +482,7 @@ router.get('/batches', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), as
 });
 
 /* ── POST /batches/:id/undo ─────────────────────────────────── */
-router.post('/batches/:id/undo', authMiddleware, PLAN, MODGATE, rbac('grades', 'delete'), async (req, res) => {
+router.post('/batches/:id/undo', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'past_results'), async (req, res) => {
   try {
     if (!(await _guard(req, res))) return;
     const { schoolId, userId } = req.jwtUser;

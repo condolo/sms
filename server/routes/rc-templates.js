@@ -142,7 +142,7 @@ function _stampSubjects(subjects) {
 /* ══════════════════════════════════════════════════════════════
    GET /api/rc-templates  — list all school templates
    ══════════════════════════════════════════════════════════════ */
-router.get('/', authMiddleware, rbac('assessment', 'read'), async (req, res) => {
+router.get('/', authMiddleware, rbac('assessment', 'read', 'setup_read'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const filter = { schoolId };
@@ -192,7 +192,7 @@ router.get('/resolve', authMiddleware, rbac('grades', 'read'), async (req, res) 
 /* ══════════════════════════════════════════════════════════════
    GET /api/rc-templates/:id
    ══════════════════════════════════════════════════════════════ */
-router.get('/:id', authMiddleware, rbac('assessment', 'read'), async (req, res) => {
+router.get('/:id', authMiddleware, rbac('assessment', 'read', 'setup_read'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const doc = await tenantModel('rc_templates', tenantContext(req))
@@ -210,7 +210,7 @@ router.get('/:id', authMiddleware, rbac('assessment', 'read'), async (req, res) 
 /* ══════════════════════════════════════════════════════════════
    POST /api/rc-templates  — create
    ══════════════════════════════════════════════════════════════ */
-router.post('/', authMiddleware, rbac('assessment', 'update'), async (req, res) => {
+router.post('/', authMiddleware, rbac('assessment', 'update', 'kg_templates'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 
@@ -254,7 +254,7 @@ router.post('/', authMiddleware, rbac('assessment', 'update'), async (req, res) 
 /* ══════════════════════════════════════════════════════════════
    PUT /api/rc-templates/:id  — update
    ══════════════════════════════════════════════════════════════ */
-router.put('/:id', authMiddleware, rbac('assessment', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, rbac('assessment', 'update', 'kg_templates'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 
@@ -303,7 +303,7 @@ router.put('/:id', authMiddleware, rbac('assessment', 'update'), async (req, res
 /* ══════════════════════════════════════════════════════════════
    DELETE /api/rc-templates/:id
    ══════════════════════════════════════════════════════════════ */
-router.delete('/:id', authMiddleware, rbac('assessment', 'update'), async (req, res) => {
+router.delete('/:id', authMiddleware, rbac('assessment', 'update', 'kg_templates'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const Templates = tenantModel('rc_templates', tenantContext(req));

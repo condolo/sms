@@ -51,11 +51,10 @@ export default function ExamsPage() {
   const access = useAccess();
   const role = useAuthStore(s => s.session?.user?.role ?? '');
   const can  = useAuthStore(s => s.can);
-  // v5.279.0: role floor, or its own Settings row ticked (the row itself, never the general module grant, so roles never re-saved in Settings look exactly as before).
-  const isExamFloor = ['admin', 'superadmin', 'deputy_principal', 'exams_officer'].includes(role);
-  const canCreate   = isExamFloor || can('exams__create', 'create');       // "Create / Edit Exam" row ticked
+  const canCreate   = access.exam('exams', 'create', 'create');
   // The row, never the general Assessment grant: teachers hold that by default.
-  const canConfigure = isExamFloor || can('assessment__lock', 'update');  // Configuration + Kindergarten templates
+  const canConfigure = access.exam('assessment', 'lock', 'update');
+  const canTemplates = access.exam('assessment', 'kg_templates', 'update');
   // Reported directly 2026-10-26 (same audit that found the Report Cards
   // publish-button bug): the Review tab (mark_submissions moderation
   // queue) was gated by canCreate — a hardcoded role list for EXAM
@@ -72,14 +71,13 @@ export default function ExamsPage() {
   const TABS = [
     { id: 'exams',        label: 'Exams',                  icon: FileText,    adminOnly: false, visible: access.row('exams', 'view') || canCreate },
     { id: 'markbook',     label: 'Markbook',                icon: BookMarked,  adminOnly: false, visible: access.row('grades', 'view_grades') || access.row('grades', 'enter_marks', 'create') },
-    { id: 'marklist',     label: 'Mark List',               icon: ListChecks,  adminOnly: false, visible: access.row('grades', 'view_grades') || access.strict('reports', 'mark_list_school_wide') },
+    { id: 'marklist',     label: 'Mark List',               icon: ListChecks,  adminOnly: false, visible: access.exam('grades', 'mark_list') },
     { id: 'review',       label: 'Review',                  icon: Send,        adminOnly: true, visible: canReviewSubmissions },
-    { id: 'reminders',    label: 'Reminders',                icon: Bell,        adminOnly: false, visible: access.module('grades') },
-    { id: 'kg-templates', label: 'Kindergarten Templates',  icon: Baby,        adminOnly: true  },
-    // Same rule as the server (past-results.js _canImport): admins, or full exam rights.
-    { id: 'past-results', label: 'Past Results',            icon: History,     adminOnly: true, visible: ['admin', 'superadmin'].includes(role) || can('grades__enter_marks', 'delete') },
-    { id: 'config',       label: 'Configuration',           icon: Settings,    adminOnly: true  },
-  ].filter(t => t.visible !== undefined ? t.visible : (!t.adminOnly || canConfigure));
+    { id: 'reminders',    label: 'Reminders',                icon: Bell,        adminOnly: false, visible: access.exam('grades', 'reminders') },
+    { id: 'kg-templates', label: 'Kindergarten Templates',  icon: Baby,        adminOnly: true, visible: canTemplates },
+    { id: 'past-results', label: 'Past Results',            icon: History,     adminOnly: true, visible: access.exam('grades', 'past_results', 'create') },
+    { id: 'config',       label: 'Configuration',           icon: Settings,    adminOnly: true, visible: canConfigure },
+  ].filter(t => t.visible);
   const tab = TABS.some(t => t.id === chosen) ? chosen : TABS[0]?.id;
 
   /* ── Shared data loaded once at page level ── */
@@ -190,7 +188,7 @@ export default function ExamsPage() {
               <RemindersTab />
             </motion.div>
           )}
-          {tab === 'kg-templates' && canConfigure && (
+          {tab === 'kg-templates' && canTemplates && (
             <motion.div key="kg-templates" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
               <RCTemplatesSection />
             </motion.div>

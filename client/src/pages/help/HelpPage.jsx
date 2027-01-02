@@ -764,7 +764,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can move an exam to In progress, Completed or Cancelled?',
-        a: "Teachers, Exams Officers and admins, as before. Any other role can once its row is ticked in Settings → Roles & Permissions: \"Create / Edit Exam\" (Edit) to start or complete an exam, \"Delete Exam\" (Delete) to cancel one. Cancelled and Completed are final.",
+        a: "Teachers, Exams Officers and admins, as before. Any other role can once its row is ticked in Settings → Roles & Permissions → Exams: \"Exams: create and edit exams\" to start or complete an exam, \"Exams: cancel or delete exams\" to cancel one. Cancelled and Completed are final.",
       },
       {
         q: 'I moved a student to another stream. Do their marks move too?',
@@ -784,7 +784,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Exams\n• Create / Edit Exam (also moves an exam to In progress or Completed)\n• Delete Exam (also cancels an exam)\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: 'Settings → Roles & Permissions → Exams has one row for each tab of this page: Exams (see, create and edit, cancel or delete), Markbook (see marks, enter and edit), Mark List (their own classes, whole school, download), Review, Reminders, Kindergarten Templates, Past Results and Configuration. A row shows only the boxes that do something: V to see, E to change, D to delete. A tab whose row is not ticked is hidden.\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },
@@ -821,8 +821,8 @@ const SECTIONS = [
         a: 'Grid mark entry lets you enter marks for an entire class at once in a spreadsheet-style table — one row per student, one column per assessment. This is faster than opening each student individually.',
       },
       {
-        q: 'What is "Assessment Scheduling" and how is it different from the marks above?',
-        a: 'Assessment Scheduling is its own small module, separate from Grades & Marks, covering only one action: locking or unlocking the assessment schedule (which CA/HW/MT/ET components exist and their weights) for a term. Entering marks against an already-scheduled assessment is a Grades & Marks action; changing the schedule itself needs this separate permission.',
+        q: 'Who can change assessment types, weights, grade scales and the schedule?',
+        a: 'Only roles with the Configuration row ticked in Settings → Roles & Permissions → Exams. Entering marks does not need it: teachers still see the assessments and weights in the Markbook. Before v5.354.0 this was a separate group called Assessment Scheduling.',
       },
       {
         q: 'How are a final grade and its weights calculated?',
@@ -834,19 +834,19 @@ const SECTIONS = [
       },
       {
         q: "Why does the Markbook say \"none scheduled\" for Assessment?",
-        a: "The Assessment list shows what the school has added to Exams → Configuration → Assessment Schedule for the year and term you picked. If an admin sees assessments there but a teacher does not, check two things: that the entries belong to the current academic year (each entry is saved under the year that was current when it was added), and that the teacher's role or personal permissions include Assessment Scheduling → View.",
+        a: "The Assessment list shows what the school has added to Exams → Configuration → Assessment Schedule for the year and term you picked. If an admin sees assessments there but a teacher does not, check two things: that the entries belong to the current academic year (each entry is saved under the year that was current when it was added), and that the teacher's role can see or enter marks (Settings → Roles & Permissions → Exams).",
       },
       {
         q: "How do I import results from previous academic years?",
-        a: "Go to Exams & Assessment → Past Results (admins, or roles with full exam rights). Import one CSV per year, term and assessment: admission number, then one column per subject. Click \"Check file\" to see exactly what will happen before anything is saved, then Import. Every import is listed under Past imports and can be undone. The step-by-step guide is in the user guide (\"Importing past years' results\").",
+        a: "Go to Exams & Assessment → Past Results (admins, or roles with the Past Results row ticked under Exams). Import one CSV per year, term and assessment: admission number, then one column per subject. Click \"Check file\" to see exactly what will happen before anything is saved, then Import. Every import is listed under Past imports and can be undone. The step-by-step guide is in the user guide (\"Importing past years' results\").",
       },
       {
         q: "Who can add, edit or delete Kindergarten indicators?",
-        a: "The subject teacher of that class, management roles, and anyone whose role has Grades & Marks → Enter / Edit Marks with Delete ticked. An indicator that already has scores asks first and deletes its scores with it. Indicators on a published (locked) report can't be changed.",
+        a: "The subject teacher of that class, management roles, and anyone whose role has Exams → \"Markbook: enter and edit marks\" with D ticked. An indicator that already has scores asks first and deletes its scores with it. Indicators on a published (locked) report can't be changed.",
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Grades & Marks\n• Enter / Edit Marks\n• Review / Approve Mark Submissions\n• Manage Comment Banks\n• Generate / Publish Report Cards\n• Export Grades (CSV)\n• Lock / Unlock Assessment Schedule\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: 'Every row for marks is under Exams in Settings → Roles & Permissions, one for each tab. Comment banks and publishing are under Report Cards.\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },
@@ -1502,7 +1502,7 @@ const SECTIONS = [
 • School profile and houses: Settings → School\
 • Register the M-Pesa paybill: Finance → Configure M-Pesa Integration\
 • Principal's remark; unlocking published comments: Report Cards rows of those names\
-• Exam Configuration and Kindergarten Templates tabs: Assessment Scheduling → Lock / Unlock Assessment Schedule (Edit)\
+• Exam Configuration and Kindergarten Templates tabs: the rows of those names under Exams\
 • Export the behaviour incident log: Behaviour → Export Incident Log\
 • Every teacher's lesson plans: Lesson Plan → Manage All Lesson Plans\
 • Group analytics: Analytics → Group Analytics\

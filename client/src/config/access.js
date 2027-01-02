@@ -39,6 +39,31 @@ export function mayModule(user, mod, action = 'read') {
   return (ticks(user, mod) ?? []).includes(action);
 }
 
+/* The Exams page (v5.354.0). The same rules as the server's config/examRows.js: the module
+   list and the row, and until a row is saved, what decided it before. */
+const isExamFloor = user => [user?.role, ...(user?.roles ?? [])].some(r => r === 'deputy_principal' || r === 'exams_officer');
+const savedRow = (user, mod, row, action) => mayModule(user, mod, action) && mayRow(user, mod, row, action);
+const configure = (user, action) => mayModule(user, 'assessment', action)
+  && (ticks(user, 'assessment__lock')?.includes(action) ?? isExamFloor(user));
+const EXAM_RULES = {
+  // Before it is saved the New Exam button is for these roles only, as it always was.
+  exams__create: (user, action) => mayModule(user, 'exams', action) && (ticks(user, 'exams__create')?.includes(action) ?? isExamFloor(user)),
+  assessment__lock: configure,
+  assessment__kg_templates: (user, action) => (ticks(user, 'assessment__kg_templates')
+    ? savedRow(user, 'assessment', 'kg_templates', action) : configure(user, action)),
+  grades__mark_list: user => mayModule(user, 'grades')
+    && ((ticks(user, 'grades__mark_list') ?? ticks(user, 'grades__view_grades'))?.includes('read') !== false
+      || mayStrictRow(user, 'reports', 'mark_list_school_wide')),
+  grades__reminders: (user, action) => (ticks(user, 'grades__reminders') ? savedRow(user, 'grades', 'reminders', action)
+    : mayModule(user, action === 'read' ? 'grades' : 'assessment', action)),
+  grades__past_results: (user, action) => mayModule(user, 'grades', action)
+    && (ticks(user, 'grades__past_results')?.includes(action) ?? mayStrictRow(user, 'grades', 'enter_marks', 'delete')),
+};
+/** May this person do `action` on one of the Exams rows that have a rule of their own? */
+export function mayExam(user, mod, row, action = 'read') {
+  return seesAll(user) || !!EXAM_RULES[`${mod}__${row}`](user, action);
+}
+
 /** A duty given to someone by name in the school's settings, e.g. 'behaviour' for the Behaviour Officer. */
 export const hasDuty = (user, duty) => Array.isArray(user?.duties) && user.duties.includes(duty);
 
@@ -66,7 +91,7 @@ const OPENING_ROWS = {
   medical:    ['view', 'record', 'delete', 'alerts', 'reports', 'settings'],
   inventory:  ['view', 'requisition'],   // the server answers these two; the others act on what they show
   exams:      ['view', 'create', 'delete'],
-  grades:     ['view_grades', 'enter_marks', 'mark_submissions'],
+  grades:     ['view_grades', 'enter_marks', 'mark_submissions', 'mark_list', 'reminders', 'past_results'],
 };
 
 /* A report also needs the module its figures come from: the server refuses them otherwise. */
@@ -84,7 +109,8 @@ export function canOpen(user, mod) {
   if (mod === 'hr' || seesAll(user)) return true;      // everyone on staff has "My HR"
   if (DUTY_MODULES.includes(mod) && hasDuty(user, mod)) return true;
   // The Exams page holds exams and marks, two groups in Settings.
-  if (mod === 'grades') return opens(user, 'grades') || opens(user, 'exams') || mayModule(user, 'assessment');
+  if (mod === 'grades') return opens(user, 'grades') || opens(user, 'exams') || mayExam(user, 'assessment', 'lock', 'update')
+    || mayExam(user, 'assessment', 'kg_templates', 'update') || mayExam(user, 'grades', 'mark_list');
   return opens(user, mod);
 }
 

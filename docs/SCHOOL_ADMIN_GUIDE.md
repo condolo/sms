@@ -340,6 +340,26 @@ Each role has a permission matrix — you can customise what each role can **Vie
 
 > **Super Admin** always has full access and cannot be restricted.
 
+#### Exams: one row for each tab *(v5.354.0)*
+
+Everything on the Exams page is under **Exams**, in the order of its tabs. Each row shows only the boxes that do something.
+
+| Row | V | E | D |
+|---|---|---|---|
+| Exams | see the list | create and edit | cancel or delete |
+| Markbook | see marks | enter and edit marks | delete marks |
+| Mark List | own classes; whole school; download (three rows) | | |
+| Review | | approve, return, lock and unlock marks | |
+| Reminders | see deadlines | send reminders to teachers | |
+| Kindergarten Templates | | create, edit, delete | |
+| Past Results | | import earlier results | |
+| Configuration | | assessment types, weights, grade scales, schedule, locking | |
+
+- **A usual teacher** has: see exams, see marks, enter and edit marks, Mark List for their own classes, and see reminders. Leave **Configuration**, **Review**, **Past Results** and **cancel or delete exams** off unless that person runs exams.
+- Turning Configuration off does not affect the Markbook: teachers still see the assessment names and weights.
+- Your earlier ticks still apply. The new rows (Mark List, Reminders, Kindergarten Templates, Past Results) start as whatever decided them before, until you save.
+- **Check roles you created from "Teacher"**, such as driver, chef or security: they began with a teacher's ticks.
+
 ### Customising permissions
 
 1. Select a role from the list

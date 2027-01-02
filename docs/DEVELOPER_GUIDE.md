@@ -8285,6 +8285,19 @@ Tests: `server/__tests__/routes/leavers-hidden-real-mongo.test.js`.
 
 ---
 
+## Exams permission rows (v5.354.0, 2027-01-02)
+
+Settings shows every row of the Exams page in one card. The permission keys did not change; the card is display only.
+
+- `moduleRegistry.js`: a row may have `card` (which card shows it), `order` and `boxes` (`'V'`, `'ED'`...). `client/src/config/permissionCards.js` builds the cards. `ROW_BOXES` clamps hidden boxes on save (`_cellActions` in settings.js); `isRetiredRow` ignores ticks of removed rows in exams, grades and assessment.
+- `server/config/examRows.js` holds the rules, applied inside `rbac()` and `hasPermission()` whenever one of its keys is the subKey. Every rule needs the module list AND the row. `client/src/config/access.js` (`mayExam`) repeats them; `__tests__/client/exam-rows.test.js` compares the two over real role shapes. Change both together.
+- New keys: `grades__mark_list`, `grades__reminders`, `grades__past_results`, `assessment__kg_templates`. Until saved they follow the older rule.
+- `assessment__setup_read` is not a tick. It lets staff who can open marks or exams read config, types, schedule and grade scales. Use it for every read of the set-up, or turning Configuration off breaks the Markbook.
+- `PATCH /assessment/config` with only `subjectTeacherCommentsEnabled` follows `settings__academics` (its switch is on Report Cards → Settings); anything else follows `assessment__lock`.
+- An unsaved `assessment` list never opens Configuration: teachers hold it by default.
+
+---
+
 ## Who counts as a teacher (v5.353.0, 2027-01-02)
 
 `teachers` is the whole staff directory. `server/utils/teaching-staff.js` decides who is teaching staff: any assignment, any subjects, or a teaching staffType, extraRole or login role (`teacher`, `hod`, `section_head`, or a custom role with the word teacher in its key). With no staffType and no login role it answers true.

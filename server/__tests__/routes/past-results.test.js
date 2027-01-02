@@ -25,7 +25,8 @@ let mockFullExamRights = false;
 jest.mock('../../middleware/auth', () => ({
   authMiddleware: (req, _res, next) => { req.jwtUser = mockJwtUser; next(); },
 }));
-jest.mock('../../middleware/rbac', () => ({ rbac: () => (_req, _res, next) => next(), hasExplicitSubGrant: async () => !!mockFullExamRights }));
+jest.mock('../../middleware/rbac', () => ({ rbac: () => (_req, _res, next) => next(), hasExplicitSubGrant: async () => !!mockFullExamRights,
+  hasPermission: async req => [req.jwtUser.role, ...(req.jwtUser.roles || [])].includes('admin') || !!mockFullExamRights }));
 jest.mock('../../middleware/plan', () => ({ planGate: () => (_req, _res, next) => next() }));
 jest.mock('../../middleware/module-gate', () => ({ moduleGate: () => (_req, _res, next) => next() }));
 jest.mock('../../services/audit', () => ({ log: jest.fn() }));

@@ -78,7 +78,7 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'read'), async (
 });
 
 /* ── POST /api/exam-series ──────────────────────────────── */
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('exams', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('exams', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(SeriesSchema, req.body);
@@ -100,7 +100,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('exams', 'create'), async (
 });
 
 /* ── PUT /api/exam-series/:id ───────────────────────────── */
-router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'update', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(SeriesSchema), req.body);
@@ -125,7 +125,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'update'), async
 });
 
 /* ── DELETE /api/exam-series/:id ────────────────────────── */
-router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const existing = await tenantModel('exam_series', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();
@@ -142,7 +142,7 @@ router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'delete'), as
 });
 
 /* ── POST /api/exam-series/:id/exams ────────────────────── add exam to series */
-router.post('/:id/exams', authMiddleware, PLAN, MODGATE, rbac('exams', 'update'), async (req, res) => {
+router.post('/:id/exams', authMiddleware, PLAN, MODGATE, rbac('exams', 'update', 'create'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const { examId } = req.body;
@@ -170,7 +170,7 @@ router.post('/:id/exams', authMiddleware, PLAN, MODGATE, rbac('exams', 'update')
 });
 
 /* ── DELETE /api/exam-series/:id/exams/:examId ──────────── remove exam */
-router.delete('/:id/exams/:examId', authMiddleware, PLAN, MODGATE, rbac('exams', 'update'), async (req, res) => {
+router.delete('/:id/exams/:examId', authMiddleware, PLAN, MODGATE, rbac('exams', 'update', 'create'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const existing = await tenantModel('exam_series', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();

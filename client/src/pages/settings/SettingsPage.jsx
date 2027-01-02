@@ -28,6 +28,7 @@ import { settings as settingsApi } from '@/api/client.js';
 import { academicConfig as academicConfigApi } from '@/api/client.js';
 import { billing as billingApi, mpesa as mpesaApi } from '@/api/client.js';
 import { students as studentsApi } from '@/api/client.js';
+import { permissionCards, fillExamRows } from '@/config/permissionCards.js';
 import useAuthStore from '@/store/auth.js';
 import { deriveNavModules, buildModuleConfigMap } from '@/config/moduleNav.js';
 import { SYSTEM_ROLE_LABELS, roleLabel } from '@/utils/roleLabels.js';
@@ -4272,19 +4273,23 @@ const PERM_MODULES = [
     { key: 'delete', label: 'Delete Records' },
   ]},
   { key: 'grades',     label: 'Grades & Marks', subs: [
-    { key: 'view_grades',      label: 'View Grades & Marks' },
-    { key: 'enter_marks',      label: 'Enter / Edit Marks' },
-    { key: 'mark_submissions', label: 'Review / Approve Mark Submissions' },
-    { key: 'comment_banks',    label: 'Manage Comment Banks' },
-    { key: 'export',           label: 'Export Grades (CSV)' },
+    { key: 'view_grades',      label: 'Markbook: see marks',                                  card: 'exams', order: 4,  boxes: 'V' },
+    { key: 'enter_marks',      label: 'Markbook: enter and edit marks (D = delete marks)',    card: 'exams', order: 5,  boxes: 'ED' },
+    { key: 'mark_list',        label: 'Mark List: their own classes and subjects',            card: 'exams', order: 6,  boxes: 'V' },
+    { key: 'export',           label: 'Mark List: download (CSV)',                            card: 'exams', order: 8,  boxes: 'V' },
+    { key: 'mark_submissions', label: 'Review: approve, return, lock and unlock marks',       card: 'exams', order: 9,  boxes: 'E' },
+    { key: 'reminders',        label: 'Reminders: see deadlines (E = send reminders to teachers)', card: 'exams', order: 10, boxes: 'VE' },
+    { key: 'past_results',     label: 'Past Results: import earlier results',                 card: 'exams', order: 12, boxes: 'E' },
+    { key: 'comment_banks',    label: 'Manage Comment Banks (also needs Settings: Academic setup)', card: 'report_cards', order: 99, boxes: 'ED' },
   ]},
   { key: 'exams', label: 'Exams', subs: [
-    { key: 'view',    label: 'View Exams' },
-    { key: 'create',  label: 'Create / Edit Exam' },
-    { key: 'delete',  label: 'Delete Exam' },
+    { key: 'view',    label: 'Exams: see the exam list',      card: 'exams', order: 1, boxes: 'V' },
+    { key: 'create',  label: 'Exams: create and edit exams',  card: 'exams', order: 2, boxes: 'E' },
+    { key: 'delete',  label: 'Exams: cancel or delete exams', card: 'exams', order: 3, boxes: 'D' },
   ]},
   { key: 'assessment', label: 'Assessment Scheduling', subs: [
-    { key: 'lock', label: 'Lock / Unlock Assessment Schedule' },
+    { key: 'kg_templates', label: 'Kindergarten Templates: create, edit and delete', card: 'exams', order: 11, boxes: 'E' },
+    { key: 'lock', label: 'Configuration: assessment types, weights, grade scales, schedule and locking', card: 'exams', order: 13, boxes: 'E' },
   ]},
   { key: 'report_cards', label: 'Report Card Settings', subs: [
     // moved from 'grades' (2026-10-26) — see moduleRegistry.js's own comment
@@ -4344,7 +4349,7 @@ const PERM_MODULES = [
     { key: 'academic_analytics_school_wide', label: 'View Whole-School Assessment Analytics' },
     // mirrors moduleRegistry.js's own comment — hasExplicitSubGrant-gated,
     // no coarse-grant fallback, widens only.
-    { key: 'mark_list_school_wide', label: 'View Whole-School Mark List (all subjects/classes)' },
+    { key: 'mark_list_school_wide', label: 'Mark List: whole school (with the row above)', card: 'exams', order: 7, boxes: 'V' },
   ]},
   { key: 'timetable',  label: 'Timetable', subs: [
     { key: 'view',          label: 'View Timetable' },
@@ -4569,7 +4574,9 @@ function _makeDefaultPerms(modules = PERM_MODULES) {
       if (['finance','admissions','hr','settings'].includes(m)) return N;
       if (m==='attendance') return s==='edit' ? N : s==='export' ? V : ['report','absentees','conflicts','all_classes'].includes(s) ? N : E;
       if (m==='grades')     return s==='enter_marks' ? E : V;
-      if (m==='assessment') return E;   // matches RCU already seeded server-side
+      // Configuration and Kindergarten Templates are never a teacher's by default. E here
+      // opened them to every teacher the first time a school saved any role (v5.354.0).
+      if (m==='assessment') return N;
       if (m==='behaviour')  return s==='create' ? E : V;
       if (m==='messages')   return s==='delete' ? N : E;
       if (m==='growth_profile') {
@@ -4818,6 +4825,7 @@ function _makeDefaultPerms(modules = PERM_MODULES) {
         ? { v: cell.v && mask.v, e: cell.e && mask.e, d: cell.d && mask.d }
         : cell;
     }));
+    fillExamRows(perms.byRole[role]);
   });
   return perms;
 }
@@ -4828,6 +4836,7 @@ function _mergePerms(defaults, saved) {
     Object.entries(saved.byRole).forEach(([role, cells]) => {
       if (!out.byRole[role]) out.byRole[role] = {};
       Object.entries(cells).forEach(([k,v]) => { out.byRole[role][k] = { ...out.byRole[role][k], ...v }; });
+      fillExamRows(out.byRole[role], cells);
       // Medical rows added in v5.285.0 follow View / Record Clinic Visit until
       // ticked, as the server does (utils/medical-access.js).
       if (cells.medical__view || cells.medical__record) {
@@ -5141,10 +5150,10 @@ export function RolesTab() {
         </div>
       )}
 
-      <div className="flex gap-4 items-start">
+      <div className="flex flex-col md:flex-row gap-4 md:items-start">
 
         {/* ── Left: entity selector ── */}
-        <div className="shrink-0 w-44 space-y-1.5">
+        <div className="shrink-0 w-full max-h-60 overflow-y-auto p-0.5 md:w-44 md:max-h-none md:overflow-visible md:p-0 space-y-1.5">
           {mode === 'role' ? (
             <>
               {/* Built-in system roles (hidden ones are omitted from the main list) */}
@@ -5299,7 +5308,7 @@ export function RolesTab() {
         </div>
 
         {/* ── Right: permission tree ── */}
-        <div className="flex-1 min-w-0 space-y-2">
+        <div className="w-full md:flex-1 min-w-0 space-y-2">
           {(mode === 'role' && selRole) || (mode === 'user' && selUser) ? (
             <>
               {/* Legend */}
@@ -5315,7 +5324,7 @@ export function RolesTab() {
               </div>
 
               {/* Module accordion rows */}
-              {permModules.map(mod => {
+              {permissionCards(permModules).map(mod => {
                 const isOpen = expanded[mod.key] !== false; // default open
                 return (
                   <div key={mod.key} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -5327,7 +5336,7 @@ export function RolesTab() {
                     >
                       <span className="text-sm font-semibold text-slate-800">{mod.label}</span>
                       <div className="flex items-center gap-2 text-slate-400">
-                        <span className="text-xs">{mod.subs.length} sub-modules</span>
+                        <span className="text-xs">{mod.rows.length} sub-modules</span>
                         <ChevronDown size={14} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                       </div>
                     </button>
@@ -5345,19 +5354,19 @@ export function RolesTab() {
                           </div>
                         </div>
 
-                        {mod.subs.map(sub => {
-                          const pk   = `${mod.key}__${sub.key}`;
+                        {mod.rows.map(sub => {
+                          const pk   = sub.pk;
                           const cell = effectiveMap[pk] ?? { v:false, e:false, d:false };
                           return (
-                            <div key={sub.key} className="flex items-center px-4 py-2.5 border-b border-slate-50 last:border-0 hover:bg-slate-50/50 transition">
+                            <div key={pk} className="flex items-center px-4 py-2.5 border-b border-slate-50 last:border-0 hover:bg-slate-50/50 transition">
                               <span className="flex-1 min-w-0 pr-3 text-sm text-slate-700">
                                 {sub.label}
                                 {sub.strict && <span className="block text-[11px] text-slate-400">{forFamily ? 'Staff only' : 'Off until ticked'}</span>}
                               </span>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 {[['v', 'violet', 'Visible'], ['e', 'amber', 'Editable'], ['d', 'red', 'Deletable']].map(([k, color, name]) => (
-                                  // A strict row shows only the boxes that do something, and none for families.
-                                  sub.strict && (forFamily || !sub.boxes.includes(k.toUpperCase()))
+                                  // Some rows show only the boxes that do something; strict rows none for families.
+                                  (sub.strict && forFamily) || (sub.boxes && !sub.boxes.includes(k.toUpperCase()))
                                     ? <span key={k} className="w-[18px] h-[18px]" aria-hidden="true" />
                                     : <PChk key={k} checked={!!cell[k]} color={color} label={`${sub.label}: ${name}`} onChange={canEditPermissions ? () => toggle(pk, k) : undefined} />
                                 ))}

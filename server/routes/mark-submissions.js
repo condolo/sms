@@ -252,7 +252,7 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), async 
 });
 
 /* ── POST /api/mark-submissions  (teacher submits marks) ── */
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(SubmitSchema, req.body);
@@ -426,7 +426,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async 
 });
 
 /* ── POST /api/mark-submissions/:id/recall  (teacher recalls) */
-router.post('/:id/recall', authMiddleware, PLAN, MODGATE, rbac('grades', 'update'), async (req, res) => {
+router.post('/:id/recall', authMiddleware, PLAN, MODGATE, rbac('grades', 'update', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const sub = await tenantModel('mark_submissions', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();
@@ -585,7 +585,7 @@ async function _autoRelock(payload) {
 registerHandler('marks_relock', _autoRelock);
 
 /* ── POST /api/mark-submissions/:id/request-unlock ──────────── */
-router.post('/:id/request-unlock', authMiddleware, PLAN, MODGATE, rbac('grades', 'update'), async (req, res) => {
+router.post('/:id/request-unlock', authMiddleware, PLAN, MODGATE, rbac('grades', 'update', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId, userId, role, email } = req.jwtUser;
     const { reason } = req.body;

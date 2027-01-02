@@ -43,7 +43,7 @@ const AuditService           = require('../services/audit');
 const { generateLinkCode, hashLinkCode, linkCodeExpiry } = require('../utils/link-codes');
 const SessionService         = require('../services/sessionService');
 const { peekAdmissionCounter, setAdmissionCounter } = require('../utils/counters');
-const { MODULE_REGISTRY, MODULE_KEYS, moduleActions } = require('../config/moduleRegistry');
+const { MODULE_REGISTRY, MODULE_KEYS, ROW_BOXES, isRetiredRow, moduleActions } = require('../config/moduleRegistry');
 const {
   BUILTIN_RESPONSIBILITY_LABELS,
   LEGACY_RESPONSIBILITY_RENAMES,
@@ -176,16 +176,27 @@ function _genTempPassword() {
 // sub-feature (e.g. viewing leave requests) without also granting sibling
 // sub-features under the same module (e.g. payroll) that happen to share the
 // same module-level key.
+/* One ticked row → the actions it gives. A row that shows only some boxes gives
+   only those, whatever older saves hold (a "D" once ticked on "View Exams" must
+   not allow deleting). Edit or Delete without a View box includes seeing. */
+function _cellActions(key, cell) {
+  if (isRetiredRow(key)) return [];
+  const boxes = ROW_BOXES[key] ?? 'VED';
+  const e = !!cell.e && boxes.includes('E'), d = !!cell.d && boxes.includes('D');
+  const actions = [];
+  if (boxes.includes('V') ? cell.v : (e || d)) actions.push('read');
+  if (e) actions.push('create', 'update');
+  if (d) actions.push('delete');
+  return actions;
+}
+
 function _deriveApiPerms(byRoleCell) {
   const perms = {};
   for (const mod of MODULE_KEYS) {
     const actions = new Set();
     for (const [key, cell] of Object.entries(byRoleCell ?? {})) {
       if (!key.startsWith(`${mod}__`)) continue;
-      let subActions = [];
-      if (cell.v) subActions.push('read');
-      if (cell.e) { subActions.push('create'); subActions.push('update'); }
-      if (cell.d) subActions.push('delete');
+      let subActions = _cellActions(key, cell);
 
       // Explicit finance sub-permissions (finance__term_billing,
       // finance__early_payment, finance__activities) each support only the
@@ -264,10 +275,7 @@ function _deriveApiPerms(byRoleCell) {
 function _deriveUserOverridePerms(byUserCell) {
   const perms = {};
   for (const [key, cell] of Object.entries(byUserCell ?? {})) {
-    let subActions = [];
-    if (cell.v) subActions.push('read');
-    if (cell.e) { subActions.push('create'); subActions.push('update'); }
-    if (cell.d) subActions.push('delete');
+    let subActions = _cellActions(key, cell);
     // Same clamp as _deriveApiPerms above, for the same reason — see its comment.
     if (FINANCE_SUB_GRANTS[key]) subActions = subActions.filter(a => FINANCE_SUB_GRANTS[key].includes(a));
     perms[key] = subActions;

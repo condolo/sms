@@ -6,6 +6,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.354.0] - 2027-01-02 - Every Exams tab has its own row under Exams in Roles & Permissions
+
+Reported from Mascit: teachers had full access to the Exams module, and it was hard to see which tick gives what. The Exams page was split over three groups in Settings (Grades & Marks, Exams, Assessment Scheduling) plus one row under Reports, and some tabs had no row of their own.
+
+### Changed
+- **Settings → Roles & Permissions → Exams** now holds every row of the Exams page, named after its tabs and in their order. The groups Grades & Marks and Assessment Scheduling are gone; Manage Comment Banks moved to Report Cards, where it is used.
+- **New rows** for Mark List, Reminders, Past Results and Kindergarten Templates. Until a role is saved they follow the tick that decided them before.
+- Each Exams row shows only the boxes that do something.
+- On a phone, the list of roles now sits above the rows instead of squeezing them.
+
+### Fixed
+- **The server follows each row.** It used to add up all ticks in a group, so Delete ticked on "View Exams" allowed deleting exams with "Delete Exam" off, and a teacher's default grant allowed changing assessment types, weights, grade scales and the schedule by a direct request although the tab was hidden.
+- **Mark List download** and **Notify teachers** show only to roles that have their tick.
+- **Default ticks for Teacher** no longer include Configuration. Before, the first save in Settings gave it to every teacher.
+- Ticks of rows that were removed in earlier versions no longer count.
+
+No saved permission is changed. Schools should open each role's Exams card once and check it.
+
+---
+
 ## [v5.353.0] - 2027-01-02 - Only teachers are listed as teachers
 
 Reported from Mascit: the Teachers list in Subject allocation said "No classes" for HR, finance and admissions staff. The timetable loaded the whole staff directory and never looked at anyone's role.

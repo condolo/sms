@@ -71,7 +71,7 @@ router.get('/', authMiddleware, PLAN, MODGATE, async (req, res) => { // rbac: in
 });
 
 /* ── POST /api/comment-banks ─────────────────────────────── */
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'comment_banks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(CommentBankSchema, req.body);
@@ -93,7 +93,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async 
 });
 
 /* ── PUT /api/comment-banks/:id ──────────────────────────── */
-router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'update', 'comment_banks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(CommentBankSchema), req.body);
@@ -112,7 +112,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'update'), asyn
 });
 
 /* ── DELETE /api/comment-banks/:id ──────────────────────── */
-router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'delete', 'comment_banks'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const doc = await tenantModel('comment_banks', tenantContext(req)).findOneAndDelete({ id: req.params.id, schoolId });

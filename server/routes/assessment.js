@@ -192,7 +192,7 @@ function _syncLegacyFields(customTypes) {
  * namesForTerm (+ namesForYear): each type's code and label as used in that
  * term (utils/assessment-names.js). Without it the types come as saved.
  */
-router.get('/config', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read'), async (req, res) => {
+router.get('/config', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read', 'setup_read'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const { academicYearId } = req.query;
@@ -228,7 +228,14 @@ router.get('/config', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read'),
  *     placeholder rows) rather than an empty section
  *   academicYearId: string
  */
-router.patch('/config', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+/* The Subject Teacher Comments switch sits in Report Cards → Settings, so it follows
+   that page's own row; weights and everything else follow Configuration. */
+const _commentsSwitch = rbac('settings', 'update', 'academics'), _configure = rbac('assessment', 'update', 'lock');
+const _configAccess = (req, res, next) => {
+  const keys = Object.keys(req.body || {});
+  return (keys.length === 1 && keys[0] === 'subjectTeacherCommentsEnabled' ? _commentsSwitch : _configure)(req, res, next);
+};
+router.patch('/config', authMiddleware, PLAN, MODGATE, _configAccess, /* rbac: see _configAccess */ async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const { academicYearId, weights, instances, subjectTeacherCommentsEnabled } = req.body;
@@ -315,7 +322,7 @@ const ScheduleEntrySchema = z.object({
  * GET /api/assessment/schedule
  * Returns all assessment date ranges for the school.
  */
-router.get('/schedule', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read'), async (req, res) => {
+router.get('/schedule', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read', 'setup_read'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const filter = { schoolId, ..._yearFilterPart(req.query.academicYearId) };
@@ -335,7 +342,7 @@ router.get('/schedule', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read'
  * Upsert a single schedule entry.
  * Body: ScheduleEntrySchema
  */
-router.put('/schedule', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.put('/schedule', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const parsed = ScheduleEntrySchema.safeParse(req.body);
@@ -407,7 +414,7 @@ router.put('/schedule', authMiddleware, PLAN, MODGATE, rbac('assessment', 'updat
 /**
  * DELETE /api/assessment/schedule/:id
  */
-router.delete('/schedule/:id', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.delete('/schedule/:id', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const doc = await tenantModel('assessment_schedule', tenantContext(req)).findOneAndDelete({ id: req.params.id, schoolId });
@@ -427,7 +434,7 @@ const LOCK_ROLES = new Set(['admin', 'superadmin', 'deputy_principal', 'exams_of
  * Lock a schedule entry so no further marks can be entered.
  * Body: { note? }
  */
-router.post('/schedule/:id/lock', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.post('/schedule/:id/lock', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 
@@ -478,7 +485,7 @@ router.post('/schedule/:id/lock', authMiddleware, PLAN, MODGATE, rbac('assessmen
  * Unlock a locked schedule entry. Requires a reason.
  * Body: { reason }
  */
-router.post('/schedule/:id/unlock', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.post('/schedule/:id/unlock', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 
@@ -559,7 +566,7 @@ const RenameSchema = z.union([
  * GET /api/assessment/types
  * Returns the school's configured assessment types array.
  */
-router.get('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read'), async (req, res) => {
+router.get('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read', 'setup_read'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const cfg = await _getConfig(schoolId, null);
@@ -575,7 +582,7 @@ router.get('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read'), 
  * Add a new assessment type to the school's configuration.
  * Body: { key, label, weight, instances, color }
  */
-router.post('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.post('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const input  = { ...req.body, key: (req.body.key || '').toUpperCase().trim() };
@@ -622,7 +629,7 @@ router.post('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'
  * is what people see. Former names are worked out here from `rename`, never
  * taken from the client; a caller that sends no `code` keeps the saved one.
  */
-router.put('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.put('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const raw = req.body.customTypes;
@@ -704,7 +711,7 @@ router.put('/types', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update')
  * What each type was called before that term: the name on the latest published
  * report card of an earlier term, or the saved name if none was published.
  */
-router.get('/types/earlier-names', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.get('/types/earlier-names', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const termNumber = Number(req.query.termNumber);
@@ -744,7 +751,7 @@ router.get('/types/earlier-names', authMiddleware, PLAN, MODGATE, rbac('assessme
  * Remove an assessment type.
  * Rejected with 409 if any assessment_marks exist for this type.
  */
-router.delete('/types/:key', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.delete('/types/:key', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const key = req.params.key.toUpperCase();
@@ -824,7 +831,7 @@ function _applyGradeScale(score, bands) {
  * Returns all grading scales for the school.
  * Query param: sectionId (optional filter)
  */
-router.get('/grade-scales', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read'), async (req, res) => {
+router.get('/grade-scales', authMiddleware, PLAN, MODGATE, rbac('assessment', 'read', 'setup_read'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const filter = { schoolId };
@@ -847,7 +854,7 @@ router.get('/grade-scales', authMiddleware, PLAN, MODGATE, rbac('assessment', 'r
  * Create a new grading scale.
  * If isDefault:true, clears isDefault on all other school-wide (or same-section) scales.
  */
-router.post('/grade-scales', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.post('/grade-scales', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const parsed = GradeScaleSchema.safeParse(req.body);
@@ -910,7 +917,7 @@ router.post('/grade-scales', authMiddleware, PLAN, MODGATE, rbac('assessment', '
  * PUT /api/assessment/grade-scales/:id
  * Update an existing scale's name, description, bands, sectionId, or isDefault.
  */
-router.put('/grade-scales/:id', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.put('/grade-scales/:id', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const Scales = tenantModel('grade_boundaries', tenantContext(req));
@@ -973,7 +980,7 @@ router.put('/grade-scales/:id', authMiddleware, PLAN, MODGATE, rbac('assessment'
  * Cannot delete the last scale for a school.
  * Cannot delete the default scale if there are others — must re-assign default first.
  */
-router.delete('/grade-scales/:id', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.delete('/grade-scales/:id', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update', 'lock'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const Scales = tenantModel('grade_boundaries', tenantContext(req));
@@ -1269,7 +1276,7 @@ async function _computeMarkList(req) {
   };
 }
 
-router.get('/mark-list', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), scopeMiddleware, async (req, res) => {
+router.get('/mark-list', authMiddleware, PLAN, MODGATE, rbac('grades', 'read', 'mark_list'), scopeMiddleware, async (req, res) => {
   try {
     return _ok(res, await _computeMarkList(req));
   } catch (err) {
@@ -1289,7 +1296,7 @@ router.get('/mark-list', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
    other export writer (audit finding 7). */
 const _csvEscape = csvCell;
 
-router.get('/mark-list/export', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), scopeMiddleware, async (req, res) => {
+router.get('/mark-list/export', authMiddleware, PLAN, MODGATE, rbac('grades', 'read', 'mark_list'), rbac('grades', 'read', 'export'), scopeMiddleware, async (req, res) => {
   try {
     const { students, subjects, cells } = await _computeMarkList(req);
     const headers = ['Student', 'Admission No', ...subjects.map(s => s.code)];
@@ -1319,7 +1326,7 @@ router.get('/mark-list/export', authMiddleware, PLAN, MODGATE, rbac('grades', 'r
  * POST /api/assessment/marks
  * Enter or update a single mark (upsert by student+subject+term+type+instance).
  */
-router.post('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.post('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const rawParsed = MarkSchema.safeParse(req.body);
@@ -1514,7 +1521,7 @@ router.post('/marks', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), a
  * Bulk upsert marks — used for class-wide mark entry.
  * Body: { marks: [...] }
  */
-router.post('/marks/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.post('/marks/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const bulkParsed = BulkMarkSchema.safeParse(req.body);
@@ -1797,7 +1804,7 @@ router.post('/marks/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create
 /**
  * DELETE /api/assessment/marks/:id
  */
-router.delete('/marks/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'delete'), async (req, res) => {
+router.delete('/marks/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'delete', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const Marks = tenantModel('assessment_marks', tenantContext(req));
@@ -3014,7 +3021,7 @@ router.get('/analytics/export.pdf', authMiddleware, PLAN, MODGATE, rbac('grades'
  *   subjectId      — scope to specific subject
  *   days           — days ahead to look for upcoming (default: 7)
  */
-router.get('/reminders', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), async (req, res) => {
+router.get('/reminders', authMiddleware, PLAN, MODGATE, rbac('grades', 'read', 'reminders'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     const { academicYearId, classId, subjectId } = req.query;
@@ -3250,7 +3257,7 @@ router.get('/reminders', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), 
    Typically called by a cron job but can also be triggered manually by admin.
    ══════════════════════════════════════════════════════════════ */
 
-router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('assessment', 'update'), async (req, res) => {
+router.post('/reminders/notify', authMiddleware, PLAN, MODGATE, rbac('grades', 'update', 'reminders'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const { academicYearId } = req.body;
