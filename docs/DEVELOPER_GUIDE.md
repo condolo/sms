@@ -8285,6 +8285,20 @@ Tests: `server/__tests__/routes/leavers-hidden-real-mongo.test.js`.
 
 ---
 
+## Enrolled in a subject the class doesn't offer (v5.350.0, 2027-01-02)
+
+**Rule:** a `student_subjects` row may outlive a change of class, and is never removed automatically. Anything that moves students must report it; anything that enrols must refuse it. Both use `server/utils/enrolment-fit.js`.
+
+- `notOffered(ctx, schoolId, students)` returns the rows that don't fit. Each student's `classId` is the class to judge against, so pass the NEW class to check a move before saving it.
+- `refuseNotOffered(ctx, schoolId, { classId, subjectId, subjectName })` returns the message, or null. Used by `POST /student-subjects`, `/bulk` and `/settle` (enrol). A student with no class can still be enrolled.
+- `PUT /students/:id` adds `subjectsNotOffered` to the reply when `classId` changed and something doesn't fit, and audits `student.class_changed`. Checked after the save, non-fatal.
+- `POST /students/promote` adds `subjectsNotOffered: [{ subjectId, subjectName, students }]` to each summary row. It finds every student once, before any write: do not query inside the loop, or a student moved by one row is moved again by the next.
+- `GET /student-subjects/not-offered[?classId]` feeds Subjects → Warnings. Scoped like `/class-subjects/enrollment-analytics`.
+- Moving a stream to its own class copies the curriculum, so it creates no mismatch.
+- Client: `pages/subjects/NotOfferedSubjects.jsx` (list, and `MovedStudentSubjects` for the profile).
+
+---
+
 ## Who takes a subject (v5.349.2, 2027-01-02)
 
 **Rule:** compulsory for the class → everyone in it, with no `student_subjects` row needed or created. Optional → students with a row. Never list or count takers from `student_subjects` alone, and never by the `classId` on a row: it is the class at enrolment and is not updated when a student moves. Use the student's own class.

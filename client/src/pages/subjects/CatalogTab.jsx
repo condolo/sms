@@ -439,7 +439,7 @@ function EnrollSlideOver({ subject, onClose, flash }) {
               {bulking ? 'Enrolling…' : <><UserPlus size={14} />Enroll Class</>}
             </button>
           </div>
-          <p className="text-[11px] text-slate-400 mt-1.5">Enrolls all active students in the selected class. Already-enrolled students are skipped.</p>
+          <p className="text-[11px] text-slate-400 mt-1.5">Enrolls all active students in the selected class. Already-enrolled students are skipped. The class must offer the subject: add it first in the Curriculum tab.</p>
         </div>
         <div className="px-6 py-4 border-b border-slate-100">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Enroll Individual Student</p>

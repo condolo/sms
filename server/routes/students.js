@@ -40,6 +40,7 @@ const { resolveCurrentPeriod } = require('./academic-config');
 
 const { staleStreamChoice } = require('../utils/stream-class-move');
 const { moveMarksToNewStream } = require('../utils/marks-follow-stream');
+const { notOffered } = require('../utils/enrolment-fit');
 
 const router = express.Router();
 const PLAN   = planGate('students');
@@ -1468,8 +1469,26 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), as
       }
     }
 
+    // A new class (v5.350.0): report the subjects they are still enrolled in
+    // that it doesn't offer. Nothing is removed: the school decides, here or
+    // later under Subjects → Warnings. The move is already saved.
+    let subjectsNotOffered = [];
+    if (data.classId !== undefined && String(doc.classId ?? '') !== String(existing.classId ?? '')) {
+      try { subjectsNotOffered = await notOffered(tenantContext(req), schoolId, [doc]); }
+      catch (e) { console.error('[students PUT/:id] checking subjects against the new class failed (non-fatal):', e.message); }
+      AuditService.log({
+        action: 'student.class_changed', actor: req.jwtUser, schoolId,
+        target: { type: 'student', id: studentDocId, label: `${doc.firstName} ${doc.lastName}` },
+        details: { from: existing.classId ?? null, fromName: existing.className ?? null, to: doc.classId ?? null, toName: doc.className ?? null, subjectsNotOffered: subjectsNotOffered.map(x => x.subjectName) }, req,
+      });
+    }
+
     const view = studentFor(doc, await _medicalAccess(req));
-    return ok(res, guardianAccountSync.length ? { ...view, guardianAccountSync } : view);
+    return ok(res, {
+      ...view,
+      ...(guardianAccountSync.length ? { guardianAccountSync } : {}),
+      ...(subjectsNotOffered.length ? { subjectsNotOffered } : {}),
+    });
   } catch (err) {
     console.error('[students PUT/:id]', err);
     return E.serverError(res);
@@ -2941,6 +2960,13 @@ router.patch('/:id/reactivate', authMiddleware, PLAN, MODGATE, rbac('students', 
      - promoted  → classId + className updated to toClassId
      - graduated → status set to 'graduated', portal deactivated
    Skips: withdrawn, graduated, transferred, suspended.
+
+   Everyone is found BEFORE anyone moves (v5.350.0). Classes used to be read
+   one at a time, so with Year 10 → 11 and Year 11 → 12 in one run, the Year
+   10 students were picked up again by the next row and ended up graduated.
+
+   Each row also lists the subjects its students are enrolled in that the new
+   class doesn't offer. Nothing is removed (utils/enrolment-fit.js).
    ──────────────────────────────────────────────────────────────── */
 router.post('/promote', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), async (req, res) => {
   try {
@@ -2996,17 +3022,34 @@ router.post('/promote', authMiddleware, PLAN, MODGATE, rbac('students', 'update'
     let totalSkipped = 0;
     const summary = [];
 
+    // Who moves, decided once: nobody is moved twice in one run.
+    const here = await Students.find(
+      { schoolId, classId: { $in: fromClassIds }, status: { $nin: [...SKIP_STATUSES] } },
+      { id: 1, firstName: 1, lastName: 1, status: 1, classId: 1, streamId: 1 }
+    ).lean();
+    const started = new Set();
+
     for (const p of promotions) {
       const { fromClassId, toClassId } = p;
       const fromName = classMap[fromClassId];
       const isGraduate = !toClassId;
       const toName = toClassId ? classMap[toClassId] : null;
 
-      // Find eligible students in this class
-      const eligible = await Students.find(
-        { schoolId, classId: fromClassId, status: { $nin: [...SKIP_STATUSES] } },
-        { id: 1, firstName: 1, lastName: 1, status: 1, classId: 1, streamId: 1 }
-      ).lean();
+      // A class listed twice is handled by its first row only.
+      const eligible = started.has(fromClassId) ? [] : here.filter(s => s.classId === fromClassId);
+      started.add(fromClassId);
+
+      let subjectsNotOffered = [];
+      if (toClassId && eligible.length) {
+        try {
+          const bySubject = new Map();
+          for (const x of await notOffered(tenantContext(req), schoolId, eligible.map(s => ({ ...s, classId: toClassId })))) {
+            if (!bySubject.has(x.subjectId)) bySubject.set(x.subjectId, { subjectId: x.subjectId, subjectName: x.subjectName, students: 0 });
+            bySubject.get(x.subjectId).students++;
+          }
+          subjectsNotOffered = [...bySubject.values()];
+        } catch (e) { console.error('[students/promote] checking subjects failed (non-fatal):', e.message); }
+      }
 
       const skipped = await Students.countDocuments({
         schoolId, classId: fromClassId, status: { $in: [...SKIP_STATUSES] }
@@ -3087,6 +3130,7 @@ router.post('/promote', authMiddleware, PLAN, MODGATE, rbac('students', 'update'
         action:        isGraduate ? 'graduate' : 'promote',
         count:         eligible.length,
         skipped,
+        subjectsNotOffered,
       });
     }
 

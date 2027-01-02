@@ -40,6 +40,7 @@ import PartTimeSessionsList from '@/components/learners/PartTimeSessionsList.jsx
 import { partTimeSessions as sessionsApi } from '@/api/client.js';
 import { useLearnerRate } from '@/hooks/useLearnerRate.js';
 import EditClash from '@/components/ui/EditClash.jsx';
+import { MovedStudentSubjects } from '@/pages/subjects/NotOfferedSubjects.jsx';
 import { changedFields } from '@/utils/editChanges.js';
 import { TYPE_LABEL, MODE_LABEL, BASIS_LABEL, scheduleLines, lessonInHours } from '@/utils/learnerType.js';
 import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
@@ -215,9 +216,16 @@ export default function StudentProfile() {
      with zero confirmation. From the user's side this looked exactly
      like "no response from the system, whether saved or not". Both
      branches now surface via the app's standard toast system. */
+  // Subjects the new class doesn't offer, after a change of class (v5.350.0).
+  const [moved, setMoved] = useState(null);
   const { mutate: updateStudent, isPending: saving } = useMutation({
     mutationFn: data => studentsApi.update(studentId, data),
     onSuccess: (res) => {
+      const saved = res?.data ?? res;
+      if (saved?.subjectsNotOffered?.length) {
+        setMoved({ rows: saved.subjectsNotOffered, studentName: `${saved.firstName} ${saved.lastName}`, className: saved.subjectsNotOffered[0].className });
+      }
+      qc.invalidateQueries({ queryKey: ['enrolments-not-offered'] });
       qc.invalidateQueries({ queryKey: ['students', studentId] });
       qc.invalidateQueries({ queryKey: ['students'] });
       qc.invalidateQueries({ queryKey: ['finance', 'learner-rate'] });
@@ -397,6 +405,10 @@ td:last-child{font-weight:500}
 
   return (
     <div className="min-h-screen bg-slate-50">
+      {moved && (
+        <MovedStudentSubjects {...moved} onClose={() => setMoved(null)}
+          flash={(msg, type) => (type === 'error' ? toast.error(msg) : toast.success(msg))} />
+      )}
 
       {/* ── Profile header ─────────────────────────────────── */}
       <div className="bg-white border-b border-slate-200">

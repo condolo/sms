@@ -6,6 +6,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.350.0] - 2027-01-02 - Enrolments a class doesn't offer are caught
+
+Found at Mascit: five students were enrolled in optional subjects, then moved to a class that doesn't offer them. The enrolments stayed and nobody was told. Such a subject can't be marked or timetabled for them.
+
+### Added
+- **Changing a student's class** shows the subjects the new class doesn't offer. For each, the school adds it to the class as an optional subject, removes the student, or decides later. The move itself is saved either way, and nothing is removed automatically.
+- **Year-end promotion** lists the same subjects per class, in the preview and when done.
+- **Subjects → Warnings** lists every current student enrolled in a subject their class doesn't offer, with the same choices. When removing a student who has marks, the terms start un-ticked, so marks earned in the earlier class stay on that term's results.
+- The audit log records each change of a student's class from the student profile: who, when, from and to.
+
+### Changed
+- **Enrolling is refused when the class doesn't offer the subject**, one by one and with Enroll Class, and the message says to add it in Curriculum first. This replaces the v5.278.1 decision to allow it.
+
+### Fixed
+- **Year-end promotion could move a student more than once.** Classes were read one at a time, so with Year 10 → 11 and Year 11 → 12 in one run, the Year 10 students were picked up again by the next class, up to graduation. Who moves is now decided before anyone is moved. No school had used promotion.
+
+Applies to every school. No saved records are changed by this release.
+
+---
+
 ## [v5.349.2] - 2027-01-02 - Compulsory subjects show the whole class as enrolled
 
 Reported from Mascit: Year 7 Mathematics is compulsory, and Subjects → Enrollment said "0 of 2 in class" until "Enroll class" was clicked, while the Markbook already listed both students. The Markbook, registers, reports and timetable follow the class curriculum. This screen listed only saved enrolment records, which nothing creates for a compulsory subject. No marks were affected.

@@ -40,6 +40,7 @@ async function _classForms(ctx, schoolId, classIds) {
  *   has(classId, subjectId)  — the class takes it
  *   allows(lesson)           — the lesson's subject may be on this class's timetable
  *   refusal(lesson)          — why not
+ *   sameClass(a, b), classKey(id), className(id) — whichever id form is given
  */
 async function loadCurriculum(ctx, schoolId, classIds) {
   const cls = await _classForms(ctx, schoolId, classIds);
@@ -74,7 +75,8 @@ async function loadCurriculum(ctx, schoolId, classIds) {
     return !ids || ids.some(id => mine.has(id));  // not a Catalog subject: an activity
   };
   const refusal = (lesson) => `${lesson.subject || 'This subject'} is not in ${cls.nameOf(lesson.classId)}'s curriculum. Add it under Subjects → Curriculum first.`;
-  return { has, allows, refusal };
+  const sameClass = (a, b) => cls.keyOf(a) === cls.keyOf(b);
+  return { has, allows, refusal, sameClass, classKey: cls.keyOf, className: cls.nameOf };
 }
 
 /**

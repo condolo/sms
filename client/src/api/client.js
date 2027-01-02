@@ -1260,6 +1260,8 @@ export const studentSubjects = {
   list:     (params) => _get('/student-subjects', params),
   enroll:   (data)   => _post('/student-subjects', data),
   bulk:     (data)   => _post('/student-subjects/bulk', data),
+  /** Enrolled in a subject their class doesn't offer; ?classId=X (v5.350.0) */
+  notOffered: (params) => _get('/student-subjects/not-offered', params),
   /** keepTerms: term numbers whose marks stay (the student took the subject then). */
   unenroll: (id, force, keepTerms = []) => _delete(`/student-subjects/${id}${force ? `?force=true${keepTerms.length ? `&keepTerms=${keepTerms.join(',')}` : ''}` : ''}`),
   settle:   (data)   => _post('/student-subjects/settle', data),   // a report check's enrolment mismatch (v5.319.0)

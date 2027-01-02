@@ -161,7 +161,7 @@ Each subject needs:
 - **Curriculum** (Cambridge / IB / National / Custom)
 - **Applicable sections** (which school divisions offer this subject)
 
-Subjects are then linked to classes via the **Timetable** module.
+Subjects are then added to each class in **Subjects → Curriculum**. Students can be enrolled only in subjects their class offers. If a student changes class and keeps a subject the new class does not offer, Msingi asks what to do, and lists it under **Subjects → Warnings** until you decide.
 
 ---
 

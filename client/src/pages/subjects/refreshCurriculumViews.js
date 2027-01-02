@@ -33,6 +33,7 @@ const ENROLMENT_QUERY_PREFIXES = [
   ['student-subjects-counts'],
   ['subject-enrollments-class'],
   ['enrollment-warnings'],
+  ['enrolments-not-offered'],
   ['class-subjects', 'enrollment-analytics'],
   ['classes'],
   ['assessment'],
