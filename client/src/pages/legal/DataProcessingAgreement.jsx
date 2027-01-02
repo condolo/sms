@@ -56,7 +56,7 @@ const SECTIONS = [
     title: '6. Security Measures',
     body: [
       'Msingi implements the following technical and organisational security measures: AES-256 encryption at rest for all stored data; TLS 1.2 or higher encryption in transit; tenant isolation at the database layer ensuring no school can access another school\'s data; role-based access control (RBAC) enforced server-side on every API request; immutable academic records that cannot be silently edited after approval; and a full, permanent, attributable audit trail of all sensitive operations.',
-      'Msingi conducts regular security reviews and penetration testing. Results are available to Controllers on written request under a mutual non-disclosure agreement.',
+      'Msingi conducts security reviews and regular automated security checks. Results are available to Controllers on written request under a mutual non-disclosure agreement.',
     ],
   },
   {
