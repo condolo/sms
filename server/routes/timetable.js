@@ -59,6 +59,7 @@ const teacherAvailability = require('../utils/teacher-availability');
 const { computePlacement } = require('../utils/timetable-placement');
 const ttVersions = require('../utils/timetable-versions');
 const { computeAllocation } = require('../utils/allocation');
+const { loadTeachingCheck } = require('../utils/teaching-staff');
 const { loadCurriculum } = require('../utils/curriculum-guard');
 
 const router = express.Router();
@@ -1084,7 +1085,7 @@ router.get('/allocation', authMiddleware, PLAN, MODGATE, timetableManageAccess('
       tenantModel('streams', ctx).find({ schoolId, status: 'active' }).select('id classId name status').lean(),
       tenantModel('class_subjects', ctx).find({ schoolId, isActive: { $ne: false } }).select('classId subjectId isCompulsoryForClass isActive').limit(20000).lean(),
       tenantModel('subjects', ctx).find({ schoolId }).select('id name departmentId isActive').lean(),   // switched-off ones too, for their names
-      tenantModel('teachers', ctx).find({ schoolId }).select('id userId title firstName lastName status departmentId subjects').lean(),
+      tenantModel('teachers', ctx).find({ schoolId }).select('id userId title firstName lastName status departmentId subjects staffType extraRoles').lean(),
       tenantModel('teaching_assignments', ctx).find({ schoolId })
         .select('id classId className streamId streamName subjectId subjectName teacherId teacherName periodsPerWeek doubleLessons lessonGroupId preferredRoomName').limit(20000).lean(),
       tenantModel('timetable', ctx).find({ schoolId, isActive: true, academicYearId: yearId })
@@ -1092,7 +1093,8 @@ router.get('/allocation', authMiddleware, PLAN, MODGATE, timetableManageAccess('
       tenantModel('departments', ctx).find({ schoolId }).select('id name').lean(),
     ]);
     const electives = mergeElectiveForms(await loadElectiveInfo(ctx, schoolId, classes.flatMap(c => [c.id, c._id && String(c._id)])), classes);
-    const result = computeAllocation({ classes, streams, classSubjects, subjects, teachers, assignments, slots, electives });
+    const result = computeAllocation({ classes, streams, classSubjects, subjects, teachers, assignments, slots, electives,
+      isTeaching: await loadTeachingCheck(ctx, schoolId, teachers) });
     // A stream teacher sees only that stream's students, so say how many of the class
     // are in no active stream before its whole-class teachers are moved (v5.282.0).
     const leftovers = result.rows.filter(r => r.moveTo);
@@ -1704,6 +1706,8 @@ router.post('/substitutions/auto-assign', authMiddleware, PLAN, MODGATE, timetab
     ]);
 
     if (!uncovered.length) return ok(res, { assigned: 0, message: 'No uncovered lessons to assign.' });
+    // Never hand a lesson to HR, a driver or a cook (v5.353.0).
+    const isTeaching = await loadTeachingCheck(tenantContext(req), schoolId, allTeachers);
 
     const weeklyLoad = {};
     shared.uniqueLessons(weeklySlots).forEach(s => {
@@ -1742,6 +1746,7 @@ router.post('/substitutions/auto-assign', authMiddleware, PLAN, MODGATE, timetab
       const subjLower = (record.subject || '').toLowerCase().trim();
 
       const candidate = allTeachers
+        .filter(isTeaching)
         .map(t => {
           // Use userId as canonical id to match slot teacherId format
           const uid  = String(t.userId ?? '');
@@ -1941,6 +1946,7 @@ router.get('/available-teachers', authMiddleware, PLAN, MODGATE, timetableManage
     });
 
     const subjLower = subject.toLowerCase().trim();
+    const isTeaching = await loadTeachingCheck(tenantContext(req), schoolId, allTeachers);
 
     const available = allTeachers
       .filter(t => {
@@ -1974,17 +1980,19 @@ router.get('/available-teachers', authMiddleware, PLAN, MODGATE, timetableManage
           department:     t.department ?? null,
           weeklyLoad:     load,
           sameDepartment,
+          teaching:       isTeaching(t),
           suggested:      false,
         };
       })
       .sort((a, b) => {
-        // Same dept first, then ascending weekly load (most free at top)
+        // Teachers before other staff, then same dept, then ascending weekly load (most free at top)
+        if (a.teaching !== b.teaching) return a.teaching ? -1 : 1;
         if (a.sameDepartment && !b.sameDepartment) return -1;
         if (!a.sameDepartment && b.sameDepartment) return  1;
         return a.weeklyLoad - b.weeklyLoad;
       });
 
-    if (available.length) available[0].suggested = true;
+    if (available[0]?.teaching) available[0].suggested = true;
 
     return ok(res, { available, period, day, date });
   } catch (err) {

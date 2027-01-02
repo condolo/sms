@@ -8285,6 +8285,17 @@ Tests: `server/__tests__/routes/leavers-hidden-real-mongo.test.js`.
 
 ---
 
+## Who counts as a teacher (v5.353.0, 2027-01-02)
+
+`teachers` is the whole staff directory. `server/utils/teaching-staff.js` decides who is teaching staff: any assignment, any subjects, or a teaching staffType, extraRole or login role (`teacher`, `hod`, `section_head`, or a custom role with the word teacher in its key). With no staffType and no login role it answers true.
+
+- `GET /timetable/allocation`: `teachers[].teaching`; the summary counts only teaching staff.
+- `GET /timetable/available-teachers`: `teaching`, never `suggested` when false. Auto-assign skips them.
+- `GET /teachers?withTeaching=true` adds `teaching`. Use `client/src/components/StaffOptions.jsx` for any "choose a teacher" list.
+- `?teachingOnly=true` (the Teachers page) is unchanged and does not look at the login role.
+
+---
+
 ## Optional subjects per stream (v5.352.0, 2027-01-02)
 
 A `teaching_assignments` or `timetable` row with a `streamId` for an elective is for the enrolled students of that stream only. No new fields.

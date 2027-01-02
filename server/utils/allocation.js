@@ -37,7 +37,7 @@ const { computePlacement } = require('./timetable-placement');
 const nameOf = (t) => [t.title, t.firstName, t.lastName].filter(Boolean).join(' ') || t.name || t.email || 'Teacher';
 const byText = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { numeric: true });
 
-function computeAllocation({ classes = [], streams = [], classSubjects = [], subjects = [], teachers = [], assignments = [], slots = [], electives = null }) {
+function computeAllocation({ classes = [], streams = [], classSubjects = [], subjects = [], teachers = [], assignments = [], slots = [], electives = null, isTeaching = () => true }) {
   // ── Id forms → one key ─────────────────────────────────────
   const classKey = new Map();
   const classInfo = new Map();
@@ -70,6 +70,7 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
     teacherInfo.set(key, {
       teacherId: key, userId: t.userId || null, name: nameOf(t), departmentId: t.departmentId || null,
       canTeach: Array.isArray(t.subjects) ? t.subjects : [],
+      teaching: isTeaching(t),             // false = HR, drivers and so on: never nagged for having no classes
       staffStatus: t.status || 'active',   // active | on_leave | inactive | terminated
     });
   }
@@ -223,6 +224,7 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
   for (const pt of placement.teachers) { const t = tRows.get(pt.teacherId); if (t) t.placed = pt.placed; }
   const teacherRows = [...tRows.values()].map(t => ({
     teacherId: t.teacherId, userId: t.userId, name: t.name, departmentId: t.departmentId, canTeach: t.canTeach, staffStatus: t.staffStatus,
+    teaching: t.assignments > 0 || t.teaching !== false,
     assignments: t.assignments, classes: [...t.classes].sort(byText), subjects: [...t.subjects].sort(byText),
     needed: t.needed, missingTarget: t.missingTarget, placed: t.placed,
     status: t.assignments === 0 ? 'no_classes' : 'ok',
@@ -237,8 +239,8 @@ function computeAllocation({ classes = [], streams = [], classSubjects = [], sub
     done: out.filter(r => r.status === 'done').length,
     outsideCurriculum: outside.length,
     needsStream: out.filter(r => r.note === LEFTOVER).length,
-    teachers: teacherRows.length,
-    teachersWithNoClasses: teacherRows.filter(t => t.status === 'no_classes' && t.staffStatus === 'active').length,
+    teachers: teacherRows.filter(t => t.teaching).length,
+    teachersWithNoClasses: teacherRows.filter(t => t.teaching && t.status === 'no_classes' && t.staffStatus === 'active').length,
     rowsTeacherOnLeave: out.filter(r => r.teacherOnLeave).length,
     rowsTeacherNotCurrent: out.filter(r => r.teacherNotCurrent).length,
   };

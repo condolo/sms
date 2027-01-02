@@ -20,6 +20,7 @@ import {
   rooms        as roomsApi,
   streams      as streamsApi,
 } from '@/api/client.js';
+import StaffOptions from '@/components/StaffOptions.jsx';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
 import useAuthStore from '@/store/auth.js';
 
@@ -181,7 +182,7 @@ export default function TimetablePage() {
 
   const { data: teachersData } = useQuery({
     queryKey: ['teachers', 'picker'],
-    queryFn:  () => teachersApi.list({ limit: 200, status: 'active' }),
+    queryFn:  () => teachersApi.list({ limit: 200, status: 'active', withTeaching: 'true' }),
     staleTime: 5 * 60_000,
   });
 
@@ -727,9 +728,7 @@ export default function TimetablePage() {
                 className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-700 max-w-xs"
               >
                 <option value="">Select teacher…</option>
-                {teacherList.map(t => (
-                  <option key={teacherKey(t)} value={teacherKey(t)}>{t.firstName} {t.lastName}</option>
-                ))}
+                <StaffOptions staff={teacherList} valueOf={teacherKey} />
               </select>
               {selectedTeacher && (
                 <span className="text-xs text-slate-400">

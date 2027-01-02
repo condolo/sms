@@ -25,6 +25,7 @@ import {
   rooms as roomsApi,
   streams as streamsApi,
 } from '@/api/client.js';
+import StaffOptions from '@/components/StaffOptions.jsx';
 import { DAYS, DAY_FULL, DEFAULT_BELL } from '../constants.js';
 import { FField, iCls } from './TimetablePrimitives.jsx';
 import SharedClassesField from './SharedClassesField.jsx';
@@ -116,7 +117,7 @@ export default function AddSlotSlideOver({
   /* ── Teachers ────────────────────────────────────────────── */
   const { data: teachersData } = useQuery({
     queryKey: ['teachers', 'picker'],
-    queryFn:  () => teachersApi.list({ limit: 200, status: 'active' }),
+    queryFn:  () => teachersApi.list({ limit: 200, status: 'active', withTeaching: 'true' }),
     staleTime: 5 * 60_000,
   });
   const teachers = teachersData?.data ?? [];
@@ -477,12 +478,7 @@ export default function AddSlotSlideOver({
               className={iCls()}
             >
               <option value="">No teacher assigned</option>
-              {teachers.map(t => (
-                <option key={teacherKey(t)} value={teacherKey(t)}>
-                  {t.firstName} {t.lastName}
-                  {t.department ? ` · ${t.department}` : ''}
-                </option>
-              ))}
+              <StaffOptions staff={teachers} valueOf={teacherKey} labelOf={t => `${t.firstName} ${t.lastName}${t.department ? ` · ${t.department}` : ''}`} />
             </select>
           </FField>
 
@@ -512,9 +508,7 @@ export default function AddSlotSlideOver({
               className={iCls(errors.coTeacherIds)}
             >
               <option value="">Add a co-teacher…</option>
-              {teachers.filter(t => teacherKey(t) !== form.teacherId && !form.coTeacherIds.includes(teacherKey(t))).map(t => (
-                <option key={teacherKey(t)} value={teacherKey(t)}>{t.firstName} {t.lastName}</option>
-              ))}
+              <StaffOptions staff={teachers.filter(t => teacherKey(t) !== form.teacherId && !form.coTeacherIds.includes(teacherKey(t)))} valueOf={teacherKey} />
             </select>
             <p className="text-[11px] text-slate-400 mt-0.5">
               Teaches this lesson too: shown on their timetable and checked for clashes like the main teacher.
@@ -533,12 +527,7 @@ export default function AddSlotSlideOver({
               className={iCls(errors.assistantTeacherId)}
             >
               <option value="">No assistant teacher</option>
-              {teachers.map(t => (
-                <option key={teacherKey(t)} value={teacherKey(t)}>
-                  {t.firstName} {t.lastName}
-                  {t.department ? ` · ${t.department}` : ''}
-                </option>
-              ))}
+              <StaffOptions staff={teachers} valueOf={teacherKey} labelOf={t => `${t.firstName} ${t.lastName}${t.department ? ` · ${t.department}` : ''}`} />
             </select>
             <p className="text-[11px] text-slate-400 mt-0.5">
               Shown alongside the primary teacher on this slot — for a teaching assistant. Doesn't affect attendance, grading, or scheduling conflict checks (use Also teaching for a co-teacher).
