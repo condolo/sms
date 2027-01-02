@@ -6,6 +6,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.349.1] - 2027-01-02 - Data agreement says what testing is done
+
+### Changed
+- **Data Processing Agreement, section 6:** "regular security reviews and penetration testing" is now "security reviews and regular automated security checks". No penetration test by a specialist has been booked. Results are still available to schools on written request.
+
+---
+
 ## [v5.349.0] - 2027-01-01 - Public website corrections
 
 A review of msingi.io found wrong contact details, a missing picture and pages that disagreed with each other.
