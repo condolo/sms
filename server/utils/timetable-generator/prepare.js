@@ -26,7 +26,7 @@ const { tenantModel } = require('../tenant-model');
 const { resolveAcademicPeriod } = require('../academic-period');
 const { getTimetableSettings, dayLabel } = require('../timetable-settings');
 const { resolveBellSchedule } = require('../../routes/bell-schedule');
-const { loadElectiveInfo, isElectiveFor, enrolledIn, canShareSlot, streamsOfElective } = require('../elective-groups');
+const { loadElectiveInfo, mergeElectiveForms, isElectiveFor, enrolledIn, canShareSlot, streamsOfElective } = require('../elective-groups');
 const { lessonStreams } = require('../lesson-audience');
 const { subjectTimeBlock } = require('../timetable-settings');
 const { uniqueLessons } = require('../shared-lessons');
@@ -150,22 +150,7 @@ async function buildProblem(schoolId, ctx, scope = {}) {
 
   // ── Electives (option groups, v5.269.1) — utils/elective-groups.js ──
   // Merged per class key, since class_subjects / students may store either id form.
-  const rawElec = await loadElectiveInfo(ctx, schoolId, scopeIdForms);
-  const elecInfo = { classes: new Map() };
-  for (const c of scopeClasses) {
-    const merged = { electives: new Set(), enrolled: new Map(), streamOf: new Map() };
-    for (const f of [c.id, c._id && String(c._id)].filter(Boolean)) {
-      const e = rawElec.classes.get(String(f));
-      if (!e) continue;
-      e.electives.forEach(x => merged.electives.add(x));
-      for (const [subj, set] of e.enrolled) {
-        if (!merged.enrolled.has(subj)) merged.enrolled.set(subj, new Set());
-        set.forEach(x => merged.enrolled.get(subj).add(x));
-      }
-      for (const [stu, st] of e.streamOf) merged.streamOf.set(stu, st);
-    }
-    elecInfo.classes.set(classKeyOf(c), merged);
-  }
+  const elecInfo = mergeElectiveForms(await loadElectiveInfo(ctx, schoolId, scopeIdForms), scopeClasses);
   const isElec = (k, subjectId) => isElectiveFor(elecInfo, k, subjectId);
   // One group per class + elective subject + teacher. Lessons of a group
   // have streamId null and `groupId`; see solver.js audienceClash().

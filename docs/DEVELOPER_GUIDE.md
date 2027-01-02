@@ -8285,6 +8285,18 @@ Tests: `server/__tests__/routes/leavers-hidden-real-mongo.test.js`.
 
 ---
 
+## Options that can run together (v5.351.0, 2027-01-02)
+
+`GET /api/timetable/option-pairs` (manage-timetable read) → `[{ classId, className, sectionKey, pairs, options, notTaken }]`. View only.
+
+- **One rule:** `canShareSlot` in `utils/elective-groups.js`, as used by the generator and the clash checks. Never write a second version; a test checks the list against `buildProblem().groups`.
+- `utils/option-pairs.js` adds only the teacher check. Lessons linked as taught together need every teacher free; unlinked rows are separate sets of lessons, so a second teacher can make a pair possible (`sameTeacher` otherwise).
+- `mergeElectiveForms(raw, classes)` merges the two id forms of a class; the generator and this route both use it.
+- `apart[].students` is sent only when the viewer has `students: read`; otherwise only `count`.
+- Client: `pages/timetable/components/OptionPairsModal.jsx`, opened from `AllocationView`.
+
+---
+
 ## Enrolled in a subject the class doesn't offer (v5.350.0, 2027-01-02)
 
 **Rule:** a `student_subjects` row may outlive a change of class, and is never removed automatically. Anything that moves students must report it; anything that enrols must refuse it. Both use `server/utils/enrolment-fit.js`.

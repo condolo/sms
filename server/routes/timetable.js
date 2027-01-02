@@ -36,7 +36,7 @@ const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
 const { moduleGate }     = require('../middleware/module-gate');
-const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
+const { rbac, hasPermission, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { _model }         = require('../utils/model');
 const { getPublishState, markTimetableChanged, publishedReader, timetableReaderFor } = require('../utils/timetable-publish');
@@ -49,7 +49,8 @@ const { resolveAcademicPeriod } = require('../utils/academic-period');
 const { isYearArchived } = require('../utils/archival');
 const ScopeEngine = require('../utils/scopeEngine');
 const { timesOverlap, checkConflicts, batchConflicts } = require('../utils/timetable-conflicts');
-const { loadElectiveInfo } = require('../utils/elective-groups');
+const { loadElectiveInfo, mergeElectiveForms } = require('../utils/elective-groups');
+const { optionPairs } = require('../utils/option-pairs');
 const { studentStreamOr, teacherLessonClause, lessonTeacherIds, audiencesOverlap, filterElectivesForStudent } = require('../utils/lesson-audience');
 const { loadTeacherKeyOf } = require('../utils/teacher-keys');
 const shared = require('../utils/shared-lessons');
@@ -1030,6 +1031,43 @@ async function _publishScopeInfo(req) {
     return { publishScope: null };
   }
 }
+
+/* ── GET /api/timetable/option-pairs ─ Options that can run at the same time (v5.351.0) ──
+   View only, by the generator's own rule (utils/option-pairs.js). Student names go only to
+   someone who can see students; anyone else gets how many take both. */
+router.get('/option-pairs', authMiddleware, PLAN, MODGATE, timetableManageAccess('read'), async (req, res) => {
+  try {
+    const { schoolId } = req.jwtUser;
+    const ctx = tenantContext(req);
+    const classes = await tenantModel('classes', ctx).find({ schoolId, status: { $ne: 'inactive' } }).select('id name sectionKey order').sort({ order: 1, name: 1 }).lean();
+    const keyOf = new Map();
+    for (const c of classes) for (const f of [c.id, c._id && String(c._id)].filter(Boolean)) keyOf.set(String(f), c.id || String(c._id));
+    const forms = [...keyOf.keys()];
+    const [raw, curriculum, subjects, assignments, teacherKeyOf, seesStudents] = await Promise.all([
+      loadElectiveInfo(ctx, schoolId, forms),
+      loadCurriculum(ctx, schoolId, classes.map(c => c.id || String(c._id))),
+      tenantModel('subjects', ctx).find({ schoolId, isActive: { $ne: false } }).select('id name').lean(),
+      tenantModel('teaching_assignments', ctx).find({ schoolId, classId: { $in: forms } }).select('classId subjectId teacherId teacherName periodsPerWeek lessonGroupId').limit(20000).lean(),
+      loadTeacherKeyOf(ctx, schoolId),
+      hasPermission(req, 'students', 'read'),
+    ]);
+    const info = mergeElectiveForms(raw, classes);
+    let studentName = null;
+    if (seesStudents) {
+      const ids = [...new Set([...info.classes.values()].flatMap(c => [...c.enrolled.values()].flatMap(s => [...s])))];
+      const rows = ids.length ? await tenantModel('students', ctx).find({ schoolId, status: 'active', classId: { $in: forms } }).select('id firstName lastName').lean() : [];
+      studentName = new Map(rows.map(s => [s.id || String(s._id), [s.firstName, s.lastName].filter(Boolean).join(' ')]));
+    }
+    return ok(res, optionPairs({
+      classes: classes.map(c => ({ key: c.id || String(c._id), name: c.name, sectionKey: c.sectionKey })),
+      info,
+      subjects: new Map(subjects.map(s => [String(s.id), s])),
+      offered: (k, subjectId) => curriculum.has(k, subjectId),
+      assignments: assignments.map(a => ({ ...a, classKey: keyOf.get(String(a.classId)) })),
+      teacherKeyOf, studentName,
+    }));
+  } catch (err) { console.error('[timetable GET /option-pairs]', err); return E.serverError(res); }
+});
 
 /* ── GET /api/timetable/allocation ─ Subject allocation (utils/allocation.js, v5.273.0) ──
    Every class × subject in the curriculum with its teachers, lessons per week and lessons

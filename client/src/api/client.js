@@ -797,6 +797,7 @@ export const timetable = {
   saveSettings: (data)      => _put('/timetable/settings', data),
   placement:    ()          => _get('/timetable/placement'),
   allocation:   ()          => _get('/timetable/allocation'),
+  optionPairs:  ()          => _get('/timetable/option-pairs'),
   // Teacher availability (v5.268.0)
   availability:     ()                 => _get('/timetable/availability'),
   saveAvailability: (teacherId, data)  => _put(`/timetable/availability/${encodeURIComponent(teacherId)}`, data),
