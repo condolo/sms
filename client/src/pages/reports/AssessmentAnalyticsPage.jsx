@@ -175,12 +175,12 @@ function EnrollmentCoverageTable({ classes, sort, setSort }) {
   return (
     <Card title="Subject Enrollment Coverage by Class">
       <p className="text-xs text-slate-400 -mt-2 mb-3">
-        A compulsory subject short of its class roster is flagged below (Gap). An elective's partial coverage is expected and never flagged.
+        A compulsory subject includes every student in the class. An elective counts the students enrolled in it.
       </p>
       {unenrolledTotal > 0 && (
         <div className="flex items-center gap-2 bg-red-50 border border-red-100 text-red-700 text-xs font-medium rounded-lg px-3 py-2 mb-3">
           <AlertTriangle size={14} />
-          {unenrolledTotal} active student{unenrolledTotal !== 1 ? 's are' : ' is'} enrolled in zero subjects across the classes shown — check the Subjects → Enrollment tab.
+          {unenrolledTotal} active student{unenrolledTotal !== 1 ? 's take' : ' takes'} no subjects across the classes shown — check the Subjects → Enrollment tab.
         </div>
       )}
       {rows.length === 0 ? (
@@ -196,7 +196,6 @@ function EnrollmentCoverageTable({ classes, sort, setSort }) {
                   { col: 'isCompulsory', label: 'Type' },
                   { col: 'enrolled', label: 'Enrolled' },
                   { col: 'enrollmentPct', label: 'Coverage' },
-                  { col: 'gap', label: 'Gap' },
                 ].map(({ col, label }) => (
                   <th
                     key={col}
@@ -211,7 +210,7 @@ function EnrollmentCoverageTable({ classes, sort, setSort }) {
             </thead>
             <tbody>
               {sorted.map((row, i) => (
-                <tr key={`${row.classId}::${row.subjectId}`} className={`border-b border-slate-50 ${row.gap > 0 ? 'bg-red-50/60' : i % 2 === 0 ? '' : 'bg-slate-50/40'}`}>
+                <tr key={`${row.classId}::${row.subjectId}`} className={`border-b border-slate-50 ${i % 2 === 0 ? '' : 'bg-slate-50/40'}`}>
                   <td className="py-2.5 px-3 font-medium text-slate-800">{row.className}</td>
                   <td className="py-2.5 px-3 text-slate-700">{row.subject}</td>
                   <td className="py-2.5 px-3">
@@ -229,15 +228,6 @@ function EnrollmentCoverageTable({ classes, sort, setSort }) {
                       </div>
                       <span className="text-slate-700 font-medium">{row.enrollmentPct != null ? `${row.enrollmentPct}%` : '—'}</span>
                     </div>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    {row.gap == null ? (
-                      <span className="text-slate-300">—</span>
-                    ) : row.gap > 0 ? (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700">{row.gap} missing</span>
-                    ) : (
-                      <span className="text-emerald-600 font-medium">0</span>
-                    )}
                   </td>
                 </tr>
               ))}

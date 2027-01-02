@@ -3,7 +3,9 @@
 
    Flow:
      1. Pick a class → see its subjects (from class curriculum)
-     2. Click a subject → right panel shows enrolled students
+     2. Click a subject → right panel shows who takes it
+   Compulsory for the class (★): everyone in it, with nothing to add or
+   remove. Optional:
      3. Add individual student via search or bulk-enroll class
      4. Remove (unenroll) individual student
    ============================================================ */
@@ -57,14 +59,10 @@ export default function EnrollmentTab({ flash }) {
   });
 
   // Enrolled students for selected subject
-  const { data: enrollments = [], isLoading: enrollLoading, refetch: refetchEnroll } = useQuery({
+  const { data: enrollments = [], isLoading: enrollLoading, isError: enrollError, refetch: refetchEnroll } = useQuery({
     queryKey: ['subject-enrollments-class', classId, subjectId],
-    queryFn:  () => enrollApi.list({ subjectId }),
-    select:   r => {
-      const all = r?.data ?? (Array.isArray(r) ? r : []);
-      // Filter to this class only
-      return all.filter(e => e.classId === classId || e.student?.classId === classId);
-    },
+    queryFn:  () => enrollApi.list({ subjectId, classId }),
+    select:   r => r?.data ?? (Array.isArray(r) ? r : []),
     enabled:  !!subjectId && !!classId,
     staleTime: 0,
   });
@@ -89,6 +87,7 @@ export default function EnrollmentTab({ flash }) {
     : [];
 
   const selectedSubject = curriculumSubjects.find(cs => cs.subjectId === subjectId);
+  const automatic       = !!selectedSubject && selectedSubject.isCompulsoryForClass !== false;   // the whole class takes it
   const selectedClass   = classes.find(c => c.id === classId);
   const sectionKey      = selectedClass?.sectionKey ?? '';
 
@@ -251,18 +250,25 @@ export default function EnrollmentTab({ flash }) {
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-900 truncate">{selectedSubject?.subject?.name ?? subjectId}</p>
-                <p className="text-xs text-slate-500">{selectedClass?.name} · {enrollments.length} enrolled</p>
+                <p className="text-xs text-slate-500">{selectedClass?.name} · {automatic ? 'Compulsory' : `${enrollments.length} enrolled`}</p>
               </div>
               {/* Bulk enroll button */}
-              {canEdit && <button onClick={handleBulkEnroll} disabled={bulking}
+              {canEdit && !automatic && <button onClick={handleBulkEnroll} disabled={bulking}
                 className="ml-auto shrink-0 flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs text-white hover:bg-violet-700 disabled:opacity-50 transition font-medium">
                 {bulking ? <Loader2 size={12} className="animate-spin" /> : <UserPlus size={12} />}
                 {bulking ? 'Enrolling…' : 'Enroll class'}
               </button>}
             </div>
 
+            {automatic && (
+              <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
+                <p className="font-semibold">Everyone in {selectedClass?.name} takes this subject</p>
+                <p className="mt-1 text-violet-800">It is compulsory for this class, so students are included automatically, and so is anyone who joins later. If only some students take it, make it optional in the Curriculum tab.</p>
+              </div>
+            )}
+
             {/* Search & add individual */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
+            {!automatic && <div className="rounded-xl border border-slate-200 bg-white p-4">
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Add Individual Student</p>
               <div className="relative">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -291,18 +297,22 @@ export default function EnrollmentTab({ flash }) {
                   }
                 </div>
               )}
-            </div>
+            </div>}
           </div>
 
           {/* ── Right: Enrolled students list ──────────────── */}
           <div>
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-semibold text-slate-900">Enrolled Students</h2>
-              <span className="text-xs text-slate-500">{enrollments.length} of {classStudents.length} in class</span>
+              {!enrollLoading && !enrollError && <span className="text-xs text-slate-500">{automatic ? `Whole class · ${enrollments.length}` : `${enrollments.length} of ${classStudents.length} in class`}</span>}
             </div>
 
             {enrollLoading ? (
               <div className="py-12 text-center text-slate-400 flex items-center justify-center gap-2 text-sm"><Loader2 size={16} className="animate-spin" />Loading…</div>
+            ) : enrollError ? (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">The list did not load. Refresh the page to try again.</p>
+            ) : enrollments.length === 0 && automatic ? (
+              <p className="rounded-xl border-2 border-dashed border-slate-200 py-12 text-center text-sm text-slate-400">No students in this class yet</p>
             ) : enrollments.length === 0 ? (
               <div className="rounded-xl border-2 border-dashed border-slate-200 py-12 text-center">
                 <Users size={24} className="mx-auto text-slate-300 mb-2" />
@@ -312,7 +322,7 @@ export default function EnrollmentTab({ flash }) {
             ) : (
               <div className="space-y-1">
                 {enrollments.map(e => (
-                  <div key={e.id} className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-white px-3 py-2.5 hover:bg-slate-50 transition">
+                  <div key={e.studentId} className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-white px-3 py-2.5 hover:bg-slate-50 transition">
                     <div className="h-7 w-7 shrink-0 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 text-xs font-semibold">
                       {(e.student?.firstName?.[0] ?? '?').toUpperCase()}
                     </div>
@@ -322,7 +332,7 @@ export default function EnrollmentTab({ flash }) {
                       </p>
                       {e.student?.admissionNumber && <p className="text-[11px] text-slate-400">{e.student.admissionNumber}</p>}
                     </div>
-                    {canEdit && <button onClick={() => handleUnenroll(e.id, e.student ? `${e.student.firstName} ${e.student.lastName}` : 'this student')} disabled={unenrolling === e.id}
+                    {canEdit && !e.automatic && <button onClick={() => handleUnenroll(e.id, e.student ? `${e.student.firstName} ${e.student.lastName}` : 'this student')} disabled={unenrolling === e.id}
                       className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 disabled:opacity-50 transition" title="Unenroll">
                       {unenrolling === e.id ? <Loader2 size={13} className="animate-spin" /> : <UserMinus size={13} />}
                     </button>}

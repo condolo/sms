@@ -74,6 +74,50 @@ function seed() {
   });
 }
 
+/* Reported (2027-01-02, Mascit): Year 7 Mathematics ★ showed "0 of 2 in class"
+   in Subjects → Enrollment until "Enroll class" was clicked, while the
+   Markbook listed both students. */
+describe('GET /student-subjects?subjectId&classId: who in the class takes it', () => {
+  beforeEach(() => {
+    seed();
+    mockDb.data.students.push({ id: 'z', schoolId: 'sch_2', classId: 'c7', status: 'active', firstName: 'OTHER', lastName: 'X' });
+  });
+  const list = async (subjectId, classId) => (await app().get(`/api/student-subjects?subjectId=${subjectId}&classId=${classId}`)).body.data;
+  const ids = (rows) => rows.map(r => r.studentId);
+
+  test('compulsory = the whole class, with no enrolment records and none created', async () => {
+    const before = mockDb.data.student_subjects.length;
+    const eng = await list('eng', 'c7');
+    expect(ids(eng)).toEqual(['a', 'b', 'c']);
+    expect(eng.every(r => r.automatic && r.id === null && r.student.firstName)).toBe(true);
+    expect(ids(await list('math', 'c7'))).toEqual(['a', 'b', 'c']);      // one record, one leaver
+    expect(mockDb.data.student_subjects.length).toBe(before);
+  });
+  test('optional = enrolled students of this class only, by the class they are in now', async () => {
+    mockDb.data.student_subjects.push({ id: 'r8', schoolId: S, studentId: 'e', subjectId: 'kis', classId: 'c7' });   // enrolled while in Year 7
+    const kis = await list('kis', 'c8');
+    expect(ids(kis)).toEqual(['d', 'e']);
+    expect(kis.map(r => r.id)).toEqual(['r3', 'r8']);
+    expect(kis.some(r => r.automatic)).toBe(false);
+  });
+  test('matches the count shown on the Subjects list', async () => {
+    const counts = (await app().get('/api/student-subjects/counts')).body.data;
+    for (const sub of ['math', 'eng', 'kis', 'fre']) {
+      expect((await list(sub, 'c7')).length + (await list(sub, 'c8')).length).toBe(counts[sub]);
+    }
+  });
+});
+
+describe('GET /class-subjects/enrollment-warnings counts compulsory subjects', () => {
+  test('a student with no enrolment record still takes the compulsory ones', async () => {
+    seed();
+    mockDb.data.subject_rules = [{ id: 'rule', schoolId: S, classPattern: 'c7', minSubjects: 4, maxSubjects: 5 }];
+    const res = await app().get('/api/class-subjects/enrollment-warnings?classId=c7');
+    const cls = res.body.data.classes[0];
+    expect(cls.students.map(s => s.subjectCount)).toEqual([4, 4, 4]);
+  });
+});
+
 describe('GET /student-subjects/counts follows rosters', () => {
   beforeEach(seed);
   test('compulsory = every active student of those classes; elective = enrolled only; leavers excluded', async () => {

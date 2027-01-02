@@ -9,7 +9,8 @@ const express        = require('express');
 const { authMiddleware } = require('../middleware/auth');
 const { rbac }           = require('../middleware/rbac');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
-const { HAS_LEFT } = require('../utils/student-status');
+const { HAS_LEFT, stillHere } = require('../utils/student-status');
+const { idOf } = require('../utils/subject-takers');
 const { ok, created, fail, E } = require('../utils/response');
 const AuditService       = require('../services/audit');
 const {
@@ -102,15 +103,44 @@ router.get('/counts', authMiddleware, async (req, res) => { // rbac: intentional
   } catch (err) { console.error('[student-subjects GET /counts]', err); return E.serverError(res); }
 });
 
+/* Who in this class takes this subject (v5.349.2), as Subjects → Enrollment
+   lists it. Compulsory for the class: every student in it, each marked
+   `automatic` and with no enrolment to remove. Optional: those enrolled. The
+   class is the student's own, never the one saved on the enrolment row, so a
+   student who moved is not listed in the class they left. */
+async function _takersInClass(ctx, { schoolId, subjectId, classId }) {
+  const cls = await tenantModel('classes', ctx)
+    .findOne({ schoolId, $or: [{ id: classId }, ...(/^[a-f\d]{24}$/i.test(classId) ? [{ _id: classId }] : [])] }).select('id name').lean();
+  const forms = [...new Set([classId, cls?.id, cls?._id && String(cls._id)].filter(Boolean))];
+  const [link, students] = await Promise.all([
+    tenantModel('class_subjects', ctx).findOne({ schoolId, subjectId, classId: { $in: forms }, isActive: { $ne: false } }).select('isCompulsoryForClass').lean(),
+    tenantModel('students', ctx).find({ schoolId, classId: { $in: forms }, status: stillHere() })
+      .select('id firstName lastName admissionNumber classId status').lean(),
+  ]);
+  const byForm = new Map(students.flatMap(s => [s.id, s._id && String(s._id)].filter(Boolean).map(f => [f, s])));
+  const entry = (s, row) => ({ ...row, studentId: idOf(s), student: { ...s, id: idOf(s) }, className: cls?.name ?? null });
+  const byName = (a, b) => `${a.student.firstName} ${a.student.lastName}`.localeCompare(`${b.student.firstName} ${b.student.lastName}`);
+  if (link && link.isCompulsoryForClass !== false) {
+    return students.map(s => entry(s, { id: null, schoolId, subjectId, automatic: true })).sort(byName);
+  }
+  const rows = students.length
+    ? await tenantModel('student_subjects', ctx).find({ schoolId, subjectId, studentId: { $in: [...byForm.keys()] } }).lean()
+    : [];
+  return rows.map(r => entry(byForm.get(r.studentId), r)).sort(byName);
+}
+
 /* GET /api/student-subjects
+   ?subjectId=X&classId=Y — who in that class takes the subject (see above)
    ?subjectId=X  — list enrollments for a subject (includes student + class name)
    ?studentId=X  — list subjects a student is enrolled in */
 router.get('/', authMiddleware, rbac('subjects', 'read'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
-    const { subjectId, studentId } = req.query;
+    const { subjectId, studentId, classId } = req.query;
 
     if (!subjectId && !studentId) return E.badRequest(res, 'subjectId or studentId required');
+    if ([subjectId, studentId, classId].some(v => v !== undefined && typeof v !== 'string')) return E.badRequest(res, 'subjectId, studentId and classId must be text');
+    if (subjectId && classId) return ok(res, await _takersInClass(tenantContext(req), { schoolId, subjectId, classId }));
 
     const filter = { schoolId };
     if (subjectId) filter.subjectId = subjectId;

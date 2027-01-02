@@ -18,7 +18,8 @@ const { v4: uuidv4 } = require('uuid');
 const { authMiddleware } = require('../middleware/auth');
 const { rbac }           = require('../middleware/rbac');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
-const { stillHere, notLeavers } = require('../utils/student-status');
+const { stillHere } = require('../utils/student-status');
+const { subjectsTaken, idOf } = require('../utils/subject-takers');
 const { ok, created, E } = require('../utils/response');
 const ScopeEngine         = require('../utils/scopeEngine');
 const { scopeMiddleware } = require('../middleware/scopeMiddleware');
@@ -139,12 +140,14 @@ router.get('/enrollment-warnings', authMiddleware, async (req, res) => { // rbac
       .select('id firstName lastName admissionNumber classId')
       .lean();
 
-    /* 4. Count enrollments per student via aggregation */
-    const enrollAgg = await tenantModel('student_subjects', tenantContext(req)).aggregate([
-      { $match: { schoolId, classId: { $in: classIds } } },
-      { $group: { _id: '$studentId', count: { $sum: 1 } } },
+    /* 4. Subjects each student takes: compulsory ones included (v5.349.2) */
+    const [links, rows] = await Promise.all([
+      tenantModel('class_subjects', tenantContext(req))
+        .find({ schoolId, classId: { $in: classIds }, isActive: { $ne: false } }).select('classId subjectId isCompulsoryForClass').lean(),
+      tenantModel('student_subjects', tenantContext(req))
+        .find({ schoolId, studentId: { $in: students.map(s => s.id) } }).select('studentId subjectId classId').lean(),
     ]);
-    const enrollMap = Object.fromEntries(enrollAgg.map(e => [e._id, e.count]));
+    const taken = subjectsTaken({ students, links, rows });
 
     /* 5. Group students by class and evaluate against rules */
     const classBuckets = {};
@@ -154,7 +157,7 @@ router.get('/enrollment-warnings', authMiddleware, async (req, res) => { // rbac
     for (const s of students) {
       const bucket = classBuckets[s.classId];
       if (!bucket) continue;
-      const count  = enrollMap[s.id] ?? 0;
+      const count  = taken.get(idOf(s))?.size ?? 0;
       const rule   = bucket.rule;
       let status   = 'no_rule';
       if (rule) {
@@ -211,18 +214,17 @@ router.get('/enrollment-warnings', authMiddleware, async (req, res) => { // rbac
    Per-class SUBJECT-enrollment coverage — a different axis than
    enrollment-warnings above (which checks per-STUDENT subject counts
    against min/max rules). This checks, for every subject on a class's
-   curriculum, how many of that class's active students are actually
-   enrolled in it — and separately flags students with ZERO subject
-   enrollments at all. Direct motivation: this is exactly the shape of
+   curriculum, how many of that class's active students take it — and
+   separately flags students who take NO subject at all. Direct motivation: this is exactly the shape of
    gap that hid 6 students missing from a Kiswahili elective roster
    for weeks with nothing surfacing it (4 had no elective enrollment
    at all; 2 were enrolled in French instead) — this view is what
    would have caught that immediately instead of only after a parent
    complaint.
-   A compulsory subject should cover every active student in the
-   class — any shortfall there is a missed enrollment, not a choice,
-   so it's flagged (`gap`). An elective's shortfall is expected (the
-   roster splits across electives) — no gap is computed for those.
+   A compulsory subject covers every active student in the class,
+   with or without an enrolment record (v5.349.2: it used to count
+   only the records, and called the rest "missing"). An elective
+   counts the students enrolled in it; part of the class is expected.
    Scope: same posture as every other teacher-facing roster view this
    session touched — unrestricted for management, narrowed to the
    caller's own assigned classes otherwise (resolveClassPickerScope,
@@ -283,20 +285,19 @@ async function _buildEnrollmentAnalytics(req) {
   for (const m of classMeta) for (const f of m.forms) formToCanonical[f] = m.canonicalId;
   const allClassIdForms = Object.keys(formToCanonical);
 
-  const gone = await notLeavers(tenantContext(req), schoolId);
-  const [links, students, enrollAgg, enrollments] = await Promise.all([
+  const [links, students] = await Promise.all([
     tenantModel('class_subjects', tenantContext(req))
       .find({ schoolId, classId: { $in: allClassIdForms }, isActive: { $ne: false } }).lean(),
     tenantModel('students', tenantContext(req))
       .find({ schoolId, classId: { $in: allClassIdForms }, status: stillHere() })
       .select('id classId').lean(),
-    tenantModel('student_subjects', tenantContext(req)).aggregate([
-      { $match: { schoolId, classId: { $in: allClassIdForms }, ...gone } },
-      { $group: { _id: { classId: '$classId', subjectId: '$subjectId' }, count: { $sum: 1 } } },
-    ]),
-    tenantModel('student_subjects', tenantContext(req))
-      .find({ schoolId, classId: { $in: allClassIdForms }, ...gone }).select('studentId classId').lean(),
   ]);
+  const studentForms = students.flatMap(s => [s.id, s._id != null ? String(s._id) : null]).filter(Boolean);
+  const rows = studentForms.length
+    ? await tenantModel('student_subjects', tenantContext(req))
+      .find({ schoolId, studentId: { $in: studentForms } }).select('studentId subjectId classId').lean()
+    : [];
+  const taken = subjectsTaken({ students, links, rows, keyOf: id => formToCanonical[id] ?? String(id) });
 
   const subjectIds = [...new Set(links.map(l => l.subjectId))];
   const subjectDocs = subjectIds.length
@@ -307,7 +308,7 @@ async function _buildEnrollmentAnalytics(req) {
   const rosterByClass = {};
   for (const s of students) {
     const canonicalId = formToCanonical[s.classId];
-    if (canonicalId) (rosterByClass[canonicalId] ??= []).push(s.id);
+    if (canonicalId) (rosterByClass[canonicalId] ??= []).push(idOf(s));
   }
 
   // De-duped by (class, subject) — the same class referenced via two
@@ -324,27 +325,13 @@ async function _buildEnrollmentAnalytics(req) {
     }
   }
 
-  const enrollCountMap = {}; // `${canonicalClassId}::${subjectId}` -> count
-  for (const e of enrollAgg) {
-    const canonicalId = formToCanonical[e._id.classId];
-    if (!canonicalId) continue;
-    const key = `${canonicalId}::${e._id.subjectId}`;
-    enrollCountMap[key] = (enrollCountMap[key] ?? 0) + e.count;
-  }
-
-  const enrolledStudentKeys = new Set();
-  for (const e of enrollments) {
-    const canonicalId = formToCanonical[e.classId];
-    if (canonicalId) enrolledStudentKeys.add(`${canonicalId}::${e.studentId}`);
-  }
-
   const result = classMeta.map(({ canonicalId, name }) => {
     const roster = rosterByClass[canonicalId] ?? [];
     const subjects = [...linkByKey.values()]
       .filter(l => l.classId === canonicalId)
       .map(l => {
-        const enrolled = enrollCountMap[`${canonicalId}::${l.subjectId}`] ?? 0;
-        const isCompulsory = !!l.isCompulsoryForClass;
+        const enrolled = roster.filter(sid => taken.get(sid)?.has(l.subjectId)).length;
+        const isCompulsory = l.isCompulsoryForClass !== false;
         return {
           subjectId:    l.subjectId,
           subject:      subjectNameMap[l.subjectId] ?? l.subjectId,
@@ -352,12 +339,11 @@ async function _buildEnrollmentAnalytics(req) {
           enrolled,
           rosterSize:   roster.length,
           enrollmentPct: roster.length ? Math.round((enrolled / roster.length) * 1000) / 10 : null,
-          gap: isCompulsory ? Math.max(0, roster.length - enrolled) : null,
         };
       })
       .sort((a, b) => a.subject.localeCompare(b.subject));
 
-    const unenrolledStudents = roster.filter(sid => !enrolledStudentKeys.has(`${canonicalId}::${sid}`)).length;
+    const unenrolledStudents = roster.filter(sid => !taken.get(sid)?.size).length;
 
     return { classId: canonicalId, className: name, rosterSize: roster.length, subjects, unenrolledStudents };
   });
@@ -748,7 +734,8 @@ router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) 
 });
 
 /* ── DELETE /api/class-subjects/:id — remove subject from curriculum ─
-   Blocked if students in this class are still enrolled in the subject, or
+   Blocked if students in this class are enrolled in the subject, it has marks
+   this year (v5.349.2), or
    (v5.326.0) a teacher is assigned to it or it has lessons on the timetable:
    removing it used to leave those behind for a subject the class doesn't take. */
 router.delete('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
@@ -760,20 +747,25 @@ router.delete('/:id', authMiddleware, rbac('subjects', 'update'), async (req, re
       .lean();
     if (!link) return E.notFound(res, 'Class-subject link not found');
 
-    /* Guard: refuse if students are still enrolled */
-    const enrolledCount = await tenantModel('student_subjects', tenantContext(req)).countDocuments({
+    /* Guard: refuse if students now in this class are enrolled. The classId on
+       an enrolment row is not used: it also counted students who have moved
+       class or left, whom Subjects → Enrollment doesn't list for this class. */
+    const ctx = tenantContext(req);
+    const compulsory = link.isCompulsoryForClass !== false;
+    // Nobody can be unenrolled from a compulsory subject, so name the step before it.
+    const how = compulsory ? 'Make it optional in Subjects → Curriculum, then unenroll them in Subjects → Enrollment.' : 'Unenroll them first.';
+    const cls = await tenantModel('classes', ctx).findOne(_classQuery(schoolId, link.classId)).select('id').lean();
+    const classForms = [...new Set([link.classId, cls?.id, cls?._id && String(cls._id)].filter(Boolean))];
+    const here = await tenantModel('students', ctx).find({ schoolId, classId: { $in: classForms }, status: stillHere() }).select('id').lean();
+    const enrolledCount = here.length ? await tenantModel('student_subjects', ctx).countDocuments({
       schoolId,
-      classId:   link.classId,
       subjectId: link.subjectId,
-    });
+      studentId: { $in: here.flatMap(s => [s.id, s._id && String(s._id)]).filter(Boolean) },
+    }) : 0;
     if (enrolledCount > 0) {
-      return E.badRequest(res,
-        `Cannot remove — ${enrolledCount} student${enrolledCount !== 1 ? 's' : ''} `
-        + `still enrolled in this subject for this class. Unenroll them first.`
-      );
+      return E.badRequest(res, `Cannot remove: ${enrolledCount} student${enrolledCount !== 1 ? 's' : ''} in this class ${enrolledCount !== 1 ? 'are' : 'is'} enrolled in it. ${how}`);
     }
 
-    const ctx = tenantContext(req);
     const use = await subjectInUse(ctx, schoolId, { classId: link.classId, subjectId: link.subjectId, yearId: await currentYearId(ctx, schoolId) });
     if (use.assignments || use.lessons) {
       const who = use.teachers.length > 3 ? `${use.teachers.slice(0, 3).join(', ')} and ${use.teachers.length - 3} more` : use.teachers.join(', ');
@@ -782,6 +774,11 @@ router.delete('/:id', authMiddleware, rbac('subjects', 'update'), async (req, re
         use.lessons && `it has ${use.lessons} lesson${use.lessons === 1 ? '' : 's'} on the timetable`,
       ].filter(Boolean).join(', and ');
       return E.badRequest(res, `Cannot remove ${use.subjectName} from ${use.className}: ${why}. Remove ${use.assignments + use.lessons === 1 ? 'that' : 'those'} first.`);
+    }
+
+    // A subject with marks this year stays: off the curriculum they would show nowhere.
+    if (use.marks) {
+      return E.badRequest(res, `Cannot remove ${use.subjectName} from ${use.className}: it has ${use.marks} mark${use.marks !== 1 ? 's' : ''} this year.${compulsory ? ` To set them aside: ${how}` : ''}`);
     }
 
     await tenantModel('class_subjects', ctx).deleteOne(_linkQuery(schoolId, req.params.id));

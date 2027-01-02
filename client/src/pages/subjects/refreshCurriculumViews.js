@@ -14,6 +14,7 @@
    ============================================================ */
 const CURRICULUM_QUERY_PREFIXES = [
   ['class-subjects'],
+  ['class-curriculum-subjects'],   // Enrollment tab
   ['subjects-with-curriculum'],
   ['student-subjects-counts'],
   ['timetable'],
@@ -31,6 +32,8 @@ export function refreshCurriculumViews(qc) {
 const ENROLMENT_QUERY_PREFIXES = [
   ['student-subjects-counts'],
   ['subject-enrollments-class'],
+  ['enrollment-warnings'],
+  ['class-subjects', 'enrollment-analytics'],
   ['classes'],
   ['assessment'],
   ['reportCards'],

@@ -172,7 +172,7 @@ const SECTIONS = [
       },
       {
         q: 'How do students take a subject?',
-        a: 'Go to Subjects → Enrollment. Pick a class, then a subject from its curriculum. Add individual students by search, or enrol the whole class at once. Remove a student from a subject from the same screen. If the student has marks, you choose what happens to them term by term: they are set aside, not deleted, and come back if you enrol the student again. If Report Cards says “Settle before publishing”, a student has marks in an optional subject they are not enrolled in: enrol them, set the marks aside, or keep them for that term. Students who have left the school get no new report card; Report Cards names them.',
+        a: 'A subject that is compulsory for a class (★) is taken by everyone in it, automatically, including students who join later. For an optional subject, go to Subjects → Enrollment. Pick a class, then the subject. Add individual students by search, or enrol the whole class at once. Remove a student from a subject from the same screen. If the student has marks, you choose what happens to them term by term: they are set aside, not deleted, and come back if you enrol the student again. If Report Cards says “Settle before publishing”, a student has marks in an optional subject they are not enrolled in: enrol them, set the marks aside, or keep them for that term. Students who have left the school get no new report card; Report Cards names them.',
       },
       {
         q: "Why does a subject show fewer (or zero) enrolled students than I expect?",
@@ -188,7 +188,7 @@ const SECTIONS = [
       },
       {
         q: 'What do the Subjects Warnings mean?',
-        a: 'Subjects → Warnings compares how many subjects each student is enrolled in against the minimum and maximum set for their class or section. The Timetabler sets these rules. A class with no rule shows "No rule configured", so no warning is given for it. Correct the enrolment, or ask the Timetabler to review the rule.',
+        a: 'Subjects → Warnings compares how many subjects each student takes (compulsory ones included) against the minimum and maximum set for their class or section. The Timetabler sets these rules. A class with no rule shows "No rule configured", so no warning is given for it. Correct the enrolment, or ask the Timetabler to review the rule.',
       },
       {
         q: 'What happens when I delete a subject?',

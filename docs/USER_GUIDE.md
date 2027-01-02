@@ -348,6 +348,12 @@ Admins can **edit** or **delete** subjects directly from the catalogue. A subjec
 - **Kindergarten classes**: the markbook also lists only subjects in the class's Kindergarten report template.
 
 
+#### Compulsory subjects: nothing to enrol *(2027-01)*
+
+A subject marked compulsory for a class (★ in **Subjects → Enrollment**) is taken by everyone in that class, including students who join later. You don't enrol or remove anyone. If only some students take it, make it optional for that class in **Subjects → Curriculum**. Students who already have marks in it this year stay enrolled; enrol any others who take it.
+
+A subject can't be removed from a class while it has marks this year.
+
 #### Optional subjects: who takes them, and their marks *(2026-12)*
 
 Go to **Subjects → Enrollment** to add or remove students in an optional subject.
