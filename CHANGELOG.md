@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.359.0] - 2027-01-02 - Staff Performance & Development: records by role
+
+The third step of the approved proposal. Still **off for every school** until its Admin switches it on. Nothing is scored.
+
+### Added
+- **My work in the school's records**, on My Growth and My Team: what existing records already show for one term, such as topics covered, lesson plans, marks entered, teaching load, registers, cover given, responsibilities, routes and approved leave. Each says what it does **not** show and where a mistake is corrected.
+- **The school chooses** which records fit each role, in Role expectations. The starter sets suggest some.
+- **People & Growth → Records:** the day from which each record can be relied on. Until a day is chosen, that record is never shown. Also links each Transport driver to their staff record, so drivers without a login are included.
+- **Fairness:** nothing found reads "Nothing recorded", never zero or late. Staff see a term as it goes; their manager and HR only once it has ended. HR needs a written reason, and each opening is logged.
+
+### Fixed
+- Switching the module off and on again keeps the school's start dates.
+
+---
+
 ## [v5.358.0] - 2027-01-02 - Staff Performance & Development: expectations and growth
 
 The second step of the approved proposal. Still **off for every school** until its Admin switches it on. Nothing is scored, ranked or marked as late.

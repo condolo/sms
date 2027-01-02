@@ -60,7 +60,7 @@ router.put('/switch', /* rbac: dynamic, Admin only (checked first below) */ hand
   const data = parse(z.object({ enabled: z.boolean() }), req.body, res);
   if (!data) return;
   const { schoolId, userId } = req.jwtUser;
-  await _model('schools').updateOne({ id: schoolId }, { $set: { staffPerformance: { enabled: data.enabled, changedAt: new Date().toISOString(), changedBy: userId } } });
+  await _model('schools').updateOne({ id: schoolId }, { $set: { 'staffPerformance.enabled': data.enabled, 'staffPerformance.changedAt': new Date().toISOString(), 'staffPerformance.changedBy': userId } });
   log(req, 'switched', { type: 'school', id: schoolId, label: 'Staff Performance & Development' }, { enabled: data.enabled });
   return ok(res, { enabled: data.enabled });
 }));

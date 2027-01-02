@@ -1107,6 +1107,7 @@ These appear in **HR & Staff** if your school has switched on Staff Performance 
 - **My Growth:** add an achievement, suggest objectives, set development goals, read your check-ins and add your view. You see everything recorded about you here. Your line manager sees it too. HR can look only with a written reason.
 - **Objectives:** one of you suggests, the other agrees. Changing an agreed objective needs agreeing again.
 - **My Team** (line managers): open a person to recognise good work, agree objectives, promise support, and plan or write up a check-in. Support you promised stays at the top until you mark it as given.
+- **My work in the school’s records** *(v5.359.0)*: what Msingi already holds about your work this term, such as topics covered or registers taken. It is not scored, and each record says what it does not show. You see it as the term goes; your line manager sees it after the term ends. If something is wrong, it is corrected where the record is kept.
 - **Someone without a login:** go through the page together and record what they agreed in person.
 
 ### Deleting Staff *(v5.289.0)*

@@ -22,11 +22,13 @@ const { adminOrSub } = require('../middleware/explicit-sub');
 const { hasExplicitSubGrant } = require('../middleware/rbac');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, E } = require('../utils/response');
+const { _model } = require('../utils/model');
 const { together } = require('../utils/invoice-settle');
 const { parse, changed, text, Day, PastDay, Reason, version, today, isAdmin } = require('../utils/finance-kit');
 const AuditService = require('../services/audit');
 const { requireStaffPerformance, staffKey, staffName, isWorking } = require('../utils/staff-performance');
 const { COLLECTIONS: C, myStaff, byKey, link, fits, published, growthRecord } = require('../utils/staff-growth');
+const { SOURCES, KEYS: RECORDS, recordsFor } = require('../utils/staff-records');
 const STARTERS = require('../config/starter-frameworks');
 
 const router = express.Router();
@@ -48,7 +50,7 @@ const CheckIn = z.discriminatedUnion('status', [
 ]);
 const Framework = z.object({
   name: line(100, 'Give it a name'), checkInWeeks: z.number().int().min(1).max(52).nullable(),
-  staffTypes: z.array(Id).max(60).default([]), responsibilities: z.array(Id).max(60).default([]),
+  staffTypes: z.array(Id).max(60).default([]), responsibilities: z.array(Id).max(60).default([]), records: z.array(z.enum(RECORDS)).max(RECORDS.length).default([]),
   areas: z.array(z.object({
     id: Id.nullish(), name: line(100, 'Name each area'),
     items: z.array(z.object({ id: Id.nullish(), title: line(200, 'Say what is expected'), kind: z.enum(['counted', 'described', 'growth']), outcome: text(500).default('') })).min(1, 'Each area needs an expectation').max(20),
@@ -266,7 +268,7 @@ const _clean = ({ _id, __v, schoolId, ...d }) => d;
 router.get('/frameworks', adminOrSub('staff_performance', 'frameworks', 'read'), handle('GET /frameworks', async (req, res, ctx) => {
   const rows = await tenantModel('perf_frameworks', ctx).find({ status: { $in: ['draft', 'published'] } }).sort({ name: 1, version: -1 }).lean();
   const typesInUse = (await tenantModel('teachers', ctx).distinct('staffType')).filter(Boolean);
-  return ok(res, { items: rows.map(_clean), starters: STARTERS, typesInUse });
+  return ok(res, { items: rows.map(_clean), starters: STARTERS, typesInUse, records: RECORDS.map(key => ({ key, title: SOURCES[key].title, shows: SOURCES[key].shows, not: SOURCES[key].not })) });
 }));
 router.post('/frameworks', adminOrSub('staff_performance', 'frameworks', 'update'), handle('POST /frameworks', async (req, res, ctx) => {
   const d = parse(Framework, req.body, res);
@@ -322,6 +324,64 @@ router.delete('/frameworks/:fid', adminOrSub('staff_performance', 'frameworks', 
   if (!n) return changed(res);
   log(req, f.status === 'draft' ? 'expectations_draft_deleted' : 'expectations_withdrawn', { type: 'perf_framework', id: f.id, label: f.name });
   return ok(res, { removed: true });
+}));
+
+/* ── Records by role (v5.359.0) ─────────────────────────────── */
+const Period = z.string().max(120).optional();
+const _records = async (req, res, ctx, person, key, endedOnly) => {
+  const r = await recordsFor(ctx, req.jwtUser.schoolId, person, { key, endedOnly });
+  return r ? ok(res, r) : E.notFound(res, 'This term is not available yet');
+};
+// You see a term as it goes. Your line manager sees it once it is over, so nobody is watched day by day.
+router.get('/people/:id/records', /* rbac: yourself or your line manager, checked in onPerson */ onPerson('GET /people/:id/records', async (req, res, ctx, l) => {
+  const d = parse(z.object({ period: Period }), req.query, res);
+  if (!d) return;
+  if (l.as === 'manager') await log(req, 'records_opened', about(l.person), { as: 'manager', period: d.period ?? 'latest' });
+  return _records(req, res, ctx, l.person, d.period, l.as === 'manager');
+}));
+router.post('/people/:id/open/records', adminOrSub('staff_performance', 'people', 'read'), handle('open records with a reason', async (req, res, ctx) => {
+  const d = parse(z.object({ reason: Reason, period: Period }), req.body, res);
+  if (!d) return;
+  const person = await byKey(ctx, req.params.id);
+  if (!person) return E.notFound(res, 'Staff member not found');
+  await log(req, 'records_opened', about(person), { as: 'people and growth', reason: d.reason, period: d.period ?? 'latest' });
+  return _records(req, res, ctx, person, d.period, true);
+}));
+
+/* From which day each record can be relied on, and which driver is which staff member. */
+router.get('/records-setup', adminOrSub('staff_performance', 'frameworks', 'read'), handle('GET /records-setup', async (req, res, ctx) => {
+  const [school, staff, drivers] = await Promise.all([
+    _model('schools').findOne({ id: ctx.schoolId }).select('staffPerformance').lean(), tenantModel('teachers', ctx).find({}).lean(),
+    tenantModel('transport_drivers', ctx).find({ status: { $ne: 'left' } }).select('id name staffId').sort({ name: 1 }).lean(),
+  ]);
+  const starts = school?.staffPerformance?.records || {};
+  return ok(res, {
+    sources: RECORDS.filter(k => SOURCES[k].dated).map(k => ({ key: k, title: SOURCES[k].title, shows: SOURCES[k].shows, start: starts[k] ?? null })),
+    drivers: drivers.map(({ id, name, staffId }) => ({ id, name, staffId: staffId ?? null })),
+    people: staff.filter(isWorking).map(t => ({ id: staffKey(t), name: staffName(t) })).sort((a, b) => a.name.localeCompare(b.name)),
+  });
+}));
+router.put('/records-setup/starts/:key', adminOrSub('staff_performance', 'frameworks', 'update'), handle('PUT start', async (req, res, ctx) => {
+  const d = parse(z.object({ start: Day.nullable() }), req.body, res), { key } = req.params;
+  if (!d) return;
+  if (!RECORDS.includes(key) || !SOURCES[key].dated) return E.notFound(res, 'This record has no start date');
+  const at = `staffPerformance.records.${key}`;
+  await _model('schools').updateOne({ id: ctx.schoolId }, d.start ? { $set: { [at]: d.start } } : { $unset: { [at]: '' } });
+  log(req, 'record_start_changed', { type: 'staff_record_source', id: key, label: SOURCES[key].title }, { start: d.start });
+  return ok(res, { saved: true });
+}));
+router.put('/records-setup/drivers/:driverId', adminOrSub('staff_performance', 'frameworks', 'update'), handle('PUT driver link', async (req, res, ctx) => {
+  const d = parse(z.object({ staffId: Id.nullable() }), req.body, res);
+  if (!d) return;
+  const Drivers = tenantModel('transport_drivers', ctx), driver = await Drivers.findOne({ id: req.params.driverId }).lean();
+  if (!driver) return E.notFound(res, 'Driver not found');
+  const person = d.staffId ? await byKey(ctx, d.staffId) : null;
+  if (d.staffId && !(person && isWorking(person))) return E.notFound(res, 'Staff member not found');
+  const taken = person && await Drivers.findOne({ staffId: staffKey(person), id: { $ne: driver.id } }).lean();
+  if (taken) return E.badRequest(res, `${staffName(person)} is already linked to the driver "${taken.name}"`);
+  await Drivers.updateOne({ id: driver.id }, person ? { $set: { staffId: staffKey(person) } } : { $unset: { staffId: '' } });
+  log(req, 'driver_linked', { type: 'driver', id: driver.id, label: driver.name }, { staffId: person ? staffKey(person) : null });
+  return ok(res, { saved: true });
 }));
 
 /* ── People & Growth: how it is going, not who said what ────── */

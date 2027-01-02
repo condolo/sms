@@ -1033,6 +1033,10 @@ const SECTIONS = [
         a: 'They appear in HR if your school has switched on Staff Performance & Development. Nothing in them is scored.\n\nMy Growth is your own page: achievements, objectives, development goals, support the school promised, and notes from check-ins. You see everything recorded there. Your line manager sees it too; HR can look only with a written reason, which is kept.\n\nMy Team is for line managers. Open a person to recognise good work, suggest or agree objectives, promise support, and plan or write up a check-in. One of you suggests an objective and the other agrees it.',
       },
       {
+        q: 'Which of my records can my line manager see?',
+        a: 'If your school uses Staff Performance & Development, My Growth has a part called My work in the school’s records. It shows what Msingi already holds about your work, such as topics covered or registers taken, for the records the school chose for your role. It is not scored.\n\nYou see it as the term goes. Your line manager sees it only after the term has ended. Each record says what it does not show. If something is wrong, it is corrected where the record is kept, for example in Lesson Plan.',
+      },
+      {
         q: 'How do I set what is expected in each role?',
         a: 'In HR → People & Growth → Role expectations, choose a starter set, edit it, tick the staff types it is for, save the draft and publish it. Staff see it only after it is published. To change a published set, choose Change: it makes a new draft, and staff keep seeing the old one until you publish. This needs the Role Expectations row in Settings → Roles & Permissions.',
       },

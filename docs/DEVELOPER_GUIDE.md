@@ -8655,3 +8655,17 @@ Routes: `server/routes/staff-growth.js` (`/api/staff-growth`). Access rules: `se
 - Starter sets: `server/config/starter-frameworks.js`. They are only ever copied.
 - Weights, levels and scores are not stored yet. They belong to the appraisal phase.
 - Tests: `server/__tests__/routes/staff-growth-real-mongo.test.js`. Its `EVERY` list must name each route, or the first test fails.
+
+## Staff Performance & Development: records by role (v5.359.0, 2027-01-02)
+
+`server/utils/staff-records.js` works out one person's records for one term when opened. It stores nothing.
+
+- **`SOURCES`** holds every record: its module, `shows`, `not`, `fix` and `read()`, which returns lines of text. To add one, add it there and to the test. `dated` records need a start day; `now` records describe today.
+- **Which records:** `perf_frameworks.records` (keys of `SOURCES`) on the published sets that fit the person. A set published before this version has none.
+- **Start days:** `schools.staffPerformance.records.<key>`. Write `staffPerformance` with dotted paths only, or the days are lost.
+- **Ids:** `idsOf()` gives every form of a person's id (staff id, login id, and both `_id`s). Use it for any new source.
+- **Same figures as the screens:** topics use `buildCoverageReport` (with `until`), and teaching load uses `uniqueLessons` on the published timetable. Tests compare them with the real routes.
+- **Terms:** the person sees every term that has begun. A manager or HR sees only terms that have ended.
+- **Not calculated, because the data cannot show it fairly:** how many lesson plans or registers were due, and lessons missed.
+- **Driver link:** `transport_drivers.staffId`, set only through `PUT /api/staff-growth/records-setup/drivers/:id`. Transport's own edits leave it alone.
+- Tests: `server/__tests__/routes/staff-records-real-mongo.test.js`.
