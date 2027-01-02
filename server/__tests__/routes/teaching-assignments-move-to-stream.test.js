@@ -182,7 +182,9 @@ describe('refusals write nothing', () => {
   test('a stream of another class', () => refused('a1', { streamIds: ['7a'] }, 404, /Stream not found/));
   test('one good and one bad stream', () => refused('a3', { streamIds: ['7a', 'ruby'] }, 404, /Stream not found/));
   test('an inactive stream', () => refused('a1', { streamIds: ['old'] }, 404, /Stream not found/));
-  test('an elective keeps its whole-class teacher', () => refused('a2', { streamIds: ['ruby'] }, 400, /not compulsory/));
+  test('a subject the class no longer takes', () => refused('a2', { streamIds: ['ruby'] }, 400, /does not take this subject/, () => {
+    mockDb.data.class_subjects = mockDb.data.class_subjects.filter(l => l.subjectId !== row('a2').subjectId);
+  }));
   test('already a stream row', () => refused('a1', { streamIds: ['ruby'] }, 400, /already has a stream/, () => { row('a1').streamId = 'ruby'; }));
   test('linked taught together', () => refused('a1', { streamIds: ['ruby'] }, 400, /separate them/, () => { row('a1').lessonGroupId = 'g1'; }));
   test('teacher has left', () => refused('a1', { streamIds: ['ruby'] }, 400, /has left the school. Remove this row/, () => { row('a1').teacherId = 'u3'; }));

@@ -212,7 +212,7 @@ If applying fails part-way (for example a connection drop), the draft is put bac
 If one of these can't be met, the lesson is left unplaced and listed with the reason, rather than placed wrongly.
 
 **Option subjects (electives).** A subject that isn't compulsory for a class (Classes → subjects, "compulsory" unticked) is an option. Its students come from any stream and are the ones enrolled in it under Students → Subjects.
-- **The generator schedules each option as one group**, once, even if its assignment was entered once per stream.
+- **An option is taught to the whole class or per stream** (*v5.352.0*). In Subject allocation, choose the stream when adding a teacher, or use **Move to stream** on a whole-class row. Each stream's lessons are then placed separately and may run at the same time as another stream's. For one set of lessons shared by both streams, link the rows with **Together**.
 - **Two options can run in the same period** (an option block, e.g. Physics | History | Business) when no student takes both. Before this, you couldn't put two lessons of one class in the same period at all, even by hand. Now adding a lesson, bulk save and import all allow it under the same rule.
 - **To see which options can share a period**, open **Subject allocation → Options that can run together** (*v5.351.0*) and choose the class. It also says when the same teacher has both, which students take both, and which options have lessons but nobody enrolled.
 - **An option never runs beside a whole-class lesson**, nor beside a stream lesson that any of its students are in.

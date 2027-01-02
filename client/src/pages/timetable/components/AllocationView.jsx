@@ -134,6 +134,7 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
   const [onlyNoClasses, setOnlyNoClasses] = useState(false);
   const [adding, setAdding] = useState(null);       // row key
   const [addPick, setAddPick] = useState('');
+  const [addStream, setAddStream] = useState('');     // '' = whole class; optional subjects only (v5.352.0)
   const [change, setChange] = useState(null);       // { row, assignment, to, move, clashes }
   const [changing, setChanging] = useState(null);   // assignment id whose picker is open
   const [changePick, setChangePick] = useState('');
@@ -151,8 +152,8 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
   const onErr = err => say(err?.message ?? 'Could not save.', 'error');
 
   const create = useMutation({
-    mutationFn: ({ row, teacherId }) => taApi.create({ teacherId, subjectId: row.subjectId, classId: row.classId, ...(row.streamId ? { streamId: row.streamId } : {}) }),
-    onSuccess: () => { setAdding(null); setAddPick(''); refresh(); say('Teacher assigned. They can now see this class for this subject.'); },
+    mutationFn: ({ row, teacherId, streamId }) => taApi.create({ teacherId, subjectId: row.subjectId, classId: row.classId, ...(row.streamId || streamId ? { streamId: row.streamId || streamId } : {}) }),
+    onSuccess: () => { setAdding(null); setAddPick(''); setAddStream(''); refresh(); say('Teacher assigned. They can now see this class for this subject.'); },
     onError: onErr,
   });
   const update = useMutation({
@@ -437,6 +438,7 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
                         <div className="font-medium text-slate-800">{r.subjectName}{r.streamName && <span className="text-slate-500"> · {r.streamName}</span>}</div>
                         <div className="text-[10px] text-slate-400">
                           {r.compulsory ? 'Compulsory' : 'Optional'}
+                          {r.canSplit && ' · whole class'}
                           {r.taughtTogether && ' · taught together'}
                           {r.subjectOff && <span className="text-amber-700"> · switched off in the Catalog</span>}
                           {isLeftover(r) && <span className="text-amber-600"> · assigned to the whole class</span>}
@@ -461,8 +463,9 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
                               </>
                             ) : (
                               <>
-                                {isLeftover(r) && (() => {
+                                {(isLeftover(r) || r.canSplit) && (() => {
                                   const free = (r.moveTo ?? []).filter(x => !x.teachers?.some(t => t.key === a.teacherKey));
+                                  if (r.canSplit && (a.lessonGroupId || free.length === 0)) return null;
                                   if (a.lessonGroupId) return <span className="text-[10px] text-amber-700 ml-1">Separate first</span>;
                                   if (free.length === 0) return <span className="text-[10px] text-amber-700 ml-1">Already on the stream row: remove this one</span>;
                                   return (
@@ -472,8 +475,9 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
                                         if (free.length > 1) { setMoving({ id: a.id, picks: [], together: false }); return; }
                                         const st = free[0];
                                         const also = st.teachers?.length ? ` ${st.name} already has ${st.teachers.map(t => t.name).join(', ')}; both will be listed.` : '';
+                                        const only = r.canSplit ? ` They will teach only ${st.name}, and stop seeing the other streams' register and marks for it.` : '';
                                         const loose = r.studentsWithoutStream ? ` WARNING: ${looseText(r)}` : '';
-                                        if (window.confirm(`Move ${a.teacherName} to ${st.name} for ${r.subjectName}, ${r.className}?${also} Lessons per week, doubles and room are kept. Records already taken stay.${loose}`)) {
+                                        if (window.confirm(`Move ${a.teacherName} to ${st.name} for ${r.subjectName}, ${r.className}?${also}${only} Lessons per week, doubles and room are kept. Records already taken stay.${loose}`)) {
                                           moveToStreams.mutate({ id: a.id, streamIds: [st.id], together: false, row: r });
                                         }
                                       }}
@@ -504,7 +508,7 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
                           const toggle = id => setMoving(m => ({ ...m, picks: m.picks.includes(id) ? m.picks.filter(p => p !== id) : [...m.picks, id] }));
                           return (
                             <div className="mt-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 space-y-1 max-w-sm">
-                              <p className="text-[10px] text-amber-900">Which stream does {a.teacherName} teach? Lessons per week, doubles and room are kept on each.</p>
+                              <p className="text-[10px] text-amber-900">Which stream does {a.teacherName} teach? Lessons per week, doubles and room are kept on each.{r.canSplit && ' They stop seeing the register and marks of any stream you leave out.'}</p>
                               {free.map(st => (
                                 <label key={st.id} className="flex items-center gap-1.5 text-[11px] text-amber-950">
                                   <input type="checkbox" checked={moving.picks.includes(st.id)} onChange={() => toggle(st.id)} />
@@ -556,11 +560,17 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
                         {canEdit && !isLeftover(r) && (adding === r.key ? (
                           <div className="flex items-center gap-1.5">
                             <TeacherSelect autoFocus teachers={res.teachers} subjectId={r.subjectId} exclude={r.assignments.map(a => a.teacherKey)} value={addPick} onChange={setAddPick} />
-                            <button disabled={!addPick || create.isPending} onClick={() => create.mutate({ row: r, teacherId: addPick })} className="text-[11px] font-medium bg-slate-900 text-white rounded px-2 py-1 disabled:opacity-40">Assign</button>
+                            {r.canSplit && (
+                              <select aria-label="Who they teach" value={addStream} onChange={e => setAddStream(e.target.value)} className="text-[11px] border border-slate-300 rounded px-1.5 py-1 bg-white">
+                                <option value="">Whole class</option>
+                                {r.moveTo.map(x => <option key={x.id} value={x.id}>{x.name} only</option>)}
+                              </select>
+                            )}
+                            <button disabled={!addPick || create.isPending} onClick={() => create.mutate({ row: r, teacherId: addPick, streamId: addStream })} className="text-[11px] font-medium bg-slate-900 text-white rounded px-2 py-1 disabled:opacity-40">Assign</button>
                             <button onClick={() => { setAdding(null); setAddPick(''); }} className="text-slate-400"><X size={12} /></button>
                           </div>
                         ) : (
-                          <button onClick={() => { setAdding(r.key); setAddPick(''); }} className="text-[11px] text-sky-700 hover:underline inline-flex items-center gap-0.5">
+                          <button onClick={() => { setAdding(r.key); setAddPick(''); setAddStream(''); }} className="text-[11px] text-sky-700 hover:underline inline-flex items-center gap-0.5">
                             <Plus size={11} /> {r.assignments.length ? 'Add teacher' : 'Assign teacher'}
                           </button>
                         ))}

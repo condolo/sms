@@ -8285,6 +8285,19 @@ Tests: `server/__tests__/routes/leavers-hidden-real-mongo.test.js`.
 
 ---
 
+## Optional subjects per stream (v5.352.0, 2027-01-02)
+
+A `teaching_assignments` or `timetable` row with a `streamId` for an elective is for the enrolled students of that stream only. No new fields.
+
+- `canShareSlot(info, classId, subjA, subjB, streamsA, streamsB)` and `enrolledIn(info, classId, subj, streams)` take the streams (null = whole class). Different streams never clash, even for the same subject.
+- `prepare.js`: an option group has `scope` (its streams, or null) and its id ends `|s:<streams>`. This replaces "one group per class + subject + teacher" from v5.269.1. A teacher's stream row is ignored when they also have the option for the whole class (`rowStream`).
+- `class_overfull` sums a set of groups of which no two can share a period. It is still a lower bound. New warning `option_stream_uncovered`.
+- `allocation.js`: `canSplit` and `moveTo` on whole-class elective rows of classes with two or more streams. Takes `electives` to know which streams take the subject.
+- `PUT /teaching-assignments/:id/streams` accepts optional subjects too. Moving a teacher narrows their register and marks access to those streams.
+- `GET /timetable/generate/runs/:id` adds `streams` for the preview.
+
+---
+
 ## Options that can run together (v5.351.0, 2027-01-02)
 
 `GET /api/timetable/option-pairs` (manage-timetable read) → `[{ classId, className, sectionKey, pairs, options, notTaken }]`. View only.

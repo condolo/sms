@@ -20,7 +20,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Wand2, Loader2, AlertCircle, AlertTriangle, CheckCircle2, Undo2, ClipboardCheck, History } from 'lucide-react';
 import { timetable as ttApi } from '@/api/client.js';
 import { DAY_SHORT } from '../constants.js';
-import { lessonTeachers, lessonIsForStream, isCombined } from '@/utils/lessonLabels.js';
+import { lessonTeachers, lessonIsForStream, lessonStreams, isCombined } from '@/utils/lessonLabels.js';
 
 const classKey = c => c.id ?? c._id;
 
@@ -35,7 +35,7 @@ function Notice({ level, children }) {
 }
 
 /* One class's generated week: rows = its periods (by start time), columns = days. */
-function ClassPreview({ name, lessons, days }) {
+function ClassPreview({ name, lessons, days, markWhole = false }) {
   const times = [...new Map(lessons.map(l => [l.startTime, { start: l.startTime, end: l.endTime, period: l.period }])).values()]
     .sort((a, b) => a.start.localeCompare(b.start));
   const at = (day, start) => lessons.filter(l => l.day === day && l.startTime === start);
@@ -59,7 +59,7 @@ function ClassPreview({ name, lessons, days }) {
                     {at(d, t.start).map((l, i) => (
                       <div key={i} className={`rounded px-1.5 py-1 mb-0.5 ${l.doubleId ? 'bg-violet-50 border border-violet-200' : 'bg-slate-50 border border-slate-200'}`}>
                         <p className="font-semibold text-slate-800 truncate">{l.subject}</p>
-                        <p className="text-[10px] text-slate-500 truncate">{lessonTeachers(l)}{l.room ? ` · ${l.room}` : ''}{isCombined(l) ? ' · streams together' : ''}</p>
+                        <p className="text-[10px] text-slate-500 truncate">{lessonTeachers(l)}{l.room ? ` · ${l.room}` : ''}{isCombined(l) ? ' · streams together' : markWhole && !lessonStreams(l) ? ' · whole class' : ''}</p>
                         {l.withClasses && <p className="text-[10px] text-violet-700 truncate">with {l.withClasses}</p>}
                       </div>
                     ))}
@@ -138,11 +138,17 @@ export default function GenerateView({ classList = [], sections = [], days = [],
     const withOthers = l => (l.sharedLessonId
       ? { ...l, withClasses: sharedBy.get(l.sharedLessonId).filter(c => c !== l.classId).map(c => classNameById[c] ?? c).join(', ') } : l);
     for (const l of run?.lessons ?? []) {
-      const k = `${l.classId}|${l.streamId || ''}`;
-      if (!m.has(k)) m.set(k, []);
-      m.get(k).push(withOthers(l));
+      if (!m.has(l.classId)) m.set(l.classId, []);
+      m.get(l.classId).push(withOthers(l));
     }
-    return [...m.entries()].sort((a, b) => (classNameById[a[0].split('|')[0]] ?? '').localeCompare(classNameById[b[0].split('|')[0]] ?? ''));
+    // One timetable per stream (v5.352.0): its own lessons and the whole class's together,
+    // so a stream's options no longer look like empty periods.
+    return [...m.entries()].flatMap(([cid, lessons]) => {
+      const name = classNameById[cid] ?? cid;
+      const streams = (run?.streams ?? []).filter(s => s.classId === cid);
+      if (!streams.length) return [{ key: cid, name, lessons }];
+      return streams.map(s => ({ key: `${cid}|${s.id}`, name: `${name} ${s.name}`, markWhole: streams.length > 1, lessons: lessons.filter(l => lessonIsForStream(l, s.id)) }));
+    }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }, [run, classNameById]);
   const latestApplied = runs.find(r => r.appliedAt && !r.undoneAt);
   const v = run?.stats?.violations ?? {};
@@ -313,9 +319,7 @@ export default function GenerateView({ classList = [], sections = [], days = [],
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-              {byClass.map(([k, lessons]) => (
-                <ClassPreview key={k} name={`${classNameById[k.split('|')[0]] ?? k.split('|')[0]}${k.split('|')[1] ? ' (stream)' : ''}`} lessons={lessons} days={days} />
-              ))}
+              {byClass.map(t => <ClassPreview key={t.key} name={t.name} lessons={t.lessons} days={days} markWhole={t.markWhole} />)}
             </div>
             <p className="text-[11px] text-slate-400">Preview shows the generated lessons only; locked lessons and other sections are on the Class Grid. Purple = double lesson.</p>
           </div>

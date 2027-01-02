@@ -206,6 +206,15 @@ router.get('/runs/:id', authMiddleware, planGate('timetable_generator'), MODGATE
     const run = await Runs(req).findOne({ schoolId: req.jwtUser.schoolId, id: req.params.id }).select('-backup -replaceIds -appliedSnapshot').lean();
     if (!run) return E.notFound(res, 'Run not found');
     const { _id, ...out } = run;
+    // The classes' streams, so the preview can show one timetable per stream (v5.352.0).
+    const { schoolId } = req.jwtUser;
+    const forms = run.scopeIdForms || run.scopeClassKeys || [];
+    const [classes, streams] = await Promise.all([
+      tenantModel('classes', tenantContext(req)).find({ schoolId }).select('id').lean(),
+      tenantModel('streams', tenantContext(req)).find({ schoolId, classId: { $in: forms }, status: 'active' }).select('id name classId').lean(),
+    ]);
+    const keyOf = new Map(classes.flatMap(c => [c.id, String(c._id)].filter(Boolean).map(f => [String(f), c.id || String(c._id)])));
+    out.streams = streams.map(s => ({ id: s.id || String(s._id), name: s.name, classId: keyOf.get(String(s.classId)) || String(s.classId) }));
     return ok(res, out);
   } catch (err) { console.error('[timetable-generate GET /runs/:id]', err); return E.serverError(res); }
 });

@@ -301,10 +301,11 @@ describe('option blocks (electives), v5.269.1', () => {
       { schoolId: S, studentId: 'st1', subjectId: 'phy' },
       { schoolId: S, studentId: 'st2', subjectId: 'his' },
     ];
-    // Physics entered once per stream (same teacher) — must become ONE group of 2 lessons, not 4.
+    // Physics for both streams taught together (linked) — ONE group of 2 lessons, not 4. Unlinked, each
+    // stream has its own lessons since v5.352.0: timetable-options-per-stream-real-mongo.test.js.
     mockDb.data.teaching_assignments.push(
-      { id: 'ta5', schoolId: S, classId: 'c1', className: 'Form 1A', streamId: 'sA', streamName: 'A', subjectId: 'phy', subjectName: 'Physics', teacherId: 'u_t3', periodsPerWeek: 2 },
-      { id: 'ta5b', schoolId: S, classId: 'c1', className: 'Form 1A', streamId: 'sB', streamName: 'B', subjectId: 'phy', subjectName: 'Physics', teacherId: 'u_t3', periodsPerWeek: 2 },
+      { id: 'ta5', schoolId: S, classId: 'c1', className: 'Form 1A', streamId: 'sA', streamName: 'A', subjectId: 'phy', subjectName: 'Physics', teacherId: 'u_t3', periodsPerWeek: 2, lessonGroupId: 'lg5' },
+      { id: 'ta5b', schoolId: S, classId: 'c1', className: 'Form 1A', streamId: 'sB', streamName: 'B', subjectId: 'phy', subjectName: 'Physics', teacherId: 'u_t3', periodsPerWeek: 2, lessonGroupId: 'lg5' },
       { id: 'ta6', schoolId: S, classId: 'c1', className: 'Form 1A', subjectId: 'his', subjectName: 'History', teacherId: 'u_t4', periodsPerWeek: 2 },
     );
   });

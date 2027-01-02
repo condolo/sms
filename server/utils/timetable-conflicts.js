@@ -77,7 +77,7 @@ async function checkConflicts(schoolId, data, exclude = null) {
   let classCandidates = classSlots.filter(s => _sameAudience(data, s));
   if (classCandidates.length && data.subjectId && classCandidates.some(s => s.subjectId)) {
     const info = await loadElectiveInfo({ schoolId }, schoolId, [data.classId]);
-    classCandidates = classCandidates.filter(s => !canShareSlot(info, data.classId, data.subjectId, s.subjectId));
+    classCandidates = classCandidates.filter(s => !canShareSlot(info, data.classId, data.subjectId, s.subjectId, lessonStreams(data), lessonStreams(s)));
   }
   const classConflict = classCandidates[0];
   if (classConflict) {
@@ -142,7 +142,7 @@ function batchConflicts(slots, electiveInfo = null, keyOf = null) {
       if (a.day !== b.day || (a.academicYearId ?? null) !== (b.academicYearId ?? null)) continue;
       let why = null;
       if (a.classId === b.classId && String(a.period) === String(b.period) && _sameAudience(a, b)
-        && !(electiveInfo && canShareSlot(electiveInfo, a.classId, a.subjectId, b.subjectId))) why = 'the same class';
+        && !(electiveInfo && canShareSlot(electiveInfo, a.classId, a.subjectId, b.subjectId, lessonStreams(a), lessonStreams(b)))) why = 'the same class';
       else if (_overlaps(a, b) && !sameSharedLesson(a, b)) {
         const tb = tKeys(b);
         if (tKeys(a).some(t => tb.includes(t))) why = 'the same teacher';
