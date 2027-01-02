@@ -9,8 +9,9 @@ import { staffGrowth as api } from '@/api/client.js';
 import { useToast } from '@/hooks/useToast.jsx';
 import { Field, Panel, inputCls, localDay, showDay } from '@/pages/finance/components/FormParts.jsx';
 import { AddBtn, Card, EXPECTED, Empty, FormPanel, GOALS, Link, Progress, RECOGNITION, SUPPORT, Tag, options, recognitionForm } from './parts.jsx';
+import { RecordsCard } from './Records.jsx';
 
-export default function GrowthRecord({ record, as, onRecord, reload, staffTypeName }) {
+export default function GrowthRecord({ record, as, loadRecords, onRecord, reload, staffTypeName }) {
   const { toast } = useToast();
   const [form, setForm] = useState(null), [checkin, setCheckin] = useState(null);
   const { person, expectations, recognition, objectives, goals, checkins } = record;
@@ -107,6 +108,8 @@ export default function GrowthRecord({ record, as, onRecord, reload, staffTypeNa
             </div>}
           </li>))}</ul>
       </Card>
+
+      <RecordsCard id={id} as={as} load={loadRecords ?? (period => api.records(id, period))} />
 
       <Card title="Check-ins" hint="Short notes from conversations." action={manager && <div className="flex gap-2"><AddBtn onClick={() => setForm({ title: 'Plan a check-in', fields: [{ k: 'date', label: 'When', type: 'date', required: true, minDay: localDay() }], save: f => api.addCheckin(id, { status: 'planned', date: f.date }) })}>Plan one</AddBtn><AddBtn onClick={() => setCheckin({})}>Write one up</AddBtn></div>}>
         {planned.map(c => <p key={c.id} className="text-sm text-slate-800 py-1.5">Next conversation: <span className="font-medium">{showDay(c.date)}</span>

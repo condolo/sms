@@ -2,8 +2,13 @@
 /* Starter role expectations (v5.358.0). Ideas to copy and edit: a school uses none of
    them until someone publishes its own copy. Three to six short expectations each.
    kind: counted (a fair count), described (judged in words), growth (learning). */
+// Records that fit each group (v5.359.0, utils/staff-records.js). Payments are context for finance staff, never a target.
+const RECORDS = {
+  teaching: ['topics', 'plans', 'marks', 'workload', 'registers', 'cover', 'duties'], leaders: ['workload', 'duties'],
+  administration: ['admissions'], finance: ['payments'], laboratory: ['inventory'], drivers: ['transport'],
+};
 const S = (key, name, staffTypes, areas) => ({
-  key, name, staffTypes, responsibilities: [], checkInWeeks: 12,
+  key, name, staffTypes, responsibilities: [], checkInWeeks: 12, records: [...(RECORDS[key] || []), 'leave', 'certificates'],
   areas: areas.map(([area, ...items]) => ({ name: area, items: items.map(([title, kind, outcome]) => ({ title, kind, outcome })) })),
 });
 

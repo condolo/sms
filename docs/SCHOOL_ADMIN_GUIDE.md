@@ -390,6 +390,8 @@ Off until an Admin switches it on in **Settings → Modules**. It adds **HR → 
 
 A good order: switch it on, complete staff types, choose line managers, then publish role expectations in **HR → People & Growth**.
 
+**Records by role** *(v5.359.0)*: in Role expectations, tick the records that fit each role. Then open **People & Growth → Records** and choose the day from which each one can be relied on. Choose a day when staff were already keeping that record properly: nothing before it is counted, and a record with no day is never shown. Link each Transport driver to their staff record on the same page. This uses the **Role Expectations** row.
+
 The parts below are for an Admin only, until you tick them for a role under **Staff Performance & Development**. Full HR rights do not include them.
 
 | Row | V | E |

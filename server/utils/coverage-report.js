@@ -97,10 +97,11 @@ async function findAssignments(ctx, schoolId, filters = {}) {
 }
 
 /**
+ * `until` (v5.359.0): only ticks up to that day (YYYY-MM-DD, school time). A tick with no date counts.
  * @returns {Promise<{ rows: object[], academicYear: string }>}
  *   rows: { teacherName, className, streamName, wholeClass, subjectName, departmentName, totalItems, coveredItems, pct, topics? }
  */
-async function buildCoverageReport(ctx, schoolId, { teacherId, classId, streamId, subjectId, departmentId, academicYear, withTopics }) {
+async function buildCoverageReport(ctx, schoolId, { teacherId, classId, streamId, subjectId, departmentId, academicYear, withTopics, until }) {
   const assignments = await findAssignments(ctx, schoolId, { teacherId, classId, streamId, subjectId, departmentId });
 
   const topicsFor = {};
@@ -113,10 +114,11 @@ async function buildCoverageReport(ctx, schoolId, { teacherId, classId, streamId
 
   const rows = await Promise.all(assignments.map(async a => {
     const topics = topicsFor[`${a.subjectId}__${a.classId}`] || [];
-    const ticks = await tenantModel('lesson_coverage', ctx).find({
+    const all = await tenantModel('lesson_coverage', ctx).find({
       schoolId, classId: a.classId, subjectId: a.subjectId, academicYear,
       ...coverageStreamFilter(a.streamId), ...CLASS_LEVEL,
     }).select('topicId subtopicId streamId coveredAt').lean();
+    const ticks = until ? all.filter(t => !t.coveredAt || new Date(t.coveredAt).toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' }) <= until) : all;
     const { totalItems, coveredItems } = leafProgress(topics, ticks);
 
     const row = {
