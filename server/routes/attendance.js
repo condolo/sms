@@ -757,7 +757,7 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, rbac('attendance', 'read'), as
 });
 
 /* ── POST /api/attendance ─ Single record ───────────────────── */
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('attendance', 'create'), scopeMiddleware, async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('attendance', 'create', 'mark'), scopeMiddleware, async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(AttendanceRecordSchema, req.body);
@@ -832,7 +832,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('attendance', 'create'), sc
 });
 
 /* ── POST /api/attendance/bulk ─ Mark whole class at once ───── */
-router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('attendance', 'create'), scopeMiddleware, async (req, res) => {
+router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('attendance', 'create', 'mark'), scopeMiddleware, async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(BulkAttendanceSchema, req.body);
@@ -1001,7 +1001,7 @@ router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('attendance', 'create')
 });
 
 /* ── PUT /api/attendance/:id ─ Update record ─────────────────── */
-router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('attendance', 'update'), scopeMiddleware, async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('attendance', 'update', 'mark'), scopeMiddleware, async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(AttendanceRecordSchema), req.body);
@@ -1045,7 +1045,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('attendance', 'update'), 
 });
 
 /* ── DELETE /api/attendance/:id ──────────────────────────────── */
-router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('attendance', 'delete'), scopeMiddleware, async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('attendance', 'delete', 'mark'), scopeMiddleware, async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const Attendance = tenantModel('attendance', tenantContext(req));

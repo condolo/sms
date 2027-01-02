@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Trash2, X, Save, Loader2, Lock, MessageSquare } from 'lucide-react';
 import { growthProfile as gpApi, teachers as teachersApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 
 function Skeleton({ className = '' }) {
   return <div className={`animate-pulse bg-slate-100 rounded ${className}`} />;
@@ -131,9 +132,10 @@ export default function RecommendationsSection({ studentId, canEdit, isAdmin }) 
   const role   = user?.role ?? '';
   const userId = user?.id ?? '';
 
-  // v5.279.0: role floor, or its own Settings row ticked (the row itself, never the general module grant, so roles never re-saved in Settings look exactly as before).
   const can      = useAuthStore(s => s.can);
-  const canWrite = ['admin', 'superadmin', 'teacher', 'section_head', 'deputy_principal'].includes(role) || can('growth_profile__recommendations', 'create');
+  const access   = useAccess();
+  const mayWrite = access.row('growth_profile', 'recommendations', 'create');
+  const canWrite = mayWrite && (['admin', 'superadmin', 'teacher', 'section_head', 'deputy_principal'].includes(role) || can('growth_profile__recommendations', 'create'));
   // Delete anyone's: Admin, or Delete on "Recommendations" (same rule as growth-recommendations.js).
   const canDeleteAny = ['admin', 'superadmin'].includes(role) || can('growth_profile__recommendations', 'delete');
 
@@ -179,7 +181,7 @@ export default function RecommendationsSection({ studentId, canEdit, isAdmin }) 
             <RecommendationCard
               key={r.id ?? r._id}
               rec={r}
-              canDelete={canDeleteAny || r.authorId === userId || r.createdBy === userId}
+              canDelete={canDeleteAny || (mayWrite && (r.authorId === userId || r.createdBy === userId))}
               onDelete={(rec) => deleteRec(rec.id)}
               isDeleting={isDeleting && deleting === r.id}
             />

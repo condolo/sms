@@ -2139,7 +2139,7 @@ export default function HRPage() {
           <BulkImportSlideOver
             type="teachers"
             label="Staff"
-            showExport
+            showExport={access.row('teachers', 'export')}
             onClose={() => setShowStaffImport(false)}
             onImported={() => {
               // Deliberately does NOT close the panel — every other

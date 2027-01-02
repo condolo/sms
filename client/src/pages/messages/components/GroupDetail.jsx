@@ -5,6 +5,7 @@ import {
 import Avatar from './Avatar.jsx';
 import RecipientPicker from './RecipientPicker.jsx';
 import { roleLabel } from '../constants.js';
+import { useAccess } from '@/hooks/useAccess.js';
 
 const MANAGER_ROLES = new Set(['superadmin', 'admin', 'principal', 'deputy_principal', 'deputy']);
 
@@ -12,6 +13,9 @@ export default function GroupDetail({
   group, userId, userRole, onMessage, onUpdate, onDelete, saving, deleting, onBack,
 }) {
   const canManage = group.createdBy === userId || MANAGER_ROLES.has(userRole);
+  const access = useAccess();
+  const canEdit = canManage && access.row('messages', 'send', 'update');
+  const canDelete = canManage && (access.row('messages', 'delete', 'delete') || access.row('messages', 'moderate', 'delete'));
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(group.name);
   const [members, setMembers] = useState(group.members ?? []);
@@ -48,7 +52,7 @@ export default function GroupDetail({
           <p className="text-[10px] font-semibold uppercase tracking-wide text-violet-500">Saved group</p>
           <h2 className="truncate text-base font-bold text-slate-900">{group.name}</h2>
         </div>
-        {canManage && !editing && (
+        {canEdit && !editing && (
           <button
             onClick={() => setEditing(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:border-violet-200 hover:text-violet-700"
@@ -56,7 +60,7 @@ export default function GroupDetail({
             <Pencil size={12} /> Edit
           </button>
         )}
-        {canManage && (
+        {canDelete && (
           <button
             onClick={() => setConfirmDel(true)}
             className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500"

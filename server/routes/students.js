@@ -983,7 +983,7 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'read'), scop
 });
 
 /* ── POST /api/students ─ Create student ────────────────────── */
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('students', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('students', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 
@@ -1047,7 +1047,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('students', 'create'), asyn
 });
 
 /* ── PUT /api/students/:id ─ Update student ─────────────────── */
-router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 
@@ -1701,7 +1701,7 @@ async function _cascadePortalOnReactivate(req, studentDocId) {
 }
 
 /* ── DELETE /api/students/:id ─ Soft-delete (status=inactive) ─ */
-router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 
@@ -1735,7 +1735,7 @@ router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('students', 'delete'),
 });
 
 /* ── POST /api/students/bulk ─ Bulk create ──────────────────── */
-router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('students', 'create'), async (req, res) => {
+router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('students', 'create', 'import'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { students } = req.body;
@@ -2847,7 +2847,7 @@ router.post('/:id/parent-account', authMiddleware, PLAN, MODGATE, rbac('students
    ──────────────────────────────────────────────────────────────── */
 const DEACTIVATE_REASONS = ['withdrawn', 'transferred', 'graduated', 'expelled', 'deceased', 'other'];
 
-router.patch('/:id/deactivate', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), async (req, res) => {
+router.patch('/:id/deactivate', authMiddleware, PLAN, MODGATE, rbac('students', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     // Had an extra hardcoded admin/principal-only floor on top of the
@@ -2912,7 +2912,7 @@ router.patch('/:id/deactivate', authMiddleware, PLAN, MODGATE, rbac('students', 
 /* ── PATCH /api/students/:id/reactivate ─────────────────────────
    Restore a withdrawn/graduated student to active status.
    ──────────────────────────────────────────────────────────────── */
-router.patch('/:id/reactivate', authMiddleware, PLAN, MODGATE, rbac('students', 'update'), async (req, res) => {
+router.patch('/:id/reactivate', authMiddleware, PLAN, MODGATE, rbac('students', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     // Same consistency fix as PATCH /:id/deactivate above.

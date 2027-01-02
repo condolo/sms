@@ -32,7 +32,7 @@ const { authMiddleware }  = require('../middleware/auth');
 const { moduleGate }     = require('../middleware/module-gate');
 const { scopeMiddleware } = require('../middleware/scopeMiddleware');
 const ScopeEngine         = require('../utils/scopeEngine');
-const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
+const { rbac, hasPermission, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { _model }         = require('../utils/model');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
@@ -393,7 +393,7 @@ router.get('/template', authMiddleware, PLAN, MODGATE, rbac('lessons', 'read'), 
    superadmin/principal/deputy_principal bypass unconditionally (same
    floor as isAdmin() elsewhere in this file). */
 const TEMPLATE_FLOOR = new Set(['admin', 'superadmin', 'principal', 'deputy_principal', 'deputy', 'acting_deputy', 'head_of_school']);
-router.put('/template', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update'), async (req, res) => {
+router.put('/template', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update', 'template'), async (req, res) => {
   try {
     const { schoolId, userId, role, roles = [] } = req.jwtUser;
     const effectiveRoles = new Set([role, ...roles]);
@@ -457,7 +457,7 @@ router.get('/sharing-settings', authMiddleware, PLAN, MODGATE, rbac('lessons', '
   } catch (err) { console.error('[lessons/sharing-settings GET]', err); return E.serverError(res); }
 });
 
-router.put('/sharing-settings', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update'), async (req, res) => {
+router.put('/sharing-settings', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update', 'template'), async (req, res) => {
   try {
     const { schoolId, userId, role, roles = [] } = req.jwtUser;
     const effectiveRoles = new Set([role, ...roles]);
@@ -769,7 +769,7 @@ router.post('/topics/assign-class', authMiddleware, PLAN, MODGATE, async (req, r
 });
 
 /* ── POST /api/lessons/topics ─ create topic ────────────────── */
-router.post('/topics', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create'), async (req, res) => {
+router.post('/topics', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(TopicSchema, req.body);
@@ -826,7 +826,7 @@ router.post('/topics', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create'),
 });
 
 /* ── PUT /api/lessons/topics/:id ─ update topic ─────────────── */
-router.put('/topics/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update'), async (req, res) => {
+router.put('/topics/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(TopicSchema), req.body);
@@ -883,7 +883,7 @@ router.put('/topics/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update
 });
 
 /* ── DELETE /api/lessons/topics/:id ─ delete topic ──────────── */
-router.delete('/topics/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'delete'), async (req, res) => {
+router.delete('/topics/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 
@@ -921,7 +921,7 @@ router.delete('/topics/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'del
 });
 
 /* ── POST /api/lessons/topics/reorder ─ reorder topics ─────── */
-router.post('/topics/reorder', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update'), async (req, res) => {
+router.post('/topics/reorder', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     // Body: { subjectId, academicYear, order: [{ id, order }] }
@@ -944,7 +944,7 @@ router.post('/topics/reorder', authMiddleware, PLAN, MODGATE, rbac('lessons', 'u
   Since topics are now SHARED (not per-teacher), this copies topics
   from another school's syllabus or another academic year.
 */
-router.post('/topics/copy-from', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create'), async (req, res) => {
+router.post('/topics/copy-from', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { fromAcademicYear, toAcademicYear, subjectId } = req.body;
@@ -1186,7 +1186,7 @@ router.get('/coverage', authMiddleware, PLAN, MODGATE, scopeMiddleware, async (r
 });
 
 /* ── POST /api/lessons/coverage ─ mark topic/subtopic covered ─ */
-router.post('/coverage', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create'), scopeMiddleware, async (req, res) => {
+router.post('/coverage', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create', 'coverage'), scopeMiddleware, async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(CoverageSchema, req.body);
@@ -1303,9 +1303,13 @@ router.post('/coverage', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create'
    whole-class tick also covers the other streams, so it is never deleted
    from here: it stops counting for this stream (notForStreams). Any
    teacher of the subject in this stream may do that, whoever ticked it. */
+/* Taking back one's own tick needs only the coverage row. Leadership may take back
+   anyone's, with the Lesson Plan delete right that always asked for (v5.355.0). */
+async function _mayUntickAny(req) { return isAdmin(req) && await hasPermission(req, 'lessons', 'delete'); }
+
 async function _untickForStream(req, { classId, subjectId, topicId, streamId, subtopicPart, academicYear }) {
   const { schoolId, userId } = req.jwtUser;
-  const admin = isAdmin(req);
+  const admin = await _mayUntickAny(req);
   const Coverage = tenantModel('lesson_coverage', tenantContext(req));
   const item = { schoolId, classId, subjectId, topicId, ...subtopicPart, ...(academicYear ? { academicYear } : {}), ...CLASS_LEVEL };
 
@@ -1325,7 +1329,7 @@ async function _untickForStream(req, { classId, subjectId, topicId, streamId, su
 
 /* ── DELETE /api/lessons/coverage/:id ─ unmark coverage ───────
    ?streamId = unticked from that stream's card. */
-router.delete('/coverage/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'delete'), async (req, res) => {
+router.delete('/coverage/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'delete', 'coverage'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { streamId } = req.query;
@@ -1344,7 +1348,7 @@ router.delete('/coverage/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'd
     }
 
     // Teachers can only delete their own records
-    if (!isAdmin(req)) {
+    if (!(await _mayUntickAny(req))) {
       filter.teacherId = userId;
       // A whole-class tick also covers the other streams: a teacher of one
       // stream only (a page open since before v5.283.0) must not delete it.
@@ -1363,7 +1367,7 @@ router.delete('/coverage/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'd
 });
 
 /* ── DELETE /api/lessons/coverage (bulk unmark for class-subject-[stream-]topic) */
-router.delete('/coverage', authMiddleware, PLAN, MODGATE, rbac('lessons', 'delete'), async (req, res) => {
+router.delete('/coverage', authMiddleware, PLAN, MODGATE, rbac('lessons', 'delete', 'coverage'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { classId, subjectId, streamId, topicId, subtopicId, studentId } = req.query;
@@ -1382,7 +1386,7 @@ router.delete('/coverage', authMiddleware, PLAN, MODGATE, rbac('lessons', 'delet
     // whole-class mark goes — students marked individually keep theirs.
     const filter = { schoolId, classId, subjectId, topicId, ..._streamFilterPart(streamId), ...(studentId ? { studentId } : CLASS_LEVEL) };
     if (subtopicId) filter.subtopicId = subtopicId;
-    if (!isAdmin(req)) filter.teacherId = userId;
+    if (!(await _mayUntickAny(req))) filter.teacherId = userId;
 
     const result = await tenantModel('lesson_coverage', tenantContext(req)).deleteMany(filter);
     return ok(res, { deleted: result.deletedCount });
@@ -1495,7 +1499,7 @@ router.get('/plans/shareable', authMiddleware, PLAN, MODGATE, rbac('lessons', 'r
    document. Gated by plain lessons:create (mirrors the existing
    /topics/copy-from precedent — copying is just an alternate way to
    populate a normal create, not a bulk/sensitive action). */
-router.post('/plans/:id/copy', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create'), async (req, res) => {
+router.post('/plans/:id/copy', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { targetStreamId, date: dateOverride } = req.body || {};
@@ -1713,7 +1717,7 @@ router.get('/plans/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'read'),
 });
 
 /* ── POST /api/lessons/plans ─ create ───────────────────────── */
-router.post('/plans', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create'), scopeMiddleware, async (req, res) => {
+router.post('/plans', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create', 'create'), scopeMiddleware, async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(LessonPlanSchema, req.body);
@@ -1804,7 +1808,7 @@ router.post('/plans', authMiddleware, PLAN, MODGATE, rbac('lessons', 'create'), 
 });
 
 /* ── PUT /api/lessons/plans/:id ─ update (incl. Reflection) ─── */
-router.put('/plans/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update'), async (req, res) => {
+router.put('/plans/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update', ['edit', 'plans_all']), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(LessonPlanUpdateSchema, req.body);
@@ -1856,7 +1860,7 @@ router.put('/plans/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'update'
 });
 
 /* ── DELETE /api/lessons/plans/:id ──────────────────────────── */
-router.delete('/plans/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'delete'), async (req, res) => {
+router.delete('/plans/:id', authMiddleware, PLAN, MODGATE, rbac('lessons', 'delete', ['delete', 'plans_all']), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const filter = { id: req.params.id, schoolId };

@@ -96,7 +96,7 @@ router.get('/:id', authMiddleware, PLAN, rbac('growth_profile', 'read'), async (
 });
 
 /* ── POST /api/growth-recommendations ──────────────────────── */
-router.post('/', authMiddleware, PLAN, rbac('growth_profile', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, rbac('growth_profile', 'create', 'recommendations'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
 
@@ -124,7 +124,7 @@ router.post('/', authMiddleware, PLAN, rbac('growth_profile', 'create'), async (
 /* ── DELETE /api/growth-recommendations/:id ──────────────────────
    Soft-delete only (Governance Spec §2) — matches growth-records.js/
    growth-projects.js and the pre-existing behaviour_incidents pattern. */
-router.delete('/:id', authMiddleware, PLAN, rbac('growth_profile', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, rbac('growth_profile', 'delete', 'recommendations'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
 

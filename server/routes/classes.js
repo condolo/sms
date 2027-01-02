@@ -471,7 +471,7 @@ router.post('/rosters/batch', authMiddleware, PLAN, MODGATE, rbac('students', 'r
 });
 
 /* ── POST /api/classes ───────────────────────────────────────── */
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('classes', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('classes', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(ClassSchema, req.body);
@@ -490,7 +490,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('classes', 'create'), async
 });
 
 /* ── PUT /api/classes/:id ────────────────────────────────────── */
-router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('classes', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('classes', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(ClassUpdateSchema, req.body);
@@ -519,7 +519,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('classes', 'update'), asy
 });
 
 /* ── DELETE /api/classes/:id ─ Soft-delete ───────────────────── */
-router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('classes', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('classes', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 

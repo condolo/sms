@@ -2633,7 +2633,7 @@ function _parseCommentSlots(rawSteps) {
   return { steps };
 }
 
-router.put('/workflow-config', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'update'), async (req, res) => {
+router.put('/workflow-config', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'update', 'workflow'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     if (!(await _canConfigureReportCards(req, 'workflow'))) {
@@ -2663,7 +2663,7 @@ router.get('/publication-policy', authMiddleware, PLAN, MODGATE, rbac('report_ca
   }
 });
 
-router.patch('/publication-policy', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'update'), async (req, res) => {
+router.patch('/publication-policy', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'update', 'publication_policy'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     if (!(await _canConfigureReportCards(req, 'publication_policy'))) {
@@ -4098,7 +4098,7 @@ function _commentsLockedMessage({ opensOn }) {
 
 // PUT /draft-comments/:studentId — upsert comment record for a student
 // subjectComments: { [subjectId]: string } — merged per-key (each teacher only touches their own subject)
-router.put('/draft-comments/:studentId', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'update'), async (req, res) => {
+router.put('/draft-comments/:studentId', authMiddleware, PLAN, MODGATE, rbac('report_cards', 'update', ['draft_comments', 'principal_remark']), async (req, res) => {
   try {
     const { schoolId, userId: updatedBy } = req.jwtUser;
     const { studentId } = req.params;
@@ -4239,7 +4239,7 @@ router.put('/draft-comments/:studentId', authMiddleware, PLAN, MODGATE, rbac('re
    Intern and Coach roles had grades:create but report_cards read-only, so
    they could enter marks yet every comment was refused. Which subject and
    stream is still decided below by canWriteSubject / canTeachElective. */
-const _subjectCommentGates = [rbac('grades', 'create'), rbac('report_cards', 'update')];
+const _subjectCommentGates = [rbac('grades', 'create', 'enter_marks'), rbac('report_cards', 'update', 'draft_comments')];
 function _canWriteSubjectComments(req, res, next) {
   let i = 0;
   const tryGate = () => {

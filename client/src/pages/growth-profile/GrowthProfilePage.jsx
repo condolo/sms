@@ -134,7 +134,6 @@ export default function GrowthProfilePage() {
   const role    = useAuthStore(s => s.session?.user?.role ?? '');
   // v5.279.0: role floor, or its own Settings row ticked (the row itself, never the general module grant, so roles never re-saved in Settings look exactly as before).
   const can       = useAuthStore(s => s.can);
-  const isStaff   = ['admin', 'superadmin', 'teacher', 'section_head', 'deputy_principal'].includes(role);
   const access    = useAccess();
   // Each records section: who may add, change and remove, as ticked in Settings.
   const rights = (add, edit = add, remove = edit) => ({
@@ -142,7 +141,7 @@ export default function GrowthProfilePage() {
   });
   const records = rights('add_records', 'edit_records', 'delete_records');
   const isAdmin   = ['admin', 'superadmin', 'deputy_principal'].includes(role) || can('growth_profile__delete_records', 'delete');
-  const canVerify = isStaff || can('growth_profile__verify', 'update');            // growth-records.js verify
+  const canVerify = access.row('growth_profile', 'verify', 'update');              // growth-records.js verify
 
   /* Profile meta + section counts */
   const { data: profileRes, isLoading, isError } = useQuery({

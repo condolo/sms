@@ -180,7 +180,7 @@ export default function MessagesPage() {
   const userRole = user?.role ?? '';
   const portal = isPortalRole(userRole);
   const access = useAccess();
-  const canSend = portal || access.row('messages', 'send', 'create');
+  const canSend = access.row('messages', 'send', 'create');   // what the server asks, families included
   const broadcastAllowed = canBroadcast(userRole);
   const qc = useQueryClient();
 

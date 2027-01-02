@@ -1222,7 +1222,7 @@ Some actions used to depend on the role's **name** (Admin, HR, Principal and so 
 | Cancel an exam | Exams → **Exams: cancel or delete exams** |
 | Exams → Configuration and Kindergarten Templates tabs | Exams → **Configuration** and **Kindergarten Templates** |
 | Export the behaviour incident log | Behaviour → **Export Incident Log** *(new)* |
-| Behaviour → Categories tab | Behaviour → **Edit Records** |
+| Behaviour → Categories tab | Behaviour → **Edit Records; Add and Edit Categories** (deleting one needs **Delete Records and Categories**) |
 | Edit school houses | Settings → **School** |
 | Growth Profile records, projects, recommendations, verification | Growth Profile → **Add / Edit / Delete Records**, **Projects**, **Recommendations**, **Verify** |
 | Every teacher's lesson plans | Lesson Plan → **Manage All Lesson Plans** *(new)*: View to see them and the Lesson Plan Overview, Edit to change, Delete to delete. Before v5.298.0 this row had no effect. |

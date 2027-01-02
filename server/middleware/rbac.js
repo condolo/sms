@@ -19,7 +19,7 @@
    ============================================================ */
 const { _model } = require('../utils/model');
 const { STRICT_KEYS, ORDINARY_FINANCE_KEYS } = require('../config/moduleRegistry');
-const { EXAM_ROWS } = require('../config/examRows');
+const { rowRule } = require('../config/permissionRows');
 const { roleFinance, accountFinance } = require('../utils/family-finance');
 
 /* ── In-memory permission cache ─────────────────────────────── */
@@ -221,9 +221,13 @@ async function _isAllowed(jwtUser, mod, action, subKey) {
 
   const perms = await _effectivePerms(jwtUser);
 
+  // Several rows may each open the same route: any one of them is enough.
+  if (Array.isArray(subKey)) return subKey.some(k => !!rowRule(`${mod}__${k}`)?.(perms, [role, ...roles], action));
+
   const subFullKey = subKey ? `${mod}__${subKey}` : null;
-  // Some Exams rows have a rule of their own (config/examRows.js).
-  if (subFullKey && Object.hasOwn(EXAM_ROWS, subFullKey)) return !!EXAM_ROWS[subFullKey](perms, [role, ...roles], action);
+  // Most modules' rows answer for themselves (config/permissionRows.js, config/examRows.js).
+  const rule = subFullKey && rowRule(subFullKey);
+  if (rule) return !!rule(perms, [role, ...roles], action);
   const hasSubGrant = subFullKey && Array.isArray(perms[subFullKey]);
 
   return hasSubGrant
@@ -314,7 +318,7 @@ function rbac(mod, action, subKey) {
           success: false,
           error: {
             code: 'FORBIDDEN',
-            message: `Your role does not have '${action}' permission on '${mod}'${subKey ? ` (${subKey})` : ''}`
+            message: `Your role does not have '${action}' permission on '${mod}'${subKey ? ` (${[].concat(subKey).join(' / ')})` : ''}`
           }
         });
       }

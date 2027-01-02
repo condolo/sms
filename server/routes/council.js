@@ -1145,7 +1145,7 @@ router.get('/admin/cases/:id', rbac('council', 'read'), async (req, res) => {
   }
 });
 
-router.patch('/admin/cases/:id', rbac('council', 'update'), async (req, res) => {
+router.patch('/admin/cases/:id', rbac('council', 'update', 'manage'), async (req, res) => {
   /* Same patron-console boundary as the identity reads above: a role that
      was only meant to VIEW cases must not decide or reassign them, even if
      an Edit box was mistakenly ticked on a "View" row (the coarse grant is
@@ -1219,7 +1219,7 @@ router.get('/admin/memberships', rbac('council', 'read'), async (req, res) => {
   }
 });
 
-router.post('/admin/memberships', rbac('council', 'create'), async (req, res) => {
+router.post('/admin/memberships', rbac('council', 'create', 'members'), async (req, res) => {
   const parsed = AppointSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid appointment.' } });
@@ -1259,7 +1259,7 @@ router.post('/admin/memberships', rbac('council', 'create'), async (req, res) =>
   }
 });
 
-router.delete('/admin/memberships/:id', rbac('council', 'update'), async (req, res) => {
+router.delete('/admin/memberships/:id', rbac('council', 'update', 'members'), async (req, res) => {
   try {
     const ctx = tenantContext(req);
     const now = _now();
@@ -1290,7 +1290,7 @@ router.get('/admin/elections', rbac('council', 'read'), async (req, res) => {
   }
 });
 
-router.post('/admin/elections', rbac('council', 'create'), async (req, res) => {
+router.post('/admin/elections', rbac('council', 'create', 'elections'), async (req, res) => {
   const parsed = CreateElectionSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid election.' } });
@@ -1337,7 +1337,7 @@ router.post('/admin/elections', rbac('council', 'create'), async (req, res) => {
   }
 });
 
-router.patch('/admin/elections/:id', rbac('council', 'update'), async (req, res) => {
+router.patch('/admin/elections/:id', rbac('council', 'update', 'elections'), async (req, res) => {
   try {
     const ctx = tenantContext(req);
     const doc = await tenantModel('council_elections', ctx).findOne({ id: req.params.id }).lean();
@@ -1370,7 +1370,7 @@ router.get('/admin/elections/:id/candidates', rbac('council', 'read'), async (re
   }
 });
 
-router.post('/admin/elections/:id/candidates/:cid/vet', rbac('council', 'update'), async (req, res) => {
+router.post('/admin/elections/:id/candidates/:cid/vet', rbac('council', 'update', 'elections'), async (req, res) => {
   const parsed = VetSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid vetting decision.' } });
@@ -1409,7 +1409,7 @@ router.post('/admin/elections/:id/candidates/:cid/vet', rbac('council', 'update'
   }
 });
 
-router.post('/admin/elections/:id/close', rbac('council', 'update'), async (req, res) => {
+router.post('/admin/elections/:id/close', rbac('council', 'update', 'elections'), async (req, res) => {
   try {
     const ctx = tenantContext(req);
     const { schoolId } = req.jwtUser;

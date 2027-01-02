@@ -2194,6 +2194,12 @@ async function _importFinance(rows, schoolId, userId, req) {
 }
 
 /* ── POST /api/import-export/:type ──────────────────────────── */
+/* The row an import follows: an Import row, or the row whose right is to add such records. */
+const IMPORT_ROW = {
+  students: 'import', teachers: 'import', classes: 'import', timetable: 'import', finance: 'import',
+  inventory: 'manage', library: 'manage',
+};
+
 router.post('/:type', authMiddleware, rawText, /* rbac: dynamic — checked via tpl.rbacRes inside handler */ async (req, res) => {
   const { type }              = req.params;
   const { schoolId, userId }  = req.jwtUser;
@@ -2207,9 +2213,9 @@ router.post('/:type', authMiddleware, rawText, /* rbac: dynamic — checked via 
   }).catch(() => false);
   if (!planOk) return; // planGate already sent the 403
 
-  /* Check RBAC — import requires same permission as creating that entity */
+  /* Check RBAC — the module's own Import row, where it has one (v5.355.0) */
   const rbacOk = await new Promise(resolve => {
-    rbac(tpl.rbacRes, 'create')(req, res, () => resolve(true));
+    rbac(tpl.rbacRes, 'create', IMPORT_ROW[type])(req, res, () => resolve(true));
   }).catch(() => false);
   if (!rbacOk) return; // rbac already sent the 403
 
@@ -2300,10 +2306,11 @@ router.post('/:type', authMiddleware, rawText, /* rbac: dynamic — checked via 
    (rbac()'s subKey fallback rule), so this isn't blocked for everyone by
    default the way a standalone action string with no seeded grant would be. */
 const EXPORT_MODULE = {
-  students:  'students',
-  teachers:  'teachers',
-  classes:   'classes',
-  timetable: 'timetable',
+  // Each has its own Export row (v5.355.0).
+  students:  { module: 'students',  action: 'read', subKey: 'export' },
+  teachers:  { module: 'teachers',  action: 'read', subKey: 'export' },
+  classes:   { module: 'classes',   action: 'read', subKey: 'export' },
+  timetable: { module: 'timetable', action: 'read', subKey: 'export' },
   finance:   'finance',
   payroll:   { module: 'hr', action: 'read', subKey: 'payroll_export' },
   inventory: 'inventory',

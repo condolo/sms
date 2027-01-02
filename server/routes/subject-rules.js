@@ -55,7 +55,7 @@ router.get('/:id', authMiddleware, async (req, res) => { // rbac: intentionally 
 /* ── POST /api/subject-rules — create a new rule ──────────────
    Body: { section?, classPattern?, minSubjects, maxSubjects, notes? }
    At least one of section or classPattern is required. */
-router.post('/', authMiddleware, rbac('timetable', 'update'), async (req, res) => {
+router.post('/', authMiddleware, rbac('timetable', 'update', 'manage'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { section, classPattern, minSubjects, maxSubjects, notes } = req.body;
@@ -99,7 +99,7 @@ router.post('/', authMiddleware, rbac('timetable', 'update'), async (req, res) =
 });
 
 /* ── PUT /api/subject-rules/:id — update ─────────────────────── */
-router.put('/:id', authMiddleware, rbac('timetable', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, rbac('timetable', 'update', 'manage'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { section, classPattern, minSubjects, maxSubjects, notes } = req.body;
@@ -131,7 +131,7 @@ router.put('/:id', authMiddleware, rbac('timetable', 'update'), async (req, res)
 });
 
 /* ── DELETE /api/subject-rules/:id ───────────────────────────── */
-router.delete('/:id', authMiddleware, rbac('timetable', 'update'), async (req, res) => {
+router.delete('/:id', authMiddleware, rbac('timetable', 'update', 'manage'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const doc = await tenantModel('subject_rules', tenantContext(req)).findOneAndDelete({

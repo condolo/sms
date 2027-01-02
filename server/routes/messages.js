@@ -8,7 +8,7 @@ const express        = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { authMiddleware }   = require('../middleware/auth');
 const { tenantMiddleware } = require('../middleware/tenant');
-const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
+const { rbac, hasPermission, hasExplicitSubGrant } = require('../middleware/rbac');
 const { moduleGate }       = require('../middleware/module-gate');
 const email = require('../utils/email');
 const notif = require('../utils/notif-settings');
@@ -298,7 +298,7 @@ router.get('/groups', rbac('messages', 'read'), async (req, res) => {
 });
 
 /* POST /api/messages/groups — create a reusable group */
-router.post('/groups', rbac('messages', 'create'), async (req, res) => {
+router.post('/groups', rbac('messages', 'create', 'send'), async (req, res) => {
   try {
     const { userId, role } = req.jwtUser;
     if (PORTAL_ROLES.has(role)) {
@@ -342,7 +342,7 @@ router.post('/groups', rbac('messages', 'create'), async (req, res) => {
 });
 
 /* PATCH /api/messages/groups/:id — rename or change membership */
-router.patch('/groups/:id', rbac('messages', 'update'), async (req, res) => {
+router.patch('/groups/:id', rbac('messages', 'update', 'send'), async (req, res) => {
   try {
     const { userId, role } = req.jwtUser;
     const Groups = tenantModel('message_groups', tenantContext(req));
@@ -387,7 +387,7 @@ router.patch('/groups/:id', rbac('messages', 'update'), async (req, res) => {
 });
 
 /* DELETE /api/messages/groups/:id */
-router.delete('/groups/:id', rbac('messages', 'delete'), async (req, res) => {
+router.delete('/groups/:id', rbac('messages', 'delete', ['delete', 'moderate']), async (req, res) => {
   try {
     const { userId, role } = req.jwtUser;
     const Groups = tenantModel('message_groups', tenantContext(req));
@@ -472,7 +472,7 @@ router.get('/', rbac('messages', 'read'), async (req, res) => {
 });
 
 /* ── POST /api/messages — create message + send email notifications ─ */
-router.post('/', rbac('messages', 'create'), async (req, res) => {
+router.post('/', rbac('messages', 'create', 'send'), async (req, res) => {
   try {
     const { schoolId, userId, role: senderRole } = req.jwtUser;
     const senderUser = await tenantModel('users', tenantContext(req)).findOne({ id: userId, schoolId }).select('name email').lean();
@@ -926,7 +926,7 @@ router.delete('/:id', rbac('messages', 'delete'), async (req, res) => {
     const msg = await Msg.findOne({ id: req.params.id, schoolId }).lean();
     if (!msg) return res.status(404).json({ error: 'Message not found' });
 
-    const canDelete = msg.senderId === userId ||
+    const canDelete = (msg.senderId === userId && await hasPermission(req, 'messages', 'delete', 'delete')) ||
                       MODERATE_FLOOR.has(role) ||
                       await hasExplicitSubGrant(req, 'messages', 'moderate', 'delete');
     if (!canDelete) return res.status(403).json({ error: 'You cannot delete this message' });

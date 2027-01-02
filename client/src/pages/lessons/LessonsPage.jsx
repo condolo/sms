@@ -248,6 +248,7 @@ function IndividualChip({ item }) {
 function TopicRow({ topic, classId, streamId, streamName, subjectId, academicYear, canManage, onEdit, onDelete, picked = null }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const canTick = useAccess().row('lessons', 'coverage', 'create');
 
   const hasSubs = topic.subtopics?.length > 0;
   const leaves  = hasSubs ? topic.subtopics.map(st => ({ item: st, subtopicId: st.id })) : [{ item: topic, subtopicId: undefined }];
@@ -330,7 +331,7 @@ function TopicRow({ topic, classId, streamId, streamName, subjectId, academicYea
         {/* Check / partial indicator */}
         <button
           onClick={toggleTopic}
-          disabled={isBusy}
+          disabled={isBusy || !canTick}
           className={`shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all
             ${allDone ? 'border-emerald-500 bg-emerald-500' : partial ? 'border-amber-400 bg-amber-50' : 'border-slate-200 hover:border-indigo-400'}`}
         >
@@ -381,7 +382,7 @@ function TopicRow({ topic, classId, streamId, streamName, subjectId, academicYea
               <div key={st.id} className="flex items-center gap-3 px-4 py-2.5 pl-12">
                 <button
                   onClick={() => toggleSubtopic(st)}
-                  disabled={isBusy}
+                  disabled={isBusy || !canTick}
                   className={`shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all
                     ${stState.done ? 'border-emerald-400 bg-emerald-400' : stState.partial ? 'border-amber-400 bg-amber-50' : 'border-slate-200 hover:border-indigo-400'}`}
                 >
@@ -1171,7 +1172,7 @@ function LessonPlanSlideOver({ classId, className, subjectId, subjectName, strea
 }
 
 /* ── Lesson plan row (list item) ──────────────────────────────── */
-function LessonPlanRow({ plan, onEdit, onDelete, readOnly = false }) {
+function LessonPlanRow({ plan, onEdit, onDelete, readOnly = false, canDelete = true }) {
   const hasReflection = plan.reflection && (plan.reflection.wentWell || plan.reflection.betterIf || plan.reflection.improvement);
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-start justify-between gap-3">
@@ -1201,7 +1202,7 @@ function LessonPlanRow({ plan, onEdit, onDelete, readOnly = false }) {
         ) : (
           <>
             <button onClick={() => onEdit(plan)} title="Edit" className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"><Pencil size={14} /></button>
-            <button onClick={() => onDelete(plan)} title="Delete" className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50"><Trash2 size={14} /></button>
+            {canDelete && <button onClick={() => onDelete(plan)} title="Delete" className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50"><Trash2 size={14} /></button>}
           </>
         )}
       </div>
@@ -1516,6 +1517,10 @@ function PlansDrillDown({ item, onBack, readOnly = false }) {
   // form, same reasoning as lessons__template. See moduleRegistry.js.
   const can  = useAuthStore(s => s.can.bind(s));
   const role = useAuthStore(s => s.session?.user?.role);
+  const access        = useAccess();
+  const canCreatePlan = !readOnly && access.row('lessons', 'create', 'create');
+  const canEditPlan   = access.row('lessons', 'edit', 'update') || access.strict('lessons', 'plans_all', 'update');
+  const canDeletePlan = access.row('lessons', 'delete', 'delete') || access.strict('lessons', 'plans_all', 'delete');
   const canImport = ['admin', 'superadmin', 'principal', 'deputy_principal', 'deputy', 'acting_deputy', 'head_of_school'].includes(role) || can('lessons__import', 'create');
 
   const { data: resp, isLoading } = useQuery({
@@ -1576,7 +1581,7 @@ function PlansDrillDown({ item, onBack, readOnly = false }) {
             <Upload size={13} /> Import
           </button>
         )}
-        {!readOnly && (
+        {canCreatePlan && (
           <button
             onClick={() => { setEditing(null); setPrefillDate(null); setShowSlider(true); }}
             className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium px-3 py-2 rounded-lg"
@@ -1586,9 +1591,9 @@ function PlansDrillDown({ item, onBack, readOnly = false }) {
         )}
       </div>
 
-      {!readOnly && <ShareablePlansBanner classId={classId} subjectId={subjectId} streamId={streamId} />}
+      {canCreatePlan && <ShareablePlansBanner classId={classId} subjectId={subjectId} streamId={streamId} />}
 
-      {!readOnly && weekUnplanned.length > 0 && (
+      {canCreatePlan && weekUnplanned.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
             <AlertTriangle size={13} />
@@ -1630,7 +1635,8 @@ function PlansDrillDown({ item, onBack, readOnly = false }) {
                   <LessonPlanRow
                     key={p.id}
                     plan={p}
-                    readOnly={readOnly}
+                    readOnly={readOnly || !canEditPlan}
+                    canDelete={canDeletePlan}
                     onEdit={(plan) => { setEditing(plan); setShowSlider(true); }}
                     onDelete={(plan) => { if (window.confirm('Delete this lesson plan?')) deleteMutation.mutate(plan); }}
                   />
@@ -1645,7 +1651,7 @@ function PlansDrillDown({ item, onBack, readOnly = false }) {
         <LessonPlanSlideOver
           classId={classId} className={className} subjectId={subjectId} subjectName={subjectName}
           streamId={streamId} streamName={streamName}
-          existing={editing} initialDate={prefillDate} readOnly={readOnly}
+          existing={editing} initialDate={prefillDate} readOnly={readOnly || (!!editing && !canEditPlan)}
           onClose={() => { setShowSlider(false); setEditing(null); setPrefillDate(null); }}
           onSaved={() => { setShowSlider(false); setEditing(null); setPrefillDate(null); }}
         />

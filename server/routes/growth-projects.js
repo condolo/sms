@@ -15,10 +15,10 @@ const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
-const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
+const { rbac, hasPermission, hasExplicitSubGrant } = require('../middleware/rbac');
 
 /* v5.279.0: staff roles as before, or the matching Growth Profile row ticked
-   explicitly (Projects; Verify). */
+   explicitly. Verify: config/permissionRows.js. */
 async function _staffOr(req, sub, action) {
   return GROWTH_PROFILE_STAFF_ROLES.includes(req.jwtUser?.role) || hasExplicitSubGrant(req, 'growth_profile', sub, action);
 }
@@ -89,7 +89,7 @@ router.get('/:id', authMiddleware, PLAN, rbac('growth_profile', 'read'), async (
 });
 
 /* ── POST /api/growth-projects ──────────────────────────────── */
-router.post('/', authMiddleware, PLAN, rbac('growth_profile', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, rbac('growth_profile', 'create', 'projects'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     // In-route staff guard, independent of the flat RBAC array — see
@@ -113,7 +113,7 @@ router.post('/', authMiddleware, PLAN, rbac('growth_profile', 'create'), async (
 });
 
 /* ── PUT /api/growth-projects/:id ───────────────────────────── */
-router.put('/:id', authMiddleware, PLAN, rbac('growth_profile', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, rbac('growth_profile', 'update', 'projects'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     if (!(await _staffOr(req, 'projects', 'update'))) {
@@ -138,7 +138,7 @@ router.put('/:id', authMiddleware, PLAN, rbac('growth_profile', 'update'), async
 /* ── DELETE /api/growth-projects/:id ────────────────────────────
    Soft-delete only (Governance Spec §2) — matches growth-records.js
    and the pre-existing behaviour_incidents pattern. */
-router.delete('/:id', authMiddleware, PLAN, rbac('growth_profile', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, rbac('growth_profile', 'delete', 'projects'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     if (!(await _staffOr(req, 'projects', 'delete'))) {
@@ -159,7 +159,7 @@ router.patch('/:id/verify', authMiddleware, PLAN, async (req, res) => { // rbac:
   try {
     const { schoolId, userId, role } = req.jwtUser;
 
-    if (!(await _staffOr(req, 'verify', 'update'))) {
+    if (!(await hasPermission(req, 'growth_profile', 'update', 'verify'))) {
       return E.forbidden(res, 'Only admin or teaching staff can verify project records');
     }
 

@@ -406,13 +406,14 @@ describe('POST /api/settings/custom-roles — baseRole cannot be used to escalat
    role only has general HR access may not pass one on. */
 describe('PUT /api/settings/school — v5.279.0 role-floor rows', () => {
   test('admin can grant "Release Payroll" although its own doc has no such row', async () => {
+    mockRolePerms.docs.find(d => d.schoolId === SCHOOL_A && d.roleKey === 'admin').permissions.hr = ['read', 'create', 'update', 'delete'];
     const res = await supertest(buildApp())
       .put('/api/settings/school')
       .set('Cookie', cookieFor({ userId: 'u_admin', schoolId: SCHOOL_A, role: 'admin' }))
-      .send({ modulePermissions: { byRole: { teacher: { 'hr__payroll_release': { v: true, e: false, d: false } } } } });
+      .send({ modulePermissions: { byRole: { teacher: { 'hr__payroll_release': { v: false, e: true, d: false } } } } });
     expect(res.status).toBe(200);
     const teacherDoc = mockRolePerms.docs.find(d => d.roleKey === 'teacher');
-    expect(teacherDoc.permissions['hr__payroll_release']).toEqual(['read']);
+    expect(teacherDoc.permissions['hr__payroll_release']).toEqual(expect.arrayContaining(['update']));
   });
 
   test('an hr actor with general HR access cannot pass it on', async () => {
@@ -420,7 +421,7 @@ describe('PUT /api/settings/school — v5.279.0 role-floor rows', () => {
     const res = await supertest(buildApp())
       .put('/api/settings/school')
       .set('Cookie', cookieFor({ userId: 'u_hr1', schoolId: SCHOOL_A, role: 'hr' }))
-      .send({ modulePermissions: { byRole: { teacher: { 'hr__payroll_release': { v: true, e: false, d: false } } } } });
+      .send({ modulePermissions: { byRole: { teacher: { 'hr__payroll_release': { v: false, e: true, d: false } } } } });
     expect(res.status).toBe(422);
     const teacherDoc = mockRolePerms.docs.find(d => d.roleKey === 'teacher');
     expect(teacherDoc.permissions['hr__payroll_release']).toBeUndefined();
