@@ -31,6 +31,9 @@
                 elective (option) groups, v5.269.1: a unit or fixed lesson
                 with `groupId` is an elective group's lesson (streamId null);
                 see audienceClash() for when it may share a period
+     students   [{ classId, streamId, groupIds: [groupId…], n, weight, dayLen: { [day]: lesson periods }, slots: [{ day, start, end }] }]
+                only when rules.maxStudentFreePerDay is on (v5.356.0): students
+                with the same lessons, n of them; weight = n / the class's students
      rooms      [{ id, name, type, capacity }]
      rules      utils/timetable-settings.js DEFAULT_RULES shape
 
@@ -42,7 +45,8 @@
      double uses two back-to-back periods with no break between.
    Soft (scored, lower is better): lessons a teacher teaches a day,
      times a subject comes up in a day, gaps in a teacher's day, spread
-     across the week, core subjects in the morning, preferred rooms.
+     across the week, core subjects in the morning, preferred rooms, and
+     (v5.356.0) a student's free lessons in a day over the school's limit.
 
    Method: most-constrained-first greedy placement scored by the soft
    rules, a one-step repair (move one already-placed lesson) when a unit
@@ -58,6 +62,7 @@ const PENALTY = {
   adjacentDay:    4,    // same subject on the day before/after
   coreAfternoon:  4,    // a core subject in the second half of the day
   preferredRoom:  1,    // preferred room wanted but taken
+  studentFree:   25,    // students left with more free lessons in a day than allowed (see freeCost); stays under subjectOverDay
   noHomeRoom:     2,    // the class's home room is taken at that time (lesson goes roomless)
 };
 
@@ -152,13 +157,46 @@ function audienceClash(problem, a, b) {
   return intersects(g.streams, regular);
 }
 
+/* Students' free lessons (v5.356.0). Which student groups attend each unit / fixed lesson. */
+const studentAttends = (s, x) => {
+  if (s.classId !== x.classId) return false;
+  if (x.groupId) return s.groupIds.includes(x.groupId);
+  const st = streamsOf(x);
+  return !st || st.includes(s.streamId);
+};
+const studentRuleOn = problem => !!problem.rules?.maxStudentFreePerDay?.on && !!problem.students?.length;
+function attendeesOf(problem, unit) {
+  if (!problem.__attendees) {
+    problem.__attendees = new Map(problem.units.map(u => [u.id, problem.students.map((s, i) => (partsOf(u).some(p => studentAttends(s, p)) ? i : -1)).filter(i => i >= 0)]));
+  }
+  return problem.__attendees.get(unit.id) || [];
+}
+/* How bad `free` free lessons are in a day of `len`. Squared, so a day with 4 free is filled before one with 2. */
+const freeCost = (free, limit, len) => { const over = Math.max(0, free - limit); return (over * over) / (2 * (len || 1)); };
+
 function buildState(problem) {
   const st = {
     classBusy: new Busy(), teacherBusy: new Busy(), roomBusy: new Busy(),
     teacherDay: new Map(),   // `${tk}|${day}` → count of lessons
     subjDay: new Map(),      // `${audKey}|${subjectId}|${day}` → times
     placed: new Map(),       // unitId → placement
+    studentDay: new Map(),   // `${student group}|${day}` → lesson periods filled
+    attendees: studentRuleOn(problem) ? unit => attendeesOf(problem, unit) : null,
   };
+  // What lessons that stay already fill (the same for every run, so worked out once).
+  if (st.attendees) {
+    if (!problem.__studentKept) {
+      problem.__studentKept = [];
+      problem.students.forEach((s, i) => {
+        const mine = problem.fixed.filter(f => !f.idle && studentAttends(s, f));
+        for (const day of problem.days) {
+          const filled = (s.slots || []).filter(x => x.day === day && mine.some(f => f.day === day && overlaps(f.start, f.end, x.start, x.end))).length;
+          if (filled) problem.__studentKept.push([`${i}|${day}`, filled]);
+        }
+      });
+    }
+    st.studentDay = new Map(problem.__studentKept);
+  }
   const sharedSeen = new Set();
   for (const [fi, f] of problem.fixed.entries()) {
     const ref = `fixed:${fi}`;
@@ -294,6 +332,18 @@ function cost(problem, st, unit, at) {
     c += PENALTY.preferredRoom;
   }
   if (!unit.requiredRoomType && unit.homeRoomId && !at.room) c += PENALTY.noHomeRoom;
+  if (st.attendees) {
+    // What this lesson saves the students who attend it, averaged over them (so never more than a subject repeated in a day).
+    let saved = 0;
+    let n = 0;
+    for (const i of st.attendees(unit)) {
+      const s = problem.students[i];
+      const free = (s.dayLen[day] || 0) - (st.studentDay.get(`${i}|${day}`) || 0);
+      saved += s.n * (freeCost(free, r.maxStudentFreePerDay.value, s.dayLen[day]) - freeCost(free - unit.length, r.maxStudentFreePerDay.value, s.dayLen[day]));
+      n += s.n;
+    }
+    if (n) c -= PENALTY.studentFree * (saved / n);
+  }
   return c;
 }
 
@@ -312,6 +362,7 @@ function place(st, unit, at) {
     const sk = `${p.audKey}|${unit.subjectId}|${at.day}`;
     st.subjDay.set(sk, (st.subjDay.get(sk) || 0) + 1);
   }
+  if (st.attendees) for (const i of st.attendees(unit)) st.studentDay.set(`${i}|${at.day}`, (st.studentDay.get(`${i}|${at.day}`) || 0) + unit.length);
   st.placed.set(unit.id, at);
 }
 
@@ -329,6 +380,7 @@ function unplace(st, unit) {
     const sk = `${p.audKey}|${unit.subjectId}|${at.day}`;
     st.subjDay.set(sk, (st.subjDay.get(sk) || 0) - 1);
   }
+  if (st.attendees) for (const i of st.attendees(unit)) st.studentDay.set(`${i}|${at.day}`, (st.studentDay.get(`${i}|${at.day}`) || 0) - unit.length);
   st.placed.delete(unit.id);
   return at;
 }
@@ -428,6 +480,22 @@ function runOnce(problem, seed) {
     }
     if (!repaired) unplaced.push({ unitId: unit.id, reason: reasonFor(problem, unit, reasons) });
   }
+  // Students' days only take shape once everything is placed: move each lesson that now has a better time.
+  if (st.attendees) {
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = 0;
+      for (const unit of problem.units) {
+        const was = unplace(st, unit);
+        if (!was) continue;
+        const { best } = bestSpot(problem, st, unit, () => 0);
+        // Its old time is still free, so there is always a best.
+        const to = best && best.c < cost(problem, st, unit, was) - 1e-9 ? best.at : was;
+        place(st, unit, to);
+        if (to !== was) moved += 1;
+      }
+      if (!moved) break;
+    }
+  }
   return { st, unplaced };
 }
 
@@ -456,6 +524,19 @@ function evaluate(problem, st) {
     const u = unitById.get(unitId);
     if (r.coreSubjectsMorning?.on && u.isCore && at.segs[0].dayPos >= at.segs[0].dayLen / 2) v.coreAfternoon += 1;
   }
+  // Students with more free lessons in a day than allowed: how many lessons too many, over all students and days.
+  let studentCost = 0;
+  if (st.attendees) {
+    v.studentFree = 0;
+    const limit = r.maxStudentFreePerDay.value;
+    problem.students.forEach((s, i) => {
+      for (const day of problem.days) {
+        const free = (s.dayLen[day] || 0) - (st.studentDay.get(`${i}|${day}`) || 0);
+        if (free > limit) v.studentFree += s.n * (free - limit);
+        studentCost += s.weight * freeCost(free, limit, s.dayLen[day]);
+      }
+    });
+  }
   // Gaps: free time between a teacher's first and last lesson of a day, in lessons-worth.
   for (const [tk, byDay] of st.teacherBusy.map) {
     for (const list of byDay.values()) {
@@ -464,7 +545,7 @@ function evaluate(problem, st) {
     }
   }
   score = v.teacherOverDay * PENALTY.teacherOverDay + v.subjectOverDay * PENALTY.subjectOverDay
-    + v.coreAfternoon * PENALTY.coreAfternoon + v.teacherGaps * PENALTY.teacherGap;
+    + v.coreAfternoon * PENALTY.coreAfternoon + v.teacherGaps * PENALTY.teacherGap + studentCost * PENALTY.studentFree;
   return { violations: v, score };
 }
 

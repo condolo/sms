@@ -10,7 +10,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   CalendarDays, Plus, AlertCircle, CheckCircle2, BarChart3,
   Clock, User, LayoutGrid, Globe, UserX, Zap, Download, Printer,
-  DoorOpen, Upload, MonitorPlay, ListChecks, CalendarCheck, Wand2, Users,
+  DoorOpen, Upload, MonitorPlay, ListChecks, CalendarCheck, Wand2, Users, GraduationCap,
 } from 'lucide-react';
 import {
   timetable    as ttApi,
@@ -44,6 +44,7 @@ import RoomView               from './components/RoomView.jsx';
 import PlacementView          from './components/PlacementView.jsx';
 import AllocationView         from './components/AllocationView.jsx';
 import GenerateView           from './components/GenerateView.jsx';
+import StudentDaysView        from './components/StudentDaysView.jsx';
 import TimetableSettingsModal from './components/TimetableSettingsModal.jsx';
 import AvailabilityModal      from './components/AvailabilityModal.jsx';
 import { Toast }              from './components/TimetablePrimitives.jsx';
@@ -56,6 +57,7 @@ const VIEWS = [
   { id: 'placement', label: 'Lessons to place', Icon: ListChecks              },
   { id: 'generate', label: 'Generate',     Icon: Wand2,   generateOnly: true   },
   { id: 'teacher',  label: 'Teacher View', Icon: User                          },
+  { id: 'students', label: 'Student days', Icon: GraduationCap                 },
   { id: 'overview', label: 'Institution',  Icon: Globe                         },
   { id: 'rooms',    label: 'Rooms',        Icon: DoorOpen, adminOnly: true      },
   { id: 'cover',    label: 'Cover / Subs', Icon: UserX,   adminOnly: true      },
@@ -776,6 +778,10 @@ export default function TimetablePage() {
             <span className="text-xs text-slate-500">Part-time learners' own sessions · any time on any day, evenings and weekends included</span>
           )}
 
+          {activeView === 'students' && (
+            <span className="text-xs text-slate-500">Each student's lessons and free lessons, day by day · check it before you publish</span>
+          )}
+
           {activeView === 'allocation' && (
             <span className="text-xs text-slate-500">Who teaches each subject in each class, and lessons per week · the one place this is entered (teacher profiles show it read-only)</span>
           )}
@@ -919,6 +925,7 @@ export default function TimetablePage() {
         {activeView === 'generate' && canGenerate && (
           <GenerateView classList={classList} sections={sectionTabs} days={workingDays} />
         )}
+        {activeView === 'students' && <StudentDaysView />}
         {activeView === 'cover'    && <CoverTab teachers={teacherList} />}
         {activeView === 'sessions' && learnerTypes && <SessionsView teachers={teacherList} rooms={roomList} canEdit={canEdit} />}
 

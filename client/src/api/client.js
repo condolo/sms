@@ -798,6 +798,7 @@ export const timetable = {
   placement:    ()          => _get('/timetable/placement'),
   allocation:   ()          => _get('/timetable/allocation'),
   optionPairs:  ()          => _get('/timetable/option-pairs'),
+  studentDays:  ()          => _get('/timetable/student-days'),
   // Teacher availability (v5.268.0)
   availability:     ()                 => _get('/timetable/availability'),
   saveAvailability: (teacherId, data)  => _put(`/timetable/availability/${encodeURIComponent(teacherId)}`, data),
@@ -807,6 +808,7 @@ export const timetable = {
     generate: (scope, budgetSeconds) => _post('/timetable/generate', { scope, ...(budgetSeconds ? { budgetSeconds } : {}) }),
     runs:     ()       => _get('/timetable/generate/runs'),
     run:      (id)     => _get(`/timetable/generate/runs/${id}`),
+    runStudents: (id)  => _get(`/timetable/generate/runs/${id}/students`),
     apply:    (id)     => _post(`/timetable/generate/runs/${id}/apply`),
     undo:     (id, confirmEdited) => _post(`/timetable/generate/runs/${id}/undo`, confirmEdited ? { confirmEdited: true } : {}),
   },

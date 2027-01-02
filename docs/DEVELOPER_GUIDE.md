@@ -8322,6 +8322,21 @@ Settings shows every row of the Exams page in one card. The permission keys did 
 
 ---
 
+## Students' free lessons (v5.356.0, 2027-01-02)
+
+`utils/student-free-lessons.js`. Nothing new is stored except the rule `timetableSettings.rules.maxStudentFreePerDay` (`{ on: false, value: 1 }`).
+
+- `GET /api/timetable/student-days` (manage-timetable read): the draft of the current year. `GET /api/timetable/generate/runs/:id/students`: a run's lessons plus the draft lessons it keeps; once applied, the draft. Both go through `withoutNames()` unless the viewer has `students: read`.
+- **Who attends a lesson** is the portals' rule (`filterElectivesForStudent`): own stream or whole class, and an elective only when enrolled. Types break, lunch and free don't fill a period.
+- **Who is counted:** active students, minus `leftOutOfDay()` in `utils/learner-type.js` (part-time, virtual, homeschool) where learner types are switched on.
+- **Solver:** `prepare.js` adds `problem.students` only when the rule is on: students with the same lessons form one group (class, stream, option groups). `cost()` subtracts what a lesson saves its attendees (`freeCost`, squared, averaged; weight `PENALTY.studentFree` keeps it under `subjectOverDay`), and `runOnce` ends with up to three passes moving lessons to better times. `violations.studentFree` = lessons over the limit, summed over students and days. Rule off: none of this runs and results are unchanged.
+- **Pre-check** `students_short`: the week's lessons cannot reach `periods - limit` a day. Counts only, no names, as it is stored on the run.
+- `withPrivateStudy()` adds `{ type: 'free', privateStudy: true }` slots when reading (student and parent portals, `/student/:id`, `/my-children`). They are never saved. On an error it returns the lessons as they were.
+- `_overlapWarnings()` in `routes/timetable.js` (the publish bar's double bookings) now takes the elective info and uses `canShareSlot`, like every other clash check.
+- Client: `StudentDaysView.jsx`, used by the tab and by `GenerateView`.
+
+---
+
 ## Optional subjects per stream (v5.352.0, 2027-01-02)
 
 A `teaching_assignments` or `timetable` row with a `streamId` for an elective is for the enrolled students of that stream only. No new fields.

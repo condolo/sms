@@ -11,6 +11,7 @@
      POST /precheck            { scope }            what can't fit, before generating
      POST /                    { scope }            generate; stores a run, returns its summary
      GET  /runs                                     recent runs (newest first)
+     GET  /runs/:id/students                        each student's free lessons in that run (v5.356.0)
      GET  /runs/:id                                 one run, with its lessons and unplaced list
      POST /runs/:id/apply                           replace the scope's unlocked draft lessons
      POST /runs/:id/undo                            put back what an apply replaced
@@ -32,7 +33,7 @@ const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
 const { moduleGate } = require('../middleware/module-gate');
-const { hasExplicitSubGrant } = require('../middleware/rbac');
+const { hasExplicitSubGrant, hasPermission } = require('../middleware/rbac');
 const { planGate } = require('../middleware/plan');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, created, fail, E } = require('../utils/response');
@@ -43,6 +44,7 @@ const { loadCurriculum } = require('../utils/curriculum-guard');
 const { uniqueLessons, tidyShared } = require('../utils/shared-lessons');
 const { buildProblem } = require('../utils/timetable-generator/prepare');
 const { runSolver } = require('../utils/timetable-generator/worker');
+const { runReport, draftReport, withoutNames } = require('../utils/student-free-lessons');
 
 const router = express.Router();
 const MODGATE = moduleGate('timetable');
@@ -217,6 +219,21 @@ router.get('/runs/:id', authMiddleware, planGate('timetable_generator'), MODGATE
     out.streams = streams.map(s => ({ id: s.id || String(s._id), name: s.name, classId: keyOf.get(String(s.classId)) || String(s.classId) }));
     return ok(res, out);
   } catch (err) { console.error('[timetable-generate GET /runs/:id]', err); return E.serverError(res); }
+});
+
+/* ── GET /runs/:id/students ─ each student's lessons and free lessons a day (utils/student-free-lessons.js) ──
+   Once applied, the draft is what counts (it may have been edited since). */
+router.get('/runs/:id/students', authMiddleware, planGate('timetable_generator'), MODGATE, generateAccess(), async (req, res) => {
+  try {
+    const { schoolId } = req.jwtUser;
+    const ctx = tenantContext(req);
+    const run = await Runs(req).findOne({ schoolId, id: req.params.id }).select('scopeIdForms scopeClassKeys academicYearId replaceIds lessons appliedAt undoneAt').lean();
+    if (!run) return E.notFound(res, 'Run not found');
+    const report = run.appliedAt && !run.undoneAt
+      ? await draftReport(ctx, schoolId, { classIds: run.scopeIdForms?.length ? run.scopeIdForms : run.scopeClassKeys })
+      : await runReport(ctx, schoolId, run);
+    return ok(res, await hasPermission(req, 'students', 'read') ? report : withoutNames(report));
+  } catch (err) { console.error('[timetable-generate GET /runs/:id/students]', err); return E.serverError(res); }
 });
 
 /* ── POST /runs/:id/apply ───────────────────────────────────────

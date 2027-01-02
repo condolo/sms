@@ -6,6 +6,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.356.0] - 2027-01-02 - Timetable: each student's free lessons
+
+Asked by Mascit: a student should be free for at most one lesson a day. Until now nothing looked at a student's own day; the generator balanced teachers, subjects and rooms only.
+
+### Added
+- **Timetable → Student days:** the lessons and free lessons of every student for each day, on the draft, from their class, stream and enrolled options. It says why someone has too many: not enough lessons a week, a subject with no teacher or no lessons per week, a subject the class does not take, lessons not placed, or an uneven week. **Who is free when** lists students by time. The same check opens under a generated timetable before it is applied.
+- **Rule "Most free lessons a student has in a day"** in Days & rules. Off by default. When on, the generator evens out students' days, Check warns when a class's subjects cannot fill them, and the publish screen says how many students are over.
+- **Private study:** while the rule is on, free periods show as Private study in the published timetable for students and parents, and on the student profile.
+- Part-time, virtual and homeschool students are not counted, and the screen says how many were left out. Names are hidden from a role that cannot view students.
+
+### Fixed
+- **False "double bookings" before publishing:** the publish bar counted two options running together as the same class in two lessons, even when no student takes both. It now follows the same rule as the generator and the save checks. Real clashes are still counted.
+- The student portal's week now runs in clock order. A period named with a letter (such as "B") came first in the day.
+
+A school that leaves the rule off generates exactly as before. No saved data is changed.
+
+---
+
 ## [v5.355.0] - 2027-01-02 - Every module follows its own rows in Roles & Permissions
 
 The same fix as v5.354.0, for Students, Teachers, Classes, Attendance, Timetable, Subjects, Lesson Plan, Report Cards, eLearning, Admissions, Behaviour, Student Council, Messages, Events, Resources, Growth Profile and Weekly Snapshot.

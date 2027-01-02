@@ -18,6 +18,7 @@ import { ALL_DAYS, DAY_FULL } from '../constants.js';
 const RULE_TEXT = {
   maxTeacherLessonsPerDay: { label: 'Most lessons a teacher teaches in a day', unit: 'lessons' },
   maxSubjectPerDay:        { label: 'Most times a class has the same subject in a day', unit: 'times', hint: 'A double lesson counts once.' },
+  maxStudentFreePerDay:    { label: 'Most free lessons a student has in a day', unit: 'free', hint: 'Regular students at school only, not part-time, virtual or homeschool. Once the timetable is published, students and parents see free periods as Private study. Timetable → Student days lists who still has more, and why.' },
   avoidTeacherGaps:        { label: 'Keep each teacher’s lessons together, with few free periods in between' },
   spreadAcrossWeek:        { label: 'Spread each subject across the week' },
   usePreferredRooms:       { label: 'Use each teacher’s preferred room when it’s free' },

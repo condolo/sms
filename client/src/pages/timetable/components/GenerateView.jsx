@@ -20,6 +20,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Wand2, Loader2, AlertCircle, AlertTriangle, CheckCircle2, Undo2, ClipboardCheck, History } from 'lucide-react';
 import { timetable as ttApi } from '@/api/client.js';
 import { DAY_SHORT } from '../constants.js';
+import StudentDaysView from './StudentDaysView.jsx';
 import { lessonTeachers, lessonIsForStream, lessonStreams, isCombined } from '@/utils/lessonLabels.js';
 
 const classKey = c => c.id ?? c._id;
@@ -82,6 +83,7 @@ export default function GenerateView({ classList = [], sections = [], days = [],
   const [picked, setPicked] = useState([]);
   const [runId, setRunId] = useState(null);
   const [confirmApply, setConfirmApply] = useState(false);
+  const [showStudents, setShowStudents] = useState(false);
   const [message, setMessage] = useState(null);           // { ok, text }
 
   const scope = mode === 'section' ? (sectionKey ? { sectionKey } : null) : (picked.length ? { classIds: picked } : null);
@@ -280,7 +282,7 @@ export default function GenerateView({ classList = [], sections = [], days = [],
                   </p>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {run.scopeLabel} · rule breaks: {v.teacherOverDay ?? 0} over a teacher's daily limit, {v.subjectOverDay ?? 0} extra same-subject in a day,
-                    {' '}{v.teacherGaps ?? 0} teacher gaps{v.coreAfternoon ? `, ${v.coreAfternoon} core lessons in the afternoon` : ''} · {(run.stats.durationMs / 1000).toFixed(1)} s
+                    {' '}{v.teacherGaps ?? 0} teacher gaps{v.coreAfternoon ? `, ${v.coreAfternoon} core lessons in the afternoon` : ''}{v.studentFree ? `, ${v.studentFree} student free lessons over the limit` : ''} · {(run.stats.durationMs / 1000).toFixed(1)} s
                     {run.stats.lessonsWithoutRoom ? <span className="text-amber-700"> · {run.stats.lessonsWithoutRoom} lesson{run.stats.lessonsWithoutRoom === 1 ? '' : 's'} without a room</span> : null}
                   </p>
                 </div>
@@ -316,6 +318,14 @@ export default function GenerateView({ classList = [], sections = [], days = [],
                   <p className="text-[11px] text-slate-400 mt-1.5">Place these by hand after applying, or change what's in the way (availability, periods per week, rooms, Days &amp; rules) and generate again.</p>
                 </div>
               )}
+            </div>
+
+            <div className="space-y-3">
+              <button type="button" onClick={() => setShowStudents(x => !x)} aria-expanded={showStudents}
+                className="text-sm font-medium px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
+                {showStudents ? 'Hide student days' : 'Show student days'}
+              </button>
+              {showStudents && <StudentDaysView runId={run.id} />}
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">

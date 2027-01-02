@@ -23,6 +23,7 @@ const { OWED } = require('../utils/payment-rules');
 const { sortReportsByPeriod } = require('../utils/report-order');
 const { coverageStreamOr } = require('../utils/topic-coverage');
 const { studentStreamOr, filterElectivesForStudent } = require('../utils/lesson-audience');
+const { withPrivateStudy } = require('../utils/student-free-lessons');
 const { attendanceRate } = require('../services/student-insights');
 const { getPublishState, isTimetablePublished, publishedReader } = require('../utils/timetable-publish');
 const { resolveCurrentPeriod } = require('./academic-config');
@@ -333,9 +334,9 @@ router.get('/dashboard', authMiddleware, PLAN, async (req, res) => {
     let rawSlots = student.classId && timetablePublished
       ? (await Timetable.find({ schoolId, classId: student.classId, day: today, isActive: true, $or: timetableStreamOr })
           .sort({ startTime: 1 })
-          .select('subjectId subject teacherName teacherId coTeacherNames startTime endTime room day')
+          .select('subjectId subject teacherName teacherId coTeacherNames startTime endTime room day period type')
           .lean()
-          .then(rows => filterElectivesForStudent(tenantContext(req), schoolId, student, rows))   // options they take only (v5.270.0)
+          .then(async rows => withPrivateStudy(tenantContext(req), schoolId, student, await filterElectivesForStudent(tenantContext(req), schoolId, student, rows), rows))   // options they take only (v5.270.0); free periods as private study (v5.356.0)
         // 'timetable' stores the display name as `subject`, not
         // `subjectName` — alias it so this widget's existing contract
         // (StudentDashboard.jsx reads slot.subjectName) is unchanged.
@@ -935,7 +936,7 @@ router.get('/timetable', authMiddleware, PLAN, async (req, res) => {
       .limit(300)
       .select('subjectId subject teacherId teacherName coTeacherNames room day period periodNumber startTime endTime type')
       .lean()
-      .then(rows => filterElectivesForStudent(tenantContext(req), schoolId, student, rows));   // options they take only (v5.270.0)
+      .then(async rows => withPrivateStudy(tenantContext(req), schoolId, student, await filterElectivesForStudent(tenantContext(req), schoolId, student, rows), rows));   // options they take only (v5.270.0)
 
     /* The timetable document carries `teacherId` but its denormalised
        `teacherName` is often blank (the seed writes ids only). A student
@@ -976,7 +977,7 @@ router.get('/timetable', authMiddleware, PLAN, async (req, res) => {
       const daySlots = slots
         .filter((slot) => String(slot.day || '').toLowerCase() === day)
         .map((slot) => {
-          const sub = subByKey.get(`${date}|${slot.period}`);
+          const sub = slot.privateStudy ? null : subByKey.get(`${date}|${slot.period}`);
           const change = sub
             ? {
                 kind: 'substitution',
@@ -988,6 +989,7 @@ router.get('/timetable', authMiddleware, PLAN, async (req, res) => {
             : null;
           return {
             period: slot.period ?? '',
+            ...(slot.privateStudy ? { privateStudy: true } : {}),
             periodNumber: Number(slot.periodNumber ?? slot.period) || 0,
             type: slot.type || 'lesson',
             subjectId: slot.subjectId ?? null,
@@ -1004,7 +1006,9 @@ router.get('/timetable', authMiddleware, PLAN, async (req, res) => {
             change,
           };
         })
-        .sort((a, b) => a.periodNumber - b.periodNumber || String(a.period).localeCompare(String(b.period)));
+        // By the clock: a period may be named "B", which has no number (v5.356.0).
+        .sort((a, b) => (a.startTime && b.startTime ? a.startTime.localeCompare(b.startTime) : 0)
+          || a.periodNumber - b.periodNumber || String(a.period).localeCompare(String(b.period)));
       return { date, day, slots: daySlots };
     });
 

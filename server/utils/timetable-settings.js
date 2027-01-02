@@ -33,6 +33,9 @@ const DEFAULT_RULES = Object.freeze({
   spreadAcrossWeek:        { on: true },
   // Put these subjects in the morning where possible.
   coreSubjectsMorning:     { on: false, subjectIds: [] },
+  // A student (regular, at school) is free at most this many lessons on one day (v5.356.0).
+  // Off by default: it also shows free periods as "Private study" on the portals.
+  maxStudentFreePerDay:    { on: false, value: 1 },
   // Use each teacher's preferred room (from their teaching assignment) when it's free.
   usePreferredRooms:       { on: true },
   // Subject time rules (v5.270.0): when a subject must NOT be taught, e.g.
