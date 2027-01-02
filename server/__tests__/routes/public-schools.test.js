@@ -183,6 +183,8 @@ const baseSchoolDoc = {
   shortName: 'Greenwood',
   logoUrl: 'https://cdn.example/logo.png',
   faviconUrl: 'https://cdn.example/fav.ico',
+  bannerUrl: 'https://cdn.example/banner.jpg',
+  bannerBase64: 'data:image/jpeg;base64,PRIVATEBANNER',
   primaryColor: '#123456',
   accentColor: '#654321',
   tagline: 'A place to learn',
@@ -198,7 +200,7 @@ const baseSchoolDoc = {
   timezone: 'Africa/Nairobi',
   admissionConfig: {
     publicEnquiry: { enabled: true },
-    publicProfile: { enabled: true, about: ' We teach.\r\nWe care. ' },
+    publicProfile: { enabled: true, about: ' We teach.\r\nWe care. ', banner: { mode: 'image', gradient: 'forest' } },
     hmacSecret: 'never-public',
   },
   academicYear: '2026',
@@ -503,6 +505,11 @@ describe('GET /api/public/schools/:slug', () => {
       schoolType: 'private',
       // Sanitized: strings only, trimmed, empties dropped.
       curriculum: ['cbc', 'igcse'],
+      banner: {
+        mode: 'image',
+        gradient: 'forest',
+        imageUrl: 'https://cdn.example/banner.jpg',
+      },
     });
     expect(data.classes).toEqual([{ id: 'cls_1', name: 'Form 1' }]);
     // Classes are scoped to this school, not some other tenant.
@@ -510,7 +517,10 @@ describe('GET /api/public/schools/:slug', () => {
     expect(mockState.captured.findOneFilter).toEqual({ slug: 'greenwood' });
 
     const serialized = JSON.stringify(res.body);
-    for (const hidden of ['admissionConfig', 'hmacSecret', 'academicYear', 'adminEmail', 'isActive', '"status"']) {
+    for (const hidden of [
+      'admissionConfig', 'hmacSecret', 'academicYear', 'adminEmail', 'isActive', '"status"',
+      'bannerBase64', 'PRIVATEBANNER', 'bannerUrl',
+    ]) {
       expect(serialized).not.toContain(hidden);
     }
   });
@@ -552,6 +562,7 @@ describe('GET /api/public/schools/:slug', () => {
     mockState.schoolDoc = {
       ...baseSchoolDoc,
       admissionConfig: { publicEnquiry: { enabled: true } },
+      bannerUrl: undefined,
     };
     mockState.classes = [{ id: 'cls_1', name: 'Form 1' }];
 
@@ -559,7 +570,56 @@ describe('GET /api/public/schools/:slug', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.school.about).toBe('');
+    expect(res.body.data.school.banner).toEqual({
+      mode: 'gradient',
+      gradient: 'brand',
+      imageUrl: null,
+    });
     expect(res.body.data.classes).toEqual([{ id: 'cls_1', name: 'Form 1' }]);
+  });
+
+  test('malformed banner config falls back safely and image mode keeps a null imageUrl until one is uploaded', async () => {
+    mockState.schoolDoc = {
+      ...baseSchoolDoc,
+      bannerUrl: undefined,
+      admissionConfig: {
+        publicEnquiry: { enabled: true },
+        publicProfile: {
+          enabled: true,
+          banner: { mode: 'image', gradient: '<script>alert(1)</script>' },
+        },
+      },
+    };
+
+    const res = await supertest(app()).get('/api/public/schools/greenwood');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.school.banner).toEqual({
+      mode: 'image',
+      gradient: 'brand',
+      imageUrl: null,
+    });
+    expect(JSON.stringify(res.body)).not.toContain('script');
+  });
+
+  test('an uploaded banner URL is exposed as banner.imageUrl for the asset route', async () => {
+    mockState.schoolDoc = {
+      ...baseSchoolDoc,
+      bannerUrl: '/api/public/school-asset/banner?slug=sch_a',
+      admissionConfig: {
+        publicEnquiry: { enabled: true },
+        publicProfile: { enabled: true, banner: { mode: 'image', gradient: 'ocean' } },
+      },
+    };
+
+    const res = await supertest(app()).get('/api/public/schools/greenwood');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.school.banner).toEqual({
+      mode: 'image',
+      gradient: 'ocean',
+      imageUrl: '/api/public/school-asset/banner?slug=sch_a',
+    });
   });
 
   test.each([
@@ -654,6 +714,11 @@ const CAREERS_BRANDING = {
   phone: '+254 700 000000',
   website: 'https://greenwood.example',
   schoolType: 'private',
+  banner: {
+    mode: 'image',
+    gradient: 'forest',
+    imageUrl: 'https://cdn.example/banner.jpg',
+  },
 };
 
 function vacancyFixture(overrides = {}) {
