@@ -155,7 +155,7 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('grades', 'read'), scopeMidd
  * request). Natural key: studentId+subjectId+indicatorId+termNumber
  * (+academicYearId, _yearFilterPart-tolerant like everywhere else).
  */
-router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.post('/bulk', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const parsed = BulkIndicatorMarkSchema.safeParse(req.body);
@@ -476,7 +476,7 @@ router.get('/definitions', authMiddleware, PLAN, MODGATE, rbac('grades', 'read')
  * POST /api/indicator-marks/definitions
  * Add one indicator for this class+subject+term.
  */
-router.post('/definitions', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.post('/definitions', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const parsed = IndicatorDefinitionSchema.safeParse(req.body);
@@ -559,7 +559,7 @@ const CopyFromSectionSchema = z.object({
  * list loads empty, so a plain "first ever indicator for this school"
  * case must fall through silently to the normal empty state.
  */
-router.post('/definitions/copy-from-section', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.post('/definitions/copy-from-section', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const parsed = CopyFromSectionSchema.safeParse(req.body);
@@ -692,7 +692,7 @@ const CopyFromCycleSchema = z.object({
  * the client calls this automatically whenever a class/subject/term/
  * cycle's indicator list loads empty.
  */
-router.post('/definitions/copy-from-cycle', authMiddleware, PLAN, MODGATE, rbac('grades', 'create'), async (req, res) => {
+router.post('/definitions/copy-from-cycle', authMiddleware, PLAN, MODGATE, rbac('grades', 'create', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const parsed = CopyFromCycleSchema.safeParse(req.body);
@@ -772,7 +772,7 @@ router.post('/definitions/copy-from-cycle', authMiddleware, PLAN, MODGATE, rbac(
  * PUT /api/indicator-marks/definitions/:id
  * Edit an indicator's text/maxScore/order.
  */
-router.put('/definitions/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'update'), async (req, res) => {
+router.put('/definitions/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'update', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const existing = await tenantModel('indicator_definitions', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();
@@ -816,7 +816,7 @@ router.put('/definitions/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'up
  * INDICATOR_HAS_SCORES with the count; repeating it with ?withScores=true
  * deletes the indicator and those scores together. Never once locked.
  */
-router.delete('/definitions/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'update'), async (req, res) => {
+router.delete('/definitions/:id', authMiddleware, PLAN, MODGATE, rbac('grades', 'update', 'enter_marks'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const existing = await tenantModel('indicator_definitions', tenantContext(req)).findOne({ id: req.params.id, schoolId }).lean();

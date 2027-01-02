@@ -81,9 +81,9 @@ describe('GET /api/comment-banks — shared read (RC10)', () => {
 
 describe('POST/PUT/DELETE /api/comment-banks — still Grades-settings-gated', () => {
   test('rbac was registered for create/update/delete, at route-definition time', () => {
-    expect(registrationCalls).toContainEqual(['grades', 'create']);
-    expect(registrationCalls).toContainEqual(['grades', 'update']);
-    expect(registrationCalls).toContainEqual(['grades', 'delete']);
+    expect(registrationCalls).toContainEqual(['grades', 'create', 'comment_banks']);
+    expect(registrationCalls).toContainEqual(['grades', 'update', 'comment_banks']);
+    expect(registrationCalls).toContainEqual(['grades', 'delete', 'comment_banks']);
   });
 
   test('POST succeeds (module.exports wiring intact)', async () => {

@@ -1218,9 +1218,9 @@ Some actions used to depend on the role's **name** (Admin, HR, Principal and so 
 | Principal's remark on report cards and in report settings | Report Cards → **Write the Principal's Remark** *(new)* |
 | Unlock published report-card comments | Report Cards → **Unlock Published Comments** *(new)* |
 | Report Cards → Settings tab | Report Cards → **Configure Approval Workflow** or **Configure Publication Policy** |
-| Create exams; move an exam to in progress or completed | Exams → **Create / Edit Exam** |
-| Cancel an exam | Exams → **Delete Exam** |
-| Exams → Configuration and Kindergarten Templates tabs | Assessment Scheduling → **Lock / Unlock Assessment Schedule**, with Edit |
+| Create exams; move an exam to in progress or completed | Exams → **Exams: create and edit exams** |
+| Cancel an exam | Exams → **Exams: cancel or delete exams** |
+| Exams → Configuration and Kindergarten Templates tabs | Exams → **Configuration** and **Kindergarten Templates** |
 | Export the behaviour incident log | Behaviour → **Export Incident Log** *(new)* |
 | Behaviour → Categories tab | Behaviour → **Edit Records** |
 | Edit school houses | Settings → **School** |
@@ -1263,7 +1263,7 @@ Configure academic year dates, term boundaries, and set the current active term.
 > **Important**: changes to the grading schema or weights take effect on the **next publish run** only. Already-published report cards retain the config that was active when they were published — they are never retroactively recalculated.
 
 ### Importing past years' results *(new in v5.278.0)*
-> **Admins, and roles with full exam rights** (Grades & Marks → Enter / Edit Marks with Delete).
+> **Admins, and roles with the Past Results row ticked** (Settings → Roles & Permissions → Exams).
 
 Use this when your school moves onto Msingi with earlier years' results kept in Excel.
 

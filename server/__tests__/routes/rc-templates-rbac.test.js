@@ -68,8 +68,17 @@ test('assessment:read (the NEW scope) grants list access', async () => {
   expect(res.status).toBe(200);
 });
 
-test('assessment:update grants create access', async () => {
+// v5.354.0: the general Assessment list, which teachers hold by default, no longer opens this.
+test('the general assessment grant alone is forbidden from creating', async () => {
   mockRolePerms = { assessment: ['read', 'create', 'update'] };
+  const res = await supertest(buildApp(NON_FLOOR)).post('/api/rc-templates').send({
+    name: 'KG Competency Bands', performanceBands: [{ label: 'Good', grade: 'B' }],
+  });
+  expect(res.status).toBe(403);
+});
+
+test('the Kindergarten Templates row grants create access', async () => {
+  mockRolePerms = { assessment: ['read', 'create', 'update'], assessment__kg_templates: ['read', 'create', 'update'] };
   const res = await supertest(buildApp(NON_FLOOR)).post('/api/rc-templates').send({
     name: 'KG Competency Bands', performanceBands: [{ label: 'Good', grade: 'B' }],
   });

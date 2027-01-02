@@ -20,12 +20,14 @@ import {
   streams as streamsApi,
   assessment as assessmentApi,
 } from '@/api/client.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import { Skeleton, SelField } from '../../grades/components/GradesPrimitives.jsx';
 import { DEFAULT_CUSTOM_TYPES } from '../../grades/constants.js';
 
 const TERM_NUMBERS = [1, 2, 3];
 
 export default function MarkListTab({ years }) {
+  const canDownload = useAccess().row('grades', 'export');
   const [yearId,     setYearId]     = useState('');
   const [termNumber, setTermNumber] = useState('');
   const [classId,    setClassId]    = useState('');
@@ -207,7 +209,7 @@ export default function MarkListTab({ years }) {
                   <AlertTriangle size={11} /> {missingCount} missing mark{missingCount !== 1 ? 's' : ''}
                 </span>
               )}
-              <button
+              {canDownload && <button
                 onClick={downloadCsv}
                 disabled={downloading}
                 title="Downloads as CSV — opens directly in Excel"
@@ -215,7 +217,7 @@ export default function MarkListTab({ years }) {
               >
                 {downloading ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
                 Download
-              </button>
+              </button>}
             </div>
           </div>
           {downloadError && <p className="px-5 py-2 text-xs text-red-500 border-b border-slate-100">{downloadError}</p>}

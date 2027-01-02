@@ -469,7 +469,7 @@ async function _resolveScheduleLink(schoolId, ctx, data) {
   return newEntry.id;
 }
 
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('exams', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('exams', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(ExamSchema, req.body);
@@ -489,7 +489,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('exams', 'create'), async (
   } catch (err) { console.error('[exams POST]', err); return E.serverError(res); }
 });
 
-router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'update', 'create'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     const { data, error } = _validate(patchOf(ExamSchema), req.body);
@@ -535,7 +535,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'update'), async
   } catch (err) { console.error('[exams PUT/:id]', err); return E.serverError(res); }
 });
 
-router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('exams', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const doc = await tenantModel('exams', tenantContext(req)).findOneAndUpdate(

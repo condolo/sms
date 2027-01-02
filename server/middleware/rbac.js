@@ -19,6 +19,7 @@
    ============================================================ */
 const { _model } = require('../utils/model');
 const { STRICT_KEYS, ORDINARY_FINANCE_KEYS } = require('../config/moduleRegistry');
+const { EXAM_ROWS } = require('../config/examRows');
 const { roleFinance, accountFinance } = require('../utils/family-finance');
 
 /* ── In-memory permission cache ─────────────────────────────── */
@@ -221,6 +222,8 @@ async function _isAllowed(jwtUser, mod, action, subKey) {
   const perms = await _effectivePerms(jwtUser);
 
   const subFullKey = subKey ? `${mod}__${subKey}` : null;
+  // Some Exams rows have a rule of their own (config/examRows.js).
+  if (subFullKey && Object.hasOwn(EXAM_ROWS, subFullKey)) return !!EXAM_ROWS[subFullKey](perms, [role, ...roles], action);
   const hasSubGrant = subFullKey && Array.isArray(perms[subFullKey]);
 
   return hasSubGrant

@@ -7,6 +7,7 @@ import { AnimatePresence } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, Loader2, Send, Calendar } from 'lucide-react';
 import { assessment as api } from '@/api/client.js';
 import { Skeleton, Toast, TypePill } from './GradesPrimitives.jsx';
+import { useAccess } from '@/hooks/useAccess.js';
 import { Pagination } from '@/components/ui/Pagination.jsx';
 
 const PAGE_SIZE = 20;
@@ -19,6 +20,7 @@ const REMINDER_CONFIG = {
 
 export default function RemindersTab() {
   const qc = useQueryClient();
+  const canSend = useAccess().exam('grades', 'reminders', 'update');
   const [toast, setToast] = useState(null);
   const [page, setPage] = useState(1);
 
@@ -62,11 +64,11 @@ export default function RemindersTab() {
           <span>·</span>
           <span className="text-blue-600 font-medium">{upcoming} upcoming</span>
         </div>
-        <button onClick={() => notify()} disabled={notifying || reminders.length === 0}
+        {canSend && <button onClick={() => notify()} disabled={notifying || reminders.length === 0}
           className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-4 py-2 rounded-lg transition">
           {notifying ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
           {notifying ? 'Sending…' : 'Notify teachers'}
-        </button>
+        </button>}
       </div>
 
       {isLoading ? (
