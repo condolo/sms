@@ -116,6 +116,25 @@ describe('removing a subject from a class', () => {
     if (stays) expect(r.body.error.message).toMatch(/it has 1 lesson on the timetable/);
     expect(await linked()).toBe(stays);
   });
+  const enrol = (studentId, classId) => col('student_subjects').insertOne({ id: `e_${studentId}`, schoolId: S, studentId, subjectId: 'mat', classId });
+  test('is refused while a student in the class is enrolled, and says how to go on', async () => {
+    await enrol('ann', 'c12');
+    expect(await refused(removeMaths())).toMatch(/1 student in this class is enrolled in it. Make it optional in Subjects → Curriculum/);
+    await col('class_subjects').updateOne({ id: 'c12mat', schoolId: S }, { $set: { isCompulsoryForClass: false } });
+    expect(await refused(removeMaths())).toMatch(/Unenroll them first/);
+    expect(await linked()).toBe(1);
+  });
+  test('is not blocked by a student who has moved to another class', async () => {
+    await enrol('ben', 'c12');
+    await body(removeMaths());
+    expect(await linked()).toBe(0);
+  });
+  test.each([['assessment_marks'], ['indicator_marks']])('is refused while it has %s this year', async (c) => {
+    await col(c).insertOne({ id: 'old', schoolId: S, classId: 'c12', subjectId: 'mat', studentId: 'ann', academicYearId: 'yr_old' });
+    await col(c).insertOne({ id: 'now', schoolId: S, classId: 'c12', subjectId: 'mat', studentId: 'ann', academicYearId: YEAR });
+    expect(await refused(removeMaths())).toMatch(/it has 1 mark this year/);
+    expect(await linked()).toBe(1);
+  });
   test('works when nothing uses it, whatever the other school has', async () => {
     await body(removeMaths());
     expect(await linked()).toBe(0);

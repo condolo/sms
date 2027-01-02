@@ -78,8 +78,8 @@ async function loadCurriculum(ctx, schoolId, classIds) {
 }
 
 /**
- * What still uses a subject in a class: assigned teachers, and lessons on this
- * year's draft timetable. Earlier years never count.
+ * What still uses a subject in a class: assigned teachers, lessons on this
+ * year's draft timetable, and this year's marks. Earlier years never count.
  */
 async function subjectInUse(ctx, schoolId, { classId, subjectId, yearId }) {
   const cls = await _classForms(ctx, schoolId, [classId]);
@@ -91,12 +91,14 @@ async function subjectInUse(ctx, schoolId, { classId, subjectId, yearId }) {
   ]);
   const drafts = await tenantModel('timetable', ctx)
     .find({ ...classFilter, isActive: _current, ...(yearId ? { academicYearId: { $in: [yearId, null] } } : {}) }).select('subjectId subject').lean();
+  const marksFilter = { ...classFilter, subjectId, ...(yearId ? { academicYearId: { $in: [yearId, null] } } : {}) };
+  const marks = (await Promise.all(['assessment_marks', 'indicator_marks'].map(c => tenantModel(c, ctx).countDocuments(marksFilter)))).reduce((a, b) => a + b, 0);
   // A lesson with only a typed name belongs to this subject, unless the class takes another of the same name.
   const twins = links.length ? await tenantModel('subjects', ctx).find({ schoolId, id: { $in: links.map(l => l.subjectId) } }).select('name').lean() : [];
   const byName = subject?.name && !twins.some(t => _name(t.name) === _name(subject.name)) ? _name(subject.name) : null;
   const lessons = drafts.filter(l => (l.subjectId ? String(l.subjectId) === String(subjectId) : byName && _name(l.subject) === byName)).length;
   return {
-    teachers: [...new Set(assignments.map(a => a.teacherName || 'a teacher'))], assignments: assignments.length, lessons,
+    teachers: [...new Set(assignments.map(a => a.teacherName || 'a teacher'))], assignments: assignments.length, lessons, marks,
     subjectName: subject?.name || 'this subject', className: cls.nameOf(classId),
   };
 }

@@ -2962,17 +2962,16 @@ router.get('/analytics/export.pdf', authMiddleware, PLAN, MODGATE, rbac('grades'
     doc.font('Helvetica-Bold').fontSize(10).fillColor('#1e293b').text('Subject Enrollment Coverage by Class', margin, y);
     y = doc.y + 2;
     doc.font('Helvetica').fontSize(7.5).fillColor('#94a3b8')
-      .text('A compulsory subject short of its class roster is flagged (Gap); an elective\'s partial coverage is expected and never flagged.', margin, y, { width: contentW });
+      .text('A compulsory subject includes every student in the class; an elective counts the students enrolled in it.', margin, y, { width: contentW });
     y = doc.y + 6;
     y = _drawAnalyticsTable(doc, {
       x: margin, y, width: contentW, margin,
       columns: [
         { label: 'CLASS',    w: contentW * 0.22, value: r => sanitisePdfStr(r.className) },
-        { label: 'SUBJECT',  w: contentW * 0.28, value: r => sanitisePdfStr(r.subject) },
+        { label: 'SUBJECT',  w: contentW * 0.38, value: r => sanitisePdfStr(r.subject) },
         { label: 'TYPE',     w: contentW * 0.14, value: r => r.isCompulsory ? 'Compulsory' : 'Elective' },
         { label: 'ENROLLED', w: contentW * 0.14, value: r => `${r.enrolled}/${r.rosterSize}`, align: 'right' },
         { label: 'COVERAGE', w: contentW * 0.12, value: r => r.enrollmentPct != null ? `${r.enrollmentPct}%` : '—', align: 'right' },
-        { label: 'GAP',      w: contentW * 0.10, value: r => r.gap == null ? '—' : String(r.gap), align: 'right', color: r => (r.gap > 0 ? '#dc2626' : '#1e293b') },
       ],
       rows: enrollmentRows,
       emptyText: 'No curriculum/enrollment data available.',
@@ -2983,7 +2982,7 @@ router.get('/analytics/export.pdf', authMiddleware, PLAN, MODGATE, rbac('grades'
       y += 6;
       if (y > doc.page.height - margin - 14) { doc.addPage(); y = margin; }
       doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#dc2626')
-        .text(`${unenrolledTotal} active student${unenrolledTotal !== 1 ? 's are' : ' is'} enrolled in zero subjects across the classes above.`, margin, y, { width: contentW });
+        .text(`${unenrolledTotal} active student${unenrolledTotal !== 1 ? 's take' : ' takes'} no subjects across the classes above.`, margin, y, { width: contentW });
     }
 
     doc.end();

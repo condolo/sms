@@ -8032,6 +8032,7 @@ A class curriculum is `class_subjects` (`routes/class-subjects.js`). Client scre
 | Markbook subject list, admins (`ExamsPage.jsx` `_baseSubjects`) | `['class-subjects', classId]` | 5 min |
 | Attendance, add-lesson form, assignment editor | `['class-subjects', classId]` | varies |
 | Assessment analytics | `['class-subjects', 'enrollment-analytics', …]` | varies |
+| Subjects → Enrollment | `['class-curriculum-subjects', classId]` | 30 s |
 | Timetable → Subject allocation (`GET /timetable/allocation`, reads `class_subjects` fresh) | `['timetable', 'allocation']` | 15 s |
 
 Every write in `CurriculumTab.jsx` and `CatalogTab.jsx` (assign, remove, update, bulk, applyCatalog without `dryRun`, subject deactivate/reactivate) must call `refreshCurriculumViews(qc)` from `pages/subjects/refreshCurriculumViews.js`, which invalidates those families by prefix. `server/__tests__/curriculum-refresh-guard.test.js` enforces it by reading the source. A new screen that reads the curriculum should key its query under `['class-subjects', …]` so it is covered.
@@ -8281,6 +8282,16 @@ Tests: `server/__tests__/routes/timetable-shared-classes-real-mongo.test.js`.
 **Logins:** `PUT /students/:id` runs the same portal cascade as deactivate/reactivate when the status crosses that line. `/messages/recipients` also filters by the student's status, for logins that were left on before this.
 
 Tests: `server/__tests__/routes/leavers-hidden-real-mongo.test.js`.
+
+---
+
+## Who takes a subject (v5.349.2, 2027-01-02)
+
+**Rule:** compulsory for the class → everyone in it, with no `student_subjects` row needed or created. Optional → students with a row. Never list or count takers from `student_subjects` alone, and never by the `classId` on a row: it is the class at enrolment and is not updated when a student moves. Use the student's own class.
+
+- `server/utils/subject-takers.js` → `subjectsTaken({ students, links, rows, keyOf })` (pure) returns Map(student → Set(subjectId)). Used by `/class-subjects/enrollment-warnings` and `/enrollment-analytics` (also the analytics PDF). `gap` is no longer returned.
+- `GET /student-subjects?subjectId&classId` lists who in the class takes it. Compulsory entries have `automatic: true` and `id: null`. Without `classId` it still returns the saved rows.
+- `DELETE /class-subjects/:id` counts enrolments of students now in the class, and refuses while `subjectInUse().marks` (this year, numeric and indicator) is above 0.
 
 ---
 

@@ -10,11 +10,11 @@
    kind of problem directly instead of only after a parent complaint.
 
    Covers:
-     1. A compulsory subject short of the full roster is flagged via
-        `gap` (roster size minus enrolled).
-     2. An elective subject's partial coverage is NOT flagged (`gap`
-        is null) — that's expected, the roster splits across electives.
-     3. A student enrolled in zero subjects at all is counted in
+     1. A compulsory subject covers the whole class, whatever enrolment
+        records exist (v5.349.2; it used to report the rest as missing).
+     2. An elective counts the students enrolled in it, by the class they
+        are in now.
+     3. A student who takes no subject at all is counted in
         `unenrolledStudents`.
      4. Scope: an unrestricted (management) caller sees every class;
         a scoped caller sees only their assigned class(es).
@@ -115,9 +115,9 @@ beforeEach(() => {
       { id: 'stu_2', schoolId: SCHOOL, classId: 'cls_1', status: 'active' },
       { id: 'stu_3', schoolId: SCHOOL, classId: 'cls_1', status: 'active' },
     ],
-    // Math (compulsory): only 2 of 3 students enrolled — a real gap.
+    // Math (compulsory): 2 of 3 students have a record; all 3 take it.
     // French/Kiswahili (electives): split the roster, no gap expected.
-    // stu_3 has zero enrollments at all.
+    // stu_3 has no enrolment record at all.
     student_subjects: [
       { schoolId: SCHOOL, classId: 'cls_1', studentId: 'stu_1', subjectId: 'sub_math' },
       { schoolId: SCHOOL, classId: 'cls_1', studentId: 'stu_2', subjectId: 'sub_math' },
@@ -128,25 +128,29 @@ beforeEach(() => {
 });
 
 describe('GET /api/class-subjects/enrollment-analytics', () => {
-  test('flags a compulsory subject short of the full roster', async () => {
+  test('a compulsory subject covers the whole class, with or without enrolment records', async () => {
     const res = await supertest(buildApp()).get('/api/class-subjects/enrollment-analytics?classId=cls_1');
     expect(res.status).toBe(200);
     const cls1 = res.body.data.classes.find(c => c.classId === 'cls_1');
     const math = cls1.subjects.find(s => s.subjectId === 'sub_math');
-    expect(math.enrolled).toBe(2);
+    expect(math.enrolled).toBe(3);
     expect(math.rosterSize).toBe(3);
-    expect(math.gap).toBe(1); // 1 active student missing from a compulsory subject
+    expect(math.enrollmentPct).toBe(100);
   });
 
-  test('does not flag an elective subject even though it only covers part of the roster', async () => {
+  test('an elective counts its enrolled students, and not one who has moved to another class', async () => {
+    mockStores.students.push({ id: 'moved', schoolId: SCHOOL, classId: 'cls_2', status: 'active' });
+    mockStores.student_subjects.push({ schoolId: SCHOOL, classId: 'cls_1', studentId: 'moved', subjectId: 'sub_french' });
     const res = await supertest(buildApp()).get('/api/class-subjects/enrollment-analytics?classId=cls_1');
     const cls1 = res.body.data.classes.find(c => c.classId === 'cls_1');
     const french = cls1.subjects.find(s => s.subjectId === 'sub_french');
     expect(french.enrolled).toBe(1);
-    expect(french.gap).toBeNull(); // partial elective coverage is expected, not a gap
   });
 
-  test('counts a student with zero subject enrollments at all', async () => {
+  test('counts a student who takes no subject at all', async () => {
+    const before = await supertest(buildApp()).get('/api/class-subjects/enrollment-analytics?classId=cls_1');
+    expect(before.body.data.classes[0].unenrolledStudents).toBe(0); // Maths is compulsory: everyone takes it
+    mockStores.class_subjects[0].isCompulsoryForClass = false;
     const res = await supertest(buildApp()).get('/api/class-subjects/enrollment-analytics?classId=cls_1');
     const cls1 = res.body.data.classes.find(c => c.classId === 'cls_1');
     expect(cls1.unenrolledStudents).toBe(1); // stu_3
@@ -193,7 +197,6 @@ describe('GET /api/class-subjects/enrollment-analytics — legacy (pre-UUID-migr
     const math = legacy.subjects.find(s => s.subjectId === 'sub_math');
     expect(math.enrolled).toBe(1);
     expect(math.rosterSize).toBe(1);
-    expect(math.gap).toBe(0);
   });
 
   test('also appears in the unfiltered "all classes" view', async () => {

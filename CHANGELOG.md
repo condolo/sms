@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.349.2] - 2027-01-02 - Compulsory subjects show the whole class as enrolled
+
+Reported from Mascit: Year 7 Mathematics is compulsory, and Subjects → Enrollment said "0 of 2 in class" until "Enroll class" was clicked, while the Markbook already listed both students. The Markbook, registers, reports and timetable follow the class curriculum. This screen listed only saved enrolment records, which nothing creates for a compulsory subject. No marks were affected.
+
+### Fixed
+- **Subjects → Enrollment:** a compulsory subject lists everyone in the class, automatically, including students who join later. "Enroll class", adding and unenrolling are for optional subjects only.
+- **Students who moved class** no longer appear in their old class's list, where removing them also took them off the subject in their new class.
+- **Subjects → Warnings and "Subject Enrollment Coverage" (screen and PDF)** had the same fault: compulsory subjects were left out of a student's count, or reported as "missing". The Gap column is removed, as a compulsory subject has none.
+- **Removing a subject from a class** is no longer blocked by students who moved or left. It is now refused while the subject has marks this year.
+- Changing a subject between compulsory and optional shows on the Enrollment tab straight away.
+
+One rule for all of these: `server/utils/subject-takers.js`. Applies to every school. No saved records are changed or created.
+
+---
+
 ## [v5.349.1] - 2027-01-02 - Data agreement says what testing is done
 
 ### Changed
