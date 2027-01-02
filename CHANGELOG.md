@@ -6,6 +6,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.358.0] - 2027-01-02 - Staff Performance & Development: expectations and growth
+
+The second step of the approved proposal. Still **off for every school** until its Admin switches it on. Nothing is scored, ranked or marked as late.
+
+### Added
+- **HR → My Growth**, for everyone with a staff record: achievements, objectives, development goals, the support the school promised, check-ins, and what the role expects. The employee sees everything recorded here.
+- **HR → My Team**, for anyone with people reporting to them: direct reports in name order, the support they promised, objectives to agree and when they last spoke.
+- **Objectives** are suggested by one side and agreed by the other. Changing one needs agreement again. For someone without a login, the manager records that it was agreed in person.
+- **Check-ins:** planned or written up by the manager, with agreed actions. If the notes are reworded, the earlier wording is kept. The employee can add their own view.
+- **HR → People & Growth:** role expectations (ten starter sets to copy; staff see one only after it is published; changes make a new version), recognition, and progress by staff group. Groups of fewer than five show no figure. It also lists who has no staff type, line manager, department, login or published expectations.
+- **Three permission rows**, each opening only its own part: Role Expectations, People & Growth, Recognition. Only an Admin has them until they are ticked.
+- **Opening someone else's record:** only their current line manager can, or an Admin or HR with the row and a written reason, who may look but not change. Every opening is in the audit log.
+
+### Changed
+- Someone with any of these records is kept as inactive when deleted.
+
+---
+
 ## [v5.357.0] - 2027-01-02 - Staff Performance & Development: foundations
 
 The first step of the approved proposal. **Off for every school.** While it is off, nothing new is shown or recorded.

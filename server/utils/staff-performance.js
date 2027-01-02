@@ -94,11 +94,15 @@ async function noteStaffChange(ctx, before, after, opts) {
 /** Is there anything here that must outlive the staff record? Asked whether or not the switch is on. */
 async function hasPerformanceRecords(ctx, teacher) {
   const key = staffKey(teacher);
-  const [history, manages] = await Promise.all([
+  const [history, manages, ...kept] = await Promise.all([
     tenantModel('staff_role_history', ctx).countDocuments({ staffId: key }),
     tenantModel('teachers', ctx).countDocuments({ lineManagerId: key }),
+    tenantModel('perf_objectives', ctx).countDocuments({ staffId: key }),
+    tenantModel('staff_plans', ctx).countDocuments({ staffId: key }),
+    tenantModel('staff_checkins', ctx).countDocuments({ staffId: key }),
+    tenantModel('staff_recognition', ctx).countDocuments({ staffId: key }),
   ]);
-  return history > 0 || manages > 0 || !!teacher.lineManagerId || !!teacher.jobDescription;
+  return kept.some(n => n > 0) || history > 0 || manages > 0 || !!teacher.lineManagerId || !!teacher.jobDescription;
 }
 
 /** How many working staff still report to this person. 0 while switched off: nobody could move them. */

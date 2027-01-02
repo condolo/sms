@@ -1029,6 +1029,14 @@ const SECTIONS = [
         a: 'In HR → Staff, tick the staff and choose Delete Selected (or Remove on the Teachers page, which keeps the record as inactive). Their login is switched off straight away and they are signed out everywhere; it moves to Settings → Users → Removed users, where it can be reactivated. Someone who is also a parent at the school keeps parent access only.\n\nA staff member who still teaches a subject, has timetable lessons or is a form teacher is not deleted: the message says what they still have. Give those to another teacher first (Timetable → Allocation → Change, which can move their lessons too), then delete. You also can\'t delete your own record, and only an administrator can delete an administrator. Every deletion is recorded in the audit log.',
       },
       {
+        q: 'What are My Growth and My Team?',
+        a: 'They appear in HR if your school has switched on Staff Performance & Development. Nothing in them is scored.\n\nMy Growth is your own page: achievements, objectives, development goals, support the school promised, and notes from check-ins. You see everything recorded there. Your line manager sees it too; HR can look only with a written reason, which is kept.\n\nMy Team is for line managers. Open a person to recognise good work, suggest or agree objectives, promise support, and plan or write up a check-in. One of you suggests an objective and the other agrees it.',
+      },
+      {
+        q: 'How do I set what is expected in each role?',
+        a: 'In HR → People & Growth → Role expectations, choose a starter set, edit it, tick the staff types it is for, save the draft and publish it. Staff see it only after it is published. To change a published set, choose Change: it makes a new draft, and staff keep seeing the old one until you publish. This needs the Role Expectations row in Settings → Roles & Permissions.',
+      },
+      {
         q: 'How do I record who someone reports to?',
         a: 'An Admin first switches on Staff Performance & Development in Settings → Modules. Then go to HR → Line managers, tick one or more people, choose their line manager and save. Click a name to see or write their job description and to see the history of their role, department, contract and line manager.\n\nThe history starts on the day it is switched on. Only an Admin sees this until its row is ticked for another role in Settings → Roles & Permissions. Someone with a history is kept as inactive when deleted, and a line manager cannot be deleted until the people who report to them have another one.',
       },

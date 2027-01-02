@@ -122,6 +122,7 @@ const NO_LINK = Object.freeze([
   'platform_health_samples', 'platform_incidents', 'platform_operators', 'platform_school_day', 'platform_school_hour',
   'platform_settings', 'platform_traffic_day', 'platform_traffic_hour', 'platform_traffic_min', 'platform_user_days',
   'report_card_counters', 'report_card_templates', 'resource_groups', 'resources_config', 'role_permissions', 'schools', 'sections',
+  'perf_frameworks', 'perf_objectives', 'staff_checkins', 'staff_plans', 'staff_recognition',
   'sessions', 'staff_role_history', 'subjects', 'system_announcements', 'teacher_availability', 'tickets', 'transport_drivers', 'transport_routes',
   'transport_vehicles', 'users', 'workflow_configs',
 ]);

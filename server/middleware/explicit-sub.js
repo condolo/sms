@@ -110,6 +110,8 @@ const ROLE_FLOOR_SUB_KEYS = new Set([
   'finance__budgets', 'finance__reports',
   // v5.357.0: Staff Performance & Development (routes/staff-performance.js).
   'staff_performance__structure',
+  // v5.358.0: Expectations and growth (routes/staff-growth.js).
+  'staff_performance__frameworks', 'staff_performance__people', 'staff_performance__recognition',
 ]);
 
 module.exports = { explicitSub, adminOrSub, withFinanceSubGrants, EXPLICIT_SUB_KEYS, FINANCE_SUB_GRANTS, ROLE_FLOOR_SUB_KEYS };

@@ -1116,6 +1116,39 @@ export const staffPerformance = {
   saveJobDescription: (id, data) => _put(`/staff-performance/staff/${id}/job-description`, data),
 };
 
+/* My Growth, My Team, People & Growth (v5.358.0). Changes answer with the fresh record. */
+export const staffGrowth = {
+  me:                 ()                 => _get('/staff-growth/me'),
+  mine:               ()                 => _get('/staff-growth/mine'),
+  team:               ()                 => _get('/staff-growth/team'),
+  person:             (id)               => _get(`/staff-growth/people/${id}`),
+  open:               (id, data)         => _post(`/staff-growth/people/${id}/open`, data),
+  overview:           ()                 => _get('/staff-growth/overview'),
+  addObjective:       (id, data)         => _post(`/staff-growth/people/${id}/objectives`, data),
+  changeObjective:    (id, rid, data)    => _put(`/staff-growth/people/${id}/objectives/${rid}`, data),
+  agreeObjective:     (id, rid, data)    => _post(`/staff-growth/people/${id}/objectives/${rid}/agree`, data),
+  objectiveProgress:  (id, rid, data)    => _post(`/staff-growth/people/${id}/objectives/${rid}/progress`, data),
+  addGoal:            (id, data)         => _post(`/staff-growth/people/${id}/goals`, data),
+  changeGoal:         (id, rid, data)    => _put(`/staff-growth/people/${id}/goals/${rid}`, data),
+  goalProgress:       (id, rid, data)    => _post(`/staff-growth/people/${id}/goals/${rid}/progress`, data),
+  promiseSupport:     (id, rid, data)    => _post(`/staff-growth/people/${id}/goals/${rid}/support`, data),
+  supportDelivered:   (id, rid, s, data) => _post(`/staff-growth/people/${id}/goals/${rid}/support/${s}`, data),
+  addCheckin:         (id, data)         => _post(`/staff-growth/people/${id}/checkins`, data),
+  changeCheckin:      (id, rid, data)    => _put(`/staff-growth/people/${id}/checkins/${rid}`, data),
+  cancelCheckin:      (id, rid)          => _delete(`/staff-growth/people/${id}/checkins/${rid}`),
+  checkinView:        (id, rid, data)    => _post(`/staff-growth/people/${id}/checkins/${rid}/view`, data),
+  checkinAction:      (id, rid, a, data) => _post(`/staff-growth/people/${id}/checkins/${rid}/actions/${a}`, data),
+  recognise:          (id, data)         => _post(`/staff-growth/people/${id}/recognition`, data),
+  removeRecognition:  (rid)              => _delete(`/staff-growth/recognition/${rid}`),
+  recognition:        ()                 => _get('/staff-growth/recognition'),
+  frameworks:         ()                 => _get('/staff-growth/frameworks'),
+  addFramework:       (data)             => _post('/staff-growth/frameworks', data),
+  saveFramework:      (fid, data)        => _put(`/staff-growth/frameworks/${fid}`, data),
+  publishFramework:   (fid, data)        => _post(`/staff-growth/frameworks/${fid}/publish`, data),
+  reviseFramework:    (fid, data)        => _post(`/staff-growth/frameworks/${fid}/revise`, data),
+  removeFramework:    (fid, v)           => _delete(`/staff-growth/frameworks/${fid}?v=${v}`),
+};
+
 export const hr = {
   summary: ()          => _get('/hr/summary'),
   leave: {

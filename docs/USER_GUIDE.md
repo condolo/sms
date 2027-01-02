@@ -1101,6 +1101,14 @@ Click a staff member to open their profile:
 ### Adding Staff
 In **HR & Staff → Staff**, click **Add Staff** to create the employee's HR profile. This is separate from a login account. If the employee needs to sign in, use **Create Login Account** from the profile, or **Activate Existing User** when the person already has a login but no HR record. See the [HR Guide](HR_GUIDE.md#2-staff-records) for the current linking workflow.
 
+### My Growth and My Team *(v5.358.0)*
+These appear in **HR & Staff** if your school has switched on Staff Performance & Development. Nothing here is scored.
+
+- **My Growth:** add an achievement, suggest objectives, set development goals, read your check-ins and add your view. You see everything recorded about you here. Your line manager sees it too. HR can look only with a written reason.
+- **Objectives:** one of you suggests, the other agrees. Changing an agreed objective needs agreeing again.
+- **My Team** (line managers): open a person to recognise good work, agree objectives, promise support, and plan or write up a check-in. Support you promised stays at the top until you mark it as given.
+- **Someone without a login:** go through the page together and record what they agreed in person.
+
 ### Deleting Staff *(v5.289.0)*
 In **HR & Staff → Staff**, tick the staff and choose **Delete Selected**. (On the **Teachers** page, **Remove** does the same but keeps the record, marked inactive.)
 

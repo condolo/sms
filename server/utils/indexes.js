@@ -1525,6 +1525,21 @@ const INDEXES = [
       { key: { schoolId: 1, staffId: 1, changedAt: -1 },  name: 'srh_school_staff_changed' },
     ],
   },
+  /* Expectations and growth (v5.358.0). One draft and one published version of each set. */
+  ...['perf_objectives', 'staff_plans', 'staff_checkins', 'staff_recognition'].map(col => ({
+    col,
+    indexes: [
+      { key: { id: 1 },                     name: `${col}_id`, unique: true, sparse: true },
+      { key: { schoolId: 1, staffId: 1 },   name: `${col}_school_staff` },
+    ],
+  })),
+  {
+    col: 'perf_frameworks',
+    indexes: [
+      { key: { id: 1 },                           name: 'perf_fw_id', unique: true, sparse: true },
+      { key: { schoolId: 1, key: 1, version: 1 }, name: 'perf_fw_school_key_version', unique: true },
+    ],
+  },
   {
     col: 'leave_requests',
     indexes: [
