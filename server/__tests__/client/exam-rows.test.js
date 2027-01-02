@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { EXAM_ROWS } = require('../../config/examRows');
-const { MODULE_REGISTRY, ROW_BOXES } = require('../../config/moduleRegistry');
+const { MODULE_REGISTRY, ROW_BOXES, isRetiredRow } = require('../../config/moduleRegistry');
 
 const box = {};
 const src = f => fs.readFileSync(path.join(__dirname, '../../../client/src/config', f), 'utf8').replace(/^export\s+/gm, '');
@@ -90,6 +90,11 @@ test('new rows start as the tick that decided them before, and a saved one is le
   expect([plain.grades__mark_list.v, plain.grades__reminders.v, plain.grades__reminders.e, plain.grades__past_results.e, plain.assessment__kg_templates.e]).toEqual([true, true, false, false, false]);
   const kept = fillExamRows({ grades__view_grades: T, grades__mark_list: N }, { grades__mark_list: N });
   expect(kept.grades__mark_list.v).toBe(false);
+});
+
+test('saving keeps the older publishing row, which real roles still publish with', () => {
+  expect(isRetiredRow('grades__report_generate')).toBe(false);
+  expect([isRetiredRow('exams__lock'), isRetiredRow('grades__create_exam'), isRetiredRow('grades__mark_list'), isRetiredRow('hr__anything')]).toEqual([true, true, false, false]);
 });
 
 test('boxes that do nothing are listed as such', () => {

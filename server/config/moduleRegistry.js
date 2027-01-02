@@ -528,10 +528,12 @@ const moduleActions = (key, actions) => (STRICT_KEYS.has(key) ? actions.filter(a
 /* mod__sub -> its boxes, for the ordinary (not strict) rows that show only some. */
 const ROW_BOXES = Object.fromEntries(MODULE_REGISTRY.flatMap(m => m.subs.filter(s => s.boxes && !s.strict).map(s => [`${m.key}__${s.key}`, s.boxes])));
 
-/* Rows of the Exams card that were retired (exams__lock, grades__report_generate...). Saved roles
-   still hold their ticks; nobody can see or untick them, so they count for nothing. */
+/* Rows of the Exams card that were retired (exams__lock, grades__create_exam...). Saved roles
+   still hold their ticks; nobody can see or untick them, so they count for nothing.
+   One exception: routes/report-cards.js still honours the old publishing row
+   (_canPublishReportCards), and real roles publish with nothing else. Saving must keep it. */
 const EXAM_MODULES = ['exams', 'grades', 'assessment'];
 const _examKeys = new Set(MODULE_REGISTRY.filter(m => EXAM_MODULES.includes(m.key)).flatMap(m => m.subs.map(s => `${m.key}__${s.key}`)));
-const isRetiredRow = key => EXAM_MODULES.includes(key.split('__')[0]) && !_examKeys.has(key);
+const isRetiredRow = key => EXAM_MODULES.includes(key.split('__')[0]) && !_examKeys.has(key) && key !== 'grades__report_generate';
 
 module.exports = { ROW_BOXES, isRetiredRow, MODULE_REGISTRY, MODULE_KEYS, STRICT_KEYS, ORDINARY_FINANCE_KEYS, moduleActions };
