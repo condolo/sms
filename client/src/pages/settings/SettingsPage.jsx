@@ -863,8 +863,19 @@ function PublicEnquirySection({ form: f, set, saved }) {
     : '';
   const schoolDescription = aboutDescription || taglineDescription;
   const descriptionSource = aboutDescription ? 'about' : taglineDescription ? 'tagline' : null;
-  const wordingDirty = heading !== savedHeading || intro !== savedIntro
+  // Default texts are filled into the editable fields when the school has no
+  // custom wording yet; comparing effective values keeps an untouched form
+  // clean and lets "Use default texts" return to the defaults without a save
+  // flicker.
+  const headingValue = heading.trim() ? heading : DEFAULT_PUBLIC_ENQUIRY_HEADING;
+  const introValue = intro.trim() ? intro : DEFAULT_PUBLIC_ENQUIRY_INTRO;
+  const savedHeadingValue = savedHeading.trim() ? savedHeading : DEFAULT_PUBLIC_ENQUIRY_HEADING;
+  const savedIntroValue = savedIntro.trim() ? savedIntro : DEFAULT_PUBLIC_ENQUIRY_INTRO;
+  const wordingDirty = headingValue !== savedHeadingValue || introValue !== savedIntroValue
     || useSchoolDescription !== savedUseSchoolDescription;
+  const usingDefaultWording = !useSchoolDescription
+    && headingValue === DEFAULT_PUBLIC_ENQUIRY_HEADING
+    && introValue === DEFAULT_PUBLIC_ENQUIRY_INTRO;
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const link = schoolSlug ? `${window.location.origin}/enquire/${schoolSlug}` : '';
@@ -881,6 +892,17 @@ function PublicEnquirySection({ form: f, set, saved }) {
       ...ac,
       publicEnquiry: { ...enquiryCfg, [key]: value },
     });
+  }
+
+  function resetWording() {
+    // Delete the override keys instead of writing empty strings/false, so a
+    // reset from an already-default saved record compares equal (clean bar)
+    // and the server falls back to its default wording.
+    const next = { ...enquiryCfg };
+    delete next.heading;
+    delete next.intro;
+    delete next.useSchoolDescription;
+    set('admissionConfig', { ...ac, publicEnquiry: next });
   }
 
   async function copyLink() {
@@ -970,11 +992,22 @@ function PublicEnquirySection({ form: f, set, saved }) {
 
       {enabled && (
         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Form wording</p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-              Shown at the top of your public enquiry form. Leave a field blank to use the default text.
-            </p>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Form wording</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+                Shown at the top of your public enquiry form. The default texts are filled in — edit them, or use your school description.
+              </p>
+            </div>
+            {!usingDefaultWording && (
+              <button
+                type="button"
+                onClick={resetWording}
+                className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-indigo-700 underline-offset-2 transition hover:bg-white hover:underline focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+              >
+                Use default texts
+              </button>
+            )}
           </div>
           <div>
             <label htmlFor="public-enquiry-heading" className="block">
@@ -984,17 +1017,16 @@ function PublicEnquirySection({ form: f, set, saved }) {
                 name="publicEnquiryHeading"
                 type="text"
                 autoComplete="off"
-                value={heading}
+                value={headingValue}
                 maxLength={PUBLIC_ENQUIRY_HEADING_MAX}
                 aria-describedby="public-enquiry-heading-help public-enquiry-heading-count"
                 onChange={(e) => setCopy('heading', e.target.value)}
-                placeholder={DEFAULT_PUBLIC_ENQUIRY_HEADING}
                 className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600"
               />
             </label>
             <div className="mt-1 flex items-center justify-between gap-3">
-              <p id="public-enquiry-heading-help" className="text-[11px] text-slate-500">Blank uses “{DEFAULT_PUBLIC_ENQUIRY_HEADING}”.</p>
-              <span id="public-enquiry-heading-count" className="shrink-0 text-[11px] text-slate-500">{heading.length}/{PUBLIC_ENQUIRY_HEADING_MAX}</span>
+              <p id="public-enquiry-heading-help" className="text-[11px] text-slate-500">Default text is filled in — edit it to customise.</p>
+              <span id="public-enquiry-heading-count" className="shrink-0 text-[11px] text-slate-500">{headingValue.length}/{PUBLIC_ENQUIRY_HEADING_MAX}</span>
             </div>
           </div>
           <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
@@ -1038,18 +1070,17 @@ function PublicEnquirySection({ form: f, set, saved }) {
                   id="public-enquiry-intro"
                   name="publicEnquiryIntro"
                   autoComplete="off"
-                  value={intro}
+                  value={introValue}
                   maxLength={PUBLIC_ENQUIRY_INTRO_MAX}
                   rows={6}
                   aria-describedby="public-enquiry-intro-help public-enquiry-intro-count"
                   onChange={(e) => setCopy('intro', e.target.value.replace(/\r\n?/g, '\n'))}
-                  placeholder={DEFAULT_PUBLIC_ENQUIRY_INTRO}
                   className="mt-1.5 min-h-[136px] w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 resize-y"
                 />
               </label>
               <div className="mt-1 flex items-center justify-between gap-3">
-                <p id="public-enquiry-intro-help" className="text-[11px] text-slate-500">Line breaks are kept. Blank uses the default wording.</p>
-                <span id="public-enquiry-intro-count" className="shrink-0 text-[11px] text-slate-500">{intro.length}/{PUBLIC_ENQUIRY_INTRO_MAX}</span>
+                <p id="public-enquiry-intro-help" className="text-[11px] text-slate-500">Line breaks are kept.</p>
+                <span id="public-enquiry-intro-count" className="shrink-0 text-[11px] text-slate-500">{introValue.length}/{PUBLIC_ENQUIRY_INTRO_MAX}</span>
               </div>
             </div>
           )}
@@ -1398,6 +1429,20 @@ function StaffResponsibilitiesPanel() {
 /* ══════════════════════════════════════════════════════════════
    SCHOOL SETTINGS TAB
    ══════════════════════════════════════════════════════════════ */
+/* Stable structural JSON for draft-vs-saved comparison: key order (and
+   undefined placeholders left by reset actions) must not mark an identical
+   draft as unsaved. */
+function _stableJson(value) {
+  if (value === undefined) return 'null';
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(_stableJson).join(',')}]`;
+  return `{${Object.keys(value)
+    .filter(k => value[k] !== undefined)
+    .sort()
+    .map(k => `${JSON.stringify(k)}:${_stableJson(value[k])}`)
+    .join(',')}}`;
+}
+
 const SCHOOL_TABS = [
   { id: 'profile',    label: 'Profile & Branding',    Icon: Building2 },
   { id: 'regional',   label: 'Regional & Houses',     Icon: Globe },
@@ -1426,6 +1471,9 @@ function SchoolTab() {
   const [form, setForm] = useState(null);
   const f = form ?? school;
   function set(k, v) { setForm(p => ({ ...(p ?? school), [k]: v })); }
+  // A draft reverted to the saved values (e.g. typing then clicking "Use
+  // default texts") is not unsaved: compare structure, not object identity.
+  const hasChanges = Boolean(form) && _stableJson(form) !== _stableJson(school);
 
   /* ── House management state ── */
   const houses    = Array.isArray(f.houses) ? f.houses : [];
@@ -1478,7 +1526,7 @@ function SchoolTab() {
 
   return (
     <form
-      onSubmit={e => { e.preventDefault(); mutate(f); }}
+      onSubmit={e => { e.preventDefault(); if (hasChanges) mutate(f); }}
       onKeyDown={e => {
         /* SMTP lives in its own tab but inside this form; Enter in an SMTP
            field must never submit (and save) the school profile. */
@@ -2060,21 +2108,21 @@ function SchoolTab() {
       {schoolTab !== 'email' && (
       <div className="sticky bottom-0 z-10 -mx-1 px-1 pt-3 pb-4 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent">
         <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-sm">
-          {form ? (
+          {hasChanges ? (
             <span role="status" aria-live="polite" className="min-w-0 flex-1 text-xs font-medium leading-snug text-amber-700">
               <span className="hidden sm:inline">You have </span>unsaved changes
             </span>
           ) : (
             <span className="text-xs text-slate-500 flex-1">All settings saved</span>
           )}
-          {form && (
+          {hasChanges && (
             <button type="button" onClick={() => setForm(null)} className="inline-flex min-h-[36px] items-center rounded-lg px-2.5 text-sm text-slate-600 hover:text-slate-900 transition focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
               Discard
             </button>
           )}
           <button
             type="submit"
-            disabled={isPending || !form}
+            disabled={isPending || !hasChanges}
             className="flex items-center gap-1.5 min-h-[40px] bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-5 py-2 rounded-lg transition focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
           >
             {isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
