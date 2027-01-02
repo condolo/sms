@@ -1753,14 +1753,27 @@ function PromoteModal({ onClose }) {
     </div>
   );
 
+  // Subjects the new class doesn't offer, for the students moving into it (v5.350.0).
+  const notOffered = (preview?.summary ?? []).some(r => r.subjectsNotOffered?.length);
+  const NotOfferedNote = ({ done }) => notOffered && (
+    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+      Some students are enrolled in subjects their new class doesn't offer. {done ? 'Nothing was removed. Settle them under' : 'They keep those enrolments until you settle them under'} <strong>Subjects → Warnings</strong>.
+    </p>
+  );
+
   const SummaryRow = ({ row }) => (
-    <div className="flex items-center gap-2 px-4 py-3 text-sm">
+    <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
       <span className="font-medium text-slate-800 w-32 shrink-0 truncate">{row.fromClassName}</span>
       <ChevronsRight size={14} className="text-slate-400 shrink-0" />
       <span className={`font-medium ${row.action === 'graduate' ? 'text-emerald-600' : 'text-violet-600'}`}>
         {row.action === 'graduate' ? 'Graduate' : row.toClassName}
       </span>
       <span className="ml-auto text-xs text-slate-500">{row.count} students{row.skipped > 0 ? ` · ${row.skipped} skipped` : ''}</span>
+      {row.subjectsNotOffered?.length > 0 && (
+        <p className="w-full text-xs text-amber-700">
+          Not offered in {row.toClassName}: {row.subjectsNotOffered.map(s => `${s.subjectName} (${s.students})`).join(', ')}
+        </p>
+      )}
     </div>
   );
 
@@ -1816,6 +1829,7 @@ function PromoteModal({ onClose }) {
                 <div className="rounded-xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
                   {preview.summary?.map((row, i) => <SummaryRow key={i} row={row} />)}
                 </div>
+                <NotOfferedNote done />
               </div>
             )}
 
@@ -1831,6 +1845,7 @@ function PromoteModal({ onClose }) {
                 <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
                   {preview.summary?.map((row, i) => <SummaryRow key={i} row={row} />)}
                 </div>
+                <NotOfferedNote />
                 <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
                   Graduated students will be marked as <strong>graduated</strong> and their portal accounts deactivated.
                   Stream assignments are cleared for promoted students — re-assign in the new class.

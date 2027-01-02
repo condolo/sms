@@ -13,6 +13,9 @@ const { HAS_LEFT, stillHere } = require('../utils/student-status');
 const { idOf } = require('../utils/subject-takers');
 const { ok, created, fail, E } = require('../utils/response');
 const AuditService       = require('../services/audit');
+const ScopeEngine        = require('../utils/scopeEngine');
+const { scopeMiddleware } = require('../middleware/scopeMiddleware');
+const { notOffered, refuseNotOffered } = require('../utils/enrolment-fit');
 const {
   marksOfEnrolment, summariseByTerm, setAside, keepMarks, enrolStudents, removeEnrolment,
 } = require('../utils/subject-enrolment');
@@ -186,8 +189,32 @@ router.get('/', authMiddleware, rbac('subjects', 'read'), async (req, res) => {
   } catch (err) { console.error('[student-subjects GET /]', err); return E.serverError(res); }
 });
 
+/* GET /api/student-subjects/not-offered[?classId=X] (v5.350.0)
+   Current students enrolled in a subject their class doesn't offer, for
+   Subjects → Warnings. Reads only. A teacher gets their own classes, as in
+   /api/class-subjects/enrollment-analytics. */
+router.get('/not-offered', authMiddleware, rbac('subjects', 'read'), scopeMiddleware, async (req, res) => {
+  try {
+    const { schoolId } = req.jwtUser;
+    const { classId } = req.query;
+    if (classId !== undefined && typeof classId !== 'string') return E.badRequest(res, 'classId must be text');
+    const ctx = tenantContext(req);
+    const pageScope = req.scope;
+    req.scope = await ScopeEngine.resolveClassPickerScope(req);
+    const mine = ScopeEngine.applyToFilter(req, 'classes', { schoolId, status: { $ne: 'inactive' } });
+    req.scope = pageScope;
+    const classes = (await tenantModel('classes', ctx).find(mine).select('id').lean())
+      .map(c => [c.id, String(c._id)].filter(Boolean)).filter(forms => !classId || forms.includes(classId));
+    if (!classes.length) return ok(res, []);
+    const students = await tenantModel('students', ctx)
+      .find({ schoolId, classId: { $in: classes.flat() }, status: stillHere() }).select('id firstName lastName admissionNumber classId').lean();
+    return ok(res, await notOffered(ctx, schoolId, students));
+  } catch (err) { console.error('[student-subjects GET /not-offered]', err); return E.serverError(res); }
+});
+
 /* POST /api/student-subjects — enroll a single student
-   Body: { studentId, subjectId } */
+   Body: { studentId, subjectId }
+   Refused when the student's class doesn't offer the subject (v5.350.0). */
 router.post('/', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
@@ -204,6 +231,8 @@ router.post('/', authMiddleware, rbac('subjects', 'update'), async (req, res) =>
 
     const existing = await tenantModel('student_subjects', tenantContext(req)).findOne({ schoolId, studentId, subjectId }).lean();
     if (existing) return E.conflict(res, 'Student is already enrolled in this subject');
+    const refusal = await refuseNotOffered(tenantContext(req), schoolId, { classId: student.classId, subjectId, subjectName: subject.name });
+    if (refusal) return E.badRequest(res, refusal);
 
     const r = await enrolStudents(req, tenantContext(req), { schoolId, subjectId, students: [student], subjectName: subject.name });
     return created(res, { ...r.docs[0], marksRestored: r.restored, marksNotRestored: r.notRestored });
@@ -221,6 +250,8 @@ router.post('/bulk', authMiddleware, rbac('subjects', 'update'), async (req, res
 
     const subject = await tenantModel('subjects', tenantContext(req)).findOne({ schoolId, id: subjectId, isActive: { $ne: false } }).lean();
     if (!subject) return E.notFound(res, 'Subject not found');
+    const refusal = await refuseNotOffered(tenantContext(req), schoolId, { classId, subjectId, subjectName: subject.name });
+    if (refusal) return E.badRequest(res, refusal);
 
     const students = await tenantModel('students', tenantContext(req))
       .find({ schoolId, classId, status: 'active' })
@@ -310,6 +341,8 @@ router.post('/settle', authMiddleware, rbac('subjects', 'update'), async (req, r
     const label = `${[student.firstName, student.lastName].filter(Boolean).join(' ')} · ${subject.name}`;
     if (action === 'enrol') {
       if (subject.isActive === false) return E.badRequest(res, 'This subject is no longer active, so nobody can be enrolled in it.');
+      const refusal = await refuseNotOffered(ctx, schoolId, { classId: student.classId, subjectId, subjectName: subject.name });
+      if (refusal) return E.badRequest(res, refusal);
       const r = await enrolStudents(req, ctx, { schoolId, subjectId, students: [student], subjectName: subject.name, how: 'report_check' });
       return ok(res, { message: `${label}: enrolled`, marksRestored: r.restored });
     }

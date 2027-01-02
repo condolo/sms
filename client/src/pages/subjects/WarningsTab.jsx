@@ -6,6 +6,9 @@
 
    School-wide view: only classes with at least one violation shown.
    Per-class view: full breakdown including ok students.
+
+   Above them: students enrolled in a subject their class doesn't
+   offer, with what to do about each (v5.350.0).
    ============================================================ */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -14,7 +17,9 @@ import clsx from 'clsx';
 import {
   classes       as classesApi,
   classSubjects as csApi,
+  studentSubjects as enrollApi,
 } from '@/api/client.js';
+import NotOfferedSubjects from './NotOfferedSubjects.jsx';
 
 const STATUS_CONFIG = {
   ok:         { label: 'OK',          color: 'bg-emerald-100 text-emerald-700' },
@@ -124,6 +129,13 @@ export default function WarningsTab({ flash }) {
 
   const classResults = warningsData?.classes ?? [];
 
+  const { data: notOffered = [], isError: notOfferedFailed, refetch: refetchNotOffered } = useQuery({
+    queryKey: ['enrolments-not-offered', classId],
+    queryFn:  () => enrollApi.notOffered(classId ? { classId } : {}),
+    select:   r => r?.data ?? [],
+    staleTime: 0,
+  });
+
   /* ── summary stats ────────────────────────────────────────── */
   const totalViolations = classResults.reduce((a, c) => a + c.summary.belowMin + c.summary.aboveMax, 0);
   const totalBelow      = classResults.reduce((a, c) => a + c.summary.belowMin, 0);
@@ -161,7 +173,7 @@ export default function WarningsTab({ flash }) {
           })}
         </select>
 
-        <button onClick={() => refetch()} disabled={isFetching}
+        <button onClick={() => { refetch(); refetchNotOffered(); }} disabled={isFetching}
           className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50 transition">
           <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} />
           Refresh
@@ -173,6 +185,19 @@ export default function WarningsTab({ flash }) {
           </p>
         )}
       </div>
+
+      {notOfferedFailed && (
+        <p className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">The list of subjects a class doesn't offer did not load. Click Refresh to try again.</p>
+      )}
+      {notOffered.length > 0 && (
+        <div className="mb-8">
+          <h2 className="text-sm font-semibold text-slate-900">Enrolled in a subject their class doesn't offer</h2>
+          <p className="mb-3 mt-0.5 max-w-2xl text-xs text-slate-600">
+            These subjects can't be marked or timetabled for these students. If the class does teach the subject, add it to the class: only the students enrolled in it will take it. If not, remove the student.
+          </p>
+          <NotOfferedSubjects rows={notOffered} flash={flash} />
+        </div>
+      )}
 
       {/* Loading */}
       {isLoading && (

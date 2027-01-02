@@ -1,11 +1,12 @@
 /* Removing a student who already has marks in the subject (v5.319.0).
    Says what happens to the marks before anything changes, term by term:
-   ticked terms are set aside, unticked ones stay on that term's results. */
+   ticked terms are set aside, unticked ones stay on that term's results.
+   startKept: begin unticked, for a student who took it in an earlier class. */
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
-export default function UnenrollDialog({ studentName, subjectName, terms, busy, onCancel, onConfirm }) {
-  const [aside, setAside] = useState(() => new Set(terms.map(t => t.termNumber)));
+export default function UnenrollDialog({ studentName, subjectName, terms, busy, onCancel, onConfirm, startKept = false }) {
+  const [aside, setAside] = useState(() => new Set(terms.filter(t => !startKept || t.termNumber == null).map(t => t.termNumber)));
   const toggle = (t) => setAside(prev => { const next = new Set(prev); if (next.has(t)) next.delete(t); else next.add(t); return next; });
   const keep = terms.map(t => t.termNumber).filter(t => t != null && !aside.has(t));
   const published = terms.some(t => t.locked > 0 && aside.has(t.termNumber));

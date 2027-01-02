@@ -354,6 +354,18 @@ A subject marked compulsory for a class (★ in **Subjects → Enrollment**) is 
 
 A subject can't be removed from a class while it has marks this year.
 
+#### A student enrolled in a subject their class doesn't offer *(2027-01)*
+
+This happens when a student changes class. The subject can't be marked or timetabled for them, so Msingi asks what to do:
+
+- **Add to the class:** the class does teach it. It is added as an optional subject, and only students enrolled in it take it.
+- **Remove:** the student no longer takes it. If they have marks in it, each term starts un-ticked, which keeps those marks on that term's results.
+- **Decide later:** nothing changes. It stays listed under **Subjects → Warnings**.
+
+The question appears as soon as you save a new class on the student's profile. Year-end promotion lists these subjects in its preview; settle them afterwards under **Subjects → Warnings**. You need Edit on Subjects to add or remove.
+
+Students can be enrolled only in subjects their class offers. Add the subject to the class first, in **Subjects → Curriculum**.
+
 #### Optional subjects: who takes them, and their marks *(2026-12)*
 
 Go to **Subjects → Enrollment** to add or remove students in an optional subject.

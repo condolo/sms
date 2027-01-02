@@ -179,8 +179,12 @@ const SECTIONS = [
         a: "The number counts active students only, each once. A student counts if their class has the subject on its curriculum as compulsory, or if they are enrolled in it (Enroll Class or one by one). The \"Compulsory\" badge on the Subjects list is only the Catalog default: what counts is each class's own setting in Subjects → Curriculum. Where a class has it as an elective, only enrolled students count; a class without it on its curriculum adds no one unless they are enrolled.",
       },
       {
-        q: "I enrolled students in a subject. Why can't teachers enter marks for it?",
-        a: "Enrolling students does not add the subject to the class's curriculum. The Markbook, Kindergarten indicators and report cards only accept subjects on the curriculum, so also add the subject to each class in Subjects → Curriculum.",
+        q: "Why can't I enrol a student or class in a subject?",
+        a: "The class doesn't offer that subject yet. The Markbook, timetable and report cards only accept subjects the class offers, so add it to the class first in Subjects → Curriculum, then enrol the students.",
+      },
+      {
+        q: "A student changed class. What happens to their old subjects?",
+        a: "They stay enrolled until you decide. When you save the new class, Msingi lists any subjects it doesn't offer. Add the subject to the class if it is taught there, remove the student from it, or decide later. Undecided ones are listed under Subjects → Warnings. Marks from the earlier class stay on that term's results unless you tick the term when removing the student.",
       },
       {
         q: "A subject is compulsory in the Catalog but not in one class. Why?",
@@ -188,7 +192,7 @@ const SECTIONS = [
       },
       {
         q: 'What do the Subjects Warnings mean?',
-        a: 'Subjects → Warnings compares how many subjects each student takes (compulsory ones included) against the minimum and maximum set for their class or section. The Timetabler sets these rules. A class with no rule shows "No rule configured", so no warning is given for it. Correct the enrolment, or ask the Timetabler to review the rule.',
+        a: 'Subjects → Warnings compares how many subjects each student takes (compulsory ones included) against the minimum and maximum set for their class or section. The Timetabler sets these rules. A class with no rule shows "No rule configured", so no warning is given for it. Correct the enrolment, or ask the Timetabler to review the rule. The top of the page also lists students enrolled in a subject their class doesn\'t offer: add the subject to the class, or remove the student from it.',
       },
       {
         q: 'What happens when I delete a subject?',
