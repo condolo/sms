@@ -144,6 +144,28 @@ function resolvePublicEnquiryConfig(admissionConfig, school = null) {
 }
 
 /**
+ * normalizePublicEnquiryConfig(value)
+ * Canonical stored shape for `admissionConfig.publicEnquiry` on save:
+ * heading/intro are trimmed, normalised (single-line heading, LF intro) and
+ * clamped to their limits; empty or non-string text is omitted so the public
+ * resolver falls back to the default wording. `enabled` is always a boolean
+ * and `useSchoolDescription` is stored only when explicitly true, matching
+ * the read-time rules in resolvePublicEnquiryConfig.
+ */
+function normalizePublicEnquiryConfig(value) {
+  const src = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const out = { enabled: src.enabled === true };
+  const heading = _cleanPublicEnquiryText(
+    src.heading, '', PUBLIC_ENQUIRY_HEADING_MAX, { singleLine: true },
+  );
+  if (heading) out.heading = heading;
+  const intro = _cleanPublicEnquiryText(src.intro, '', PUBLIC_ENQUIRY_INTRO_MAX);
+  if (intro) out.intro = intro;
+  if (src.useSchoolDescription === true) out.useSchoolDescription = true;
+  return out;
+}
+
+/**
  * resolvePublicProfileConfig(admissionConfig)
  * The public school page (and its directory listing at /schools) is
  * ON BY DEFAULT for active schools (2026-12): a school is published
@@ -156,16 +178,16 @@ function resolvePublicEnquiryConfig(admissionConfig, school = null) {
  * `enabled: false` disables it too: Mongo's `$ne: false` on an array
  * path matches only when NO element equals false.
  * `about` is the school's own public description, capped at 1200 chars
- * (the Settings textarea enforces the same cap client-side). CRLF is
- * normalised to LF so the page's whitespace-pre-line rendering is
- * identical however the text was pasted in.
+ * (the Settings textarea enforces the same cap client-side). CRLF and lone
+ * CR are normalised to LF in one pass so the page's whitespace-pre-line
+ * rendering is identical however the text was pasted in.
  */
 function resolvePublicProfileConfig(admissionConfig) {
   const p = admissionConfig?.publicProfile;
   const entries = Array.isArray(p) ? p : [p];
   return {
     enabled: !entries.some((entry) => entry && typeof entry === 'object' && entry.enabled === false),
-    about: typeof p?.about === 'string' ? p.about.replace(/\r\n/g, '\n').trim().slice(0, 1200) : '',
+    about: typeof p?.about === 'string' ? p.about.replace(/\r\n?/g, '\n').trim().slice(0, 1200) : '',
   };
 }
 
@@ -174,6 +196,7 @@ module.exports = {
   resolveRequiredFields,
   validateRequiredAdmissionFields,
   resolvePublicEnquiryConfig,
+  normalizePublicEnquiryConfig,
   DEFAULT_PUBLIC_ENQUIRY_HEADING,
   DEFAULT_PUBLIC_ENQUIRY_INTRO,
   PUBLIC_ENQUIRY_HEADING_MAX,

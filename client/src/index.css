@@ -89,16 +89,20 @@
 }
 
 /* Position the Help launcher clear of Settings' sticky Save bar on the
-   widths where the bar's right edge runs under the launcher (<=1365px).
-   At 1366px+ the centred Save bar clears it on its own. */
+   widths where the bar's right edge runs under the launcher (<=1399px).
+   The bar sticks at the bottom while scrolling, then rises by the page's
+   bottom padding (24px) when the form ends and its height can grow when
+   the dirty status wraps, so 9rem clears it even at maximum scroll.
+   At 1400px+ the Save bar (max-w-5xl, right edge 1304px with the sidebar
+   open) clears the launcher by at least 28px on its own. */
 .floating-help-raised {
-  bottom: 6rem;
-  right: 0.25rem;
+  bottom: 9rem;
+  right: 1rem;
 }
 @media (min-width: 768px) {
   .floating-help-raised { right: 1.25rem; }
 }
-@media (min-width: 1366px) {
+@media (min-width: 1400px) {
   .floating-help-raised { bottom: 1.25rem; right: 1.25rem; }
 }
 

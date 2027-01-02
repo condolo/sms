@@ -835,6 +835,18 @@ const DEFAULT_PUBLIC_ENQUIRY_HEADING = 'Enquire about a place';
 const DEFAULT_PUBLIC_ENQUIRY_INTRO =
   'Tell us a little about your child and we will get back to you. Nothing here is required — share only what you are comfortable with, but leave a phone number or email so we can reach you.';
 
+/* Match server/utils/admission-requirements.js: headings are trimmed and
+   single-lined; intros keep line breaks with CRLF normalised to LF. */
+function _cleanEnquiryHeading(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/\r\n?/g, '\n').trim().replace(/\s+/g, ' ').trim()
+    .slice(0, PUBLIC_ENQUIRY_HEADING_MAX);
+}
+function _cleanEnquiryIntro(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/\r\n?/g, '\n').trim().slice(0, PUBLIC_ENQUIRY_INTRO_MAX);
+}
+
 function PublicEnquirySection({ form: f, set, saved }) {
   /* The session does not carry the slug; the portal URL does. Same detector
      the login/API client use, so the link always points at this school. */
@@ -847,35 +859,42 @@ function PublicEnquirySection({ form: f, set, saved }) {
   const savedCfg = savedRaw && typeof savedRaw === 'object' && !Array.isArray(savedRaw) ? savedRaw : {};
   const enabled = enquiryCfg.enabled === true;
   const savedEnabled = savedCfg.enabled === true;
-  const heading = typeof enquiryCfg.heading === 'string' ? enquiryCfg.heading : '';
-  const intro = typeof enquiryCfg.intro === 'string' ? enquiryCfg.intro : '';
-  const savedHeading = typeof savedCfg.heading === 'string' ? savedCfg.heading : '';
-  const savedIntro = typeof savedCfg.intro === 'string' ? savedCfg.intro : '';
   const useSchoolDescription = enquiryCfg.useSchoolDescription === true;
   const savedUseSchoolDescription = savedCfg.useSchoolDescription === true;
   const profileRaw = ac.publicProfile;
   const profileCfg = profileRaw && typeof profileRaw === 'object' && !Array.isArray(profileRaw) ? profileRaw : {};
   const aboutDescription = typeof profileCfg.about === 'string'
-    ? profileCfg.about.replace(/\r\n/g, '\n').trim().slice(0, PUBLIC_ENQUIRY_INTRO_MAX)
+    ? profileCfg.about.replace(/\r\n?/g, '\n').trim().slice(0, PUBLIC_ENQUIRY_INTRO_MAX).trim()
     : '';
   const taglineDescription = typeof f.tagline === 'string'
     ? f.tagline.replace(/\s+/g, ' ').trim().slice(0, PUBLIC_ENQUIRY_INTRO_MAX)
     : '';
   const schoolDescription = aboutDescription || taglineDescription;
   const descriptionSource = aboutDescription ? 'about' : taglineDescription ? 'tagline' : null;
-  // Default texts are filled into the editable fields when the school has no
-  // custom wording yet; comparing effective values keeps an untouched form
-  // clean and lets "Use default texts" return to the defaults without a save
-  // flicker.
-  const headingValue = heading.trim() ? heading : DEFAULT_PUBLIC_ENQUIRY_HEADING;
-  const introValue = intro.trim() ? intro : DEFAULT_PUBLIC_ENQUIRY_INTRO;
-  const savedHeadingValue = savedHeading.trim() ? savedHeading : DEFAULT_PUBLIC_ENQUIRY_HEADING;
-  const savedIntroValue = savedIntro.trim() ? savedIntro : DEFAULT_PUBLIC_ENQUIRY_INTRO;
-  const wordingDirty = headingValue !== savedHeadingValue || introValue !== savedIntroValue
+  // Existing schools have no stored heading/intro, so show the defaults in the
+  // editable fields. Once a string exists (even "") it is shown verbatim:
+  // clearing a field must leave it empty so the admin can type a new value,
+  // not snap back to the default text mid-edit.
+  const headingInputValue = typeof enquiryCfg.heading === 'string'
+    ? enquiryCfg.heading
+    : DEFAULT_PUBLIC_ENQUIRY_HEADING;
+  const introInputValue = typeof enquiryCfg.intro === 'string'
+    ? enquiryCfg.intro
+    : DEFAULT_PUBLIC_ENQUIRY_INTRO;
+  const headingCleaned = _cleanEnquiryHeading(enquiryCfg.heading);
+  const introCleaned = _cleanEnquiryIntro(enquiryCfg.intro);
+  const effectiveHeading = headingCleaned || DEFAULT_PUBLIC_ENQUIRY_HEADING;
+  const effectiveIntro = introCleaned || DEFAULT_PUBLIC_ENQUIRY_INTRO;
+  const savedEffectiveHeading = _cleanEnquiryHeading(savedCfg.heading) || DEFAULT_PUBLIC_ENQUIRY_HEADING;
+  const savedEffectiveIntro = _cleanEnquiryIntro(savedCfg.intro) || DEFAULT_PUBLIC_ENQUIRY_INTRO;
+  const wordingDirty = effectiveHeading !== savedEffectiveHeading
+    || effectiveIntro !== savedEffectiveIntro
     || useSchoolDescription !== savedUseSchoolDescription;
   const usingDefaultWording = !useSchoolDescription
-    && headingValue === DEFAULT_PUBLIC_ENQUIRY_HEADING
-    && introValue === DEFAULT_PUBLIC_ENQUIRY_INTRO;
+    && effectiveHeading === DEFAULT_PUBLIC_ENQUIRY_HEADING
+    && effectiveIntro === DEFAULT_PUBLIC_ENQUIRY_INTRO;
+  const headingIsBlank = typeof enquiryCfg.heading === 'string' && !headingCleaned;
+  const introIsBlank = typeof enquiryCfg.intro === 'string' && !introCleaned;
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const link = schoolSlug ? `${window.location.origin}/enquire/${schoolSlug}` : '';
@@ -888,10 +907,12 @@ function PublicEnquirySection({ form: f, set, saved }) {
   }
 
   function setCopy(key, value) {
-    set('admissionConfig', {
-      ...ac,
-      publicEnquiry: { ...enquiryCfg, [key]: value },
-    });
+    const next = { ...enquiryCfg, [key]: value };
+    // An unchecked school-description flag is the default state: omit it
+    // instead of writing `false`, so toggling on then off compares equal to
+    // an untouched saved record.
+    if (key === 'useSchoolDescription' && value !== true) delete next.useSchoolDescription;
+    set('admissionConfig', { ...ac, publicEnquiry: next });
   }
 
   function resetWording() {
@@ -996,7 +1017,7 @@ function PublicEnquirySection({ form: f, set, saved }) {
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Form wording</p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-                Shown at the top of your public enquiry form. The default texts are filled in — edit them, or use your school description.
+                Shown at the top of your public enquiry form. Leave a field blank to use the default wording, or use your school description.
               </p>
             </div>
             {!usingDefaultWording && (
@@ -1017,16 +1038,23 @@ function PublicEnquirySection({ form: f, set, saved }) {
                 name="publicEnquiryHeading"
                 type="text"
                 autoComplete="off"
-                value={headingValue}
+                value={headingInputValue}
                 maxLength={PUBLIC_ENQUIRY_HEADING_MAX}
+                placeholder={DEFAULT_PUBLIC_ENQUIRY_HEADING}
                 aria-describedby="public-enquiry-heading-help public-enquiry-heading-count"
                 onChange={(e) => setCopy('heading', e.target.value)}
                 className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600"
               />
             </label>
             <div className="mt-1 flex items-center justify-between gap-3">
-              <p id="public-enquiry-heading-help" className="text-[11px] text-slate-500">Default text is filled in — edit it to customise.</p>
-              <span id="public-enquiry-heading-count" className="shrink-0 text-[11px] text-slate-500">{headingValue.length}/{PUBLIC_ENQUIRY_HEADING_MAX}</span>
+              <p id="public-enquiry-heading-help" className="text-[11px] text-slate-500">
+                {headingIsBlank
+                  ? `Blank uses the default wording: “${DEFAULT_PUBLIC_ENQUIRY_HEADING}”.`
+                  : effectiveHeading === DEFAULT_PUBLIC_ENQUIRY_HEADING
+                    ? 'Using the default text — edit it to customise.'
+                    : 'Custom heading for your public enquiry form.'}
+              </p>
+              <span id="public-enquiry-heading-count" className="shrink-0 text-[11px] text-slate-500">{headingInputValue.length}/{PUBLIC_ENQUIRY_HEADING_MAX}</span>
             </div>
           </div>
           <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
@@ -1070,17 +1098,24 @@ function PublicEnquirySection({ form: f, set, saved }) {
                   id="public-enquiry-intro"
                   name="publicEnquiryIntro"
                   autoComplete="off"
-                  value={introValue}
+                  value={introInputValue}
                   maxLength={PUBLIC_ENQUIRY_INTRO_MAX}
                   rows={6}
+                  placeholder={DEFAULT_PUBLIC_ENQUIRY_INTRO}
                   aria-describedby="public-enquiry-intro-help public-enquiry-intro-count"
                   onChange={(e) => setCopy('intro', e.target.value.replace(/\r\n?/g, '\n'))}
                   className="mt-1.5 min-h-[136px] w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 resize-y"
                 />
               </label>
               <div className="mt-1 flex items-center justify-between gap-3">
-                <p id="public-enquiry-intro-help" className="text-[11px] text-slate-500">Line breaks are kept.</p>
-                <span id="public-enquiry-intro-count" className="shrink-0 text-[11px] text-slate-500">{introValue.length}/{PUBLIC_ENQUIRY_INTRO_MAX}</span>
+                <p id="public-enquiry-intro-help" className="text-[11px] text-slate-500">
+                  {introIsBlank
+                    ? 'Line breaks are kept. Blank uses the default wording.'
+                    : effectiveIntro === DEFAULT_PUBLIC_ENQUIRY_INTRO
+                      ? 'Line breaks are kept. Using the default text — edit it to customise.'
+                      : 'Line breaks are kept.'}
+                </p>
+                <span id="public-enquiry-intro-count" className="shrink-0 text-[11px] text-slate-500">{introInputValue.length}/{PUBLIC_ENQUIRY_INTRO_MAX}</span>
               </div>
             </div>
           )}
@@ -1443,6 +1478,36 @@ function _stableJson(value) {
     .join(',')}}`;
 }
 
+/* Effective stored shape of admissionConfig.publicEnquiry, matching
+   normalizePublicEnquiryConfig on the server plus treating default-equal
+   wording as absent. Used only for draft-vs-saved comparison so typing a
+   field back to the default, clearing it, or toggling the description
+   checkbox off returns to the clean "All settings saved" state. */
+function _canonicalEnquiryForCompare(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const out = { enabled: src.enabled === true };
+  const heading = _cleanEnquiryHeading(src.heading);
+  if (heading && heading !== DEFAULT_PUBLIC_ENQUIRY_HEADING) out.heading = heading;
+  const intro = _cleanEnquiryIntro(src.intro);
+  if (intro && intro !== DEFAULT_PUBLIC_ENQUIRY_INTRO) out.intro = intro;
+  if (src.useSchoolDescription === true) out.useSchoolDescription = true;
+  return out;
+}
+
+function _canonicalSchoolForCompare(data) {
+  if (!data || typeof data !== 'object') return data;
+  const ac = data.admissionConfig && typeof data.admissionConfig === 'object' && !Array.isArray(data.admissionConfig)
+    ? data.admissionConfig
+    : {};
+  return {
+    ...data,
+    admissionConfig: {
+      ...ac,
+      publicEnquiry: _canonicalEnquiryForCompare(ac.publicEnquiry),
+    },
+  };
+}
+
 const SCHOOL_TABS = [
   { id: 'profile',    label: 'Profile & Branding',    Icon: Building2 },
   { id: 'regional',   label: 'Regional & Houses',     Icon: Globe },
@@ -1472,8 +1537,12 @@ function SchoolTab() {
   const f = form ?? school;
   function set(k, v) { setForm(p => ({ ...(p ?? school), [k]: v })); }
   // A draft reverted to the saved values (e.g. typing then clicking "Use
-  // default texts") is not unsaved: compare structure, not object identity.
-  const hasChanges = Boolean(form) && _stableJson(form) !== _stableJson(school);
+  // default texts", clearing a prefilled default, or toggling the enquiry
+  // description option back off) is not unsaved: compare structure, not
+  // object identity, with publicEnquiry normalised the way the server stores
+  // it.
+  const hasChanges = Boolean(form)
+    && _stableJson(_canonicalSchoolForCompare(form)) !== _stableJson(_canonicalSchoolForCompare(school));
 
   /* ── House management state ── */
   const houses    = Array.isArray(f.houses) ? f.houses : [];
@@ -2110,7 +2179,8 @@ function SchoolTab() {
         <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-sm">
           {hasChanges ? (
             <span role="status" aria-live="polite" className="min-w-0 flex-1 text-xs font-medium leading-snug text-amber-700">
-              <span className="hidden sm:inline">You have </span>unsaved changes
+              <span className="hidden sm:inline">You have unsaved changes</span>
+              <span className="sm:hidden">Unsaved changes</span>
             </span>
           ) : (
             <span className="text-xs text-slate-500 flex-1">All settings saved</span>

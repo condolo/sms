@@ -16,6 +16,7 @@ const {
   resolveRequiredFields,
   validateRequiredAdmissionFields,
   resolvePublicEnquiryConfig,
+  normalizePublicEnquiryConfig,
   DEFAULT_PUBLIC_ENQUIRY_HEADING,
   DEFAULT_PUBLIC_ENQUIRY_INTRO,
   PUBLIC_ENQUIRY_HEADING_MAX,
@@ -152,6 +153,14 @@ describe('resolvePublicEnquiryConfig', () => {
     expect(out.intro).toBe('About the school.\nSecond line.');
   });
 
+  test('useSchoolDescription normalises mixed CR sequences in one pass (matches Settings preview)', () => {
+    const out = resolvePublicEnquiryConfig({
+      publicEnquiry: { enabled: true, useSchoolDescription: true },
+      publicProfile: { about: 'A\r\r\nB' },
+    });
+    expect(out.intro).toBe('A\n\nB');
+  });
+
   test('useSchoolDescription falls back to the school tagline when about is empty', () => {
     const out = resolvePublicEnquiryConfig({
       publicEnquiry: { enabled: true, useSchoolDescription: true, intro: 'Custom intro' },
@@ -193,6 +202,66 @@ describe('resolvePublicEnquiryConfig', () => {
   });
 });
 
+describe('normalizePublicEnquiryConfig', () => {
+  test('stores canonical trimmed/single-line heading and LF intro within limits', () => {
+    const out = normalizePublicEnquiryConfig({
+      enabled: true,
+      heading: `  Book a\n   school\tvisit  `,
+      intro: '  First line.\r\nSecond line.\rThird line.  ',
+    });
+    expect(out).toEqual({
+      enabled: true,
+      heading: 'Book a school visit',
+      intro: 'First line.\nSecond line.\nThird line.',
+    });
+  });
+
+  test('clamps heading/intro to their max lengths and drops blank/non-string copy', () => {
+    const out = normalizePublicEnquiryConfig({
+      enabled: true,
+      heading: `  ${'H'.repeat(PUBLIC_ENQUIRY_HEADING_MAX + 50)}  `,
+      intro: `\r\n${'x'.repeat(PUBLIC_ENQUIRY_INTRO_MAX + 50)}\r\n`,
+    });
+    expect(out.heading).toHaveLength(PUBLIC_ENQUIRY_HEADING_MAX);
+    expect(out.intro).toHaveLength(PUBLIC_ENQUIRY_INTRO_MAX);
+    expect(normalizePublicEnquiryConfig({ enabled: 'yes', heading: '   ', intro: 42 })).toEqual({ enabled: false });
+    expect(normalizePublicEnquiryConfig(null)).toEqual({ enabled: false });
+  });
+
+  test('keeps useSchoolDescription only when explicitly true and preserves custom intro alongside it', () => {
+    expect(normalizePublicEnquiryConfig({
+      enabled: true,
+      useSchoolDescription: true,
+      intro: 'Keep this custom intro',
+    })).toEqual({
+      enabled: true,
+      intro: 'Keep this custom intro',
+      useSchoolDescription: true,
+    });
+    expect(normalizePublicEnquiryConfig({
+      enabled: true,
+      useSchoolDescription: 'yes',
+    })).toEqual({ enabled: true });
+    expect(normalizePublicEnquiryConfig({
+      enabled: true,
+      useSchoolDescription: false,
+    })).toEqual({ enabled: true });
+  });
+
+  test('normalised output resolves identically on the public endpoint contract', () => {
+    const stored = normalizePublicEnquiryConfig({
+      enabled: true,
+      heading: '  Join us\n today  ',
+      intro: '  A\r\nB  ',
+    });
+    expect(resolvePublicEnquiryConfig({ publicEnquiry: stored })).toEqual({
+      enabled: true,
+      heading: 'Join us today',
+      intro: 'A\nB',
+    });
+  });
+});
+
 describe('resolvePublicProfileConfig', () => {
   test('defaults to on with an empty about when nothing is configured', () => {
     expect(resolvePublicProfileConfig(undefined)).toEqual({ enabled: true, about: '' });
@@ -226,10 +295,11 @@ describe('resolvePublicProfileConfig', () => {
     expect(resolvePublicProfileConfig({ publicProfile: [{ other: 1 }, { enabled: false }] }).enabled).toBe(false);
   });
 
-  test('about is trimmed and CRLF is normalised to LF', () => {
+  test('about is trimmed and CRLF/lone CR/mixed CR are normalised to LF in one pass', () => {
     expect(resolvePublicProfileConfig({ publicProfile: { about: '  We teach.\r\nWe care.  ' } }).about)
       .toBe('We teach.\nWe care.');
-    expect(resolvePublicProfileConfig({ publicProfile: { about: 'a\rb' } }).about).toBe('a\rb');
+    expect(resolvePublicProfileConfig({ publicProfile: { about: 'a\rb' } }).about).toBe('a\nb');
+    expect(resolvePublicProfileConfig({ publicProfile: { about: 'A\r\r\nB' } }).about).toBe('A\n\nB');
   });
 
   test('about is capped at 1200 characters', () => {
