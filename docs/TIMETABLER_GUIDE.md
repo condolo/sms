@@ -131,6 +131,7 @@ Removing a day doesn't delete anything: lessons already on that day stay visible
 |---|---|
 | Most lessons a teacher teaches in a day | On, 6 |
 | Most times a class has the same subject in a day (a double counts once) | On, 1 |
+| Most free lessons a student has in a day (*v5.356.0*) | Off, 1 |
 | Keep each teacher's lessons together, with few free periods in between | On |
 | Spread each subject across the week | On |
 | Put chosen subjects in the morning where possible | Off (pick the subjects) |
@@ -219,6 +220,13 @@ If one of these can't be met, the lesson is left unplaced and listed with the re
 - **If nobody is recorded as taking an option**, Check warns you. The generator then keeps that option apart from every other lesson of the class, so it can never put a student in two places. Enrol students in their options first to get proper option blocks.
 
 **What it tries to follow** (from Days & rules): a teacher's most lessons per day, a subject at most N times a day, no gaps in a teacher's day, subjects spread across the week, chosen subjects in the morning, preferred rooms.
+
+**Students' free lessons** (*v5.356.0*). Turn on **Most free lessons a student has in a day** in Days & rules, then generate.
+- **Check** says how many students in a class cannot reach it because their subjects add up to too few lessons a week. The generator cannot create lessons: give subjects more lessons a week, assign missing teachers, or add a subject.
+- **Generate** then evens out each student's days as far as teachers and rooms allow.
+- **Student days** (its own tab for the draft, or **Show student days** under a generated timetable) lists each student's lessons and free lessons per day and why anyone has too many. **Who is free when** lists the students free at each time, so you can arrange who looks after them.
+- Part-time, virtual and homeschool students are not counted.
+- While the rule is on, students and parents see free periods as **Private study** in the published timetable.
 
 **If the timetable changed after you generated** (for example someone added a lesson in another section that now clashes), **Apply** is refused with the reason. Generate again.
 

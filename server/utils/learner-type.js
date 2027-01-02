@@ -44,6 +44,9 @@ const LEARNER_FIELDS = Object.keys(LEARNER_SHAPE);
 const learnerTypesEnabled = admissionConfig => admissionConfig?.learnerTypes?.enabled === true;
 const isPartTime = s => s?.learnerType === 'part_time';
 
+/** Why this learner has no full day at school to fill ('partTime' | 'atHome'), or null (v5.356.0). */
+const leftOutOfDay = s => (isPartTime(s) ? 'partTime' : ['virtual', 'homeschool'].includes(s?.learningMode) ? 'atHome' : null);
+
 const _mins = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 const _title = d => d[0].toUpperCase() + d.slice(1);
 
@@ -113,6 +116,6 @@ function paysStructure(fs, student) {
 
 module.exports = {
   LEARNER_TYPES, LEARNING_MODES, DAYS, LEARNER_SHAPE, LEARNER_FIELDS,
-  learnerTypesEnabled, isPartTime, scheduleProblem, sortSchedule, applyLearnerFields,
+  learnerTypesEnabled, isPartTime, leftOutOfDay, scheduleProblem, sortSchedule, applyLearnerFields,
   weekdayOf, slotsOn, isDayOff, hoursOf, paysStructure,
 };

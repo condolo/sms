@@ -21,6 +21,7 @@
      GET    /student/:studentId      One student's own weekly schedule
      GET    /teacher/:teacherId      Teacher weekly schedule (array)
      GET    /settings                Working days (PUT to change)
+     GET    /student-days            Each student's lessons and free lessons a day, on the draft
      GET    /placement               Lessons to place: needed per week vs on the draft
      GET    /availability            Teacher unavailable times (PUT /availability/:teacherId)
      GET    /:id                     Single slot
@@ -49,9 +50,10 @@ const { resolveAcademicPeriod } = require('../utils/academic-period');
 const { isYearArchived } = require('../utils/archival');
 const ScopeEngine = require('../utils/scopeEngine');
 const { timesOverlap, checkConflicts, batchConflicts } = require('../utils/timetable-conflicts');
-const { loadElectiveInfo, mergeElectiveForms } = require('../utils/elective-groups');
+const { loadElectiveInfo, mergeElectiveForms, canShareSlot } = require('../utils/elective-groups');
 const { optionPairs } = require('../utils/option-pairs');
-const { studentStreamOr, teacherLessonClause, lessonTeacherIds, audiencesOverlap, filterElectivesForStudent } = require('../utils/lesson-audience');
+const { draftReport, draftWarning, withoutNames, withPrivateStudy } = require('../utils/student-free-lessons');
+const { studentStreamOr, teacherLessonClause, lessonTeacherIds, audiencesOverlap, lessonStreams, filterElectivesForStudent } = require('../utils/lesson-audience');
 const { loadTeacherKeyOf } = require('../utils/teacher-keys');
 const shared = require('../utils/shared-lessons');
 const { getTimetableSettings, setWorkingDays, setRules, notWorkingDayMsg, ALL_DAYS } = require('../utils/timetable-settings');
@@ -758,7 +760,7 @@ router.get('/student/:studentId', authMiddleware, PLAN, MODGATE, rbac('students'
       .select('-__v')
       .lean();
     const slots = await shared.attachShared(tenantContext(req), schoolId, tenantModel('timetable', tenantContext(req)),
-      await filterElectivesForStudent(tenantContext(req), schoolId, student, docs));
+      await withPrivateStudy(tenantContext(req), schoolId, student, await filterElectivesForStudent(tenantContext(req), schoolId, student, docs), docs));
 
     return ok(res, {
       classId: student.classId, className: student.className ?? null,
@@ -802,7 +804,8 @@ function _canEdit(req) {
 
 // Two lessons that overlap in time and share a teacher, a room, or a class and stream.
 // Each pair is one warning. Publishing still goes ahead; the timetabler is told what to check.
-function _overlapWarnings(slots, keyOf = (id) => id) {
+// electives: two options no student takes both of may run together (v5.356.0), as in the save checks.
+function _overlapWarnings(slots, keyOf = (id) => id, electives = null) {
   // keyOf: staff id and login id of one person → one key (v5.305.0).
   const tKeys = (s) => lessonTeacherIds(s).map(keyOf);
   const byDay = {};
@@ -821,12 +824,21 @@ function _overlapWarnings(slots, keyOf = (id) => id) {
         const one = shared.sameSharedLesson(a, b);   // one lesson for several classes (v5.321.0)
         if (!one && tKeys(a).some(t => tb.includes(t))) why = 'the same teacher';
         else if (!one && room(a) && room(a) === room(b)) why = 'the same room';
-        else if (a.classId === b.classId && sameStream(a, b)) why = 'the same class';
+        else if (a.classId === b.classId && sameStream(a, b)
+          && !(electives && canShareSlot(electives, a.classId, a.subjectId, b.subjectId, lessonStreams(a), lessonStreams(b)))) why = 'the same class';
         if (why) out.push(`${day} ${a.startTime}–${a.endTime}: ${why} is in two lessons (${a.subject || 'lesson'} and ${b.subject || 'lesson'})`);
       }
     }
   }
   return out;
+}
+
+/* Options and who takes them, for every class, found under either id a lesson may store. */
+async function _electivesOf(ctx, schoolId) {
+  const classes = await tenantModel('classes', ctx).find({ schoolId }).select('id name').lean();
+  const info = mergeElectiveForms(await loadElectiveInfo(ctx, schoolId, classes.flatMap(c => [c.id, c._id && String(c._id)])), classes);
+  for (const c of classes) if (c.id && c._id) info.classes.set(String(c._id), info.classes.get(c.id));
+  return info;
 }
 
 // What is wrong with the draft. Untimed lessons block publish. Double bookings and stale lessons are reported.
@@ -838,7 +850,11 @@ async function _draftProblems(req) {
     .select('day period startTime endTime teacherId teacherName coTeacherIds coTeacherNames classId streamId streamIds room subject subjectId type scheduleStale academicYearId sharedLessonId')
     .lean();
   const untimed = all.filter(sl => !sl.startTime || !sl.endTime);
-  const warnings = _overlapWarnings(all.filter(sl => sl.startTime && sl.endTime), await loadTeacherKeyOf(ctx, schoolId));
+  const timed = all.filter(sl => sl.startTime && sl.endTime);
+  const keyOf = await loadTeacherKeyOf(ctx, schoolId);
+  let warnings = _overlapWarnings(timed, keyOf);
+  // Enrolment is read only when two lessons of one class meet.
+  if (warnings.some(w => w.includes('the same class is in two'))) warnings = _overlapWarnings(timed, keyOf, await _electivesOf(ctx, schoolId));
 
   // Rule warnings (v5.268.0): lessons in a time the teacher marked unavailable, and teachers
   // over the school's lessons-a-day limit. This academic year's lessons only. Never block.
@@ -868,7 +884,9 @@ async function _draftProblems(req) {
       const subs = await tenantModel('subjects', ctx).find({ schoolId, id: { $in: [...ruled] } }).select('id name').lean();
       subjectNames = new Map(subs.map(x => [x.id, x.name]));
     }
+    const studentDays = await draftWarning(ctx, schoolId, rules);   // v5.356.0, only when the school uses the rule
     ruleWarnings = [
+      ...(studentDays ? [studentDays] : []),
       ...shared.driftWarnings(thisYear, (await shared.loadNames(ctx, schoolId, thisYear.filter(sl => sl.sharedLessonId))).className),
       // A lesson shared by several classes is warned about once (v5.321.0).
       ...teacherAvailability.unavailableWarnings(shared.uniqueLessons(thisYear), availability, teachers),
@@ -905,6 +923,7 @@ const SettingsSchema = z.object({
   rules: z.object({
     maxTeacherLessonsPerDay: RuleValue.optional(),
     maxSubjectPerDay:        RuleValue.optional(),
+    maxStudentFreePerDay:    RuleValue.optional(),
     avoidTeacherGaps:        RuleOnOff.optional(),
     spreadAcrossWeek:        RuleOnOff.optional(),
     coreSubjectsMorning:     z.object({ on: z.boolean().optional(), subjectIds: z.array(z.string().max(100)).max(50).optional() }).strict().optional(),
@@ -1068,6 +1087,15 @@ router.get('/option-pairs', authMiddleware, PLAN, MODGATE, timetableManageAccess
       teacherKeyOf, studentName,
     }));
   } catch (err) { console.error('[timetable GET /option-pairs]', err); return E.serverError(res); }
+});
+
+/* ── GET /api/timetable/student-days ─ each student's free lessons (utils/student-free-lessons.js, v5.356.0) ──
+   On this year's draft. Names only for someone who may see student records. */
+router.get('/student-days', authMiddleware, PLAN, MODGATE, timetableManageAccess('read'), async (req, res) => {
+  try {
+    const report = await draftReport(tenantContext(req), req.jwtUser.schoolId);
+    return ok(res, await hasPermission(req, 'students', 'read') ? report : withoutNames(report));
+  } catch (err) { console.error('[timetable GET /student-days]', err); return E.serverError(res); }
 });
 
 /* ── GET /api/timetable/allocation ─ Subject allocation (utils/allocation.js, v5.273.0) ──
@@ -1327,7 +1355,7 @@ router.get('/my-children', authMiddleware, async (req, res) => {
         ? await (await timetableReaderFor(req))
           .find({ schoolId, classId: student.classId, isActive: true, $or: streamOr })
           .sort({ day: 1, startTime: 1, period: 1 }).limit(300).lean()
-          .then(rows => filterElectivesForStudent(tenantContext(req), schoolId, student, rows))
+          .then(async rows => withPrivateStudy(tenantContext(req), schoolId, student, await filterElectivesForStudent(tenantContext(req), schoolId, student, rows), rows))
         : [];
       return {
         student: {

@@ -51,6 +51,7 @@ const { createDirectMessage } = require('./messages');
 const { forStudent } = require('../utils/assignment-view');
 const behaviourReplies = require('../utils/behaviour-replies');
 const { studentStreamOr, filterElectivesForStudent } = require('../utils/lesson-audience');
+const { withPrivateStudy } = require('../utils/student-free-lessons');
 
 /* DELETE /api/behaviour/incidents/:id is a soft delete (status 'resolved' +
    deletedAt). A withdrawn entry must not reach a parent: not in the
@@ -631,8 +632,8 @@ router.get('/dashboard/:childId', authMiddleware, PLAN, async (req, res) => {
       student.classId && (await isTimetablePublished(schoolId))
         ? Timetable.find({ schoolId, classId: student.classId, day: todayDay, isActive: true, $or: timetableStreamOr })
             .sort({ startTime: 1 })
-            .select('subject subjectId teacherName coTeacherNames startTime endTime room').lean()
-            .then(rows => filterElectivesForStudent(tenantContext(req), schoolId, student, rows))   // options they take only (v5.270.0)
+            .select('subject subjectId teacherName coTeacherNames day period type startTime endTime room').lean()
+            .then(async rows => withPrivateStudy(tenantContext(req), schoolId, student, await filterElectivesForStudent(tenantContext(req), schoolId, student, rows), rows))   // options they take only (v5.270.0)
             .then(rows => rows.map(s => ({ ...s, subjectName: s.subject }))) // alias — see student-portal.js
             .catch(() => [])
         : [],
@@ -1258,10 +1259,10 @@ router.get('/timetable/:childId', authMiddleware, PLAN, async (req, res) => {
     const docs = await Timetable.find({ schoolId, classId: student.classId, isActive: true, $or: streamOr })
       .sort({ day: 1, startTime: 1 })
       .limit(200)
-      .select('subject subjectId teacherName coTeacherNames day startTime endTime room')
+      .select('subject subjectId teacherName coTeacherNames day period type startTime endTime room')
       .lean();
     // Option lessons only if the child takes that option (v5.270.0).
-    const mine = await filterElectivesForStudent(tenantContext(req), schoolId, student, docs);
+    const mine = await withPrivateStudy(tenantContext(req), schoolId, student, await filterElectivesForStudent(tenantContext(req), schoolId, student, docs), docs);
 
     return ok(res, { slots: mine.map(s => ({ ...s, subjectName: s.subject })) });
   } catch (err) {

@@ -406,6 +406,7 @@ Admin, Principal and Deputy Principal always see every class. To let any other r
 - **Streams taught together** (e.g. 7i + 7ii PE) are linked the same way. Each stream keeps its own register.
 - **Option subjects** appear on a student's (and their parents') timetable only if the student is enrolled in that option under Students → Subjects. Enrol students in their options so their timetables are complete, and so the automatic timetable can run options side by side.
 - Full steps: [Timetabler Guide](TIMETABLER_GUIDE.md) §16.
+- **Students' free lessons** *(2027-01)*: to keep students busy, turn on **Most free lessons a student has in a day** in Timetable → Days & rules (off by default). **Timetable → Student days** lists who has too many and why. Free periods then show to students and parents as Private study.
 
 ### Parent replies on behaviour entries — who receives them *(2026-11)*
 

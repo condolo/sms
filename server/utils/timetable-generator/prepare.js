@@ -31,6 +31,8 @@ const { lessonStreams } = require('../lesson-audience');
 const { subjectTimeBlock } = require('../timetable-settings');
 const { uniqueLessons } = require('../shared-lessons');
 const { loadCurriculum } = require('../curriculum-guard');
+const { _model } = require('../model');
+const { learnerTypesEnabled, leftOutOfDay } = require('../learner-type');
 
 /* Same inference as routes/timetable.js's _inferSection, for classes saved before sectionKey existed. */
 function inferSection(className = '') {
@@ -131,7 +133,7 @@ async function buildProblem(schoolId, ctx, scope = {}) {
     tenantModel('teacher_availability', ctx).find({ schoolId }).select('teacherId blocks').lean(),
     tenantModel('timetable', ctx).find({ schoolId, isActive: true, academicYearId })
       .select('id classId streamId streamIds day period startTime endTime teacherId coTeacherIds roomId room subject subjectId type locked section sharedLessonId').lean(),
-    tenantModel('students', ctx).find({ schoolId, status: 'active', classId: { $in: scopeIdForms } }).select('classId streamId').lean(),
+    tenantModel('students', ctx).find({ schoolId, status: 'active', classId: { $in: scopeIdForms } }).select('id classId streamId learnerType learningMode').lean(),
   ]);
 
   // A teacher left on a subject the class no longer takes gets no lessons (v5.326.0).
@@ -374,6 +376,7 @@ async function buildProblem(schoolId, ctx, scope = {}) {
       teacherKey: tk(l.teacherId), coTeacherKeys: (l.coTeacherIds || []).map(tk).filter(Boolean),
       roomId: l.roomId || roomIdByName.get(String(l.room || '').trim().toLowerCase()) || null,
       audKey, subjectId: subj?.id || null,
+      ...(['break', 'lunch', 'free'].includes(l.type) ? { idle: true } : {}),   // takes the time, but is not a lesson
       ...(l.sharedLessonId ? { sharedKey: `${l.sharedLessonId}|${l.day}|${startTime}|${endTime}` } : {}),
     });
     if (inScope && unitKey) addStay(unitKey, k);
@@ -638,7 +641,51 @@ async function buildProblem(schoolId, ctx, scope = {}) {
     }
   }
 
+  const studentGroups = rules.maxStudentFreePerDay?.on ? await groupStudents() : [];
+  // Students with the same lessons are one group (v5.356.0). Part-time students and those at home are not counted.
+  async function groupStudents() {
+    const school = await _model('schools').findOne({ id: schoolId }).select('admissionConfig.learnerTypes').lean();
+    const typesOn = learnerTypesEnabled(school?.admissionConfig);
+    const out = new Map();
+    const inClass = new Map();
+    for (const s of students) {
+      if (typesOn && leftOutOfDay(s)) continue;
+      const k = ck(s.classId);
+      const cs = classSlots.get(k);
+      if (!cs?.slots.length) continue;
+      const sid = s.id || String(s._id);
+      const mine = Object.entries(groups).filter(([, g]) => g.classK === k && enrolledIn(elecInfo, k, g.subjectId, g.scope).has(sid)).map(([gid]) => gid).sort();
+      const key = [k, s.streamId || '', ...mine].join('~');
+      if (!out.has(key)) {
+        const dayLen = {};
+        for (const x of cs.slots) dayLen[x.day] = (dayLen[x.day] || 0) + 1;
+        out.set(key, { classId: k, streamId: s.streamId || null, groupIds: mine, n: 0, dayLen, slots: cs.slots.map(x => ({ day: x.day, start: x.start, end: x.end })) });
+      }
+      out.get(key).n += 1;
+      inClass.set(k, (inClass.get(k) || 0) + 1);
+    }
+    return [...out.values()].map(g => ({ ...g, weight: g.n / inClass.get(g.classId) }));
+  }
+  // Too few lessons in the week, however they are arranged. Counts only: whoever generates may not see student records.
+  const limit = rules.maxStudentFreePerDay?.value;
+  const shortIn = new Map();
+  for (const s of studentGroups) {
+    const takes = x => x.classId === s.classId && (x.groupId ? s.groupIds.includes(x.groupId) : (!streamsOfX(x) || streamsOfX(x).includes(s.streamId)));
+    const kept = fixed.filter(f => !f.idle && takes(f));
+    const total = s.slots.filter(x => kept.some(f => f.day === x.day && f.start < x.end && f.end > x.start)).length
+      + units.filter(u => (u.parts || [u]).some(takes)).reduce((n2, u) => n2 + u.length, 0);
+    const need = Object.values(s.dayLen).reduce((n2, d) => n2 + Math.max(0, d - limit), 0);
+    if (!shortIn.has(s.classId)) shortIn.set(s.classId, { all: 0, short: 0, min: Infinity, max: 0, need });
+    const c = shortIn.get(s.classId);
+    c.all += s.n;
+    if (total < need) { c.short += s.n; c.min = Math.min(c.min, total); c.max = Math.max(c.max, total); }
+  }
+  for (const [k, c] of shortIn) {
+    if (c.short) add('warning', 'students_short', `${classByKey.get(k)?.name || k}: ${c.short} of ${c.all} student${c.all === 1 ? '' : 's'} will have more than ${limit} free lesson${limit === 1 ? '' : 's'} on some days. Their subjects add up to ${c.min === c.max ? c.min : `${c.min} to ${c.max}`} lessons a week, and ${c.need} are needed. Give their subjects more lessons a week or a teacher, or add a subject. After generating, "Student days" lists each student and why.`);
+  }
+
   const problem = {
+    ...(studentGroups.length ? { students: studentGroups } : {}),
     days: workingDays, audiences, units, fixed, unavailable, rooms: roomList, rules,
     groups: Object.fromEntries(Object.entries(groups).map(([gid, g]) => [gid, { streams: g.streams, shareWith: g.shareWith }])),
   };

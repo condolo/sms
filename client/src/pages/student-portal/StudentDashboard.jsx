@@ -1155,7 +1155,7 @@ export default function StudentDashboard() {
                         </div>
 
                         {/* Badges / join button */}
-                        {isNow && !slot.meetingLink && (
+                        {isNow && !slot.meetingLink && !slot.privateStudy && (
                           <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-100 px-2.5 py-[4px] rounded-full flex-shrink-0">
                             Live
                           </span>
