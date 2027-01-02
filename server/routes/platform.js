@@ -2411,6 +2411,7 @@ const TENANT_COLS = [
   'job_vacancies','job_applications','job_application_files',
   // HR
   'leave_requests','payroll','staff_role_history',
+  'perf_frameworks','perf_objectives','staff_plans','staff_checkins','staff_recognition',
 
   // E-learning
   'elearning_tokens','elearning_course_links',

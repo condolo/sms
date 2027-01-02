@@ -382,6 +382,9 @@ const MODULE_REGISTRY = [
      school has it switched on (GET /settings/modules). Each later part adds its own row. */
   { key: 'staff_performance', label: 'Staff Performance & Development', section: 'Operations', subs: [
     { key: 'structure', label: 'Line Managers, Job Descriptions & Role History', strict: true, boxes: 'VE' },
+    { key: 'frameworks', label: 'Role Expectations (write & publish)', strict: true, boxes: 'VE' },
+    { key: 'people', label: 'People & Growth (progress; open a record with a reason)', strict: true, boxes: 'V' },
+    { key: 'recognition', label: 'Recognition (see all; recognise any colleague)', strict: true, boxes: 'VE' },
   ]},
   { key: 'resources', label: 'Resources', section: 'Communication', icon: 'Link2', navRoute: '/resources', navOrder: 17, subs: [
     { key: 'read',   label: 'View Resources', boxes: 'V' },

@@ -8642,3 +8642,16 @@ Off unless `schools.staffPerformance.enabled === true`. Rules in `server/utils/s
 - **Deletion:** `hasPerformanceRecords` decides between deleting and keeping as inactive, whether or not the switch is on. Later parts must add their collections to it. `activeReports` blocks removing a line manager, only while on, so nobody is stuck when it is off.
 - **Never** add these collections to `routes/collections.js`.
 - Tests: `server/__tests__/routes/staff-performance-foundations-real-mongo.test.js`.
+
+## Staff Performance & Development: expectations and growth (v5.358.0, 2027-01-02)
+
+Routes: `server/routes/staff-growth.js` (`/api/staff-growth`). Access rules: `server/utils/staff-growth.js`. Screens: `client/src/pages/hr/growth/`.
+
+- **Access is a link, not a role.** `link(req, ctx, staffId)` answers `employee`, `manager` or null, read from `teachers.lineManagerId` on every request, so a new manager replaces the old one at once. Family accounts and staff who left are never linked. Everyone else gets 404.
+- **Permission rows** (strict): `staff_performance__frameworks`, `staff_performance__people`, `staff_performance__recognition`. `POST /people/:id/open` needs a reason, is logged, and only reads.
+- **Collections**, all keyed by `staffKey` in `staffId` (except `perf_frameworks`) with `_v` for two editors: `perf_objectives`, `staff_plans` (`type: 'goal'`, promised support inside), `staff_checkins`, `staff_recognition`, `perf_frameworks`.
+- **`perf_frameworks`:** one row per version. Versions of a set share `key`; status is `draft`, `published` or `retired`. A published row is never edited: `/revise` makes the next draft and publishing it retires the old one. One published set per staff type or responsibility. An objective copies the expectation's title and version.
+- **Every change answers with the whole fresh record**, and the screen puts it in its cache. Opening a record is logged, so a refetch after each save would fill the audit log.
+- Starter sets: `server/config/starter-frameworks.js`. They are only ever copied.
+- Weights, levels and scores are not stored yet. They belong to the appraisal phase.
+- Tests: `server/__tests__/routes/staff-growth-real-mongo.test.js`. Its `EVERY` list must name each route, or the first test fails.

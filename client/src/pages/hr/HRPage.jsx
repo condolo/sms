@@ -10,9 +10,9 @@ import {
   AlertCircle, Calendar, FolderOpen, Trash2, Edit2, Save,
   Download, Upload, ExternalLink, Loader2, Copy, Search, ChevronRight,
   ShieldCheck, CreditCard, UserPlus, KeyRound, ShieldAlert, UserMinus, Settings,
-  Briefcase,
+  Briefcase, Sprout,
 } from 'lucide-react';
-import { hr as hrApi, teachers as teachersApi, departments as deptsApi, subjects as subjectsApi, settings as settingsApi } from '@/api/client.js';
+import { hr as hrApi, staffGrowth as staffGrowthApi, teachers as teachersApi, departments as deptsApi, subjects as subjectsApi, settings as settingsApi } from '@/api/client.js';
 import useAuthStore from '@/store/auth.js';
 import { useAccess } from '@/hooks/useAccess.js';
 import StaffFormModal   from './StaffFormModal.jsx';
@@ -22,6 +22,8 @@ import PaySalariesPanel from './PaySalariesPanel.jsx';
 import RecruitmentTab   from './RecruitmentTab.jsx';
 import LineManagersTab  from './LineManagersTab.jsx';
 import { useStaffPerformance } from '@/hooks/useStaffPerformance.js';
+import { MyGrowth, MyTeam } from './growth/MyTeam.jsx';
+import PeopleGrowth from './growth/PeopleGrowth.jsx';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
 import { useToast } from '@/hooks/useToast.jsx';
 import { BUILTIN_STAFF_RESPONSIBILITIES } from '@/config/staffResponsibilities.js';
@@ -787,6 +789,9 @@ export default function HRPage() {
   const mayLineManagers  = access.strict('staff_performance', 'structure');
   const staffPerformanceOn = useStaffPerformance();
   const canLineManagers  = staffPerformanceOn && mayLineManagers;
+  // My Growth is for anyone with a staff record, My Team for anyone with people reporting to them (v5.358.0).
+  const { data: growthMe } = useQuery({ queryKey: ['staff-growth', 'me'], queryFn: staffGrowthApi.me, enabled: staffPerformanceOn, retry: false });
+  const canPeopleGrowth  = staffPerformanceOn && ['people', 'recognition', 'frameworks'].some(row => access.strict('staff_performance', row));
 
   const [tab, setTab]                 = useState(() => canStaff ? 'staff' : 'leave');
   const [showLeaveForm, setLeaveForm] = useState(false);
@@ -926,6 +931,7 @@ export default function HRPage() {
   ];
   const roleColorMap = Object.fromEntries(allStaffRoles.map(r => [r.key, r.color]));
   const roleLabelMap = Object.fromEntries(allStaffRoles.map(r => [r.key, r.label]));
+  const staffTypeName = t => roleLabelMap[t] ?? String(t).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
   // A role hidden in Settings (school.hiddenSystemRoles — the eye-off icon
   // next to a role in Roles & Permissions) must stop being newly assignable
@@ -1153,6 +1159,9 @@ export default function HRPage() {
       : [{ id:'payslip', label:'My Payslip', Icon: Wallet }]),
     ...(canViewDocuments ? [{ id:'documents', label:'Documents', Icon: FolderOpen }] : []),
     ...(canViewRecruitment ? [{ id:'recruitment', label:'Recruitment', Icon: Briefcase }] : []),
+    ...(staffPerformanceOn && growthMe?.data?.staffId ? [{ id:'growth', label:'My Growth', Icon: Sprout }] : []),
+    ...(staffPerformanceOn && growthMe?.data?.reports ? [{ id:'team', label:'My Team', Icon: Users }] : []),
+    ...(canPeopleGrowth ? [{ id:'people', label:'People & Growth', Icon: Sprout }] : []),
     ...(canLineManagers ? [{ id:'managers', label:'Line managers', Icon: Users }] : []),
   ];
 
@@ -1968,6 +1977,14 @@ export default function HRPage() {
       )}
 
       {/* ── MY PAYSLIP TAB (non-HR staff only) ── */}
+      {tab === 'growth' && staffPerformanceOn && <div role="tabpanel" id="hr-panel-growth" aria-labelledby="hr-tab-growth"><MyGrowth staffTypeName={staffTypeName} /></div>}
+      {tab === 'team' && staffPerformanceOn && <div role="tabpanel" id="hr-panel-team" aria-labelledby="hr-tab-team"><MyTeam staffTypeName={staffTypeName} /></div>}
+      {tab === 'people' && canPeopleGrowth && (
+        <div role="tabpanel" id="hr-panel-people" aria-labelledby="hr-tab-people">
+          <PeopleGrowth access={access} staffTypeName={staffTypeName} staffTypes={allStaffRoles.map(r => [r.key, r.label])} responsibilities={responsibilities.map(r => [r.value, r.label])} />
+        </div>
+      )}
+
       {tab === 'managers' && canLineManagers && (
         <div role="tabpanel" id="hr-panel-managers" aria-labelledby="hr-tab-managers">
           <LineManagersTab

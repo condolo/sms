@@ -386,9 +386,20 @@ A person sees only what their role is ticked for: the menu, tabs, buttons, links
 
 ### Staff Performance & Development *(v5.357.0)*
 
-Off until an Admin switches it on in **Settings → Modules**. It adds **HR → Line managers**: who each person reports to, job descriptions, and a history of role, department and contract changes from that day on. Reviews and development goals come later.
+Off until an Admin switches it on in **Settings → Modules**. It adds **HR → Line managers**: who each person reports to, job descriptions, and a history of role, department and contract changes from that day on. *(v5.358.0)* Everyone with a staff record also gets **My Growth**, and line managers get **My Team**. Nothing is scored. Reviews come later.
 
-Only an Admin sees it at first. To let someone else in, tick **Staff Performance & Development → Line Managers, Job Descriptions & Role History** for their role: **V** to see, **E** to change. Full HR rights do not include it. Switching it off hides it and keeps what was recorded.
+A good order: switch it on, complete staff types, choose line managers, then publish role expectations in **HR → People & Growth**.
+
+The parts below are for an Admin only, until you tick them for a role under **Staff Performance & Development**. Full HR rights do not include them.
+
+| Row | V | E |
+|---|---|---|
+| Line Managers, Job Descriptions & Role History | see | change |
+| Role Expectations | see drafts and published sets | write, publish, withdraw |
+| People & Growth | progress by group; open one record with a reason | - |
+| Recognition | see all | recognise any colleague |
+
+Switching it off hides it and keeps what was recorded.
 
 ### Renaming a role *(2026-09)*
 

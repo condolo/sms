@@ -23,8 +23,8 @@ export default function StaffPerformanceSwitch() {
       <div className="max-w-2xl">
         <h3 className="text-sm font-semibold text-slate-900">Staff Performance &amp; Development{on ? ' is on' : ''}</h3>
         <p className="text-sm text-slate-600 mt-1">{on
-          ? 'Find it in HR → Line managers. Other staff see it only after you tick its row in Roles & Permissions. Switching it off hides it and stops recording. Nothing already recorded is removed.'
-          : 'Record each person’s line manager and job description, and keep a history of role, department and contract changes from now on. Reviews and development goals will be added later. Only an Admin sees it at first.'}</p>
+          ? 'Everyone on staff has HR → My Growth, and line managers have My Team. HR sees Line managers and People & Growth only after you tick their rows in Roles & Permissions. Switching it off hides everything and removes nothing.'
+          : 'Line managers, role expectations, objectives, recognition, development goals and check-ins. Every staff member gets a My Growth page as soon as it is on. Nothing is scored.'}</p>
       </div>
       <button type="button" disabled={isPending}
         onClick={() => { if (!on || window.confirm('Switch Staff Performance & Development off for this school?')) mutate(); }}

@@ -380,6 +380,7 @@ app.use('/api/events',            require('./routes/events'));
 app.use('/api/hr/recruitment',    require('./routes/hr-recruitment')); // before /api/hr
 app.use('/api/hr',                require('./routes/hr'));
 app.use('/api/staff-performance', require('./routes/staff-performance'));
+app.use('/api/staff-growth',      require('./routes/staff-growth'));
 app.use('/api/mpesa',             require('./routes/mpesa'));
 app.use('/api/rooms',                 require('./routes/rooms'));
 app.use('/api/teaching-assignments',  require('./routes/teaching-assignments'));
