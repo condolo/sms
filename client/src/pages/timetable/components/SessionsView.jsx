@@ -16,6 +16,7 @@ import {
   students as studentsApi,
   subjects as subjectsApi,
 } from '@/api/client.js';
+import StaffOptions from '@/components/StaffOptions.jsx';
 import SessionRegister from '@/components/learners/SessionRegister.jsx';
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
@@ -82,7 +83,7 @@ function SessionForm({ initial, teachers, rooms, learners, subjects, onClose, on
             <label className="block"><span className={label}>Teacher *</span>
               <select value={f.teacherId} onChange={e => set('teacherId', e.target.value)} className={input}>
                 <option value="">Choose…</option>
-                {teachers.map(t => <option key={teacherValue(t)} value={teacherValue(t)}>{teacherName(t)}</option>)}
+                <StaffOptions staff={teachers} valueOf={teacherValue} labelOf={teacherName} />
               </select>
             </label>
           </div>
@@ -237,7 +238,7 @@ export default function SessionsView({ teachers = [], rooms = [], canEdit = fals
       <div className="flex items-center gap-2 flex-wrap">
         <select value={teacherFilter} onChange={e => setTeacherFilter(e.target.value)} className={select} aria-label="Filter by teacher">
           <option value="">All teachers</option>
-          {teachers.map(t => <option key={teacherValue(t)} value={teacherValue(t)}>{teacherName(t)}</option>)}
+          <StaffOptions staff={teachers} valueOf={teacherValue} labelOf={teacherName} />
         </select>
         <select value={learnerFilter} onChange={e => setLearnerFilter(e.target.value)} className={select} aria-label="Filter by learner">
           <option value="">All part-time learners</option>

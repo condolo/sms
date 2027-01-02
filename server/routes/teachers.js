@@ -20,6 +20,7 @@ const { revokeUserTokens } = require('../utils/token-version');
 const { TeacherCreateSchema, GENDERS, validateExtraRoles, createStaffRecord } = require('../utils/staff-record');
 const AuditService = require('../services/audit');
 const { teacherName, findStaffLogin, removalProblem, endStaffLogin } = require('../utils/staff-removal');
+const { loadTeachingCheck } = require('../utils/teaching-staff');
 
 const router = express.Router();
 const PLAN   = planGate('teachers');
@@ -272,7 +273,13 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('teachers', 'read'), async (
       Teachers.countDocuments(filter)
     ]);
 
-    return ok(res, await _withSubjectNames(req, docs), paginate(page, limit, total));
+    let out = await _withSubjectNames(req, docs);
+    // ?withTeaching=true adds `teaching` so pickers can list teachers first (utils/teaching-staff.js).
+    if (req.query.withTeaching === 'true') {
+      const isTeaching = await loadTeachingCheck(tenantContext(req), schoolId, docs);
+      out = out.map((t, i) => ({ ...t, teaching: isTeaching(docs[i]) }));
+    }
+    return ok(res, out, paginate(page, limit, total));
   } catch (err) {
     console.error('[teachers GET]', err);
     return E.serverError(res);

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { timetable as ttApi } from '@/api/client.js';
+import StaffOptions from '@/components/StaffOptions.jsx';
 import { ABSENCE_REASONS } from '../constants.js';
 import { Toast } from './TimetablePrimitives.jsx';
 
@@ -44,11 +45,7 @@ function SubstituteCell({ sub, date, onAssign }) {
                 ⭐ {suggested.name}{suggested.sameDepartment ? ' (dept)' : ''} · {suggested.weeklyLoad} lessons
               </option>
             )}
-            {available.filter(t => !t.suggested).map(t => (
-              <option key={t.id} value={t.id}>
-                {t.name}{t.sameDepartment ? ' ★' : ''} · {t.weeklyLoad} lessons
-              </option>
-            ))}
+            <StaffOptions staff={available.filter(t => !t.suggested)} valueOf={t => t.id} labelOf={t => `${t.name}${t.sameDepartment ? ' ★' : ''} · ${t.weeklyLoad} lessons`} />
             {available.length === 0 && (
               <option disabled value="">No teachers available at this period</option>
             )}
@@ -235,9 +232,7 @@ export default function CoverTab({ teachers }) {
               className="w-full text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
             >
               <option value="">Select teacher…</option>
-              {teachers.map(t => (
-                <option key={teacherKey(t)} value={teacherKey(t)}>{t.firstName} {t.lastName}</option>
-              ))}
+              <StaffOptions staff={teachers} valueOf={teacherKey} />
             </select>
           </div>
           <div style={{ width: '160px' }}>

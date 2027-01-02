@@ -84,13 +84,15 @@ function TeacherSelect({ teachers, subjectId, exclude = [], value, onChange, aut
   const ex = new Set(exclude.map(String));
   const list = teachers.filter(t => !ex.has(String(t.teacherId)) && !ex.has(String(t.userId)));
   const fits = list.filter(t => t.canTeach?.includes(subjectId));
-  const rest = list.filter(t => !t.canTeach?.includes(subjectId));
+  const rest = list.filter(t => !t.canTeach?.includes(subjectId) && t.teaching !== false);
+  const staff = list.filter(t => !t.canTeach?.includes(subjectId) && t.teaching === false);
   const opt = t => <option key={t.teacherId} value={t.userId || t.teacherId}>{t.name} — {t.needed || 0} lessons/wk{t.staffStatus === 'on_leave' ? ' (on leave)' : t.assignments === 0 ? ' (no classes)' : ''}</option>;
   return (
     <select autoFocus={autoFocus} value={value} onChange={e => onChange(e.target.value)} className="text-xs border border-slate-200 rounded-md px-2 py-1 bg-white max-w-[15rem]">
       <option value="">Choose a teacher…</option>
       {fits.length > 0 && <optgroup label="Teaches this subject">{fits.map(opt)}</optgroup>}
       {rest.length > 0 && <optgroup label="Other teachers">{rest.map(opt)}</optgroup>}
+      {staff.length > 0 && <optgroup label="Other staff">{staff.map(opt)}</optgroup>}
     </select>
   );
 }
@@ -258,7 +260,7 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
   const toggleClass = (cid) => setCollapsed(prev => { const n = new Set(prev); if (n.has(cid)) n.delete(cid); else n.add(cid); return n; });
   const allCollapsed = byClass.length > 0 && byClass.every(([cid]) => collapsed.has(cid));
 
-  const teachers = useMemo(() => res.teachers.filter(t => (!onlyNoClasses || t.status === 'no_classes') && (!dept || t.departmentId === dept)), [res.teachers, onlyNoClasses, dept]);
+  const teachers = useMemo(() => res.teachers.filter(t => t.teaching !== false && (!onlyNoClasses || t.status === 'no_classes') && (!dept || t.departmentId === dept)), [res.teachers, onlyNoClasses, dept]);
   const s = res.summary || {};
 
   if (isLoading) return <div className="flex items-center gap-2 text-sm text-slate-500 p-6"><Loader2 size={14} className="animate-spin" /> Loading subject allocation…</div>;

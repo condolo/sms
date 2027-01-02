@@ -13,6 +13,7 @@ import {
   Search, UserPlus, UserMinus, FolderOutput,
 } from 'lucide-react';
 import { classes as classesApi, streams as streamsApi, teachers as teachersApi, students as studentsApi } from '@/api/client.js';
+import StaffOptions from '@/components/StaffOptions.jsx';
 import { teacherPortalApi } from '@/api/client.js';
 import { useAccess } from '@/hooks/useAccess.js';
 import { useSections } from '@/hooks/useSections.js';
@@ -733,8 +734,8 @@ function AddStreamSlideOver({ cls, onClose, onCreated }) {
   const [errors, setErrors] = useState({});
 
   const { data: teachersData } = useQuery({
-    queryKey: ['teachers', { limit: 200, status: 'active' }],
-    queryFn:  () => teachersApi.list({ limit: 200, status: 'active' }),
+    queryKey: ['teachers', 'picker'],
+    queryFn:  () => teachersApi.list({ limit: 200, status: 'active', withTeaching: 'true' }),
     staleTime: 5 * 60_000,
   });
   const teacherList = teachersData?.data ?? [];
@@ -805,22 +806,14 @@ function AddStreamSlideOver({ cls, onClose, onCreated }) {
           <FField label="Form Teacher">
             <select value={form.formTeacherId} onChange={e => set('formTeacherId', e.target.value)} className={iCls()}>
               <option value="">No teacher assigned</option>
-              {teacherList.map(t => (
-                <option key={t.id ?? t._id} value={t.id ?? t._id}>
-                  {t.title ? `${t.title} ` : ''}{t.firstName} {t.lastName}
-                </option>
-              ))}
+              <StaffOptions staff={teacherList} valueOf={t => t.id ?? t._id} labelOf={t => `${t.title ? `${t.title} ` : ''}${t.firstName} ${t.lastName}`} />
             </select>
           </FField>
 
           <FField label="Assistant / Co-Homeroom Teacher" hint="Shares the form teacher's homeroom rights — attendance, class remark, full report access — for this stream.">
             <select value={form.assistantFormTeacherId} onChange={e => set('assistantFormTeacherId', e.target.value)} className={iCls()}>
               <option value="">No assistant assigned</option>
-              {teacherList.filter(t => (t.id ?? t._id) !== form.formTeacherId).map(t => (
-                <option key={t.id ?? t._id} value={t.id ?? t._id}>
-                  {t.title ? `${t.title} ` : ''}{t.firstName} {t.lastName}
-                </option>
-              ))}
+              <StaffOptions staff={teacherList.filter(t => (t.id ?? t._id) !== form.formTeacherId)} valueOf={t => t.id ?? t._id} labelOf={t => `${t.title ? `${t.title} ` : ''}${t.firstName} ${t.lastName}`} />
             </select>
           </FField>
 
@@ -895,8 +888,8 @@ function EditStreamSlideOver({ stream, cls, onClose, onSaved }) {
   const [errors, setErrors] = useState({});
 
   const { data: teachersData } = useQuery({
-    queryKey: ['teachers', { limit: 200, status: 'active' }],
-    queryFn:  () => teachersApi.list({ limit: 200, status: 'active' }),
+    queryKey: ['teachers', 'picker'],
+    queryFn:  () => teachersApi.list({ limit: 200, status: 'active', withTeaching: 'true' }),
     staleTime: 5 * 60_000,
   });
   const teacherList = teachersData?.data ?? [];
@@ -977,22 +970,14 @@ function EditStreamSlideOver({ stream, cls, onClose, onSaved }) {
           <FField label="Form Teacher">
             <select value={form.formTeacherId} onChange={e => set('formTeacherId', e.target.value)} className={iCls()}>
               <option value="">No teacher assigned</option>
-              {teacherList.map(t => (
-                <option key={t.id ?? t._id} value={t.id ?? t._id}>
-                  {t.title ? `${t.title} ` : ''}{t.firstName} {t.lastName}
-                </option>
-              ))}
+              <StaffOptions staff={teacherList} valueOf={t => t.id ?? t._id} labelOf={t => `${t.title ? `${t.title} ` : ''}${t.firstName} ${t.lastName}`} />
             </select>
           </FField>
 
           <FField label="Assistant / Co-Homeroom Teacher" hint="Shares the form teacher's homeroom rights — attendance, class remark, full report access — for this stream.">
             <select value={form.assistantFormTeacherId} onChange={e => set('assistantFormTeacherId', e.target.value)} className={iCls()}>
               <option value="">No assistant assigned</option>
-              {teacherList.filter(t => (t.id ?? t._id) !== form.formTeacherId).map(t => (
-                <option key={t.id ?? t._id} value={t.id ?? t._id}>
-                  {t.title ? `${t.title} ` : ''}{t.firstName} {t.lastName}
-                </option>
-              ))}
+              <StaffOptions staff={teacherList.filter(t => (t.id ?? t._id) !== form.formTeacherId)} valueOf={t => t.id ?? t._id} labelOf={t => `${t.title ? `${t.title} ` : ''}${t.firstName} ${t.lastName}`} />
             </select>
           </FField>
 

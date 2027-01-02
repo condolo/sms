@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.353.0] - 2027-01-02 - Only teachers are listed as teachers
+
+Reported from Mascit: the Teachers list in Subject allocation said "No classes" for HR, finance and admissions staff. The timetable loaded the whole staff directory and never looked at anyone's role.
+
+### Fixed
+- **Subject allocation**: the Teachers list and its "no classes" count include only teaching staff: people with classes, subjects, or a teaching role.
+- **Lesson cover**: Auto-assign and the ⭐ suggestion only pick teaching staff. Before, they could pick any free staff member, such as HR or a driver.
+- **Choosing a teacher** in the timetable, lesson cover, one-to-one sessions and a stream's form teacher lists teachers first and everyone else under "Other staff", so a deputy or principal can still be chosen.
+
+Someone with no staff type and no login stays listed as a teacher, because nothing says otherwise. Applies to every school. Nothing saved is changed.
+
+---
+
 ## [v5.352.0] - 2027-01-02 - Optional subjects taught per stream, and one timetable per stream
 
 Reported from Mascit: a subject has two teachers because there are two streams, but allocation only offered optional subjects for the entire class. Generate then gave the same students both teachers' lessons. The preview also split a class into "(stream)" and option tables, so full weeks looked half empty.
