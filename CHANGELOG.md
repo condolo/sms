@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.351.0] - 2027-01-02 - See which options can run at the same time
+
+Asked from Mascit: can Msingi know which options may share a period? The generator has done this since v5.269.1, but nothing on screen showed it.
+
+### Added
+- **Timetable → Subject allocation → Options that can run together**: for each class, the options that can share a period, the ones held back because one teacher has both, and who takes both where they can't. It also points out options that have lessons but nobody enrolled. View only.
+- Student names show only to people who can view students; others see how many take both.
+
+### Fixed
+- If a class's records used two different ids, some option enrolments could be missed when deciding which options may share a period. No school's class is saved that way, so no timetable was affected.
+
+Applies to every school. No saved records are changed.
+
+---
+
 ## [v5.350.0] - 2027-01-02 - Enrolments a class doesn't offer are caught
 
 Found at Mascit: five students were enrolled in optional subjects, then moved to a class that doesn't offer them. The enrolments stayed and nobody was told. Such a subject can't be marked or timetabled for them.

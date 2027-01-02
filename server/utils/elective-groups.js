@@ -62,12 +62,33 @@ async function loadElectiveInfo(ctx, schoolId, classIds) {
     : [];
   for (const e of enrol) {
     const cls = classes.get(classOfStudent.get(String(e.studentId)));
-    if (!cls || !cls.electives.has(String(e.subjectId))) continue;
+    // Kept even if this id form of the class has no elective link: the other form may (mergeElectiveForms).
+    if (!cls) continue;
     const key = String(e.subjectId);
     if (!cls.enrolled.has(key)) cls.enrolled.set(key, new Set());
     cls.enrolled.get(key).add(String(e.studentId));
   }
   return { classes };
+}
+
+/** The info with both id forms of each class merged under one key (id, else _id). */
+function mergeElectiveForms(raw, classes) {
+  const out = { classes: new Map() };
+  for (const c of classes) {
+    const merged = { electives: new Set(), enrolled: new Map(), streamOf: new Map() };
+    for (const f of [c.id, c._id && String(c._id)].filter(Boolean)) {
+      const e = raw.classes.get(String(f));
+      if (!e) continue;
+      e.electives.forEach(x => merged.electives.add(x));
+      for (const [subj, set] of e.enrolled) {
+        if (!merged.enrolled.has(subj)) merged.enrolled.set(subj, new Set());
+        set.forEach(x => merged.enrolled.get(subj).add(x));
+      }
+      for (const [stu, st] of e.streamOf) merged.streamOf.set(stu, st);
+    }
+    out.classes.set(c.id || String(c._id), merged);
+  }
+  return out;
 }
 
 function isElectiveFor(info, classId, subjectId) {
@@ -104,4 +125,4 @@ function streamsOfElective(info, classId, subjectId) {
   return [...out];
 }
 
-module.exports = { loadElectiveInfo, isElectiveFor, enrolledIn, canShareSlot, streamsOfElective };
+module.exports = { loadElectiveInfo, mergeElectiveForms, isElectiveFor, enrolledIn, canShareSlot, streamsOfElective };

@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, AlertTriangle, CalendarPlus, GitBranch, Layers, UserMinus, CheckCircle2, HelpCircle, ArrowUpCircle, UserX, Loader2, Users, Plus, X, Repeat, ChevronDown, ChevronRight, ExternalLink, ArrowRight } from 'lucide-react';
 import { timetable as ttApi, teachingAssignments as taApi } from '@/api/client.js';
+import OptionPairsModal from './OptionPairsModal.jsx';
 
 const STATUS = {
   no_teacher: { label: 'No teacher',   cls: 'bg-red-50 text-red-700 border-red-200',             Icon: UserX },
@@ -138,6 +139,7 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
   const [changePick, setChangePick] = useState('');
   const [togetherFor, setTogetherFor] = useState(null); // assignment id whose "taught together" panel is open
   const [moving, setMoving] = useState(null);           // { id, picks: [streamId], together } — leftover row being moved
+  const [showPairs, setShowPairs] = useState(false);    // options that can run together (v5.351.0)
   const [toast, setToast] = useState(null);
   const say = (msg, type = 'success') => { setToast({ msg, type }); setTimeout(() => setToast(null), 5000); };
 
@@ -267,6 +269,8 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
         <div className={`fixed bottom-6 right-6 z-50 text-sm px-4 py-2.5 rounded-lg shadow-lg ${toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-slate-900 text-white'}`}>{toast.msg}</div>
       )}
 
+      {showPairs && <OptionPairsModal initialClass={klass} onClose={() => setShowPairs(false)} />}
+
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="bg-gradient-to-r from-indigo-700 to-violet-700 text-white px-4 py-4 sm:px-5 flex flex-wrap items-center gap-x-8 gap-y-3">
           <div className="flex-1 min-w-[16rem]">
@@ -315,6 +319,9 @@ export default function AllocationView({ canEdit, onOpenClass, initialTeacher = 
               {allCollapsed ? 'Expand all' : 'Collapse all'}
             </button>
           )}
+          <button type="button" onClick={() => setShowPairs(true)} className="inline-flex items-center gap-1.5 text-sm px-2.5 py-1.5 rounded-lg border border-indigo-300 text-indigo-700 bg-white hover:bg-indigo-50">
+            <Layers size={14} /> Options that can run together
+          </button>
           {teacherFilter && (
             <button onClick={() => setTeacherFilter(null)} className="text-xs px-2 py-1 rounded-md bg-sky-50 text-sky-700 border border-sky-200 inline-flex items-center gap-1">
               {teacherById.get(String(teacherFilter))?.name} <X size={11} />
