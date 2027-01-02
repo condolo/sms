@@ -378,6 +378,11 @@ const MODULE_REGISTRY = [
     { key: 'recruitment_view',   label: 'View Recruitment (vacancies & applicants)', boxes: 'V' },
     { key: 'recruitment_manage', label: 'Manage Recruitment (vacancies, interviews, hire)', boxes: 'E' },
   ]},
+  /* v5.357.0: inside HR, so no menu entry of its own. Listed in Settings only while the
+     school has it switched on (GET /settings/modules). Each later part adds its own row. */
+  { key: 'staff_performance', label: 'Staff Performance & Development', section: 'Operations', subs: [
+    { key: 'structure', label: 'Line Managers, Job Descriptions & Role History', strict: true, boxes: 'VE' },
+  ]},
   { key: 'resources', label: 'Resources', section: 'Communication', icon: 'Link2', navRoute: '/resources', navOrder: 17, subs: [
     { key: 'read',   label: 'View Resources', boxes: 'V' },
     { key: 'create', label: 'Share a Resource', boxes: 'E' },
@@ -510,17 +515,18 @@ const MODULE_REGISTRY = [
 /* Convenience: flat list of module keys — used by permission helpers */
 const MODULE_KEYS = MODULE_REGISTRY.map(m => m.key);
 
-/* The strict rows (`strict` above; all under Finance today). Ticking one opens
+/* The strict rows of Finance (`strict` above). Ticking one opens
    that row alone: in the module-wide list it counts as 'read' at most, so the
    menu opens. A right to add budgets must not become a right to add invoices
    through a check that falls back to the module. */
 const _financeKeys = strict => MODULE_REGISTRY.find(m => m.key === 'finance').subs.filter(s => !!s.strict === strict).map(s => `finance__${s.key}`);
 const STRICT_KEYS = new Set(_financeKeys(true));
 const ORDINARY_FINANCE_KEYS = _financeKeys(false);
-const moduleActions = (key, actions) => (STRICT_KEYS.has(key) ? actions.filter(a => a === 'read') : actions);
+/* Staff Performance rows never count for the module as a whole: only the named row opens anything. */
+const moduleActions = (key, actions) => (key.startsWith('staff_performance__') ? [] : STRICT_KEYS.has(key) ? actions.filter(a => a === 'read') : actions);
 
 /* mod__sub -> its boxes, for the ordinary (not strict) rows that show only some. */
-const ROW_BOXES = Object.fromEntries(MODULE_REGISTRY.flatMap(m => m.subs.filter(s => s.boxes && !s.strict).map(s => [`${m.key}__${s.key}`, s.boxes])));
+const ROW_BOXES = Object.fromEntries(MODULE_REGISTRY.flatMap(m => m.subs.filter(s => s.boxes && (!s.strict || m.key === 'staff_performance')).map(s => [`${m.key}__${s.key}`, s.boxes])));
 
 /* Rows that did nothing anywhere and were taken out of Settings (v5.355.0). */
 const RETIRED_ROWS = new Set(['attendance__edit', 'timetable__edit', 'timetable__assignments', 'elearning__enroll', 'admissions__delete', 'weekly_snapshot__manage']);

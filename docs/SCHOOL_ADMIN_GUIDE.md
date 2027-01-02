@@ -384,6 +384,12 @@ A person sees only what their role is ticked for: the menu, tabs, buttons, links
 - The Behaviour Officer and the Attendance Conflict Resolver see their module without a tick.
 - If someone says a button has gone, open their role and tick the row for it.
 
+### Staff Performance & Development *(v5.357.0)*
+
+Off until an Admin switches it on in **Settings → Modules**. It adds **HR → Line managers**: who each person reports to, job descriptions, and a history of role, department and contract changes from that day on. Reviews and development goals come later.
+
+Only an Admin sees it at first. To let someone else in, tick **Staff Performance & Development → Line Managers, Job Descriptions & Role History** for their role: **V** to see, **E** to change. Full HR rights do not include it. Switching it off hides it and keeps what was recorded.
+
 ### Renaming a role *(2026-09)*
 
 Hover a role in the list and click the pencil icon — this works for both custom roles and Msingi's own built-in roles (Teacher, Finance, Deputy Principal, etc.). Renaming only changes the **name shown throughout the app**; it never changes what that role can access, and staff already assigned to it keep their access unaffected. A built-in role's rename can be reset back to its default name from the same dialog. A custom role can also be deleted entirely (trash icon); a built-in role can only be **hidden** from the invite form (eye icon) — existing staff already on it keep their access, and it can be restored at any time.

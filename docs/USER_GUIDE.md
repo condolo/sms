@@ -1108,6 +1108,7 @@ In **HR & Staff → Staff**, tick the staff and choose **Delete Selected**. (On 
 - The login is the one linked to the staff record, even if its email differs from the email on the record.
 - Someone who is **also a parent** at the school keeps parent access only.
 - A staff member who **still teaches a subject, has timetable lessons or is a form teacher is not deleted**. The result says what they still have. Hand those over first (**Timetable → Allocation → Change**, which can move their lessons too), then delete. This stops a class from quietly losing its teacher.
+- Someone with role history or a line manager on record is **kept as inactive** instead of being deleted for good. A line manager can't be deleted until the people who report to them have another one *(v5.357.0)*.
 - You can't delete your own record, and only an administrator can delete an administrator.
 - Each deletion is recorded in the audit log (who, whom, when).
 

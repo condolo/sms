@@ -32,6 +32,7 @@ const { tenantModel } = require('./tenant-model');
 const { uniqueLessons } = require('./shared-lessons');
 const { revokeUserTokens } = require('./token-version');
 const { invalidateScopeCache } = require('../middleware/scopeMiddleware');
+const { activeReports } = require('./staff-performance');
 
 const PARENT_ROLES = ['parent', 'guardian'];
 const ADMIN_ROLES  = ['admin', 'superadmin'];
@@ -104,7 +105,10 @@ async function removalProblem(req, ctx, teacher, login) {
   if (login && rolesOf(login).some(r => ADMIN_ROLES.includes(r)) && !actorRoles.some(r => ADMIN_ROLES.includes(r))) {
     return 'has an administrator login. Only an administrator can remove it.';
   }
-  return linksMessage(await staffLinks(ctx, schoolId, teacher));
+  const links = linksMessage(await staffLinks(ctx, schoolId, teacher));
+  if (links) return links;
+  const reports = await activeReports(ctx, teacher);
+  return reports ? `is the line manager of ${reports} staff member${reports === 1 ? '' : 's'}. Choose another line manager for them first (HR → Line managers).` : null;
 }
 
 /* End staff access on the login. Returns 'deactivated' | 'parent_kept' | 'already_inactive' | 'none'. */

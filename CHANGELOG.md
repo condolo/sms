@@ -6,6 +6,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.357.0] - 2027-01-02 - Staff Performance & Development: foundations
+
+The first step of the approved proposal. **Off for every school.** While it is off, nothing new is shown or recorded.
+
+### Added
+- **Switch in Settings → Modules**, for an Admin only. Switching it off later hides it and keeps what was recorded.
+- **HR → Line managers** (only when on): who each person reports to, for one person or several at once, with an optional start date. It shows who has no line manager and whose manager has left. Nobody can manage themselves, directly or in a circle, and only an Admin can change the line manager of the person making the change.
+- **Job description and role history** for each person. Changes to staff type, responsibilities, department, contract and line manager are kept with their date and who made them, including a staff type changed by giving the login another role. History starts when the school switches it on.
+- **Permission row "Line Managers, Job Descriptions & Role History"**, shown in Roles & Permissions while it is on. Nobody but an Admin has it until it is ticked. Full HR rights do not include it, and a family account can never hold it. Opening someone's history is recorded in the audit log.
+
+### Changed
+- **Delete Selected** (HR → Staff) keeps someone who has role history, a job description or a line manager, or is one, as inactive instead of deleting them for good. Their login still ends. The result says how many were kept.
+- While it is on, a **line manager cannot be deleted or removed** until the people who report to them have another manager.
+
+---
+
 ## [v5.356.1] - 2027-01-02 - Teacher dashboard: own leave and payslip
 
 ### Fixed

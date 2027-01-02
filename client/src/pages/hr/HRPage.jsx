@@ -20,6 +20,8 @@ import StaffDetailPanel from './StaffDetailPanel.jsx';
 import PayrollSettingsModal from './PayrollSettingsModal.jsx';
 import PaySalariesPanel from './PaySalariesPanel.jsx';
 import RecruitmentTab   from './RecruitmentTab.jsx';
+import LineManagersTab  from './LineManagersTab.jsx';
+import { useStaffPerformance } from '@/hooks/useStaffPerformance.js';
 import BulkImportSlideOver from '@/components/import/BulkImportSlideOver.jsx';
 import { useToast } from '@/hooks/useToast.jsx';
 import { BUILTIN_STAFF_RESPONSIBILITIES } from '@/config/staffResponsibilities.js';
@@ -781,6 +783,11 @@ export default function HRPage() {
   const canViewRecruitment   = hasRecruitmentAccess(user, 'read',   'recruitment_view');
   const canManageRecruitment = hasRecruitmentAccess(user, 'update', 'recruitment_manage');
 
+  // Staff Performance & Development (v5.357.0): its own strict row, and only where the school has it on.
+  const mayLineManagers  = access.strict('staff_performance', 'structure');
+  const staffPerformanceOn = useStaffPerformance();
+  const canLineManagers  = staffPerformanceOn && mayLineManagers;
+
   const [tab, setTab]                 = useState(() => canStaff ? 'staff' : 'leave');
   const [showLeaveForm, setLeaveForm] = useState(false);
   const [payPeriod, setPayPeriod]     = useState(() => new Date().toISOString().slice(0, 7));
@@ -1085,6 +1092,7 @@ export default function HRPage() {
       + 'Their login is switched off and they are signed out (it moves to Removed users in Settings, where it can be reactivated). '
       + 'Someone who is also a parent here keeps parent access.\n\n'
       + 'Anyone who still teaches a subject, has timetable lessons or is a form teacher is skipped: hand those over first.'
+      + (staffPerformanceOn ? '\n\nAnyone with role history or a line manager on record is kept as inactive instead. Someone others still report to is skipped.' : '')
     )) return;
     setBulkDeleting(true);
     setBulkDeleteResult(null);
@@ -1145,6 +1153,7 @@ export default function HRPage() {
       : [{ id:'payslip', label:'My Payslip', Icon: Wallet }]),
     ...(canViewDocuments ? [{ id:'documents', label:'Documents', Icon: FolderOpen }] : []),
     ...(canViewRecruitment ? [{ id:'recruitment', label:'Recruitment', Icon: Briefcase }] : []),
+    ...(canLineManagers ? [{ id:'managers', label:'Line managers', Icon: Users }] : []),
   ];
 
   const prevPeriod = getPrevPeriod(payPeriod);
@@ -1338,6 +1347,7 @@ export default function HRPage() {
                 <div className="min-w-0">
                 <span>
                   <span className="font-semibold">{bulkDeleteResult.deleted}</span> staff member{bulkDeleteResult.deleted !== 1 ? 's' : ''} deleted
+                  {bulkDeleteResult.archived > 0 && <span> · <span className="font-semibold">{bulkDeleteResult.archived}</span> kept as inactive, because they have role history or a line manager on record</span>}
                   {bulkDeleteResult.usersDeleted > 0 && <span className="text-red-600"> · {bulkDeleteResult.usersDeleted} login{bulkDeleteResult.usersDeleted !== 1 ? 's' : ''} switched off</span>}
                   {bulkDeleteResult.logins?.parent_kept > 0 && <span className="text-red-600"> ({bulkDeleteResult.logins.parent_kept} kept parent access)</span>}
                 </span>
@@ -1958,6 +1968,16 @@ export default function HRPage() {
       )}
 
       {/* ── MY PAYSLIP TAB (non-HR staff only) ── */}
+      {tab === 'managers' && canLineManagers && (
+        <div role="tabpanel" id="hr-panel-managers" aria-labelledby="hr-tab-managers">
+          <LineManagersTab
+            canEdit={access.strict('staff_performance', 'structure', 'update')}
+            roleNames={roleLabelMap}
+            responsibilityNames={Object.fromEntries(responsibilities.map(r => [r.value, r.label]))}
+          />
+        </div>
+      )}
+
       {tab === 'payslip' && !canViewPayroll && (
         <div role="tabpanel" id="hr-panel-payslip" aria-labelledby="hr-tab-payslip" className="space-y-4">
           <div className="flex items-center gap-3">

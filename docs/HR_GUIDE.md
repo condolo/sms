@@ -43,6 +43,8 @@ This is genuinely the fuller path: it's the only way to capture department, staf
 - **Staff Type vs. Roles & Responsibilities:** Staff Type (Teacher, Administrator, Librarian, etc.) is a single HR/payroll category per person. Roles & Responsibilities (Head of Department, Class Teacher, Timetabler, Exam Officer, Deputy, Principal, or any custom role your school has added) are functional duties — one person can hold several.
 - The Staff list's **All roles** filter is a Staff Type filter, not a live RBAC-role filter. A staff member can teach without having `staffType` set to “Teacher”; use subject/assignment information and the Teachers module when verifying who teaches. This distinction was clarified in changelog v5.162.0.
 - Roles hidden in **Settings → Roles & Permissions** are omitted from new staff and approval-chain role pickers. Existing staff records and saved workflow steps keep their historical role labels; hiding a role does not erase or rewrite those records.
+- **Line managers** *(v5.357.0)*: **HR → Line managers** appears if an Admin has switched on Staff Performance & Development and ticked its row for your role. Tick one or more people, choose their line manager and save. Click a name for their job description and role history. You cannot choose your own line manager.
+- **Deleting someone with a history** *(v5.357.0)*: they are kept as inactive instead of being deleted for good. A line manager cannot be deleted until the people who report to them have another one.
 - **Setting a password** for someone who already has a login (forgotten password, welcome email never arrived) is done from **Settings → Users**, not here — see the School Administrator Guide, §6.
 
 ---

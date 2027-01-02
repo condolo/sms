@@ -11,10 +11,12 @@
    Used by the server check (middleware/rbac.js) and by the permissions sent
    to the browser (routes/auth.js), so the two cannot disagree.
    ============================================================ */
+/* Staff Performance & Development (v5.357.0) is about colleagues: never for a family account either. */
+const STAFF_ONLY = ['finance', 'staff_performance'];
 const FAMILY_ROLES = new Set(['parent', 'guardian', 'student']);
 
 const _strip = perms => Object.fromEntries(
-  Object.entries(perms).filter(([k]) => k !== 'finance' && !k.startsWith('finance__')));
+  Object.entries(perms).filter(([k]) => !STAFF_ONLY.includes(k.split('__')[0])));
 
 /** One role's permissions, without finance when it is a family role. */
 const roleFinance = (role, perms) => (perms && FAMILY_ROLES.has(role) ? _strip(perms) : perms);

@@ -2410,7 +2410,7 @@ const TENANT_COLS = [
   // and must be wiped with the school, not left orphaned)
   'job_vacancies','job_applications','job_application_files',
   // HR
-  'leave_requests','payroll',
+  'leave_requests','payroll','staff_role_history',
 
   // E-learning
   'elearning_tokens','elearning_course_links',
