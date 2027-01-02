@@ -28,6 +28,7 @@ const { METHODS, isPaidAt, storedPaidAt } = require('../utils/payment-rules');
 const { usableAccount } = require('../utils/money-accounts');
 const { isFullFinance } = require('../utils/full-finance');
 const { standIns } = require('../utils/expense-approval');
+const { teacherIdForms } = require('../utils/teacher-id-forms');
 const { _buildPayslipPDF } = require('../utils/payslip-engine');
 const {
   getWorkflowConfig, saveWorkflowConfig, resolveStep, resolveAssigneeLabel,
@@ -741,7 +742,8 @@ router.get('/payroll/mine', async (req, res) => { // rbac: self-scoped to caller
     const { period } = req.query;
     const { page, limit, skip } = parsePagination(req.query);
 
-    const filter = { schoolId, staffId: userId };
+    // v5.356.1: payroll made before this person had a login is under their staff-record id.
+    const filter = { schoolId, staffId: { $in: await teacherIdForms(userId, schoolId) } };
     if (period) filter.payPeriod = period;
 
     const [docs, total] = await Promise.all([
@@ -1287,7 +1289,8 @@ router.get('/payroll/:id/pdf', async (req, res) => { // rbac: self-scoped to own
     if (!doc) return E.notFound(res, 'Payroll record not found');
 
     // v5.279.0: anyone with View Payroll ticked may open others' payslips too, as they can list them.
-    if (doc.staffId !== userId && !HR_ROLES.has(role) && !(await hasExplicitSubGrant(req, 'hr', 'payroll_view', 'read'))) {
+    const own = doc.staffId === userId || (await teacherIdForms(userId, schoolId)).includes(doc.staffId);
+    if (!own && !HR_ROLES.has(role) && !(await hasExplicitSubGrant(req, 'hr', 'payroll_view', 'read'))) {
       return E.forbidden(res, 'You are not authorised to download this payslip');
     }
 

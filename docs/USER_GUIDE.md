@@ -197,7 +197,7 @@ Teachers and staff land on the main `/dashboard` (inside the sidebar shell) — 
 - **My Classes**: enrolment and quick links per assigned class
 - **Form Class**: pastoral summary for classes you are form tutor of
 - **Upcoming Exams**: next scheduled assessments for your classes
-- **HR panel**: your leave balance and last payslip
+- **HR panel**: your three latest leave requests with their status, and your latest payslip
 - **Departments**: your department membership and HOD
 - **Events & Announcements**: school-wide notices
 

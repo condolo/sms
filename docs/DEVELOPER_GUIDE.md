@@ -8616,3 +8616,11 @@ The `students` template in `server/routes/import-export.js` has five more column
 - `PUT /:id/marks`: marking before joining is refused.
 
 A learner with no entry counts on every date, which keeps sessions saved before v5.343.1 working as they did.
+
+## A staff member's own leave and pay (v5.356.1, 2027-01-02)
+
+`leave_requests.staffId` and `payroll.staffId` hold the **login id** (`users.id`). Payroll for someone with no login holds the staff-record id (`teachers.id`), because the HR form saves `userId ?? id`. Never look either up by `teachers.id` alone: the teacher dashboard did, and showed nobody their leave.
+
+- Dashboard: `loadMyHr()` in `server/utils/my-hr.js`, used with and without a staff record. It returns `enabled: false` and no figures when the HR module is off.
+- "Is this mine?" for `GET /hr/payroll/mine` and `GET /hr/payroll/:id/pdf`: `teacherIdForms()`. It skips a staff record linked to another login, so a shared email cannot open someone else's pay.
+- Tests: `server/__tests__/routes/my-hr-dashboard-real-mongo.test.js`.
