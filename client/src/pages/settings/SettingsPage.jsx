@@ -829,14 +829,42 @@ function LearnerTypesSection({ form: f, set }) {
    never appear for a school that did not ask for it. The link is
    derived from the school's own slug, so there is nothing to type.
    ══════════════════════════════════════════════════════════════ */
+const PUBLIC_ENQUIRY_HEADING_MAX = 120;
+const PUBLIC_ENQUIRY_INTRO_MAX = 1200;
+const DEFAULT_PUBLIC_ENQUIRY_HEADING = 'Enquire about a place';
+const DEFAULT_PUBLIC_ENQUIRY_INTRO =
+  'Tell us a little about your child and we will get back to you. Nothing here is required — share only what you are comfortable with, but leave a phone number or email so we can reach you.';
+
 function PublicEnquirySection({ form: f, set, saved }) {
   /* The session does not carry the slug; the portal URL does. Same detector
      the login/API client use, so the link always points at this school. */
   const detected = detectSchool();
   const schoolSlug = f.slug || detected.slug || '';
   const ac = f.admissionConfig ?? {};
-  const enabled = ac.publicEnquiry?.enabled === true;
-  const savedEnabled = saved?.admissionConfig?.publicEnquiry?.enabled === true;
+  const enquiryRaw = ac.publicEnquiry;
+  const enquiryCfg = enquiryRaw && typeof enquiryRaw === 'object' && !Array.isArray(enquiryRaw) ? enquiryRaw : {};
+  const savedRaw = saved?.admissionConfig?.publicEnquiry;
+  const savedCfg = savedRaw && typeof savedRaw === 'object' && !Array.isArray(savedRaw) ? savedRaw : {};
+  const enabled = enquiryCfg.enabled === true;
+  const savedEnabled = savedCfg.enabled === true;
+  const heading = typeof enquiryCfg.heading === 'string' ? enquiryCfg.heading : '';
+  const intro = typeof enquiryCfg.intro === 'string' ? enquiryCfg.intro : '';
+  const savedHeading = typeof savedCfg.heading === 'string' ? savedCfg.heading : '';
+  const savedIntro = typeof savedCfg.intro === 'string' ? savedCfg.intro : '';
+  const useSchoolDescription = enquiryCfg.useSchoolDescription === true;
+  const savedUseSchoolDescription = savedCfg.useSchoolDescription === true;
+  const profileRaw = ac.publicProfile;
+  const profileCfg = profileRaw && typeof profileRaw === 'object' && !Array.isArray(profileRaw) ? profileRaw : {};
+  const aboutDescription = typeof profileCfg.about === 'string'
+    ? profileCfg.about.replace(/\r\n/g, '\n').trim().slice(0, PUBLIC_ENQUIRY_INTRO_MAX)
+    : '';
+  const taglineDescription = typeof f.tagline === 'string'
+    ? f.tagline.replace(/\s+/g, ' ').trim().slice(0, PUBLIC_ENQUIRY_INTRO_MAX)
+    : '';
+  const schoolDescription = aboutDescription || taglineDescription;
+  const descriptionSource = aboutDescription ? 'about' : taglineDescription ? 'tagline' : null;
+  const wordingDirty = heading !== savedHeading || intro !== savedIntro
+    || useSchoolDescription !== savedUseSchoolDescription;
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const link = schoolSlug ? `${window.location.origin}/enquire/${schoolSlug}` : '';
@@ -844,7 +872,14 @@ function PublicEnquirySection({ form: f, set, saved }) {
   function toggle(value) {
     set('admissionConfig', {
       ...ac,
-      publicEnquiry: { ...(ac.publicEnquiry || {}), enabled: value },
+      publicEnquiry: { ...enquiryCfg, enabled: value },
+    });
+  }
+
+  function setCopy(key, value) {
+    set('admissionConfig', {
+      ...ac,
+      publicEnquiry: { ...enquiryCfg, [key]: value },
     });
   }
 
@@ -867,7 +902,7 @@ function PublicEnquirySection({ form: f, set, saved }) {
         <Megaphone size={14} className="text-indigo-500" />
         <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Public Enquiry Form</h3>
       </div>
-      <p className="text-[11px] text-slate-400 leading-relaxed">
+      <p className="text-[11px] text-slate-500 leading-relaxed">
         A short, school-branded form parents can open from your website, WhatsApp or a QR code. Every field is optional;
         submissions land in Admissions at the Enquiry stage with their source and follow-up flags. Nothing is public until
         you switch it on.
@@ -876,7 +911,7 @@ function PublicEnquirySection({ form: f, set, saved }) {
       <div className="flex items-start justify-between gap-4 py-1">
         <div className="min-w-0">
           <p className="text-sm font-medium text-slate-700">Enquiry form is {enabled ? 'on' : 'off'}</p>
-          <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+          <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
             {enabled
               ? 'Anyone with the link can send an enquiry. Unknown or disabled schools get a plain 404.'
               : 'Turn this on to publish the form at the link below.'}
@@ -899,7 +934,7 @@ function PublicEnquirySection({ form: f, set, saved }) {
             <button
               type="button"
               onClick={copyLink}
-              className="inline-flex items-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium px-3 rounded-lg transition-colors"
+              className="inline-flex min-h-[36px] items-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium px-3 rounded-lg transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
             >
               <Copy size={12} /> {copied ? 'Copied' : 'Copy'}
             </button>
@@ -907,35 +942,128 @@ function PublicEnquirySection({ form: f, set, saved }) {
               href={link}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium px-3 rounded-lg transition-colors"
+              className="inline-flex min-h-[36px] items-center gap-1.5 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium px-3 rounded-lg transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
             >
               <ExternalLink size={12} /> Open
             </a>
           </div>
           {copyFailed && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Couldn’t copy automatically — select the link and copy it.
             </p>
           )}
           {enabled && !savedEnabled && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Not live yet — click Save settings below to publish.
             </p>
           )}
           {!enabled && savedEnabled && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Still live until you save this change.
             </p>
           )}
-          <p className="text-[11px] text-slate-400 mt-1.5">
+          <p className="text-[11px] text-slate-500 mt-1.5">
             Enquiries appear in Admissions → Enquiry. Reporter details are visible only to your staff.
           </p>
         </div>
       )}
 
+      {enabled && (
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Form wording</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+              Shown at the top of your public enquiry form. Leave a field blank to use the default text.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="public-enquiry-heading" className="block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Heading</span>
+              <input
+                id="public-enquiry-heading"
+                name="publicEnquiryHeading"
+                type="text"
+                autoComplete="off"
+                value={heading}
+                maxLength={PUBLIC_ENQUIRY_HEADING_MAX}
+                aria-describedby="public-enquiry-heading-help public-enquiry-heading-count"
+                onChange={(e) => setCopy('heading', e.target.value)}
+                placeholder={DEFAULT_PUBLIC_ENQUIRY_HEADING}
+                className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600"
+              />
+            </label>
+            <div className="mt-1 flex items-center justify-between gap-3">
+              <p id="public-enquiry-heading-help" className="text-[11px] text-slate-500">Blank uses “{DEFAULT_PUBLIC_ENQUIRY_HEADING}”.</p>
+              <span id="public-enquiry-heading-count" className="shrink-0 text-[11px] text-slate-500">{heading.length}/{PUBLIC_ENQUIRY_HEADING_MAX}</span>
+            </div>
+          </div>
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
+            <input
+              id="public-enquiry-use-description"
+              type="checkbox"
+              checked={useSchoolDescription}
+              onChange={(e) => setCopy('useSchoolDescription', e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-600 focus:ring-offset-1"
+            />
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold text-slate-700">Use our school description</span>
+              <span className="mt-0.5 block text-[11px] leading-relaxed text-slate-500">
+                Show your school’s description as the intro instead of custom text. Uses the Public School Page
+                “About your school” text first, then Profile &amp; Branding “Tagline / Description”.
+              </span>
+            </span>
+          </label>
+          {useSchoolDescription ? (
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Intro text</p>
+              <div
+                aria-live="polite"
+                className="mt-1.5 min-h-[76px] whitespace-pre-line break-words rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 [overflow-wrap:anywhere]"
+              >
+                {schoolDescription || DEFAULT_PUBLIC_ENQUIRY_INTRO}
+              </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                {descriptionSource === 'about'
+                  ? 'Using “About your school” from the Public School Page settings.'
+                  : descriptionSource === 'tagline'
+                    ? 'Using “Tagline / Description” from Profile & Branding.'
+                    : 'No school description is set yet — the default wording is shown. Add one in Profile & Branding or Public School Page to change it.'}
+              </p>
+            </div>
+          ) : (
+            <div>
+              <label htmlFor="public-enquiry-intro" className="block">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Intro text</span>
+                <textarea
+                  id="public-enquiry-intro"
+                  name="publicEnquiryIntro"
+                  autoComplete="off"
+                  value={intro}
+                  maxLength={PUBLIC_ENQUIRY_INTRO_MAX}
+                  rows={6}
+                  aria-describedby="public-enquiry-intro-help public-enquiry-intro-count"
+                  onChange={(e) => setCopy('intro', e.target.value.replace(/\r\n?/g, '\n'))}
+                  placeholder={DEFAULT_PUBLIC_ENQUIRY_INTRO}
+                  className="mt-1.5 min-h-[136px] w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 resize-y"
+                />
+              </label>
+              <div className="mt-1 flex items-center justify-between gap-3">
+                <p id="public-enquiry-intro-help" className="text-[11px] text-slate-500">Line breaks are kept. Blank uses the default wording.</p>
+                <span id="public-enquiry-intro-count" className="shrink-0 text-[11px] text-slate-500">{intro.length}/{PUBLIC_ENQUIRY_INTRO_MAX}</span>
+              </div>
+            </div>
+          )}
+          {wordingDirty && (
+            <p role="status" aria-live="polite" className="text-[11px] font-medium text-amber-700">
+              Unsaved wording changes — click Save settings below to apply.
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="flex items-start gap-2 bg-slate-50 rounded-lg p-3 border border-slate-100">
-        <Info size={13} className="text-slate-400 mt-0.5 shrink-0" />
-        <p className="text-[11px] text-slate-400 leading-relaxed">
+        <Info size={13} className="text-slate-500 mt-0.5 shrink-0" />
+        <p className="text-[11px] text-slate-500 leading-relaxed">
           New enquiries notify staff who hold Admissions permissions. The form refuses a submission with no name, phone or
           email — there must be someone to call back.
         </p>
@@ -1052,17 +1180,17 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
             </div>
           </div>
           {copyFailed && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Couldn’t copy automatically — select the link and copy it.
             </p>
           )}
           {enabled && !savedEnabled && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Not live yet — click Save settings below to publish.
             </p>
           )}
           {!enabled && savedEnabled && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1.5">
+            <p className="text-[11px] font-medium text-amber-700 mt-1.5">
               Still live until you save this change.
             </p>
           )}
@@ -1093,7 +1221,7 @@ function PublicSchoolPageSection({ form: f, set, saved }) {
             <span className="text-[11px] text-slate-500 shrink-0">{about.length}/1200</span>
           </div>
           {aboutDirty && (
-            <p className="text-[11px] font-medium text-amber-600 mt-1">Unsaved changes to your description.</p>
+            <p className="text-[11px] font-medium text-amber-700 mt-1">Unsaved changes to your description.</p>
           )}
         </div>
       )}
@@ -1933,19 +2061,21 @@ function SchoolTab() {
       <div className="sticky bottom-0 z-10 -mx-1 px-1 pt-3 pb-4 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent">
         <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-sm">
           {form ? (
-            <span className="text-xs text-amber-600 flex-1 font-medium">You have unsaved changes</span>
+            <span role="status" aria-live="polite" className="min-w-0 flex-1 text-xs font-medium leading-snug text-amber-700">
+              <span className="hidden sm:inline">You have </span>unsaved changes
+            </span>
           ) : (
-            <span className="text-xs text-slate-400 flex-1">All settings saved</span>
+            <span className="text-xs text-slate-500 flex-1">All settings saved</span>
           )}
           {form && (
-            <button type="button" onClick={() => setForm(null)} className="text-sm text-slate-500 hover:text-slate-700 transition">
+            <button type="button" onClick={() => setForm(null)} className="inline-flex min-h-[36px] items-center rounded-lg px-2.5 text-sm text-slate-600 hover:text-slate-900 transition focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
               Discard
             </button>
           )}
           <button
             type="submit"
             disabled={isPending || !form}
-            className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-5 py-2 rounded-lg transition"
+            className="flex items-center gap-1.5 min-h-[40px] bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-medium px-5 py-2 rounded-lg transition focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
           >
             {isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
             {isPending ? 'Saving…' : 'Save settings'}

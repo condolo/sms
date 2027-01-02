@@ -117,8 +117,12 @@ router.get('/:slug', async (req, res) => {
       .limit(100)
       .lean();
 
+    const copy = resolvePublicEnquiryConfig(school.admissionConfig, school);
+
     return ok(res, {
       enabled: true,
+      heading: copy.heading,
+      intro: copy.intro,
       school: {
         slug:         school.slug,
         name:         school.name || 'School',

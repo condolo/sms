@@ -88,6 +88,20 @@
   }
 }
 
+/* Position the Help launcher clear of Settings' sticky Save bar on the
+   widths where the bar's right edge runs under the launcher (<=1365px).
+   At 1366px+ the centred Save bar clears it on its own. */
+.floating-help-raised {
+  bottom: 6rem;
+  right: 0.25rem;
+}
+@media (min-width: 768px) {
+  .floating-help-raised { right: 1.25rem; }
+}
+@media (min-width: 1366px) {
+  .floating-help-raised { bottom: 1.25rem; right: 1.25rem; }
+}
+
 /* ── Login page — animated gradient + floating shapes ───────── */
 @keyframes msingiGradientShift {
   0%   { background-position: 0% 50%; }
