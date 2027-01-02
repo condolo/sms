@@ -25,6 +25,7 @@ const { parsePagination, strParam } = require('../utils/response');
 const { escapeRegex } = require('../utils/escape-regex');
 const { fullFinanceEnabled } = require('../utils/full-finance');
 const { learnerTypesEnabled } = require('../utils/learner-type');
+const { normalizePublicEnquiryConfig } = require('../utils/admission-requirements');
 const { revokeUserTokens, revokeIdentityTokens } = require('../utils/token-version');
 const emailUtil             = require('../utils/email');
 const demo                  = require('../utils/demo');
@@ -603,6 +604,32 @@ router.put('/school', authMiddleware, rbac('settings', 'update'), async (req, re
     SCHOOL_UPDATABLE.forEach(k => {
       if (req.body[k] !== undefined) update[k] = req.body[k];
     });
+
+    /* Public enquiry copy: validate/normalise on write so the stored record
+       is bounded and matches what the public form renders (trimmed, heading
+       single-line <=120, intro LF <=1200, flag only when true). Legacy raw
+       values still resolve defensively via resolvePublicEnquiryConfig. */
+    if (update.admissionConfig !== undefined) {
+      if (!update.admissionConfig || typeof update.admissionConfig !== 'object' || Array.isArray(update.admissionConfig)) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'admissionConfig must be an object.' },
+        });
+      }
+      if (update.admissionConfig.publicEnquiry !== undefined) {
+        const rawEnquiry = update.admissionConfig.publicEnquiry;
+        if (!rawEnquiry || typeof rawEnquiry !== 'object' || Array.isArray(rawEnquiry)) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'VALIDATION_ERROR', message: 'admissionConfig.publicEnquiry must be an object.' },
+          });
+        }
+        update.admissionConfig = {
+          ...update.admissionConfig,
+          publicEnquiry: normalizePublicEnquiryConfig(rawEnquiry),
+        };
+      }
+    }
 
     /* Branding colours: the same validation platform.js applies on its own
        school-branding endpoint (audit finding 9) — hex6, or cleared when

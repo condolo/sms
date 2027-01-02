@@ -120,14 +120,83 @@ beforeEach(() => {
 /* â”€â”€ GET config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 describe('GET /api/public/enquiry/:slug', () => {
-  test('returns school branding and the class list when enabled', async () => {
+  test('returns school branding, default form copy and the class list when enabled', async () => {
     const res = await supertest(buildApp()).get('/api/public/enquiry/trinitas');
     expect(res.status).toBe(200);
     expect(res.body.data.school.name).toBe('Trinitas International School');
     expect(res.body.data.classes.map(c => c.name)).toEqual(['Form 1', 'Form 2']);
+    expect(res.body.data.heading).toBe('Enquire about a place');
+    expect(res.body.data.intro).toMatch(/^Tell us a little about your child/);
     // The public payload must never expose the school's config/pipeline.
     expect(res.body.data).not.toHaveProperty('admissionConfig');
     expect(JSON.stringify(res.body)).not.toContain('publicEnquiry');
+  });
+
+  test('returns the school’s custom heading and intro, trimmed and normalised', async () => {
+    mockSchool = {
+      ...baseSchool,
+      admissionConfig: {
+        publicEnquiry: {
+          enabled: true,
+          heading: '  Join the Visioncrest family  ',
+          intro: '  Tell us about your child and we will call you back.\r\nPlaygroup to Grade 5.  ',
+        },
+      },
+    };
+    const res = await supertest(buildApp()).get('/api/public/enquiry/trinitas');
+    expect(res.status).toBe(200);
+    expect(res.body.data.heading).toBe('Join the Visioncrest family');
+    expect(res.body.data.intro).toBe('Tell us about your child and we will call you back.\nPlaygroup to Grade 5.');
+    expect(JSON.stringify(res.body)).not.toContain('publicEnquiry');
+  });
+
+  test('blank custom copy falls back to the defaults', async () => {
+    mockSchool = {
+      ...baseSchool,
+      admissionConfig: { publicEnquiry: { enabled: true, heading: '   ', intro: '' } },
+    };
+    const res = await supertest(buildApp()).get('/api/public/enquiry/trinitas');
+    expect(res.status).toBe(200);
+    expect(res.body.data.heading).toBe('Enquire about a place');
+    expect(res.body.data.intro).toMatch(/^Tell us a little about your child/);
+  });
+
+  test('useSchoolDescription uses the Public School Page about text before the tagline', async () => {
+    mockSchool = {
+      ...baseSchool,
+      tagline: 'Every child, every term',
+      admissionConfig: {
+        publicEnquiry: { enabled: true, useSchoolDescription: true, intro: 'Custom intro ignored' },
+        publicProfile: { about: 'We teach a broad CBC curriculum.\r\nPlaygroup to Grade 5.' },
+      },
+    };
+    const res = await supertest(buildApp()).get('/api/public/enquiry/trinitas');
+    expect(res.status).toBe(200);
+    expect(res.body.data.intro).toBe('We teach a broad CBC curriculum.\nPlaygroup to Grade 5.');
+    expect(JSON.stringify(res.body)).not.toContain('publicEnquiry');
+  });
+
+  test('useSchoolDescription falls back to the school tagline when no about text is set', async () => {
+    mockSchool = {
+      ...baseSchool,
+      tagline: '  One learner.   Every future. ',
+      admissionConfig: { publicEnquiry: { enabled: true, useSchoolDescription: true } },
+    };
+    const res = await supertest(buildApp()).get('/api/public/enquiry/trinitas');
+    expect(res.status).toBe(200);
+    expect(res.body.data.intro).toBe('One learner. Every future.');
+  });
+
+  test('useSchoolDescription with no description anywhere shows the default intro', async () => {
+    mockSchool = {
+      ...baseSchool,
+      admissionConfig: {
+        publicEnquiry: { enabled: true, useSchoolDescription: true, intro: 'Custom intro ignored' },
+      },
+    };
+    const res = await supertest(buildApp()).get('/api/public/enquiry/trinitas');
+    expect(res.status).toBe(200);
+    expect(res.body.data.intro).toMatch(/^Tell us a little about your child/);
   });
 
   test('404s when the school has not opted in', async () => {

@@ -27,8 +27,16 @@ const HEARD_ABOUT = [
   { value: 'other',         label: 'Somewhere else' },
 ];
 
+/* Fallback wording when the API payload has no custom copy (older server
+   responses or a blank field). Keep in step with
+   server/utils/admission-requirements.js's DEFAULT_PUBLIC_ENQUIRY_* values.
+   Schools customise both fields in Settings → Public Enquiry Form. */
+const DEFAULT_PUBLIC_ENQUIRY_HEADING = 'Enquire about a place';
+const DEFAULT_PUBLIC_ENQUIRY_INTRO =
+  'Tell us a little about your child and we will get back to you. Nothing here is required — share only what you are comfortable with, but leave a phone number or email so we can reach you.';
+
 const inputCls =
-  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400';
+  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600';
 
 export default function EnquiryPage() {
   const { slug } = useParams();
@@ -112,7 +120,7 @@ export default function EnquiryPage() {
   /* ── Loading ─────────────────────────────────────────────── */
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-sm text-slate-400">
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-sm text-slate-500">
         <Loader2 size={16} className="animate-spin mr-2" /> Loading…
       </div>
     );
@@ -134,6 +142,12 @@ export default function EnquiryPage() {
   }
 
   const school = config.school;
+  const heading = typeof config.heading === 'string' && config.heading.trim()
+    ? config.heading
+    : DEFAULT_PUBLIC_ENQUIRY_HEADING;
+  const intro = typeof config.intro === 'string' && config.intro.trim()
+    ? config.intro
+    : DEFAULT_PUBLIC_ENQUIRY_INTRO;
 
   /* ── Sent ────────────────────────────────────────────────── */
   if (sent) {
@@ -146,7 +160,7 @@ export default function EnquiryPage() {
           <p className="text-sm text-slate-500 mt-2">
             The admissions team will be in touch. Your reference is <span className="font-mono font-semibold text-slate-700">{sent.ref}</span>.
           </p>
-          <p className="text-xs text-slate-400 mt-4">
+          <p className="text-xs text-slate-500 mt-4">
             If your enquiry is urgent, please call the school office directly.
           </p>
         </div>
@@ -170,7 +184,7 @@ export default function EnquiryPage() {
           )}
           <div className="min-w-0">
             <h1 className="text-base font-bold text-slate-900 truncate">{school.name}</h1>
-            <p className="text-xs text-slate-400 truncate">
+            <p className="text-xs text-slate-500 truncate">
               {school.tagline || [school.city, school.country].filter(Boolean).join(', ') || 'Admissions enquiry'}
             </p>
           </div>
@@ -178,11 +192,9 @@ export default function EnquiryPage() {
       </header>
 
       <main className="max-w-2xl mx-auto px-5 py-8">
-        <div className="mb-6">
-          <h2 className="text-xl font-bold text-slate-900">Enquire about a place</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Tell us a little about your child and we will get back to you. Nothing here is required — share only what you are comfortable with, but leave a phone number or email so we can reach you.
-          </p>
+        <div className="mb-6 min-w-0">
+          <h2 className="break-words text-xl font-bold text-slate-900 [overflow-wrap:anywhere]">{heading}</h2>
+          <p className="mt-1 whitespace-pre-line break-words text-sm text-slate-500 [overflow-wrap:anywhere]">{intro}</p>
         </div>
 
         <form onSubmit={submit} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
@@ -288,7 +300,7 @@ export default function EnquiryPage() {
             {sending ? 'Sending…' : 'Send enquiry'}
           </button>
 
-          <p className="text-[11px] text-slate-400 leading-relaxed text-center">
+          <p className="text-[11px] text-slate-500 leading-relaxed text-center">
             Your details go only to {school.name}’s admissions team. They will use them to respond to this enquiry.
           </p>
         </form>

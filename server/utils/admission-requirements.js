@@ -81,6 +81,25 @@ function validateRequiredAdmissionFields(row, requiredFields) {
   return errors.length ? errors : null;
 }
 
+/* Default wording for the public enquiry form (Settings → Admissions &
+   Payments → Public Enquiry Form). Schools can override `heading` and
+   `intro` per school under admissionConfig.publicEnquiry; blank or
+   non-string values fall back to these defaults so the form never renders
+   empty. The client carries the same fallback strings for older payloads. */
+const DEFAULT_PUBLIC_ENQUIRY_HEADING = 'Enquire about a place';
+const DEFAULT_PUBLIC_ENQUIRY_INTRO =
+  'Tell us a little about your child and we will get back to you. Nothing here is required — share only what you are comfortable with, but leave a phone number or email so we can reach you.';
+const PUBLIC_ENQUIRY_HEADING_MAX = 120;
+const PUBLIC_ENQUIRY_INTRO_MAX = 1200;
+
+function _cleanPublicEnquiryText(value, fallback, max, { singleLine = false } = {}) {
+  if (typeof value !== 'string') return fallback;
+  let text = value.replace(/\r\n?/g, '\n').trim();
+  if (!text) return fallback;
+  if (singleLine) text = text.replace(/\s+/g, ' ').trim();
+  return text.slice(0, max);
+}
+
 /**
  * resolvePublicEnquiryConfig(admissionConfig)
  * The public enquiry form is OPT-IN per school (2026-11). Absent config —
@@ -89,10 +108,61 @@ function validateRequiredAdmissionFields(row, requiredFields) {
  * must never appear for a school that did not ask for it. Only an explicit
  * `admissionConfig.publicEnquiry.enabled === true` exposes it. Same "one
  * place decides the default" rule as resolveRequiredFields.
+ *
+ * `heading` and `intro` are the per-school copy shown at the top of the
+ * public /enquire/:slug page, capped at 120 and 1200 chars. Headings are
+ * flattened to one line; the intro keeps line breaks with CRLF normalised
+ * to LF. Blank/non-string values use the default wording.
+ *
+ * `useSchoolDescription: true` makes the intro use the school's own
+ * public description instead of custom intro text: the Public School
+ * Page's `publicProfile.about` first, then the school's `tagline`
+ * (passed via the optional `school` argument), then the default wording.
+ * The heading is never replaced.
  */
-function resolvePublicEnquiryConfig(admissionConfig) {
+function resolvePublicEnquiryConfig(admissionConfig, school = null) {
   const configured = admissionConfig?.publicEnquiry || {};
-  return { enabled: configured.enabled === true };
+  let intro = _cleanPublicEnquiryText(
+    configured.intro, DEFAULT_PUBLIC_ENQUIRY_INTRO, PUBLIC_ENQUIRY_INTRO_MAX,
+  );
+  if (configured.useSchoolDescription === true) {
+    const about = resolvePublicProfileConfig(admissionConfig).about;
+    const tagline = school && typeof school.tagline === 'string'
+      ? school.tagline.replace(/\s+/g, ' ').trim()
+      : '';
+    intro = _cleanPublicEnquiryText(
+      about || tagline, DEFAULT_PUBLIC_ENQUIRY_INTRO, PUBLIC_ENQUIRY_INTRO_MAX,
+    );
+  }
+  return {
+    enabled: configured.enabled === true,
+    heading: _cleanPublicEnquiryText(
+      configured.heading, DEFAULT_PUBLIC_ENQUIRY_HEADING, PUBLIC_ENQUIRY_HEADING_MAX, { singleLine: true },
+    ),
+    intro,
+  };
+}
+
+/**
+ * normalizePublicEnquiryConfig(value)
+ * Canonical stored shape for `admissionConfig.publicEnquiry` on save:
+ * heading/intro are trimmed, normalised (single-line heading, LF intro) and
+ * clamped to their limits; empty or non-string text is omitted so the public
+ * resolver falls back to the default wording. `enabled` is always a boolean
+ * and `useSchoolDescription` is stored only when explicitly true, matching
+ * the read-time rules in resolvePublicEnquiryConfig.
+ */
+function normalizePublicEnquiryConfig(value) {
+  const src = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const out = { enabled: src.enabled === true };
+  const heading = _cleanPublicEnquiryText(
+    src.heading, '', PUBLIC_ENQUIRY_HEADING_MAX, { singleLine: true },
+  );
+  if (heading) out.heading = heading;
+  const intro = _cleanPublicEnquiryText(src.intro, '', PUBLIC_ENQUIRY_INTRO_MAX);
+  if (intro) out.intro = intro;
+  if (src.useSchoolDescription === true) out.useSchoolDescription = true;
+  return out;
 }
 
 /**
@@ -108,16 +178,16 @@ function resolvePublicEnquiryConfig(admissionConfig) {
  * `enabled: false` disables it too: Mongo's `$ne: false` on an array
  * path matches only when NO element equals false.
  * `about` is the school's own public description, capped at 1200 chars
- * (the Settings textarea enforces the same cap client-side). CRLF is
- * normalised to LF so the page's whitespace-pre-line rendering is
- * identical however the text was pasted in.
+ * (the Settings textarea enforces the same cap client-side). CRLF and lone
+ * CR are normalised to LF in one pass so the page's whitespace-pre-line
+ * rendering is identical however the text was pasted in.
  */
 function resolvePublicProfileConfig(admissionConfig) {
   const p = admissionConfig?.publicProfile;
   const entries = Array.isArray(p) ? p : [p];
   return {
     enabled: !entries.some((entry) => entry && typeof entry === 'object' && entry.enabled === false),
-    about: typeof p?.about === 'string' ? p.about.replace(/\r\n/g, '\n').trim().slice(0, 1200) : '',
+    about: typeof p?.about === 'string' ? p.about.replace(/\r\n?/g, '\n').trim().slice(0, 1200) : '',
   };
 }
 
@@ -126,5 +196,10 @@ module.exports = {
   resolveRequiredFields,
   validateRequiredAdmissionFields,
   resolvePublicEnquiryConfig,
+  normalizePublicEnquiryConfig,
+  DEFAULT_PUBLIC_ENQUIRY_HEADING,
+  DEFAULT_PUBLIC_ENQUIRY_INTRO,
+  PUBLIC_ENQUIRY_HEADING_MAX,
+  PUBLIC_ENQUIRY_INTRO_MAX,
   resolvePublicProfileConfig,
 };
