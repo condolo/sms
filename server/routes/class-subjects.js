@@ -445,7 +445,7 @@ router.get('/', authMiddleware, async (req, res) => { // rbac: intentionally ope
    the common case agree out of the box; an explicit true/false in the
    request body still always wins, so a class can still legitimately
    diverge from the catalog default when a school intends that. */
-router.post('/', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.post('/', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { classId, subjectId, isCompulsoryForClass } = req.body;
@@ -492,7 +492,7 @@ router.post('/', authMiddleware, rbac('subjects', 'update'), async (req, res) =>
 /* ── POST /api/class-subjects/bulk — assign many subjects to a class ─
    Body: { classId, subjects: [{ subjectId, isCompulsoryForClass }] }
    Idempotent: already-assigned subjects are skipped, not errored. */
-router.post('/bulk', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.post('/bulk', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { classId, subjects } = req.body;
@@ -568,7 +568,7 @@ router.post('/bulk', authMiddleware, rbac('subjects', 'update'), async (req, res
    enrolled in it" (utils/elective-scope.js). So that nobody silently drops
    out of registers and markbooks, every active student of that class not yet
    enrolled is enrolled; the school then removes those who don't take it. */
-router.post('/apply-catalog', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.post('/apply-catalog', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { subjectId, classId, dryRun } = req.body || {};
@@ -702,7 +702,7 @@ async function _marksFollowToggle(req, link) {
 
 /* ── PUT /api/class-subjects/:id — update compulsory flag ────────
    Body: { isCompulsoryForClass: true|false } */
-router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { isCompulsoryForClass } = req.body;
@@ -738,7 +738,7 @@ router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) 
    this year (v5.349.2), or
    (v5.326.0) a teacher is assigned to it or it has lessons on the timetable:
    removing it used to leave those behind for a subject the class doesn't take. */
-router.delete('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.delete('/:id', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
 

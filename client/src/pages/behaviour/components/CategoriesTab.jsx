@@ -17,6 +17,7 @@ import {
 import { behaviour as behaviourApi, teachers as teachersApi, settings as settingsApi } from '@/api/client.js';
 import { EmptyMsg, ErrState, FField, iCls } from './BehaviourPrimitives.jsx';
 import { useToast } from '@/hooks/useToast.jsx';
+import { useAccess } from '@/hooks/useAccess.js';
 
 const EMPTY_CATEGORY_FORM = { name: '', description: '' };
 const EMPTY_ITEM_FORM     = { label: '', direction: 'merit', points: '', description: '' };
@@ -256,6 +257,8 @@ function CategoryCard({ category, expanded, onToggle, onDeleted }) {
     onError:   err => toast.error(err?.message ?? 'Failed to save'),
   });
 
+  const access = useAccess();
+  const canRemove = access.row('behaviour', 'delete', 'delete') || access.duty('behaviour');
   const removeMut = useMutation({
     mutationFn: () => behaviourApi.categories.remove(category.id ?? category._id),
     onSuccess:  () => { qc.invalidateQueries({ queryKey: ['behaviour', 'categories'] }); onDeleted?.(); },
@@ -307,13 +310,13 @@ function CategoryCard({ category, expanded, onToggle, onDeleted }) {
             </div>
           </div>
         </div>
-        <span
+        {canRemove && <span
           role="button"
           onClick={(e) => { e.stopPropagation(); if (confirm(`Delete category "${category.name}" and all its items?`)) removeMut.mutate(); }}
           className="opacity-0 group-hover:opacity-100 p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition shrink-0"
         >
           <Trash2 size={13} />
-        </span>
+        </span>}
       </button>
 
       <AnimatePresence>

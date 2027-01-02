@@ -483,7 +483,7 @@ router.get('/question-bank', authMiddleware, PLAN, MODGATE, rbac('elearning', 'r
   }
 });
 
-router.post('/question-bank', authMiddleware, PLAN, MODGATE, rbac('elearning', 'create'), async (req, res) => {
+router.post('/question-bank', authMiddleware, PLAN, MODGATE, rbac('elearning', 'create', 'create'), async (req, res) => {
   try {
     const parsed = QuestionSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -510,7 +510,7 @@ router.post('/question-bank', authMiddleware, PLAN, MODGATE, rbac('elearning', '
   }
 });
 
-router.delete('/question-bank/:id', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update'), async (req, res) => {
+router.delete('/question-bank/:id', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     await tenantModel('assignment_question_bank', tenantContext(req))
@@ -524,7 +524,7 @@ router.delete('/question-bank/:id', authMiddleware, PLAN, MODGATE, rbac('elearni
 
 /* ── Create ──────────────────────────────────────────────────── */
 
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('elearning', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('elearning', 'create', 'create'), async (req, res) => {
   try {
     const parsed = CreateSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -642,7 +642,7 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, readAccess, async (req, res) =
 
 /* ── Update ──────────────────────────────────────────────────── */
 
-router.patch('/:id', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update'), async (req, res) => {
+router.patch('/:id', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update', 'edit'), async (req, res) => {
   try {
     const parsed = UpdateSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -676,7 +676,7 @@ router.patch('/:id', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update'),
 
 /* ── Delete ──────────────────────────────────────────────────── */
 
-router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update', 'edit'), async (req, res) => {
   // The creator may withdraw their own work; 'update' (not 'delete') is the
   // grant teachers hold by default. Management may delete any assignment.
   try {
@@ -1077,7 +1077,7 @@ router.get('/:id/attachments/:attId', authMiddleware, PLAN, MODGATE, readAccess,
 
 /* ── Teacher grades ──────────────────────────────────────────── */
 
-router.post('/:id/grade', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update'), async (req, res) => {
+router.post('/:id/grade', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update', 'edit'), async (req, res) => {
   try {
     const parsed = GradeSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -1276,7 +1276,7 @@ router.post('/:id/grade', authMiddleware, PLAN, MODGATE, rbac('elearning', 'upda
 
 /* ── Reopen a graded submission ──────────────────────────────── */
 
-router.post('/:id/submissions/:studentId/reopen', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update'), async (req, res) => {
+router.post('/:id/submissions/:studentId/reopen', authMiddleware, PLAN, MODGATE, rbac('elearning', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const assignment = await tenantModel('assignments', tenantContext(req))

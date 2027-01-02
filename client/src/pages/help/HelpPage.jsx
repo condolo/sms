@@ -370,7 +370,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Pipeline\n• Add Applicant\n• Edit Applicant Details\n• Move Pipeline Stage\n• Delete Applicant\n• Export Applicants (CSV)\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Pipeline\n• Add Applicant\n• Edit Applicant Details\n• Move Pipeline Stage\n• Export Applicants (CSV)\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },
@@ -420,7 +420,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Register\n• Mark Attendance\n• Edit Records\n• Export / Print Register\n• School-Wide Report\n• View Absent Students & Contact Details\n• Attendance Conflicts (Present/Absent Mismatch)\n• All Classes (not just assigned) — lets a role or person see and mark every class, not only their own teaching or form-teacher classes\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Register\n• Mark and Correct Attendance\n• Export / Print Register\n• School-Wide Report\n• View Absent Students & Contact Details\n• Attendance Conflicts (Present/Absent Mismatch)\n• All Classes (not just assigned) — lets a role or person see and mark every class, not only their own teaching or form-teacher classes\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
       {
         q: 'Can I take attendance straight from my dashboard?',
@@ -494,7 +494,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Timetable\n• Edit Timetable\n• Manage Rooms\n• Configure Bell Schedule\n• Manage Teaching Assignments\n• Import Timetable (CSV)\n• Export Timetable (CSV)\n• Manage Whole-School Timetable (Admin Console)\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Timetable\n• Manage Rooms\n• Configure Bell Schedule\n• Import Timetable (CSV)\n• Export Timetable (CSV)\n• Manage Whole-School Timetable (Admin Console)\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },
@@ -532,7 +532,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Courses & Resources\n• Create / Upload Content\n• Edit Content\n• Delete Content\n• Enroll Students\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Courses & Resources\n• Create / Upload Content\n• Edit, Grade and Delete Assignments; Edit Sessions\n• Delete Courses, Coursework and Sessions\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },
@@ -688,7 +688,7 @@ const SECTIONS = [
       },
       {
         q: 'Who can do what here? (Roles & Permissions)',
-        a: '• View Incidents & BPS\n• Record Incident / Award Points\n• Edit Records (also opens the Categories tab)\n• Delete Records\n• Export Incident Log (PDF)\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
+        a: '• View Incidents & BPS\n• Record Incident / Award Points\n• Edit Records; Add and Edit Categories\n• Delete Records and Categories; Reset Points\n• Export Incident Log (PDF)\nYour role\'s exact access to each of these is set in Settings → Roles & Permissions. Ask your school admin if something here looks greyed out or missing for you.',
       },
     ],
   },

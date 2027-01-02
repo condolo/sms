@@ -215,7 +215,7 @@ router.get('/not-offered', authMiddleware, rbac('subjects', 'read'), scopeMiddle
 /* POST /api/student-subjects — enroll a single student
    Body: { studentId, subjectId }
    Refused when the student's class doesn't offer the subject (v5.350.0). */
-router.post('/', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.post('/', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const { studentId, subjectId } = req.body;
@@ -241,7 +241,7 @@ router.post('/', authMiddleware, rbac('subjects', 'update'), async (req, res) =>
 
 /* POST /api/student-subjects/bulk — enroll all active students in a class
    Body: { subjectId, classId } */
-router.post('/bulk', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.post('/bulk', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const { subjectId, classId } = req.body;
@@ -289,7 +289,7 @@ router.post('/bulk', authMiddleware, rbac('subjects', 'update'), async (req, res
    deleted; enrolling the student again brings them back.
    ?keepTerms=1,2 — terms the student did take the subject in: those marks
    stay on that term's results. */
-router.delete('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.delete('/:id', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const ctx = tenantContext(req);
@@ -320,7 +320,7 @@ router.delete('/:id', authMiddleware, rbac('subjects', 'update'), async (req, re
      enrol     — the student takes the subject
      set_aside — the marks are not theirs, or were entered by mistake
      keep      — they took it that term and have stopped since */
-router.post('/settle', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.post('/settle', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { studentId, subjectId, classId, termNumber, action } = req.body || {};

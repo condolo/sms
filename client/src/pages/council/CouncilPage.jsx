@@ -257,6 +257,7 @@ function CasesTab() {
 }
 
 function CaseDrawer({ id, onClose }) {
+  const canTriage = useAccess().row('council', 'manage', 'update');
   const qc = useQueryClient();
   const detail = useQuery({ queryKey: ['council', 'case', id], queryFn: () => councilApi.admin.getCase(id) });
   const [status, setStatus] = useState('');
@@ -353,7 +354,7 @@ function CaseDrawer({ id, onClose }) {
                 </details>
               )}
 
-              <div className="border-t border-slate-100 pt-4 space-y-2">
+              {canTriage && <div className="border-t border-slate-100 pt-4 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <select value={status} onChange={e => setStatus(e.target.value)} data-testid="staff-status" className={`${inputCls} w-auto`}>
                     <option value="">Change status…</option>
@@ -386,7 +387,7 @@ function CaseDrawer({ id, onClose }) {
                     {update.isPending ? 'Saving…' : 'Save update'}
                   </button>
                 </div>
-              </div>
+              </div>}
             </>
           )}
         </div>
@@ -401,6 +402,7 @@ const emptyPosition = () => ({ title: '', seats: 1, description: '', eligibleCla
 
 function ElectionsTab() {
   const qc = useQueryClient();
+  const access = useAccess();
   const list = useQuery({ queryKey: ['council', 'elections'], queryFn: () => councilApi.admin.elections() });
   const [showNew, setShowNew] = useState(false);
   const [expanded, setExpanded] = useState(null);
@@ -408,7 +410,7 @@ function ElectionsTab() {
   return (
     <div className="space-y-3">
       <div className="flex justify-end">
-        <button onClick={() => setShowNew(true)} data-testid="new-election" className={btnPrimary}><Plus size={14} /> New election</button>
+        {access.row('council', 'elections', 'create') && <button onClick={() => setShowNew(true)} data-testid="new-election" className={btnPrimary}><Plus size={14} /> New election</button>}
       </div>
 
       {(list.data || []).length === 0 ? (
@@ -439,6 +441,7 @@ function ElectionsTab() {
 
 function ElectionRow({ election, expanded, onToggle, onChanged }) {
   const qc = useQueryClient();
+  const canRun = useAccess().row('council', 'elections', 'update');
   const [closing, setClosing] = useState(false);
   const candidates = useQuery({
     queryKey: ['council', 'candidates', election.id],
@@ -518,7 +521,7 @@ function ElectionRow({ election, expanded, onToggle, onChanged }) {
                       : c.status === 'rejected' ? 'bg-red-50 text-red-700 ring-red-200'
                       : 'bg-amber-50 text-amber-700 ring-amber-200'
                     }`}>{c.status}</span>
-                    {c.status === 'pending' && (
+                    {canRun && c.status === 'pending' && (
                       <div className="flex items-center gap-1">
                         <button onClick={() => vet.mutate({ cid: c.id, approve: true, reason: '' })} className="text-emerald-600 hover:text-emerald-700 p-1" title="Approve"><CheckCircle2 size={15} /></button>
                         <button
@@ -536,7 +539,7 @@ function ElectionRow({ election, expanded, onToggle, onChanged }) {
             )}
           </div>
 
-          {election.phase !== 'closed' && (
+          {canRun && election.phase !== 'closed' && (
             <div className="flex flex-wrap items-center justify-end gap-2">
               {['upcoming', 'nominations', 'vetting'].includes(election.phase) && (
                 <button
@@ -689,6 +692,7 @@ function ElectionForm({ onClose, onCreated }) {
 
 function MembersTab() {
   const qc = useQueryClient();
+  const access = useAccess();
   const list = useQuery({ queryKey: ['council', 'memberships'], queryFn: () => councilApi.admin.memberships() });
   const [showAppoint, setShowAppoint] = useState(false);
   const remove = useMutation({
@@ -699,7 +703,7 @@ function MembersTab() {
   return (
     <div className="space-y-3">
       <div className="flex justify-end">
-        <button onClick={() => setShowAppoint(true)} data-testid="appoint-member" className={btnPrimary}><Plus size={14} /> Appoint member</button>
+        {access.row('council', 'members', 'create') && <button onClick={() => setShowAppoint(true)} data-testid="appoint-member" className={btnPrimary}><Plus size={14} /> Appoint member</button>}
       </div>
 
       {(list.data || []).length === 0 ? (
@@ -727,7 +731,7 @@ function MembersTab() {
               <span className={`text-[10px] font-semibold uppercase rounded-full px-2 py-0.5 ring-1 ${m.active ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-slate-100 text-slate-500 ring-slate-200'}`}>
                 {m.active ? 'Active' : 'Ended'}
               </span>
-              {m.active && (
+              {m.active && access.row('council', 'members', 'update') && (
                 <button
                   onClick={() => remove.mutate(m.id)}
                   className="text-slate-300 hover:text-red-500 p-1"

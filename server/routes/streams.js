@@ -235,7 +235,7 @@ router.get('/moves', authMiddleware, PLAN, rbac('classes', 'read'), async (req, 
 });
 
 /* POST /api/streams/:id/move-to-class/preview — reads only */
-router.post('/:id/move-to-class/preview', authMiddleware, PLAN, rbac('classes', 'update'), async (req, res) => {
+router.post('/:id/move-to-class/preview', authMiddleware, PLAN, rbac('classes', 'update', 'move_stream'), async (req, res) => {
   try {
     if (!(await _canMoveStream(req))) return E.forbidden(res, MOVE_DENIED);
     const { data, error } = _validate(MoveSchema, req.body);
@@ -246,7 +246,7 @@ router.post('/:id/move-to-class/preview', authMiddleware, PLAN, rbac('classes', 
 });
 
 /* POST /api/streams/:id/move-to-class — { …as previewed, token } */
-router.post('/:id/move-to-class', authMiddleware, PLAN, rbac('classes', 'update'), async (req, res) => {
+router.post('/:id/move-to-class', authMiddleware, PLAN, rbac('classes', 'update', 'move_stream'), async (req, res) => {
   try {
     if (!(await _canMoveStream(req))) return E.forbidden(res, MOVE_DENIED);
     const { data, error } = _validate(MoveSchema, req.body);
@@ -267,7 +267,7 @@ router.post('/:id/move-to-class', authMiddleware, PLAN, rbac('classes', 'update'
 });
 
 /* POST /api/streams/moves/:moveId/undo — only while nothing new depends on the move */
-router.post('/moves/:moveId/undo', authMiddleware, PLAN, rbac('classes', 'update'), async (req, res) => {
+router.post('/moves/:moveId/undo', authMiddleware, PLAN, rbac('classes', 'update', 'move_stream'), async (req, res) => {
   try {
     if (!(await _canMoveStream(req))) return E.forbidden(res, MOVE_DENIED);
     const { schoolId } = req.jwtUser, ctx = tenantContext(req);
@@ -372,7 +372,7 @@ router.get('/:id/students', authMiddleware, PLAN, rbac('students', 'read'), scop
 });
 
 /* ── POST /api/streams ───────────────────────────────────────── */
-router.post('/', authMiddleware, PLAN, rbac('classes', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, rbac('classes', 'create', 'section'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(StreamSchema, req.body);
@@ -415,7 +415,7 @@ router.post('/', authMiddleware, PLAN, rbac('classes', 'create'), async (req, re
 });
 
 /* ── PUT /api/streams/:id ────────────────────────────────────── */
-router.put('/:id', authMiddleware, PLAN, rbac('classes', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, rbac('classes', 'update', 'section'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(StreamUpdateSchema, req.body);
@@ -444,7 +444,7 @@ router.put('/:id', authMiddleware, PLAN, rbac('classes', 'update'), async (req, 
 });
 
 /* ── DELETE /api/streams/:id ─ Soft-delete ───────────────────── */
-router.delete('/:id', authMiddleware, PLAN, rbac('classes', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, rbac('classes', 'delete', 'section'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 

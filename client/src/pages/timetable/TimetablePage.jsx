@@ -28,6 +28,7 @@ import TimetablePortal       from './TimetablePortal.jsx';
 import { DAYS, DAY_SHORT, DAY_FULL, DEFAULT_BELL, inferSection, daysToShow } from './constants.js';
 import { useSections } from '@/hooks/useSections.js';
 import { useLearnerTypes } from '@/hooks/useLearnerTypes.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import TimetableGrid          from './components/TimetableGrid.jsx';
 import TimeBandGrid           from './components/TimeBandGrid.jsx';
 import WorkloadPanel          from './components/WorkloadPanel.jsx';
@@ -90,6 +91,7 @@ export default function TimetablePage() {
   const canEdit      = isFloorRole || can('timetable__manage', 'update');
   // Same gate as routes/timetable-generate.js: floor roles, or the strict "Generate Timetable" grant.
   const canGenerate  = isFloorRole || (can('timetable__generate', 'update') && can('timetable__manage', 'read'));
+  const access       = useAccess();
   // Regular / part-time learners switched on (Settings → School): shows the Part-time sessions tab.
   const learnerTypes = useLearnerTypes();
 
@@ -535,7 +537,7 @@ export default function TimetablePage() {
               )}
 
               {/* Import */}
-              {canEdit && (
+              {access.row('timetable', 'import', 'create') && (
                 <button
                   onClick={() => setShowImport(true)}
                   className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/40 bg-white/15 text-white hover:bg-white/25 transition"
@@ -1040,7 +1042,7 @@ export default function TimetablePage() {
           <BulkImportSlideOver
             type="timetable"
             label="Timetable"
-            showExport
+            showExport={access.row('timetable', 'export')}
             onClose={() => setShowImport(false)}
             onImported={() => {
               qc.invalidateQueries({ queryKey: ['timetable'] });

@@ -13,7 +13,7 @@ const { patchOf } = require('../utils/zod-patch');
 const { v4: uuidv4 } = require('uuid');
 
 const { authMiddleware } = require('../middleware/auth');
-const { rbac, hasExplicitSubGrant } = require('../middleware/rbac');
+const { rbac, hasPermission, hasExplicitSubGrant } = require('../middleware/rbac');
 const { planGate }       = require('../middleware/plan');
 const { tenantModel, tenantContext } = require('../utils/tenant-model');
 const { ok, created, paginate, parsePagination, E } = require('../utils/response');
@@ -99,7 +99,7 @@ router.get('/:type/:id', authMiddleware, PLAN, rbac('growth_profile', 'read'), _
 });
 
 /* ── POST /api/growth-records/:type ────────────────────────── */
-router.post('/:type', authMiddleware, PLAN, rbac('growth_profile', 'create'), _typeGuard, async (req, res) => {
+router.post('/:type', authMiddleware, PLAN, rbac('growth_profile', 'create', 'add_records'), _typeGuard, async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     // In-route staff guard, independent of the flat RBAC array — see
@@ -141,7 +141,7 @@ router.post('/:type', authMiddleware, PLAN, rbac('growth_profile', 'create'), _t
 });
 
 /* ── PUT /api/growth-records/:type/:id ──────────────────────── */
-router.put('/:type/:id', authMiddleware, PLAN, rbac('growth_profile', 'update'), _typeGuard, async (req, res) => {
+router.put('/:type/:id', authMiddleware, PLAN, rbac('growth_profile', 'update', 'edit_records'), _typeGuard, async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     if (!GROWTH_PROFILE_STAFF_ROLES.includes(role) && !(await hasExplicitSubGrant(req, 'growth_profile', 'edit_records', 'update'))) { // v5.279.0: or its row ticked
@@ -172,7 +172,7 @@ router.put('/:type/:id', authMiddleware, PLAN, rbac('growth_profile', 'update'),
    careful half of the module this brings the rest up to. The record is
    retained forever and excluded from default reads (above), never
    destroyed. */
-router.delete('/:type/:id', authMiddleware, PLAN, rbac('growth_profile', 'delete'), _typeGuard, async (req, res) => {
+router.delete('/:type/:id', authMiddleware, PLAN, rbac('growth_profile', 'delete', 'delete_records'), _typeGuard, async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     if (!GROWTH_PROFILE_STAFF_ROLES.includes(role) && !(await hasExplicitSubGrant(req, 'growth_profile', 'delete_records', 'delete'))) { // v5.279.0: or its row ticked
@@ -197,7 +197,7 @@ router.patch('/:type/:id/verify', authMiddleware, PLAN, _typeGuard, async (req, 
     // Verification requires staff role — separate from read/write RBAC
     // v5.279.0: staff roles as before, or the existing "Verify" row under Growth
     // Profile ticked explicitly (it was in Settings but never checked here).
-    if (!GROWTH_PROFILE_STAFF_ROLES.includes(role) && !(await hasExplicitSubGrant(req, 'growth_profile', 'verify', 'update'))) {
+    if (!(await hasPermission(req, 'growth_profile', 'update', 'verify'))) {
       return E.forbidden(res, 'Needs a teaching or leadership role, or Edit on Growth Profile → Verify.');
     }
 

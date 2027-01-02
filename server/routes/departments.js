@@ -80,7 +80,7 @@ router.get('/:id', authMiddleware, async (req, res) => { // rbac: intentionally 
 // under 'subjects'. 'departments' was never a registered module key
 // (zero role_permissions grant anywhere, not even for admin), so this
 // also fixes a real "nobody could ever manage departments" gap.
-router.post('/', authMiddleware, rbac('subjects', 'create'), async (req, res) => {
+router.post('/', authMiddleware, rbac('subjects', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _vCreate(req.body);
@@ -116,7 +116,7 @@ router.post('/', authMiddleware, rbac('subjects', 'create'), async (req, res) =>
 });
 
 /* ── PUT /api/departments/:id — update ─────────────────────── */
-router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _v(req.body);
@@ -141,7 +141,7 @@ router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) 
 });
 
 /* ── DELETE /api/departments/:id — soft-delete ─────────────── */
-router.delete('/:id', authMiddleware, rbac('subjects', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, rbac('subjects', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 

@@ -303,7 +303,7 @@ router.get('/', authMiddleware, PLAN, MODGATE, rbac('teachers', 'read'), async (
    GET /:id in this file specifically so Express never matches this path
    as an :id param. */
 const _NON_STAFF_ROLES = ['parent', 'guardian', 'student'];
-router.get('/unlinked-accounts', authMiddleware, PLAN, MODGATE, rbac('teachers', 'create'), async (req, res) => {
+router.get('/unlinked-accounts', authMiddleware, PLAN, MODGATE, rbac('teachers', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const [users, linkedTeachers] = await Promise.all([
@@ -347,7 +347,7 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'read'), asyn
 });
 
 /* ── POST /api/teachers ─ Create teacher ────────────────────── */
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('teachers', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('teachers', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 
@@ -379,7 +379,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('teachers', 'create'), asyn
 });
 
 /* ── PUT /api/teachers/:id ───────────────────────────────────── */
-router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
 
@@ -496,7 +496,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'update'), as
    utils/staff-removal.js). A record that still teaches something, the
    actor's own record, or an administrator's record (for a non-admin) is
    skipped with the reason; the rest go ahead. */
-router.delete('/bulk', authMiddleware, PLAN, MODGATE, rbac('teachers', 'delete'), async (req, res) => {
+router.delete('/bulk', authMiddleware, PLAN, MODGATE, rbac('teachers', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const { ids } = req.body;
@@ -565,7 +565,7 @@ router.delete('/bulk', authMiddleware, PLAN, MODGATE, rbac('teachers', 'delete')
 /* ── DELETE /api/teachers/:id ─ Soft-delete + end the login ──────────────
    Same rules as /bulk (utils/staff-removal.js); the record is kept,
    marked inactive. */
-router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('teachers', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const paramId = req.params.id;

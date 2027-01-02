@@ -4,6 +4,7 @@ import {
   Mail, Megaphone, MessageSquare, ReplyAll, Send, Trash2, Users,
 } from 'lucide-react';
 import useAuthStore from '@/store/auth.js';
+import { useAccess } from '@/hooks/useAccess.js';
 import {
   audienceLabel, extrasFor, fmtFullDate, roleLabel,
 } from '../constants.js';
@@ -60,7 +61,9 @@ export default function MessageDetail({
   const extras = extrasFor(msg, userId);
 
   const isModerateFloor = ['superadmin', 'admin', 'deputy_principal'].includes(userRole);
-  const canDelete = msg.senderId === userId || isModerateFloor || can('messages__moderate', 'delete');
+  const access = useAccess();
+  const canDelete = access.module('messages', 'delete')
+    && ((msg.senderId === userId && access.row('messages', 'delete', 'delete')) || isModerateFloor || can('messages__moderate', 'delete'));
   const isMine = msg.senderId === userId;
   const isAnnouncement = msg.type === 'announcement';
   const isGroup = !!msg.groupId;

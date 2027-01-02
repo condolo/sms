@@ -21,9 +21,35 @@ export function seesAll(user) {
   return user.permissions === null || user.permissions === undefined;
 }
 
+/* The modules whose rows answer for themselves on the server (v5.355.0). The same list and
+   rules as server/config/permissionRows.js; permission-rows.test.js compares the two. */
+const ROW_MODULES = new Set(['students', 'teachers', 'classes', 'attendance', 'timetable', 'subjects', 'lessons',
+  'report_cards', 'elearning', 'admissions', 'behaviour', 'council', 'messages', 'events', 'resources',
+  'growth_profile', 'weekly_snapshot']);
+const ownRow = (user, mod, row, action) => !!ticks(user, mod)?.includes(action)
+  && (ticks(user, `${mod}__${row}`)?.includes(action) ?? true);
+const holds = (user, roles) => [user?.role, ...(user?.roles ?? [])].some(r => roles.includes(r));
+const runsTimetable = (user, action) => holds(user, ['principal', 'deputy_principal', 'deputy', 'timetabler'])
+  || !!ticks(user, 'timetable__manage')?.includes(action);
+const SPECIAL_ROWS = {
+  lessons__coverage: (user, action) => ownRow(user, 'lessons', 'coverage', action === 'delete' ? 'create' : action),
+  growth_profile__recommendations: (user, action) => ownRow(user, 'growth_profile', 'recommendations', action)
+    || (action === 'delete' && ownRow(user, 'growth_profile', 'recommendations', 'create')),
+  growth_profile__aspirations: (user, action) => !!ticks(user, 'growth_profile')?.length
+    && (ticks(user, 'growth_profile__aspirations') ?? ticks(user, 'growth_profile')).includes(action),
+  growth_profile__verify: (user, action) => (ticks(user, 'growth_profile__verify')
+    ? ownRow(user, 'growth_profile', 'verify', action) : holds(user, ['teacher', 'section_head', 'deputy_principal'])),
+  timetable__manage: (user, action) => !!ticks(user, 'timetable')?.includes(action) && runsTimetable(user, action),
+  timetable__import: (user, action) => ownRow(user, 'timetable', 'import', action) && runsTimetable(user, 'update'),
+  timetable__export: (user, action) => ownRow(user, 'timetable', 'export', action) && runsTimetable(user, 'read'),
+};
+
 /** May this person do `action` (read, create, update, delete) on one row of Roles & Permissions? */
 export function mayRow(user, mod, row, action = 'read') {
   if (seesAll(user)) return true;
+  const special = SPECIAL_ROWS[`${mod}__${row}`];
+  if (special) return special(user, action);
+  if (ROW_MODULES.has(mod)) return ownRow(user, mod, row, action);
   return (ticks(user, `${mod}__${row}`) ?? ticks(user, mod) ?? []).includes(action);
 }
 
@@ -75,8 +101,8 @@ const OPENING_ROWS = {
   students:   ['list'],
   teachers:   ['list'],
   classes:    ['view'],
-  attendance: ['view', 'mark', 'edit', 'all_classes', 'report', 'absentees', 'conflicts'],
-  timetable:  ['view', 'edit', 'manage'],
+  attendance: ['view', 'mark', 'all_classes', 'report', 'absentees', 'conflicts'],
+  timetable:  ['view', 'manage'],
   subjects:   ['view', 'create', 'edit', 'delete'],
   lessons:    ['view', 'create', 'edit', 'coverage', 'template', 'import', 'plans_all'],
   admissions: ['view'],

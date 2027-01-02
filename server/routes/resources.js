@@ -198,7 +198,7 @@ router.get('/:id', authMiddleware, PLAN, MODGATE, rbac('resources', 'read'), asy
   } catch (err) { console.error('[resources GET/:id]', err); return E.serverError(res); }
 });
 
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('resources', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('resources', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId, name } = req.jwtUser;
     const { data, error } = _validate(ResourceSchema, req.body);
@@ -217,7 +217,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('resources', 'create'), asy
   } catch (err) { console.error('[resources POST]', err); return E.serverError(res); }
 });
 
-router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('resources', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('resources', 'update', 'update'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     const { data, error } = _validate(patchOf(ResourceSchema), req.body);
@@ -240,7 +240,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('resources', 'update'), a
   } catch (err) { console.error('[resources PUT/:id]', err); return E.serverError(res); }
 });
 
-router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('resources', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('resources', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     const Resources = tenantModel('resources', tenantContext(req));
@@ -268,7 +268,7 @@ router.get('/groups/list', authMiddleware, PLAN, MODGATE, rbac('resources', 'rea
   } catch (err) { console.error('[resources/groups GET]', err); return E.serverError(res); }
 });
 
-router.post('/groups', authMiddleware, PLAN, MODGATE, rbac('resources', 'create'), async (req, res) => {
+router.post('/groups', authMiddleware, PLAN, MODGATE, rbac('resources', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(GroupSchema, req.body);
@@ -281,7 +281,7 @@ router.post('/groups', authMiddleware, PLAN, MODGATE, rbac('resources', 'create'
   } catch (err) { console.error('[resources/groups POST]', err); return E.serverError(res); }
 });
 
-router.delete('/groups/:id', authMiddleware, PLAN, MODGATE, rbac('resources', 'delete'), async (req, res) => {
+router.delete('/groups/:id', authMiddleware, PLAN, MODGATE, rbac('resources', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const doc = await tenantModel('resource_groups', tenantContext(req)).findOneAndDelete({ id: req.params.id, schoolId });

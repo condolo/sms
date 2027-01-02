@@ -100,7 +100,7 @@ router.get('/:id', rbac('events', 'read'), async (req, res) => {
 });
 
 /* POST /api/events — create event */
-router.post('/', rbac('events', 'create'), async (req, res) => {
+router.post('/', rbac('events', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const { title, description, startDate, endDate, allDay, type, category, location, color, audience,
@@ -129,7 +129,7 @@ router.post('/', rbac('events', 'create'), async (req, res) => {
 });
 
 /* PUT /api/events/:id — update event */
-router.put('/:id', rbac('events', 'update'), async (req, res) => {
+router.put('/:id', rbac('events', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const event = await tenantModel('events', tenantContext(req)).findOneAndUpdate(
@@ -145,7 +145,7 @@ router.put('/:id', rbac('events', 'update'), async (req, res) => {
 });
 
 /* DELETE /api/events/:id */
-router.delete('/:id', rbac('events', 'delete'), async (req, res) => {
+router.delete('/:id', rbac('events', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const result = await tenantModel('events', tenantContext(req)).deleteOne({ id: req.params.id, schoolId });

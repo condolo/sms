@@ -1021,6 +1021,7 @@ function EditStreamSlideOver({ stream, cls, onClose, onSaved }) {
 
 /* ── Stream Students Panel ────────────────────────────────── */
 function StreamStudentsPanel({ stream, cls, onClose }) {
+  const canAssign = useAccess().row('students', 'edit', 'update');
   const qc = useQueryClient();
   const [showPicker, setShowPicker] = useState(false);
   const [search,     setSearch]     = useState('');
@@ -1121,16 +1122,16 @@ function StreamStudentsPanel({ stream, cls, onClose }) {
           )}
         </AnimatePresence>
 
-        {/* Assign button */}
+        {/* Assign button: it changes the student's record, so it needs Edit Student */}
         <div className="px-6 pt-4 pb-2 flex items-center justify-between">
           <span className="text-xs font-medium text-slate-500 uppercase tracking-wide">Enrolled students</span>
-          <button
+          {canAssign && <button
             onClick={() => setShowPicker(p => !p)}
             className="flex items-center gap-1.5 text-xs font-medium text-violet-600 hover:text-violet-800 transition"
           >
             <UserPlus size={13} />
             {showPicker ? 'Hide picker' : 'Assign student'}
-          </button>
+          </button>}
         </div>
 
         {/* Inline student picker */}
@@ -1209,7 +1210,7 @@ function StreamStudentsPanel({ stream, cls, onClose }) {
                       {[st.admissionNumber, st.gender].filter(Boolean).join(' · ')}
                     </p>
                   </div>
-                  <button
+                  {canAssign && <button
                     onClick={() => unassign(st.id ?? st._id)}
                     disabled={unassigning}
                     className="opacity-0 group-hover:opacity-100 flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-red-500 disabled:opacity-50 transition shrink-0"
@@ -1217,7 +1218,7 @@ function StreamStudentsPanel({ stream, cls, onClose }) {
                   >
                     {unassigning ? <Loader2 size={11} className="animate-spin" /> : <UserMinus size={11} />}
                     Remove
-                  </button>
+                  </button>}
                 </div>
               ))}
             </div>

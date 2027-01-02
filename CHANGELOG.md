@@ -6,6 +6,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.355.0] - 2027-01-02 - Every module follows its own rows in Roles & Permissions
+
+The same fix as v5.354.0, for Students, Teachers, Classes, Attendance, Timetable, Subjects, Lesson Plan, Report Cards, eLearning, Admissions, Behaviour, Student Council, Messages, Events, Resources, Growth Profile and Weekly Snapshot.
+
+### Fixed
+- **The server follows each row.** It added up all ticks in a module, so Delete ticked on "View Classes" allowed deleting classes with "Delete Class" off. An action now needs its own row ticked.
+- **Import and Export** of students, teachers, classes and the timetable follow their own rows. The timetable file also needs the timetable console.
+- **Buttons that only led to a refusal are hidden:** delete a lesson plan, message, saved group or behaviour category; run a council election; appoint a member; assign a student to a stream; tick lesson coverage.
+- **Taking back your own work:** whoever may mark lesson coverage can unmark it, and whoever may write a recommendation can remove their own.
+
+### Changed
+- Each row shows only the boxes that do something, also in Finance, HR, Library, Transport, Hostel, Medical, Inventory and Reports.
+- **Removed six rows that did nothing:** Attendance "Edit Records" (correcting a register is part of marking), "Edit Timetable" and "Manage Teaching Assignments" (both need "Manage Whole-School Timetable"), eLearning "Enroll Students", "Delete Applicant", and Weekly Snapshot "Manage".
+- Some labels now say what the row really does.
+
+Roles never saved row by row keep what they had. No saved permission is changed.
+
+---
+
 ## [v5.354.0] - 2027-01-02 - Every Exams tab has its own row under Exams in Roles & Permissions
 
 Reported from Mascit: teachers had full access to the Exams module, and it was hard to see which tick gives what. The Exams page was split over three groups in Settings (Grades & Marks, Exams, Assessment Scheduling) plus one row under Reports, and some tabs had no row of their own.

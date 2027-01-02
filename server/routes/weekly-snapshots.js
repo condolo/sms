@@ -318,7 +318,7 @@ function _buildSnapshotPDF(doc, snapshot, student, sections) {
 
    Body/query: { weekStart?: 'YYYY-MM-DD', classId?: string }
    ══════════════════════════════════════════════════════════════ */
-router.post('/regenerate', authMiddleware, PLAN, MODGATE, rbac('weekly_snapshot', 'create'), async (req, res) => {
+router.post('/regenerate', authMiddleware, PLAN, MODGATE, rbac('weekly_snapshot', 'create', 'manage'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const classId = String(req.body?.classId ?? req.query.classId ?? '').trim() || null;

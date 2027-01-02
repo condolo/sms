@@ -59,8 +59,8 @@ const _isBehaviourOfficer = (schoolId, ctx, userId) => holdsDuty(ctx, schoolId, 
    never blocks access — it just skips the bypass and defers to the
    existing rbac check, same fail-safe posture as every other
    best-effort lookup in this codebase. */
-function behaviourAccess(action) {
-  const fallback = rbac('behaviour', action);
+function behaviourAccess(action, row) {
+  const fallback = rbac('behaviour', action, row);
   return async (req, res, next) => {
     try {
       const { schoolId, userId } = req.jwtUser || {};
@@ -743,7 +743,7 @@ router.get('/incidents/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('rea
   } catch (err) { console.error('[behaviour/incidents GET/:id]', err); return E.serverError(res); }
 });
 
-router.post('/incidents', authMiddleware, PLAN, MODGATE, behaviourAccess('create'), async (req, res) => {
+router.post('/incidents', authMiddleware, PLAN, MODGATE, behaviourAccess('create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(IncidentSchema, req.body);
@@ -823,7 +823,7 @@ async function _notifyGuardians(req, incident) {
   });
 }
 
-router.put('/incidents/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('update'), async (req, res) => {
+router.put('/incidents/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(IncidentSchema), req.body);
@@ -869,7 +869,7 @@ router.put('/incidents/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('upd
   } catch (err) { console.error('[behaviour/incidents PUT/:id]', err); return E.serverError(res); }
 });
 
-router.delete('/incidents/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('delete'), async (req, res) => {
+router.delete('/incidents/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const Incidents = tenantModel('behaviour_incidents', tenantContext(req));
@@ -912,7 +912,7 @@ async function _resolveSubjectName(req, data) {
 /* GET /api/behaviour/subject-options?studentId= — subjects in the student's
    class curriculum for the Award Points form's "Subject / lesson" picker,
    the caller's own teaching subjects first (mine: true). */
-router.get('/subject-options', authMiddleware, PLAN, MODGATE, behaviourAccess('create'), async (req, res) => {
+router.get('/subject-options', authMiddleware, PLAN, MODGATE, behaviourAccess('create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const studentId = strParam(req.query.studentId);
@@ -1120,7 +1120,7 @@ router.get('/appeals', authMiddleware, PLAN, MODGATE, behaviourAccess('read'), a
   } catch (err) { console.error('[behaviour/appeals GET]', err); return E.serverError(res); }
 });
 
-router.post('/appeals', authMiddleware, PLAN, MODGATE, behaviourAccess('create'), async (req, res) => {
+router.post('/appeals', authMiddleware, PLAN, MODGATE, behaviourAccess('create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(AppealSchema, req.body);
@@ -1151,7 +1151,7 @@ router.post('/appeals', authMiddleware, PLAN, MODGATE, behaviourAccess('create')
   } catch (err) { console.error('[behaviour/appeals POST]', err); return E.serverError(res); }
 });
 
-router.put('/appeals/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('update'), async (req, res) => {
+router.put('/appeals/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(AppealSchema), req.body);
@@ -1203,7 +1203,7 @@ router.get('/categories', authMiddleware, PLAN, MODGATE, behaviourAccess('read')
   } catch (err) { console.error('[behaviour/categories GET]', err); return E.serverError(res); }
 });
 
-router.post('/categories', authMiddleware, PLAN, MODGATE, behaviourAccess('create'), async (req, res) => {
+router.post('/categories', authMiddleware, PLAN, MODGATE, behaviourAccess('create', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(CategorySchema, req.body);
@@ -1218,7 +1218,7 @@ router.post('/categories', authMiddleware, PLAN, MODGATE, behaviourAccess('creat
   } catch (err) { console.error('[behaviour/categories POST]', err); return E.serverError(res); }
 });
 
-router.put('/categories/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('update'), async (req, res) => {
+router.put('/categories/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(CategorySchema), req.body);
@@ -1239,7 +1239,7 @@ router.put('/categories/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('up
   } catch (err) { console.error('[behaviour/categories PUT/:id]', err); return E.serverError(res); }
 });
 
-router.delete('/categories/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('delete'), async (req, res) => {
+router.delete('/categories/:id', authMiddleware, PLAN, MODGATE, behaviourAccess('delete', 'delete'), async (req, res) => {
   try {
     const { schoolId } = req.jwtUser;
     const doc = await tenantModel('behaviour_categories', tenantContext(req)).findOneAndDelete({ id: req.params.id, schoolId });
@@ -1300,7 +1300,7 @@ async function resetBehaviourPoints(schoolId, ctx, { resetBy, note } = {}) {
 }
 
 /* ── POST /api/behaviour/points-reset — manual, admin-triggered ── */
-router.post('/points-reset', authMiddleware, PLAN, MODGATE, behaviourAccess('delete'), async (req, res) => {
+router.post('/points-reset', authMiddleware, PLAN, MODGATE, behaviourAccess('delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const doc = await resetBehaviourPoints(schoolId, tenantContext(req), { resetBy: userId, note: req.body?.note });

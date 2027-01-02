@@ -360,6 +360,14 @@ Everything on the Exams page is under **Exams**, in the order of its tabs. Each 
 - Your earlier ticks still apply. The new rows (Mark List, Reminders, Kindergarten Templates, Past Results) start as whatever decided them before, until you save.
 - **Check roles you created from "Teacher"**, such as driver, chef or security: they began with a teacher's ticks.
 
+#### Every module works the same way *(v5.355.0)*
+
+- **Each action needs its own row.** Delete ticked on "View Classes" does nothing; tick "Delete Class".
+- Each row shows only the boxes that do something: V to see, E to add or change, D to delete.
+- **Check these for teachers:** Delete Lesson Plan, Delete Own Messages and Saved Groups, Edit, Grade and Delete Assignments.
+- Correcting a register is part of **Mark and Correct Attendance**. Changing the timetable or who teaches what needs **Manage Whole-School Timetable**.
+- Assigning a student to a stream changes the student's record, so it needs **Edit Student**.
+
 ### Customising permissions
 
 1. Select a role from the list

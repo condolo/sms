@@ -487,7 +487,7 @@ export default function DetailPanel({ applicant, onClose, onStageChange }) {
                     <EnrollIcon size={14} />
                     Enrolled — a Student record has been created
                   </div>
-                ) : (a.stage === 'acceptance' || a.stage === 'enrolled') && access.module('admissions', 'update') && access.row('students', 'create', 'create') && (
+                ) : (a.stage === 'acceptance' || a.stage === 'enrolled') && (access.row('admissions', 'edit', 'update') || access.row('admissions', 'move', 'update')) && access.row('students', 'create', 'create') && (
                   <button
                     onClick={() => enrollMut.mutate()}
                     disabled={enrollMut.isPending}

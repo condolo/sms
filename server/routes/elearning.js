@@ -282,7 +282,7 @@ router.get('/courses', authMiddleware, rbac('elearning', 'read'), async (req, re
 });
 
 /* POST /api/elearning/courses/link — link a GC course to a Msingi class + subject */
-router.post('/courses/link', authMiddleware, rbac('elearning', 'create'), async (req, res) => {
+router.post('/courses/link', authMiddleware, rbac('elearning', 'create', 'create'), async (req, res) => {
   try {
     const { gcCourseId, gcCourseName, subjectId, classId, className, subjectName } = req.body;
     if (!gcCourseId || !subjectId || !classId) {
@@ -316,7 +316,7 @@ router.post('/courses/link', authMiddleware, rbac('elearning', 'create'), async 
 });
 
 /* DELETE /api/elearning/courses/:id — unlink a course */
-router.delete('/courses/:id', authMiddleware, rbac('elearning', 'delete'), async (req, res) => {
+router.delete('/courses/:id', authMiddleware, rbac('elearning', 'delete', 'delete'), async (req, res) => {
   try {
     const Links = tenantModel('elearning_course_links', tenantContext(req));
     await Links.deleteOne({ _id: req.params.id, schoolId: req.jwtUser.schoolId });
@@ -360,7 +360,7 @@ router.get('/courses/:id/coursework', authMiddleware, rbac('elearning', 'read'),
      assessmentScheduleId: string, // optional — the configured Markbook assessment this work feeds
    }
 */
-router.post('/courses/:id/coursework', authMiddleware, rbac('elearning', 'create'), async (req, res) => {
+router.post('/courses/:id/coursework', authMiddleware, rbac('elearning', 'create', 'create'), async (req, res) => {
   try {
     const tok = await _getToken(req.jwtUser.userId, req.jwtUser.schoolId);
     if (!tok) return res.status(403).json({ error: 'Google Classroom not connected.' });
@@ -452,7 +452,7 @@ router.post('/courses/:id/coursework', authMiddleware, rbac('elearning', 'create
 });
 
 /* DELETE /api/elearning/courses/:id/coursework/:cwId */
-router.delete('/courses/:id/coursework/:cwId', authMiddleware, rbac('elearning', 'delete'), async (req, res) => {
+router.delete('/courses/:id/coursework/:cwId', authMiddleware, rbac('elearning', 'delete', 'delete'), async (req, res) => {
   try {
     const tok = await _getToken(req.jwtUser.userId, req.jwtUser.schoolId);
     if (!tok) return res.status(403).json({ error: 'Google Classroom not connected.' });
@@ -480,7 +480,7 @@ router.delete('/courses/:id/coursework/:cwId', authMiddleware, rbac('elearning',
    Body: multipart — field "file" (the raw file)
    Returns: { fileId, fileName, webViewLink }
 */
-router.post('/drive/upload', authMiddleware, rbac('elearning', 'create'), async (req, res) => {
+router.post('/drive/upload', authMiddleware, rbac('elearning', 'create', 'create'), async (req, res) => {
   try {
     const tok = await _getToken(req.jwtUser.userId, req.jwtUser.schoolId);
     if (!tok) return res.status(403).json({ error: 'Google Classroom not connected.' });
@@ -804,7 +804,7 @@ router.post('/gc-webhook', async (req, res) => {
 
 /* POST /api/elearning/sync — pull coursework + submissions for the caller's
    linked courses. The fallback when Pub/Sub is not configured. */
-router.post('/sync', authMiddleware, rbac('elearning', 'update'), async (req, res) => {
+router.post('/sync', authMiddleware, rbac('elearning', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId, role } = req.jwtUser;
     const tok = await _getToken(userId, schoolId);
@@ -1107,7 +1107,7 @@ const { planGate } = require('../middleware/plan');
 const mongoose = require('mongoose');
 const { readMeetingLinks } = require('../utils/meeting-links');
 
-router.post('/sessions', authMiddleware, planGate('elearning'), rbac('elearning', 'create'), async (req, res) => {
+router.post('/sessions', authMiddleware, planGate('elearning'), rbac('elearning', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { platform = 'zoom', title, scheduledAt, duration = 60, agenda = '', audience } = req.body;
@@ -1215,7 +1215,7 @@ router.get('/courses/:id/sessions', authMiddleware, rbac('elearning', 'read'), a
 /* POST /api/elearning/courses/:id/sessions
    Body: { platform: 'zoom'|'meet', title, scheduledAt, duration, agenda }
 */
-router.post('/courses/:id/sessions', authMiddleware, rbac('elearning', 'create'), async (req, res) => {
+router.post('/courses/:id/sessions', authMiddleware, rbac('elearning', 'create', 'create'), async (req, res) => {
   try {
     const { platform = 'zoom', title, scheduledAt, duration = 60, agenda = '' } = req.body;
     if (!title || !scheduledAt) {
@@ -1321,7 +1321,7 @@ router.get('/sessions/:sessionId', authMiddleware, rbac('elearning', 'read'), as
 });
 
 /* ── Update session (reschedule) ─────────────────────────────── */
-router.patch('/sessions/:sessionId', authMiddleware, rbac('elearning', 'update'), async (req, res) => {
+router.patch('/sessions/:sessionId', authMiddleware, rbac('elearning', 'update', 'edit'), async (req, res) => {
   try {
     const Sessions = tenantModel('elearning_sessions', tenantContext(req));
     const session  = await Sessions.findOne({
@@ -1359,7 +1359,7 @@ router.patch('/sessions/:sessionId', authMiddleware, rbac('elearning', 'update')
 });
 
 /* ── Cancel / delete session ─────────────────────────────────── */
-router.delete('/sessions/:sessionId', authMiddleware, rbac('elearning', 'delete'), async (req, res) => {
+router.delete('/sessions/:sessionId', authMiddleware, rbac('elearning', 'delete', 'delete'), async (req, res) => {
   try {
     const Sessions = tenantModel('elearning_sessions', tenantContext(req));
     const session  = await Sessions.findOne({

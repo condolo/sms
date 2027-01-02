@@ -50,19 +50,19 @@
 const MODULE_REGISTRY = [
   /* ── Academic ─────────────────────────────────────────── */
   { key: 'students', label: 'Students', section: 'Academic Management', icon: 'GraduationCap', navRoute: '/students', navOrder: 0, subs: [
-    { key: 'list',    label: 'View Student List' },
-    { key: 'profile', label: 'View Student Profile' },
-    { key: 'create',  label: 'Add Student' },
-    { key: 'edit',    label: 'Edit Student' },
+    { key: 'list',    label: 'View Student List', boxes: 'V' },
+    { key: 'profile', label: 'View Student Profile', boxes: 'V' },
+    { key: 'create',  label: 'Add Student', boxes: 'E' },
+    { key: 'edit',    label: 'Edit Student', boxes: 'E' },
     // Relabeled (2026-09) — this key's real effect (DELETE /students/:id)
     // is a soft, reversible deactivation (status: 'inactive'), not a
     // permanent delete; a real school avoided granting it to an
     // Admissions Officer specifically because the OLD label ("Delete
     // Student") read as destructive. Key unchanged (already persisted
     // for every school) — only the label changed.
-    { key: 'delete',  label: 'Deactivate Student' },
-    { key: 'export',  label: 'Export Students (CSV)' },
-    { key: 'import',  label: 'Import Students (CSV)' },
+    { key: 'delete',  label: 'Deactivate Student', boxes: 'D' },
+    { key: 'export',  label: 'Export Students (CSV)', boxes: 'V' },
+    { key: 'import',  label: 'Import Students (CSV)', boxes: 'E' },
     // The 4 subs below are genuinely distinct, more sensitive capabilities
     // that used to be bundled behind a client-side `role === 'admin' ||
     // 'superadmin'` check with NO Settings equivalent at all — no amount
@@ -72,7 +72,7 @@ const MODULE_REGISTRY = [
     // or students:delete (deactivate) must NOT silently also unlock
     // these — same reasoning as report-card publishing / mark-submissions
     // review / the Attendance School-Wide Report earlier this session.
-    { key: 'promote',         label: 'Promote Students to Next Class' },
+    { key: 'promote',         label: 'Promote Students to Next Class', boxes: 'E' },
     // Relabeled (2026-10) — reported directly as hard to find under its
     // old name ("Manage Student Portal Accounts") when looking for the
     // permission behind the "Activate All Portals" button. Also now
@@ -80,9 +80,9 @@ const MODULE_REGISTRY = [
     // bulk-portal-accounts route), not just the student side — the old
     // label didn't mention parents at all. Key unchanged (already
     // persisted for every school); only the label changed.
-    { key: 'portal_accounts', label: 'Activate / Manage Student & Parent Portal Accounts' },
-    { key: 'duplicates',      label: 'Resolve Duplicate Student Records' },
-    { key: 'purge',           label: 'Permanently Delete Students' },
+    { key: 'portal_accounts', label: 'Activate / Manage Student & Parent Portal Accounts', boxes: 'E' },
+    { key: 'duplicates',      label: 'Resolve Duplicate Student Records', boxes: 'D' },
+    { key: 'purge',           label: 'Permanently Delete Students', boxes: 'D' },
     // Separate from portal_accounts on purpose (2026-10) — that one gates
     // routine, idempotent account activation (safe to re-run; never
     // touches an already-active account); this gates a genuinely more
@@ -95,33 +95,32 @@ const MODULE_REGISTRY = [
     // — narrower than portal_accounts's floor, which also includes
     // principal/deputy_principal), matching purge/duplicates/promote's
     // severity rather than portal_accounts's.
-    { key: 'reset_passwords', label: 'Bulk Reset Student & Parent Passwords (by Class)' },
+    { key: 'reset_passwords', label: 'Bulk Reset Student & Parent Passwords (by Class)', boxes: 'E' },
   ]},
   { key: 'teachers', label: 'Teachers', section: 'Academic Management', icon: 'Users', navRoute: '/teachers', navOrder: 1, subs: [
-    { key: 'list',   label: 'View Teacher List' },
-    { key: 'detail', label: 'View Teacher Profile' },
-    { key: 'create', label: 'Add Teacher' },
-    { key: 'edit',   label: 'Edit Teacher' },
-    { key: 'delete', label: 'Delete Teacher' },
-    { key: 'export', label: 'Export Teachers (CSV)' },
-    { key: 'import', label: 'Import Teachers (CSV)' },
+    { key: 'list',   label: 'View Teacher List', boxes: 'V' },
+    { key: 'detail', label: 'View Teacher Profile', boxes: 'V' },
+    { key: 'create', label: 'Add Teacher', boxes: 'E' },
+    { key: 'edit',   label: 'Edit Teacher', boxes: 'E' },
+    { key: 'delete', label: 'Delete Teacher', boxes: 'D' },
+    { key: 'export', label: 'Export Teachers (CSV)', boxes: 'V' },
+    { key: 'import', label: 'Import Teachers (CSV)', boxes: 'E' },
   ]},
   { key: 'classes', label: 'Classes & Streams', section: 'Academic Management', icon: 'BookOpen', navRoute: '/classes', navLabel: 'Classes', navOrder: 2, subs: [
-    { key: 'view',    label: 'View Classes' },
-    { key: 'create',  label: 'Create Class' },
-    { key: 'edit',    label: 'Edit Class' },
-    { key: 'delete',  label: 'Delete Class' },
-    { key: 'export',  label: 'Export Classes (CSV)' },
-    { key: 'import',  label: 'Import Classes (CSV)' },
-    { key: 'section', label: 'Manage Sections & Streams' },
+    { key: 'view',    label: 'View Classes', boxes: 'V' },
+    { key: 'create',  label: 'Create Class', boxes: 'E' },
+    { key: 'edit',    label: 'Edit Class', boxes: 'E' },
+    { key: 'delete',  label: 'Delete Class', boxes: 'D' },
+    { key: 'export',  label: 'Export Classes (CSV)', boxes: 'V' },
+    { key: 'import',  label: 'Import Classes (CSV)', boxes: 'E' },
+    { key: 'section', label: 'Streams: create and edit (D = delete)', boxes: 'ED' },
     // Strict: hasExplicitSubGrant, admin/superadmin floor (routes/streams.js).
-    { key: 'move_stream', label: 'Move a Stream to Its Own Class' },
+    { key: 'move_stream', label: 'Move a Stream to Its Own Class', boxes: 'E' },
   ]},
   { key: 'attendance', label: 'Attendance', section: 'Academic Management', icon: 'CheckSquare', navRoute: '/attendance', navOrder: 4, subs: [
-    { key: 'view',   label: 'View Register' },
-    { key: 'mark',   label: 'Mark Attendance' },
-    { key: 'edit',   label: 'Edit Records' },
-    { key: 'export', label: 'Export / Print Register' },
+    { key: 'view',   label: 'View Register', boxes: 'V' },
+    { key: 'mark',   label: 'Mark and Correct Attendance', boxes: 'E' },
+    { key: 'export', label: 'Export / Print Register', boxes: 'V' },
     // Deliberately NOT like the 4 subs above — those are grouped display
     // labels only (attendance.js's routes never check a subKey for them,
     // only the coarse module grant these all union into). This one is the
@@ -129,28 +128,26 @@ const MODULE_REGISTRY = [
     // uses hasExplicitSubGrant (no coarse-grant fallback), so checking it
     // is the ONLY way to grant the whole-school report — it is NOT implied
     // by View Register/Mark Attendance the way the other 3 subs are today.
-    { key: 'report', label: 'School-Wide Report' },
+    { key: 'report', label: 'School-Wide Report', boxes: 'V' },
     // Both below use hasExplicitSubGrant (no coarse-grant fallback), same
     // reasoning as 'report' — each reveals cross-class data (absentees'
     // guardian contact details; a same-day present/absent mismatch for a
     // student in classes the caller may not otherwise have access to),
     // not just the caller's own register.
-    { key: 'absentees', label: 'View Absent Students & Contact Details' },
-    { key: 'conflicts', label: 'Attendance Conflicts (Present/Absent Mismatch)' },
+    { key: 'absentees', label: 'View Absent Students & Contact Details', boxes: 'V' },
+    { key: 'conflicts', label: 'Attendance Conflicts (Present/Absent Mismatch)', boxes: 'VE' },
     // Strict like the 3 above (hasExplicitSubGrant in scopeEngine.js's
     // resolveAttendanceScope): widens WHICH classes this role/person can
     // see and mark from "their teaching assignments + form-teacher
     // streams" to every class. Never implied by the coarse grant.
-    { key: 'all_classes', label: 'All Classes (not just assigned)' },
+    { key: 'all_classes', label: 'All Classes (not just assigned)', boxes: 'VE' },
   ]},
   { key: 'timetable', label: 'Timetable', section: 'Academic Management', icon: 'Calendar', navRoute: '/timetable', navOrder: 3, subs: [
-    { key: 'view',          label: 'View Timetable' },
-    { key: 'edit',          label: 'Edit Timetable' },
-    { key: 'rooms',         label: 'Manage Rooms' },
-    { key: 'bell_schedule', label: 'Configure Bell Schedule' },
-    { key: 'assignments',   label: 'Manage Teaching Assignments' },
-    { key: 'import',        label: 'Import Timetable (CSV)' },
-    { key: 'export',        label: 'Export Timetable (CSV)' },
+    { key: 'view',          label: 'View Timetable', boxes: 'V' },
+    { key: 'rooms',         label: 'Manage Rooms', boxes: 'ED' },
+    { key: 'bell_schedule', label: 'Configure Bell Schedule', boxes: 'ED' },
+    { key: 'import',        label: 'Import Timetable (CSV)', boxes: 'E' },
+    { key: 'export',        label: 'Export Timetable (CSV)', boxes: 'V' },
     // Raised directly: a school's `timetable` coarse grant (view/edit/etc.
     // above ALL union into it) is easy to over-grant by accident — e.g.
     // ticking Edit+Delete on the "View Timetable" row itself, which reads
@@ -166,17 +163,17 @@ const MODULE_REGISTRY = [
     // Portal (their own timetable / their children's / their section's —
     // see GET /timetable/my, /my-children, both deliberately outside this
     // gate).
-    { key: 'manage', label: 'Manage Whole-School Timetable (Admin Console)' },
+    { key: 'manage', label: 'Manage Whole-School Timetable (Admin Console)', boxes: 'VED' },
     // Automatic timetable (v5.269.0, routes/timetable-generate.js). Same
     // posture as `manage`: hasExplicitSubGrant-gated, no coarse fallback —
     // replacing a section's draft is never handed out by accident.
-    { key: 'generate', label: 'Generate Timetable (automatic; also needs Manage Whole-School Timetable)' },
+    { key: 'generate', label: 'Generate Timetable (automatic; also needs Manage Whole-School Timetable)', boxes: 'E' },
   ]},
   { key: 'subjects', label: 'Subjects', section: 'Academic Management', icon: 'Library', navRoute: '/subjects', navOrder: 7, subs: [
-    { key: 'view',   label: 'View Subjects & Departments' },
-    { key: 'create', label: 'Create Subject / Department' },
-    { key: 'edit',   label: 'Edit Subject' },
-    { key: 'delete', label: 'Delete Subject' },
+    { key: 'view',   label: 'View Subjects & Departments', boxes: 'V' },
+    { key: 'create', label: 'Create Subject / Department', boxes: 'E' },
+    { key: 'edit',   label: 'Edit Subjects, Departments, Curriculum and Enrollment', boxes: 'E' },
+    { key: 'delete', label: 'Delete Subject', boxes: 'D' },
   ]},
   { key: 'lessons', label: 'Lesson Plan', section: 'Academic Management', icon: 'BookCheck', navRoute: '/lessons', navOrder: 14, subs: [
     // These 4 subs govern BOTH syllabus topics/subtopics (lessons.js's
@@ -186,28 +183,28 @@ const MODULE_REGISTRY = [
     // coarse read/create/update/delete actions rather than a second,
     // parallel permission surface, since a role that may author the
     // curriculum outline should also be able to plan lessons against it.
-    { key: 'view',     label: 'View Lesson Plans' },
-    { key: 'create',   label: 'Create Lesson Plan' },
-    { key: 'edit',     label: 'Edit Lesson Plan' },
-    { key: 'delete',   label: 'Delete Lesson Plan' },
-    { key: 'coverage', label: 'Mark Lesson Coverage' },
+    { key: 'view',     label: 'View Lesson Plans', boxes: 'V' },
+    { key: 'create',   label: 'Create Lesson Plan', boxes: 'E' },
+    { key: 'edit',     label: 'Edit Lesson Plan', boxes: 'E' },
+    { key: 'delete',   label: 'Delete Lesson Plan', boxes: 'D' },
+    { key: 'coverage', label: 'Mark (and Unmark) Lesson Coverage', boxes: 'E' },
     // Deliberately NOT covered by the plain 'edit' grant above — enforced
     // with hasExplicitSubGrant (no coarse-grant fallback), same mechanism
     // as hr__workflow: configuring which fields every teacher in the
     // school sees on every future lesson plan is a materially more
     // sensitive, school-wide action than editing one's own lesson plan.
-    { key: 'template', label: 'Configure Lesson Plan Template' },
+    { key: 'template', label: 'Configure Lesson Plan Template', boxes: 'E' },
     // Also hasExplicitSubGrant-gated, not covered by plain 'create' — a
     // teacher who can create ONE lesson plan through the form doesn't
     // automatically get to bulk-create many at once from an uploaded
     // document (2026-09 lesson-plan import feature). Same admin-floor
     // bypass as 'template' above (this school is mid historical-import
     // project — admin importing on a teacher's behalf is a real case).
-    { key: 'import', label: 'Bulk Import Lesson Plans' },
+    { key: 'import', label: 'Bulk Import Lesson Plans', boxes: 'E' },
     // v5.279.0: rows for things that used to be decided by role name only.
     // Checked strictly (hasExplicitSubGrant): only an explicit tick grants
     // them; the roles that had them before keep them by role.
-    { key: 'plans_all', label: 'Manage All Lesson Plans (any teacher)' },
+    { key: 'plans_all', label: 'Manage All Lesson Plans (any teacher)', boxes: 'VED' },
   ]},
   { key: 'grades', label: 'Grades & Marks', section: 'Academic Management', icon: 'FileText', navRoute: '/exams', navLabel: 'Exams', navOrder: 5, subs: [
     /* `card` and `order` (v5.354.0): Settings shows every row of the Exams page in
@@ -246,42 +243,40 @@ const MODULE_REGISTRY = [
     // legacy 'grades__report_generate' key so no already-granted role
     // (several real ones, across real schools) silently loses publish
     // rights — see that file's own comment for the fallback.
-    { key: 'report_generate',    label: 'Generate / Publish Report Cards' },
-    { key: 'draft_comments',      label: 'Manage Draft Comments' },
-    { key: 'workflow',            label: 'Configure Approval Workflow' },
-    { key: 'publication_policy',  label: 'Configure Publication Policy' },
+    { key: 'report_generate',    label: 'Generate / Publish Report Cards', boxes: 'E' },
+    { key: 'draft_comments',      label: 'Manage Draft Comments', boxes: 'E' },
+    { key: 'workflow',            label: 'Configure Approval Workflow', boxes: 'E' },
+    { key: 'publication_policy',  label: 'Configure Publication Policy', boxes: 'E' },
     // v5.279.0: rows for things that used to be decided by role name only.
     // Checked strictly (hasExplicitSubGrant): only an explicit tick grants
     // them; the roles that had them before keep them by role.
-    { key: 'principal_remark',    label: "Write the Principal's Remark" },
-    { key: 'unlock_comments',     label: 'Unlock Published Comments' },
+    { key: 'principal_remark',    label: "Write the Principal's Remark", boxes: 'E' },
+    { key: 'unlock_comments',     label: 'Unlock Published Comments', boxes: 'E' },
   ]},
   { key: 'elearning', label: 'eLearning', section: 'Academic Management', icon: 'MonitorPlay', navRoute: '/elearning', navOrder: 15, subs: [
-    { key: 'view',   label: 'View Courses & Resources' },
-    { key: 'create', label: 'Create / Upload Content' },
-    { key: 'edit',   label: 'Edit Content' },
-    { key: 'delete', label: 'Delete Content' },
-    { key: 'enroll', label: 'Enroll Students' },
+    { key: 'view',   label: 'View Courses & Resources', boxes: 'V' },
+    { key: 'create', label: 'Create / Upload Content', boxes: 'E' },
+    { key: 'edit',   label: 'Edit, Grade and Delete Assignments; Edit Sessions', boxes: 'E' },
+    { key: 'delete', label: 'Delete Courses, Coursework and Sessions', boxes: 'D' },
   ]},
 
   /* ── Operations ───────────────────────────────────────── */
   { key: 'admissions', label: 'Admissions', section: 'Student Services', icon: 'ClipboardList', navRoute: '/admissions', navOrder: 8, subs: [
-    { key: 'view',   label: 'View Pipeline' },
-    { key: 'create', label: 'Add Applicant' },
-    { key: 'edit',   label: 'Edit Applicant Details' },
-    { key: 'move',   label: 'Move Pipeline Stage' },
-    { key: 'delete', label: 'Delete Applicant' },
-    { key: 'export', label: 'Export Applicants (CSV)' },
+    { key: 'view',   label: 'View Pipeline', boxes: 'V' },
+    { key: 'create', label: 'Add Applicant', boxes: 'E' },
+    { key: 'edit',   label: 'Edit Applicant Details', boxes: 'E' },
+    { key: 'move',   label: 'Move Pipeline Stage', boxes: 'E' },
+    { key: 'export', label: 'Export Applicants (CSV)', boxes: 'V' },
   ]},
   { key: 'behaviour', label: 'Behaviour (BPS)', section: 'Student Services', icon: 'Scale', navRoute: '/behaviour', navLabel: 'Behaviour', navOrder: 9, subs: [
-    { key: 'view',   label: 'View Incidents & BPS' },
-    { key: 'create', label: 'Record Incident / Award Points' },
-    { key: 'edit',   label: 'Edit Records' },
-    { key: 'delete', label: 'Delete Records' },
+    { key: 'view',   label: 'View Incidents & BPS', boxes: 'V' },
+    { key: 'create', label: 'Record Incident / Award Points', boxes: 'E' },
+    { key: 'edit',   label: 'Edit Records; Add and Edit Categories', boxes: 'E' },
+    { key: 'delete', label: 'Delete Records and Categories; Reset Points', boxes: 'D' },
     // v5.279.0: rows for things that used to be decided by role name only.
     // Checked strictly (hasExplicitSubGrant): only an explicit tick grants
     // them; the roles that had them before keep them by role.
-    { key: 'export', label: 'Export Incident Log (PDF)' },
+    { key: 'export', label: 'Export Incident Log (PDF)', boxes: 'V' },
   ]},
   /* Student Council — grievances and suggestions filed by students, triaged
      by elected/appointed council members, overseen by a staff patron.
@@ -292,26 +287,26 @@ const MODULE_REGISTRY = [
      "Triage" grant. navOrder sits beside Behaviour because both are
      student-services desks. */
   { key: 'council', label: 'Student Council', section: 'Student Services', icon: 'Megaphone', navRoute: '/council', navLabel: 'Student Council', navOrder: 9, subs: [
-    { key: 'view',      label: 'View Cases & Council Queue' },
-    { key: 'manage',    label: 'Triage, Resolve or Escalate Cases' },
-    { key: 'elections', label: 'Run Elections & Vet Candidates' },
-    { key: 'members',   label: 'Appoint Council Members' },
+    { key: 'view',      label: 'View Cases & Council Queue', boxes: 'V' },
+    { key: 'manage',    label: 'Triage, Resolve or Escalate Cases', boxes: 'VE' },
+    { key: 'elections', label: 'Elections: see them (E = run, vet candidates, close)', boxes: 'VE' },
+    { key: 'members',   label: 'Council Members: see them (E = appoint and end seats)', boxes: 'VE' },
   ]},
   { key: 'finance', label: 'Finance', section: 'Operations', icon: 'Wallet', navRoute: '/finance', navOrder: 10, subs: [
-    { key: 'invoices',       label: 'View Invoices' },
-    { key: 'create_invoice', label: 'Create Invoice' },
-    { key: 'void_invoice',   label: 'Void Invoice' },
-    { key: 'payments',       label: 'View Payments' },
-    { key: 'record_payment', label: 'Record Payment' },
-    { key: 'print',          label: 'Print Receipts / Invoices' },
-    { key: 'fee_structure',  label: 'Manage Fee Structures' },
-    { key: 'import',         label: 'Import Finance Data (CSV)' },
-    { key: 'mpesa',          label: 'Configure M-Pesa Integration' },
+    { key: 'invoices',       label: 'View Invoices', boxes: 'V' },
+    { key: 'create_invoice', label: 'Create Invoice', boxes: 'E' },
+    { key: 'void_invoice',   label: 'Void Invoice', boxes: 'D' },
+    { key: 'payments',       label: 'View Payments', boxes: 'V' },
+    { key: 'record_payment', label: 'Record Payment', boxes: 'E' },
+    { key: 'print',          label: 'Print Receipts / Invoices', boxes: 'V' },
+    { key: 'fee_structure',  label: 'Manage Fee Structures', boxes: 'VED' },
+    { key: 'import',         label: 'Import Finance Data (CSV)', boxes: 'E' },
+    { key: 'mpesa',          label: 'Configure M-Pesa Integration', boxes: 'E' },
     // Explicit grants: a general finance right does NOT cover these (see
     // middleware/explicit-sub.js). Existing roles were given them by the backfill.
-    { key: 'term_billing',   label: 'Run Term Billing' },
-    { key: 'early_payment',  label: 'Confirm Early Payment' },
-    { key: 'activities',     label: 'Manage Extra-Curricular Activities & Enrolments' },
+    { key: 'term_billing',   label: 'Run Term Billing', boxes: 'VE' },
+    { key: 'early_payment',  label: 'Confirm Early Payment', boxes: 'E' },
+    { key: 'activities',     label: 'Manage Extra-Curricular Activities & Enrolments', boxes: 'E' },
     // v5.329.0, strict: off for everyone but Admin until ticked. The screen never
     // ticks these by itself, and shows only the boxes that do something.
     { key: 'reverse_payment', label: 'Reverse or Refund Payments', strict: true, boxes: 'E' },
@@ -325,9 +320,9 @@ const MODULE_REGISTRY = [
     { key: 'reports',        label: 'Finance Reports', strict: true, boxes: 'V' },
   ]},
   { key: 'messages', label: 'Messages', section: 'Communication', icon: 'MessageSquare', navRoute: '/messages', navOrder: 11, subs: [
-    { key: 'view',   label: 'View Messages' },
-    { key: 'send',   label: 'Send Messages' },
-    { key: 'delete', label: 'Delete Own Messages' },
+    { key: 'view',   label: 'View Messages', boxes: 'V' },
+    { key: 'send',   label: 'Send Messages', boxes: 'E' },
+    { key: 'delete', label: 'Delete Own Messages and Saved Groups', boxes: 'D' },
     // Deliberately NOT covered by 'delete' above (which only ever gated a
     // sender deleting their OWN message) — deleting someone ELSE's message
     // was a second, separate capability that used to be a hardcoded
@@ -336,16 +331,16 @@ const MODULE_REGISTRY = [
     // hasExplicitSubGrant (no coarse-grant fallback), same mechanism as
     // students__promote — holding 'Delete Own Messages' must not silently
     // imply moderation power over everyone else's messages.
-    { key: 'moderate', label: 'Delete Any Message (Moderation)' },
+    { key: 'moderate', label: 'Delete Any Message (Moderation)', boxes: 'D' },
     // View only, strict, off for everyone until ticked — message-oversight.js.
-    { key: 'oversight', label: 'Read All Messages (Oversight)' },
+    { key: 'oversight', label: 'Read All Messages (Oversight)', boxes: 'V' },
   ]},
   { key: 'events', label: 'Events & Calendar', section: 'Communication', icon: 'Calendar', navRoute: '/events', navLabel: 'Events', navOrder: 12, subs: [
-    { key: 'view',   label: 'View Events' },
-    { key: 'create', label: 'Create Event' },
-    { key: 'edit',   label: 'Edit Event' },
-    { key: 'delete', label: 'Delete Event' },
-    { key: 'export', label: 'Export Events (CSV)' },
+    { key: 'view',   label: 'View Events', boxes: 'V' },
+    { key: 'create', label: 'Create Event', boxes: 'E' },
+    { key: 'edit',   label: 'Edit Event', boxes: 'E' },
+    { key: 'delete', label: 'Delete Event', boxes: 'D' },
+    { key: 'export', label: 'Export Events (CSV)', boxes: 'V' },
   ]},
   { key: 'hr', label: 'HR & Payroll', section: 'Operations', icon: 'UserCog', navRoute: '/hr', navLabel: 'HR & Staff', navOrder: 13, subs: [
     // 'staff' (View Staff Records) removed 2026-09-29: had zero references
@@ -353,11 +348,11 @@ const MODULE_REGISTRY = [
     // gated by the Teachers module's own teachers:read permission
     // (server/routes/teachers.js) — a second toggle over the same data would
     // only create ambiguity about which one governs.
-    { key: 'leave_view',     label: 'View Leave Requests' },
-    { key: 'leave_approve',  label: 'Approve / Reject Leave' },
-    { key: 'payroll_view',   label: 'View Payroll' },
-    { key: 'payroll_export', label: 'Export Payroll (CSV)' },
-    { key: 'documents',      label: 'Manage Staff Documents' },
+    { key: 'leave_view',     label: 'View Leave Requests', boxes: 'V' },
+    { key: 'leave_approve',  label: 'Approve / Reject Leave', boxes: 'E' },
+    { key: 'payroll_view',   label: 'View Payroll', boxes: 'VED' },
+    { key: 'payroll_export', label: 'Export Payroll (CSV)', boxes: 'V' },
+    { key: 'documents',      label: 'Manage Staff Documents', boxes: 'VED' },
     // 'workflow' — Configure Leave/Payroll Approval Workflow. Special-cased
     // in settings.js's _deriveApiPerms (2026-09 fix): hr.js's 4 workflow-
     // config routes check the literal string 'manage_workflow' in the
@@ -371,80 +366,79 @@ const MODULE_REGISTRY = [
     // workflow-config access the moment this shipped, before any role was
     // individually re-saved. See settings.js's _deriveApiPerms for the
     // exact (narrow, deliberate) special case this sub triggers.
-    { key: 'workflow',      label: 'Configure Leave/Payroll Approval Workflow' },
+    { key: 'workflow',      label: 'Configure Leave/Payroll Approval Workflow', boxes: 'E' },
     // v5.279.0: rows for things that used to be decided by role name only.
     // Checked strictly (hasExplicitSubGrant): only an explicit tick grants
     // them; the roles that had them before keep them by role.
-    { key: 'staff_overview',  label: 'Staff Tab & HR Overview (all staff)' },
-    { key: 'payroll_release', label: 'Release Payroll (mark paid; edit or delete once confirmed)' },
+    { key: 'staff_overview',  label: 'Staff Tab & HR Overview (all staff)', boxes: 'V' },
+    { key: 'payroll_release', label: 'Release Payroll (mark paid; edit or delete once confirmed)', boxes: 'ED' },
     // Recruitment (v5.318.0): view the vacancy/applicant pipeline, or manage
     // vacancies, interview rounds and the hire link. The public application
     // page itself needs no permission at all.
-    { key: 'recruitment_view',   label: 'View Recruitment (vacancies & applicants)' },
-    { key: 'recruitment_manage', label: 'Manage Recruitment (vacancies, interviews, hire)' },
+    { key: 'recruitment_view',   label: 'View Recruitment (vacancies & applicants)', boxes: 'V' },
+    { key: 'recruitment_manage', label: 'Manage Recruitment (vacancies, interviews, hire)', boxes: 'E' },
   ]},
   { key: 'resources', label: 'Resources', section: 'Communication', icon: 'Link2', navRoute: '/resources', navOrder: 17, subs: [
-    { key: 'read',   label: 'View Resources' },
-    { key: 'create', label: 'Share a Resource' },
-    { key: 'update', label: 'Edit a Resource' },
-    { key: 'delete', label: 'Delete a Resource' },
+    { key: 'read',   label: 'View Resources', boxes: 'V' },
+    { key: 'create', label: 'Share a Resource', boxes: 'E' },
+    { key: 'update', label: 'Edit a Resource', boxes: 'E' },
+    { key: 'delete', label: 'Delete a Resource', boxes: 'D' },
   ]},
   { key: 'library', label: 'Library', section: 'Operations', icon: 'BookMarked', navRoute: '/library', navOrder: 16, subs: [
-    { key: 'view',     label: 'View Catalogue & Records' },
-    { key: 'issue',    label: 'Issue / Return Books' },
-    { key: 'manage',   label: 'Add / Edit Catalogue Items' },
-    { key: 'delete',   label: 'Delete Catalogue Items' },
-    { key: 'reports',  label: 'View Library Reports' },
+    { key: 'view',     label: 'View Catalogue & Records', boxes: 'V' },
+    { key: 'issue',    label: 'Issue / Return Books', boxes: 'E' },
+    { key: 'manage',   label: 'Add / Edit Catalogue Items', boxes: 'E' },
+    { key: 'delete',   label: 'Delete Catalogue Items', boxes: 'D' },
+    { key: 'reports',  label: 'View Library Reports', boxes: 'V' },
   ]},
   { key: 'transport', label: 'Transport', section: 'Operations', icon: 'Bus', navRoute: '/transport', navOrder: 18, subs: [
-    { key: 'view',     label: 'View Routes & Vehicles' },
-    { key: 'manage',   label: 'Add / Edit Routes & Stops' },
-    { key: 'assign',   label: 'Assign Students to Routes' },
-    { key: 'delete',   label: 'Delete Routes / Vehicles' },
+    { key: 'view',     label: 'View Routes & Vehicles', boxes: 'V' },
+    { key: 'manage',   label: 'Add / Edit Routes & Stops', boxes: 'E' },
+    { key: 'assign',   label: 'Assign Students to Routes', boxes: 'ED' },
+    { key: 'delete',   label: 'Delete Routes / Vehicles', boxes: 'D' },
   ]},
   { key: 'hostel', label: 'Hostel', section: 'Student Services', icon: 'BedDouble', navRoute: '/hostel', navOrder: 19, subs: [
-    { key: 'view',     label: 'View Rooms & Allocations' },
-    { key: 'manage',   label: 'Add / Edit Rooms & Blocks' },
-    { key: 'assign',   label: 'Assign Students to Rooms' },
-    { key: 'delete',   label: 'Delete Rooms / Blocks' },
+    { key: 'view',     label: 'View Rooms & Allocations', boxes: 'V' },
+    { key: 'manage',   label: 'Add / Edit Rooms & Blocks', boxes: 'E' },
+    { key: 'assign',   label: 'Assign Students to Rooms', boxes: 'E' },
+    { key: 'delete',   label: 'Delete Rooms / Blocks', boxes: 'D' },
   ]},
   { key: 'medical', label: 'Medical Centre', section: 'Student Services', icon: 'HeartPulse', navRoute: '/medical', navOrder: 20, subs: [
-    { key: 'view',    label: 'View Clinic Visits' },
-    { key: 'record',  label: 'Record Clinic Visit' },
-    { key: 'delete',  label: 'Delete Clinic Visit' },
-    { key: 'alerts',  label: 'View Medical Alerts (condition flags only, not full profile)' },
-    { key: 'reports', label: 'View Medical Reports' },
+    { key: 'view',    label: 'View Clinic Visits', boxes: 'V' },
+    { key: 'record',  label: 'Record Clinic Visit', boxes: 'E' },
+    { key: 'delete',  label: 'Delete Clinic Visit', boxes: 'D' },
+    { key: 'alerts',  label: 'View Medical Alerts (condition flags only, not full profile)', boxes: 'V' },
+    { key: 'reports', label: 'View Medical Reports', boxes: 'V' },
     // v5.285.0, utils/medical-access.js: profile and clinic_notes follow View /
     // Record until ticked; settings is strict (an explicit tick, or admin).
-    { key: 'profile',      label: 'Student Medical Profile (View / Edit)' },
-    { key: 'clinic_notes', label: 'Clinic-only Notes (never shown to parents)' },
-    { key: 'settings',     label: 'Medical Centre Settings' },
+    { key: 'profile',      label: 'Student Medical Profile (View / Edit)', boxes: 'VE' },
+    { key: 'clinic_notes', label: 'Clinic-only Notes (never shown to parents)', boxes: 'VE' },
+    { key: 'settings',     label: 'Medical Centre Settings', boxes: 'E' },
   ]},
   { key: 'inventory', label: 'Inventory', section: 'Operations', icon: 'Boxes', navRoute: '/inventory', navOrder: 21, subs: [
-    { key: 'view',        label: 'View Inventory & Categories' },
-    { key: 'manage',      label: 'Add / Edit Items & Categories' },
-    { key: 'transact',    label: 'Record Stock Transactions (Receive/Issue/Return/Adjust)' },
-    { key: 'requisition', label: 'Raise Requisitions' },
-    { key: 'workflow',    label: 'Configure Requisition Approval Workflow' },
+    { key: 'view',        label: 'View Inventory & Categories', boxes: 'V' },
+    { key: 'manage',      label: 'Add / Edit Items & Categories', boxes: 'ED' },
+    { key: 'transact',    label: 'Record Stock Transactions (Receive/Issue/Return/Adjust)', boxes: 'E' },
+    { key: 'requisition', label: 'Raise Requisitions', boxes: 'VE' },
+    { key: 'workflow',    label: 'Configure Requisition Approval Workflow', boxes: 'E' },
   ]},
 
   { key: 'growth_profile', label: 'Growth Profile', section: 'Student Services', icon: 'Sprout', navRoute: '/growth-profile', navOrder: 10, subs: [
-    { key: 'view',            label: 'View Growth Profiles' },
-    { key: 'add_records',     label: 'Add Records (Leadership / Activities / Service / Awards)' },
-    { key: 'edit_records',    label: 'Edit Own Records' },
-    { key: 'delete_records',  label: 'Delete Records' },
-    { key: 'projects',        label: 'Add / Edit Projects' },
-    { key: 'recommendations', label: 'Write Recommendations' },
-    { key: 'aspirations',     label: 'Edit Aspirations' },
-    { key: 'verify',          label: 'Verify / Approve Records' },
+    { key: 'view',            label: 'View Growth Profiles', boxes: 'V' },
+    { key: 'add_records',     label: 'Add Records (Leadership / Activities / Service / Awards)', boxes: 'E' },
+    { key: 'edit_records',    label: 'Edit Own Records', boxes: 'E' },
+    { key: 'delete_records',  label: 'Delete Records', boxes: 'D' },
+    { key: 'projects',        label: 'Add / Edit Projects', boxes: 'ED' },
+    { key: 'recommendations', label: "Recommendations: write, and remove one's own (D = remove anyone's)", boxes: 'ED' },
+    { key: 'aspirations',     label: 'Edit Aspirations', boxes: 'VE' },
+    { key: 'verify',          label: 'Verify / Approve Records', boxes: 'E' },
   ]},
   { key: 'weekly_snapshot', label: 'Weekly Student Snapshot', section: 'Student Services', icon: 'CalendarCheck', navRoute: '/weekly-snapshot', navOrder: 11, subs: [
-    { key: 'view',   label: 'View Weekly Snapshots' },
-    { key: 'manage', label: 'Manage Weekly Snapshot Settings' },
+    { key: 'view',   label: 'View Weekly Snapshots', boxes: 'V' },
   ]},
   { key: 'reports', label: 'Reports & Analytics', section: 'Analytics', icon: 'TrendingUp', navRoute: '/reports', navOrder: 22, subs: [
-    { key: 'view',   label: 'View Reports (Overview Tab)' },
-    { key: 'export', label: 'Export Reports (CSV)' },
+    { key: 'view',   label: 'View Reports (Overview Tab)', boxes: 'V' },
+    { key: 'export', label: 'Export Reports (CSV)', boxes: 'V' },
     // New 2026-10-25 — split the dashboard's own tabs apart so granting
     // a role the Reports & Analytics module doesn't silently hand it
     // every domain's analytics at once (raised directly: a role should
@@ -460,10 +454,10 @@ const MODULE_REGISTRY = [
     // rows only control whether the tab appears in THIS dashboard, not a
     // new data boundary; that domain's own rbac('<mod>','read') remains
     // the real backstop.
-    { key: 'attendance_analytics', label: 'View Attendance Analytics Tab' },
-    { key: 'finance_analytics',    label: 'View Finance Analytics Tab' },
-    { key: 'behaviour_analytics',  label: 'View Behaviour Analytics Tab' },
-    { key: 'enrollment_analytics', label: 'View Enrollment Analytics Tab' },
+    { key: 'attendance_analytics', label: 'View Attendance Analytics Tab', boxes: 'V' },
+    { key: 'finance_analytics',    label: 'View Finance Analytics Tab', boxes: 'V' },
+    { key: 'behaviour_analytics',  label: 'View Behaviour Analytics Tab', boxes: 'V' },
+    { key: 'enrollment_analytics', label: 'View Enrollment Analytics Tab', boxes: 'V' },
     // hasExplicitSubGrant-gated (no coarse-grant fallback) — a role or
     // person who already sees Assessment Analytics scoped to their own
     // section/assigned classes (via grades:read + their normal scope
@@ -472,7 +466,7 @@ const MODULE_REGISTRY = [
     // grades access at all. Ticking this ONE row is the only thing that
     // widens it — same posture as timetable__manage's admin console sub.
     // See GET /api/assessment/analytics.
-    { key: 'academic_analytics_school_wide', label: 'View Whole-School Assessment Analytics' },
+    { key: 'academic_analytics_school_wide', label: 'View Whole-School Assessment Analytics', boxes: 'V' },
     // Raised directly: an exam officer checking mark-entry completeness
     // across every subject had no way to see beyond their own teaching
     // assignments (assessment's own ASSESSMENT_FLOOR_ROLES is narrower
@@ -483,11 +477,11 @@ const MODULE_REGISTRY = [
     { key: 'mark_list_school_wide', label: 'Mark List: whole school (with the row above)', card: 'exams', order: 7, boxes: 'V' },
   ]},
   { key: 'analytics', label: 'Analytics Dashboard', section: 'Analytics', subs: [
-    { key: 'view', label: 'View Leadership Analytics' },
+    { key: 'view', label: 'View Leadership Analytics', boxes: 'V' },
     // v5.279.0: rows for things that used to be decided by role name only.
     // Checked strictly (hasExplicitSubGrant): only an explicit tick grants
     // them; the roles that had them before keep them by role.
-    { key: 'group', label: 'Group Analytics (all schools in the organisation)' },
+    { key: 'group', label: 'Group Analytics (all schools in the organisation)', boxes: 'V' },
   ]},
 
   /* ── System ───────────────────────────────────────────── */
@@ -528,12 +522,16 @@ const moduleActions = (key, actions) => (STRICT_KEYS.has(key) ? actions.filter(a
 /* mod__sub -> its boxes, for the ordinary (not strict) rows that show only some. */
 const ROW_BOXES = Object.fromEntries(MODULE_REGISTRY.flatMap(m => m.subs.filter(s => s.boxes && !s.strict).map(s => [`${m.key}__${s.key}`, s.boxes])));
 
+/* Rows that did nothing anywhere and were taken out of Settings (v5.355.0). */
+const RETIRED_ROWS = new Set(['attendance__edit', 'timetable__edit', 'timetable__assignments', 'elearning__enroll', 'admissions__delete', 'weekly_snapshot__manage']);
+
 /* Rows of the Exams card that were retired (exams__lock, grades__create_exam...). Saved roles
    still hold their ticks; nobody can see or untick them, so they count for nothing.
    One exception: routes/report-cards.js still honours the old publishing row
    (_canPublishReportCards), and real roles publish with nothing else. Saving must keep it. */
 const EXAM_MODULES = ['exams', 'grades', 'assessment'];
 const _examKeys = new Set(MODULE_REGISTRY.filter(m => EXAM_MODULES.includes(m.key)).flatMap(m => m.subs.map(s => `${m.key}__${s.key}`)));
-const isRetiredRow = key => EXAM_MODULES.includes(key.split('__')[0]) && !_examKeys.has(key) && key !== 'grades__report_generate';
+const isRetiredRow = key => RETIRED_ROWS.has(key)
+  || (EXAM_MODULES.includes(key.split('__')[0]) && !_examKeys.has(key) && key !== 'grades__report_generate');
 
 module.exports = { ROW_BOXES, isRetiredRow, MODULE_REGISTRY, MODULE_KEYS, STRICT_KEYS, ORDINARY_FINANCE_KEYS, moduleActions };

@@ -8285,6 +8285,19 @@ Tests: `server/__tests__/routes/leavers-hidden-real-mongo.test.js`.
 
 ---
 
+## Every module follows its rows (v5.355.0, 2027-01-02)
+
+`server/config/permissionRows.js` lists the modules (`ROW_MODULES`) whose rows answer for themselves. Inside `rbac()` and `hasPermission()`, a subKey in those modules needs the module list AND the row, and follows the module list until the row is saved.
+
+- **A route that changes something must name its row:** `rbac('classes', 'delete', 'delete')`. An array means any of them: `rbac('lessons', 'update', ['edit', 'plans_all'])`. `permission-rows.test.js` fails on a module-wide write.
+- **Reads stay module-wide** (`rbac('students', 'read')`): other pages need the lists.
+- `SPECIAL` holds the exceptions: lesson coverage and recommendations (taking back one's own), growth verify (role until saved), aspirations (students hold that row with read on the module), and the timetable rows (console).
+- `access.js` (`mayRow`, `SPECIAL_ROWS`) repeats the rules for the screens. Change both together; the test compares them.
+- `boxes` is set on almost every row. A new row needs boxes that match what its routes ask for. `RETIRED_ROWS` in `moduleRegistry.js` lists removed rows whose saved ticks no longer count.
+- Access a role holds by name (portal accounts, timetable console, message moderation and similar) is unchanged and does not depend on a tick.
+
+---
+
 ## Exams permission rows (v5.354.0, 2027-01-02)
 
 Settings shows every row of the Exams page in one card. The permission keys did not change; the card is display only.

@@ -107,7 +107,7 @@ router.get('/:id', authMiddleware, async (req, res) => { // rbac: intentionally 
 });
 
 /* ── POST /api/subjects — create ───────────────────────────── */
-router.post('/', authMiddleware, rbac('subjects', 'create'), async (req, res) => {
+router.post('/', authMiddleware, rbac('subjects', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _vCreate(req.body);
@@ -160,7 +160,7 @@ router.post('/', authMiddleware, rbac('subjects', 'create'), async (req, res) =>
 });
 
 /* ── PUT /api/subjects/:id — update ────────────────────────── */
-router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _v(req.body);
@@ -201,7 +201,7 @@ router.put('/:id', authMiddleware, rbac('subjects', 'update'), async (req, res) 
 });
 
 /* ── DELETE /api/subjects/:id — soft-delete ────────────────── */
-router.delete('/:id', authMiddleware, rbac('subjects', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, rbac('subjects', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const doc = await tenantModel('subjects', tenantContext(req)).findOneAndUpdate(
@@ -215,7 +215,7 @@ router.delete('/:id', authMiddleware, rbac('subjects', 'delete'), async (req, re
 });
 
 /* ── PATCH /api/subjects/:id/reactivate ────────────────────── */
-router.patch('/:id/reactivate', authMiddleware, rbac('subjects', 'update'), async (req, res) => {
+router.patch('/:id/reactivate', authMiddleware, rbac('subjects', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     // Same active-only code check as POST/PUT above — another subject may

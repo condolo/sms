@@ -1201,7 +1201,9 @@ function MarkbookTab({ years }) {
      assessment decides whether the comment column is shown for it.
      Same rule as the server (report-cards.js _canWriteSubjectComments): the
      right to enter marks, or the older report-cards Edit right. */
-  const canComment = useAuthStore(s => s.can('grades', 'create') || s.can('report_cards', 'update'));
+  const access = useAccess();
+  const canComment = (access.module('grades', 'create') && access.row('grades', 'enter_marks', 'create'))
+    || access.row('report_cards', 'draft_comments', 'update');   // the same two rows the server asks
   const commentsOn = !!selectedEntry && selectedEntry.commentsEnabled !== false;
   const { data: draftCommentsByStudent } = useQuery({
     queryKey: ['reportCards', 'draftComments', { classId, termNum: Number(selectedEntry?.termNumber), yearId: selectedEntry?.academicYearId || undefined }],

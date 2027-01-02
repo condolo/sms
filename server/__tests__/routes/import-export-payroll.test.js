@@ -147,11 +147,11 @@ describe('GET /api/import-export/export/payroll', () => {
     expect(res.headers['content-type']).not.toContain('text/csv');
   });
 
-  test('the existing students/teachers/etc. export types are unaffected — still gated on the generic read action', async () => {
+  test('the class list asks for its own Export row (v5.355.0)', async () => {
     mockStores.students = makeStore([]);
     mockStores.classes  = makeStore([]);
     const app = buildApp();
     await supertest(app).get('/api/import-export/export/classes');
-    expect(mockRbacCalls).toContainEqual(['classes', 'read']);
+    expect(mockRbacCalls).toContainEqual(['classes', 'read', 'export']);
   });
 });

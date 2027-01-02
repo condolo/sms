@@ -278,7 +278,7 @@ export default function ClassList() {
           <BulkImportSlideOver
             type="classes"
             label="Classes"
-            showExport
+            showExport={access.row('classes', 'export')}
             onClose={() => setShowImport(false)}
             onImported={() => qc.invalidateQueries({ queryKey: ['classes'] })}
           />

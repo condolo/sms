@@ -336,7 +336,7 @@ async function _learnerRules(req, data, admissionConfig) {
 }
 
 /* ── POST /api/admissions ─ Create application ──────────────── */
-router.post('/', authMiddleware, PLAN, MODGATE, rbac('admissions', 'create'), async (req, res) => {
+router.post('/', authMiddleware, PLAN, MODGATE, rbac('admissions', 'create', 'create'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(ApplicationSchema, req.body);
@@ -391,7 +391,7 @@ router.post('/', authMiddleware, PLAN, MODGATE, rbac('admissions', 'create'), as
 });
 
 /* ── PUT /api/admissions/:id ─ Update application ──────────── */
-router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('admissions', 'update'), async (req, res) => {
+router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('admissions', 'update', 'edit'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(patchOf(ApplicationSchema), req.body);
@@ -455,7 +455,7 @@ router.put('/:id', authMiddleware, PLAN, MODGATE, rbac('admissions', 'update'), 
 });
 
 /* ── PATCH /api/admissions/:id/stage ─ Quick stage change ───── */
-router.patch('/:id/stage', authMiddleware, PLAN, MODGATE, rbac('admissions', 'update'), async (req, res) => {
+router.patch('/:id/stage', authMiddleware, PLAN, MODGATE, rbac('admissions', 'update', 'move'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const { data, error } = _validate(StageChangeSchema, req.body);
@@ -517,7 +517,7 @@ router.patch('/:id/stage', authMiddleware, PLAN, MODGATE, rbac('admissions', 'up
    just the module it's nominally filed under. */
 router.post('/:id/enroll',
   authMiddleware, PLAN, MODGATE, moduleGate('students'),
-  rbac('admissions', 'update'), rbac('students', 'create'),
+  rbac('admissions', 'update', ['edit', 'move']), rbac('students', 'create', 'create'),
   async (req, res) => {
     try {
       const { schoolId, userId } = req.jwtUser;
@@ -723,7 +723,7 @@ router.post('/:id/enroll',
 );
 
 /* ── DELETE /api/admissions/:id ─ Withdraw application ───────── */
-router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('admissions', 'delete'), async (req, res) => {
+router.delete('/:id', authMiddleware, PLAN, MODGATE, rbac('admissions', 'delete', 'delete'), async (req, res) => {
   try {
     const { schoolId, userId } = req.jwtUser;
     const Apps     = tenantModel('admissions', tenantContext(req));
