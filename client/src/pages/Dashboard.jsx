@@ -2254,8 +2254,8 @@ function TeacherView({ data: sent, loading, primary }) {
             </TCard>
           )}
 
-          {/* HR — LEAVE & PAY */}
-          <TCard title="HR — Leave &amp; Pay" icon={Briefcase} iconColor="text-slate-500">
+          {/* HR — LEAVE & PAY (hidden when the school has HR switched off) */}
+          {hr.enabled !== false && <TCard title="HR — Leave &amp; Pay" icon={Briefcase} iconColor="text-slate-500">
             <div className="px-5 py-4 space-y-4">
               <div>
                 <div className="flex items-center justify-between mb-2">
@@ -2293,7 +2293,7 @@ function TeacherView({ data: sent, loading, primary }) {
                 </div>
               )}
             </div>
-          </TCard>
+          </TCard>}
 
           {/* SCHOOL EVENTS */}
           {events.length>0 && (

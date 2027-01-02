@@ -18,6 +18,7 @@ const { uniqueLessons } = require('../utils/shared-lessons');
 const { isTimetablePublished, publishedReader } = require('../utils/timetable-publish');
 const { ok, created, E } = require('../utils/response');
 const { resolveTeacher } = require('../utils/resolveTeacher');
+const { loadMyHr } = require('../utils/my-hr');
 const { canMedical, alertText } = require('../utils/medical-access');
 const { coverageStreamFilter, leafProgress } = require('../utils/topic-coverage');
 const { _inboxQuery, createDirectMessage } = require('./messages');
@@ -1034,7 +1035,7 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
         curriculumCoverage:    [],
         lessonPlans:           [],
         departments:           [],
-        hr:                    { recentLeave: [], pendingLeaveCount: 0, latestPayroll: null },
+        hr:                    await loadMyHr(tenantContext(req), schoolId, userId),
         upcomingExams:         [],
         announcements:         [],
         events:                [],
@@ -1500,21 +1501,7 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
       .lean().catch(() => []);
 
     // ── HR: leave + payroll ───────────────────────────────────
-    const LeaveRequests = tenantModel('leave_requests', tenantContext(req));
-    const Payroll       = tenantModel('payroll', tenantContext(req));
-
-    const [recentLeave, latestPayroll] = await Promise.all([
-      LeaveRequests.find({ schoolId, staffId: teacherId })
-        .sort({ createdAt: -1 }).limit(3)
-        .select('id type startDate endDate days status createdAt').lean()
-        .catch(() => []),
-      Payroll.findOne({ schoolId, staffId: teacherId })
-        .sort({ payPeriod: -1 })
-        .select('payPeriod netSalary basicSalary status').lean()
-        .catch(() => null),
-    ]);
-
-    const pendingLeaveCount = recentLeave.filter(l => l.status === 'pending').length;
+    const hr = await loadMyHr(tenantContext(req), schoolId, userId);
 
     // ── Parallel: exams, messages, announcements, events ─────
     const [upcomingExams, unreadMessages, announcements, events] = await Promise.all([
@@ -1565,11 +1552,7 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
       curriculumCoverage,
       lessonPlans,
       departments,
-      hr: {
-        recentLeave,
-        pendingLeaveCount,
-        latestPayroll,
-      },
+      hr,
       upcomingExams,
       announcements,
       events,

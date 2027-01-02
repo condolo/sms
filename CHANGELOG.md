@@ -6,6 +6,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [v5.356.1] - 2027-01-02 - Teacher dashboard: own leave and payslip
+
+### Fixed
+- **The "HR — Leave & Pay" card never showed a teacher's leave or payslip.** Leave and payroll are saved under the login; the card searched under the staff record. Every leave request in the live data is saved under a login, so this affected teachers at every school.
+- **Waiting leave requests are all counted.** The count looked at the three newest requests only, so an older one still waiting was missed.
+- **Payslips made before a person had a login** now show on their dashboard, in HR → My Payslips and as a PDF once their login is linked. A staff record linked to someone else's login is never matched, even with the same email.
+- The card is hidden when the school has the HR module switched off.
+
+No saved data is changed.
+
+---
+
 ## [v5.356.0] - 2027-01-02 - Timetable: each student's free lessons
 
 Asked by Mascit: a student should be free for at most one lesson a day. Until now nothing looked at a student's own day; the generator balanced teachers, subjects and rooms only.
